@@ -13,8 +13,8 @@ import {loadPlugins,runtimePluginCapabilities} from '../plugins.js';
 import {providerHint} from './provider-defaults.js';
 import {PluginHookRunner} from '../plugin-hooks.js';
 import {loadPluginFile} from '../plugin-files.js';
-import {isPluginFile} from './tool-pins.js';
-import {pluginRefs,resolveParts,whereIs,type EngineParts} from './engine-parts.js';
+import {isCallerPluginFile,isPluginFile} from './tool-pins.js';
+import {pluginRefs,resolveParts,skippedPartWarnings,whereIs,type EngineParts} from './engine-parts.js';
 import {bounded,defaultPartLimitMs,markEnginePlugins} from './part-limits.js';
 import {randomUUID} from 'node:crypto';
 import type {DataSource,DataSourceFactory} from '@maxoperf/miniperf-sdk';
@@ -211,13 +211,22 @@ export async function loadParts(bundle:Project,options:Pick<CompileSettings,'plu
     throw Error('Engine plugins run only in local MiniPerf. Remove plugins from the journey or run it locally.');
   // The journey names files and packages from its own folder, the caller from the working folder.
   const packages=new Map<string,string>(),files=new Map<string,string>();
-  for(const [entries,base] of [[options.plugins??[],process.cwd()],[listed,bundle.root]] as const)for(const entry of entries){
-    if(isPluginFile(entry))files.set(resolve(base,entry),entry);
-    else packages.set(entry,resolve(options.pluginDir??base));
-  }
+  let named:string|undefined;
+  for(const [entries,base,isFile] of [[options.plugins??[],process.cwd(),isCallerPluginFile],[listed,bundle.root,isPluginFile]] as const)
+    for(const entry of entries){
+      if(isFile(entry))files.set(resolve(base,entry),entry);
+      // A package that the caller names keeps the caller's folder, and needs only its signature.
+      else if(!packages.has(entry)){
+        packages.set(entry,resolve(options.pluginDir??base));
+        if(entries===listed)named??=entry;
+      }
+    }
   const [first]=files.values();
   if(first!==undefined&&!options.trustTools)
     throw Error('Plugin file '+first+' runs code from this project. Review it, then use --trust-tools.');
+  // A signature does not cover what a package imports, and the journey folder can supply that.
+  if(named!==undefined&&!options.trustTools)
+    throw Error('Plugin package '+named+' is named by this project and runs code. Review it, then use --trust-tools.');
   const loaded=packages.size||files.size?await loadPlugins({projectDir:options.pluginDir??process.cwd(),
     packages:[...packages.keys()],packageDirs:packages,capabilities:runtimePluginCapabilities,
     files:[...files].map(([file,name])=>({name,load:()=>loadPluginFile(bundle.root,file,name)}))}):undefined;
@@ -231,8 +240,11 @@ export function dataSources(bundle:Project,parts:EngineParts|undefined,
   {signal,runId,limit,warn,partition={index:0,count:1}}:{signal:AbortSignal;runId:string;limit:number;warn:(message:string)=>void;
     partition?:{index:number;count:number}}) {
   const sources=new Map<string,DataSource>();
-  const failed=(plugin:string,call:string,error:unknown)=>error instanceof Error&&error.name==='PluginTimeoutError'?error:
-    Error('Plugin '+plugin+' '+call+'() failed: '+parts!.mask(error instanceof Error?error.message:String(error)));
+  const failed=(plugin:string,call:string,path:string,error:unknown)=>{
+    const at=' at '+path+' ('+whereIs(bundle,path)+')';
+    if(error instanceof Error&&error.name==='PluginTimeoutError'){error.message+=at;return error;}
+    return Error('Plugin '+plugin+' '+call+'() failed'+at+': '+parts!.mask(error instanceof Error?error.message:String(error)));
+  };
   const closers:(()=>Promise<void>)[]=[];
   return {
     sources,
@@ -246,17 +258,24 @@ export function dataSources(bundle:Project,parts:EngineParts|undefined,
             limit,signal,ref.plugin+' create()');
           if(source?.close)closers.push(async()=>{
             try {await bounded(()=>source.close!(),limit,undefined,ref.plugin+' close()');}
-            catch(error){warn(failed(ref.plugin,'close',error).message);}
+            catch(error){warn(failed(ref.plugin,'close',path,error).message);}
           });
           if(typeof source?.row!=='function')throw Error('the data source has no row()');
           // Rows are read while users run, so a failure there is masked here.
           sources.set(path.slice('datasets.'.length),{length:source.length,row(index){
-            try {return source.row(index);}
-            catch(error){throw failed(ref.plugin,'row',error);}
+            let row:ReturnType<DataSource['row']>;
+            try {row=source.row(index);}
+            catch(error){throw failed(ref.plugin,'row',path,error);}
+            if(typeof (row as {then?:unknown}|undefined)?.then==='function'){
+              // Handled here, so that a rejection cannot end the process.
+              (row as unknown as PromiseLike<unknown>).then(undefined,()=>{});
+              throw failed(ref.plugin,'row',path,'it must return a value, not a promise');
+            }
+            return row;
           }});
         }catch(error){
           if(signal.aborted)throw signal.reason;
-          throw failed(ref.plugin,'create',error);
+          throw failed(ref.plugin,'create',path,error);
         }
       }
     },
@@ -709,7 +728,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     // Hooks need a signal, also when an SDK caller of a journey with plugins gives none.
     if(pluginHooks)options={...options,pluginHooks,signal:options.signal??new AbortController().signal};
   }
-  else if(options.plugins?.length)options={...options,pluginHooks:await pluginRunner(options)};
+  else {
+    // The caller's hook packages still see the read error. A file is a project plugin, which this cannot load.
+    const packages=options.plugins?.filter(entry=>!isCallerPluginFile(entry));
+    if(packages?.length)options={...options,pluginHooks:await pluginRunner({...options,plugins:packages})};
+  }
   const bundle=await hooked('Load',()=>{
     if(unreadable)throw unreadable.error;
     return read!;
@@ -859,6 +882,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       checkProject(bundle,{workers:assignment?.partition?.count??1,coordinated:!!assignment?.shared,trustTools:options.trustTools,evaluator:true});
   }
   if(!assignment&&!warned){const warning=runtimeAiWarning(bundle.plans);if(warning)options.onWarning?.(warning);}
+  for(const warning of skippedPartWarnings(bundle))options.onWarning?.(warning);
   if(hookSnapshot){
     if(previewJourneyBundle(path).revision!==hookSnapshot.summary.revision)
       throw Error('Reviewed native extension files changed during preparation');

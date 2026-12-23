@@ -12,9 +12,9 @@ export const contributions: PluginContributions = {
       },
       create({ everyMs = 30_000, size = 50 }) {
         return {
-          // `user` counts from 0 and `iteration` from 1. Always pass the signal to what you wait for.
-          async admit(user, iteration, { startsAtMs, signal }) {
-            const wave = Math.floor(user / Number(size)) + iteration - 1;
+          // `slot` counts from 0 in this execution row, `iteration` from 1. Always pass the signal to what you wait for.
+          async admit(slot, iteration, { startsAtMs, signal }) {
+            const wave = Math.floor(slot / Number(size)) + iteration - 1;
             await sleep(Math.max(0, startsAtMs + wave * Number(everyMs) - Date.now()), undefined, { signal });
             return true;
           },

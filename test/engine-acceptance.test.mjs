@@ -236,7 +236,7 @@ for(const [name,part] of Object.entries(httpParts))for(const from of ['CLI','SDK
   });
 
 test('S08 a browser journey uses a scheduler, data, a step, an extractor, a check, an output and hooks',
-  {skip:skip||(!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable'),timeout:60000},async t=>{
+  {skip:skip||(!chrome&&'Set MINIPERF_TEST_CHROME to a Chrome executable'),timeout:120000},async t=>{
     const server=await target(t,req=>req.url.startsWith('/page')
       ?{headers:{'content-type':'text/html'},body:'<link rel="icon" href="data:,"><h1>Library</h1>'}:found());
     const directory=await project({'p.mjs':parts,'journey.yaml':{version:1,plugins:['./p.mjs'],browser:{executablePath:chrome},
@@ -251,6 +251,13 @@ test('S08 a browser journey uses a scheduler, data, a step, an extractor, a chec
     assert.equal(server.paths().filter(path=>path==='/page').length,2);
     assert.ok((await lines(join(directory,'rows.csv'))).length>=4);
     assert.deepEqual(await lines(join(directory,'events.log')),['beforeRun','afterRun']);
+    // The same check fails the browser journey when its text is absent, so it did run above.
+    const journey=await readFile(join(directory,'journey.yaml'),'utf8');
+    assert.ok(journey.includes('stock'));
+    await writeFile(join(directory,'journey.yaml'),journey.replace('stock','absent'));
+    const absent=await miniperf(directory,['run','journey.yaml','--trust-tools','--plain','--output','again'],{},55000);
+    assert.equal(absent.code,1,absent.output);
+    assert.match(absent.output+await everyFile(join(directory,'again')),/p:has: no absent/);
   });
 
 /** Starts the installed command with its control socket, which a supervisor asks for through the environment. */
@@ -280,7 +287,8 @@ async function controlled(t,directory){
     },
   };
 }
-const scheduled=(admit,{row={},extra=''}={})=>({'p.mjs':`import {writeFileSync} from 'node:fs';
+const scheduled=(admit,{row={},extra=''}={})=>({'p.mjs':`import {existsSync,writeFileSync} from 'node:fs';
+const released=()=>existsSync(new URL('release',import.meta.url));
 const mark=()=>writeFileSync(new URL('admitting',import.meta.url),'');
 export const contributions={schedulers:{s:{create(){${extra}return {admit:${admit}${extra&&',control'}};}}}};
 `,row:{scheduler:{plugin:'p:s'},duration:'30s',iterations:undefined,...row}});
@@ -385,11 +393,13 @@ for(const [name,end] of [['stop',run=>run.command('stop')],['Ctrl-C',run=>run.ch
 
 test('S10 pause holds a user that the scheduler lets go anyway',{skip,timeout:30000},async t=>{
   const server=await target(t,found);
-  const directory=await scheduledProject(server,'()=>{mark();return new Promise(done=>setTimeout(()=>done(true),500));}',
+  const directory=await scheduledProject(server,'async()=>{mark();while(!released())await new Promise(done=>setTimeout(done,10));return true;}',
     {row:{iterations:1}});
   const run=await controlled(t,directory);
   await appears(join(directory,'admitting'));
   assert.equal((await run.command('pause')).status,'applied');
+  // The scheduler lets the user go only now, so the pause is in force by then.
+  await writeFile(join(directory,'release'),'');
   await sleep(900);
   assert.equal(server.requests().length,0);
   assert.equal((await run.command('resume')).status,'applied');
@@ -534,7 +544,7 @@ for(const [name,plugin,from] of [['a package in plugins:','acme-pack','file'],['
       'journey.yaml':journey(server.url,{top:{plugins:from==='file'?[plugin]:[]},scenario:{requestHooks:[{plugin:id+':add'}]}})});
     const env=pack?await install(directory):{};
     const result=await miniperf(directory,['run','journey.yaml','--plain','--output','out',
-      ...pack?[]:['--trust-tools'],...from==='flag'?['--plugin',plugin]:[]],env);
+      ...pack&&from==='flag'?[]:['--trust-tools'],...from==='flag'?['--plugin',plugin]:[]],env);
     assert.equal(result.code,0,result.output);
     assert.equal(server.requests()[0].headers['x-from'],pack?'package':'file');
   });
@@ -620,6 +630,8 @@ test('S16 the guide works as written in an empty folder',{skip:skip||!process.fe
   assert.equal(blocks.length,guide.match(/^```\w/gm).length);
   // Not below the install, where npm would install into the folder above.
   const folder=await mkdtemp(join(dirname(cli.root),'.engine-guide-'));
+  // Without its own package.json, npm would install into a folder above this one that has one.
+  await writeFile(join(folder,'package.json'),'{"private":true}');
   let server,output='';
   t.after(async()=>{server?.kill();await rm(folder,{recursive:true,force:true});});
   const probe=createServer().listen(0,'127.0.0.1');

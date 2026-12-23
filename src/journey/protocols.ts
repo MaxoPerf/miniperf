@@ -347,21 +347,22 @@ export async function protocolRequest(kind:ProtocolKind,input:Record<string,unkn
 
 type Closable={close?():unknown};
 // All at the same time, so one stuck part costs one limit.
-async function closeAll(made:[string,Closable][],ms:number,mask:(text:string)=>string) {
+async function closeAll(made:[string,Closable,()=>string][],ms:number,mask:(text:string)=>string) {
   const results=await Promise.allSettled(made.map(([name,part])=>bounded(()=>part.close?.(),ms,undefined,name+' close()')));
   const failed=results.flatMap((result,i)=>result.status==='rejected'
-    ?[mask(made[i][0]+' close failed: '+(result.reason as Error)?.message)]:[]);
+    ?[mask(made[i][0]+' close() failed'+made[i][2]()+': '+(result.reason as Error)?.message)]:[]);
   if(failed.length)throw Error(failed.join('; '));
 }
 
 /** The transport and request hooks of one execution row. Users of the row share them. */
 export async function createRequestParts(parts:EngineParts,scenario:{transport?:unknown;requestHooks?:unknown},
   context:EngineContext,ms:number,where:(path:string)=>string=path=>path):Promise<Pick<RequestParts,'transport'|'hooks'>&{close():Promise<void>}> {
-  const made:[string,Closable][]=[];
+  const made:[string,Closable,()=>string][]=[];
   let closing:Promise<void>|undefined;
   const close=()=>closing??=closeAll(made,ms,parts.mask);
   async function create<T extends Transport|RequestHook>(kind:'transports'|'requestHooks',ref:PluginRef,key:string,valid:(part:any)=>boolean) {
     const path='scenarios.'+context.scenario+'.'+key;
+    const at=()=>' at '+path+' ('+where(path)+')';
     const factory=parts.get(kind,ref,path) as TransportFactory|RequestHookFactory;
     const options=parts.options(kind,ref,path);
     const creating=(async()=>{
@@ -370,14 +371,15 @@ export async function createRequestParts(parts:EngineParts,scenario:{transport?:
         if(!part||typeof part!=='object'||!valid(part))throw Error('it returned no usable '+(kind==='transports'?'transport':'request hook'));
         return part;
       } catch(error) {
-        throw Error(parts.mask(ref.plugin+' create failed at '+path+' ('+where(path)+'): '+(error as Error)?.message));
+        throw Error(parts.mask(ref.plugin+' create failed'+at()+': '+(error as Error)?.message));
       }
     })();
     try {
       const part=await bounded(()=>creating,ms,context.signal,ref.plugin+' create()');
-      made.push([ref.plugin,part]);
-      return part;
+      made.push([ref.plugin,part,at]);
+      return {part,at};
     } catch(error) {
+      if((error as Error).name==='PluginTimeoutError')(error as Error).message+=at();
       // One that is ready after the wait ended is closed, not forgotten.
       creating.then(late=>late.close?.()).catch(()=>{});
       throw error;
@@ -385,11 +387,16 @@ export async function createRequestParts(parts:EngineParts,scenario:{transport?:
   }
   try {
     const ref=scenario.transport as PluginRef|undefined;
-    const transport=ref&&{name:ref.plugin,
-      transport:await create<Transport>('transports',ref,'transport',part=>typeof part.send==='function')};
-    const hooks:{name:string;hook:RequestHook}[]=[];
-    for(const [i,row] of ((scenario.requestHooks??[]) as PluginRef[]).entries())
-      hooks.push({name:row.plugin,hook:await create<RequestHook>('requestHooks',row,'requestHooks['+i+']',()=>true)});
+    let transport:RequestParts['transport'];
+    if(ref){
+      const {part,at}=await create<Transport>('transports',ref,'transport',part=>typeof part.send==='function');
+      transport={name:ref.plugin,transport:part,at};
+    }
+    const hooks:NonNullable<RequestParts['hooks']>[number][]=[];
+    for(const [i,row] of ((scenario.requestHooks??[]) as PluginRef[]).entries()){
+      const {part,at}=await create<RequestHook>('requestHooks',row,'requestHooks['+i+']',()=>true);
+      hooks.push({name:row.plugin,hook:part,at});
+    }
     return {...(transport&&{transport}),...(hooks.length&&{hooks}),close};
   } catch(error) {
     await close().catch(()=>{});
@@ -404,8 +411,11 @@ export type PluginStepCall={
 };
 
 /** Runs the plugin steps of one run, and closes each step type it used. */
-export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'|'partition'>,ms:number) {
-  const used=new Map<string,StepType>();
+export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'|'partition'>,ms:number,
+  where?:(path:string)=>string) {
+  // Each step type, with the place that first used it.
+  const used=new Map<string,[string,StepType,()=>string]>();
+  const place=(path:string)=>' at '+path+(where?' ('+where(path)+')':'');
   // Options without templates are resolved and checked once per step.
   const fixed=new WeakMap<object,Record<string,unknown>>();
   let closing:Promise<void>|undefined;
@@ -424,7 +434,7 @@ export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'
       const limit=Math.ceil(resolvedDuration(call.resolve(step.timeout)??'30s','step timeout'));
       if(limit<1||limit>2147483647)throw Error('Invalid step timeout');
       call.signal.throwIfAborted();
-      used.set(ref.plugin,type);
+      if(!used.has(ref.plugin)){const {path}=call;used.set(ref.plugin,[ref.plugin,type,()=>place(path)]);}
       const timer=new AbortController();
       const timeout=setTimeout(()=>timer.abort(timedOut()),limit);
       const signal=AbortSignal.any([call.signal,timer.signal]);
@@ -437,10 +447,10 @@ export function pluginSteps(parts:EngineParts,context:Pick<EngineContext,'runId'
         // A step that was cut off may already have applied its effect.
         if(call.signal.aborted)throw uncertain();
         if(timer.signal.aborted)throw Object.assign(
-          new DOMException(ref.plugin+' did not finish within '+limit+' ms','TimeoutError'),{uncertain:true});
-        throw pluginError(error,ref.plugin,text=>parts.mask(call.vars.redact(text)));
+          new DOMException(ref.plugin+' run() did not finish within '+limit+' ms'+place(call.path),'TimeoutError'),{uncertain:true});
+        throw pluginError(error,ref.plugin,'run',place(call.path),text=>parts.mask(call.vars.redact(text)));
       } finally {clearTimeout(timeout);}
     },
-    close:()=>closing??=closeAll([...used],ms,parts.mask),
+    close:()=>closing??=closeAll([...used.values()],ms,parts.mask),
   };
 }

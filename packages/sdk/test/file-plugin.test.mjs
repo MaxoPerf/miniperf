@@ -12,9 +12,11 @@ test('a named or default contributions export gets the default manifest, named a
 });
 
 test('a manifest export overrides id, configSchema and sampleKinds only',()=>{
-  const own={id:'waves',configSchema:{type:'object'},sampleKinds:['request'],capabilities:['assistant:inference'],packageVersion:'9.0.0',sdkVersion:'^9'};
+  const own={id:'waves',configSchema:{type:'object'},sampleKinds:['request']};
   assert.deepEqual(filePlugin({contributions,manifest:own},'./My Plugin.ts',SDK_VERSION).manifest,
     {...manifest('waves'),configSchema:{type:'object'},sampleKinds:['request']});
+  assert.throws(()=>filePlugin({contributions,manifest:{...own,capabilities:['assistant:inference'],packageVersion:'9.0.0'}},'./a.ts',SDK_VERSION),
+    {message:'The manifest of ./a.ts sets capabilities, packageVersion. A project file sets only id, configSchema, sampleKinds. A package also states sdkVersion and packageVersion, and is named by its package name.'});
 });
 
 test('refuses an unusable file name and a module without contributions',()=>{

@@ -342,28 +342,36 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
   const parts=options.parts!,limit=options.pluginTimeoutMs??defaultPartLimitMs,{signal}=run;
   const refs=pluginRefs(bundle),stop=new AbortController();
   const schedulers=new Map<Journey,{part:Scheduler;fail:(call:string,error:unknown)=>Error}>();
-  const closers:{name:string;close:()=>Awaitable<void>}[]=[];
+  const closers:{name:string;path:string;close:()=>Awaitable<void>}[]=[];
   let broken:Error|undefined,closing:Promise<unknown>|undefined;
   // The transport and request hooks of each execution row, and the step types of the run.
   const requestRows=new Map<Journey,Awaited<ReturnType<typeof createRequestParts>>>();
-  const steps=pluginSteps(parts,{runId:run.runId,partition:run.partition},limit);
+  // Read once per place, since a part that fails can fail on every request.
+  const places=new Map<string,string>();
+  const where=(path:string)=>{
+    let found=places.get(path);
+    if(found===undefined)places.set(path,found=whereIs(bundle,path));
+    return found;
+  };
+  const place=(path:string)=>' at '+path+' ('+where(path)+')';
+  const steps=pluginSteps(parts,{runId:run.runId,partition:run.partition},limit,where);
   const inspected=refs.some(({kind})=>kind==='extractors'||kind==='checks');
   const outputs=journeyOutputs(refs.filter(found=>found.kind==='listeners'),parts,bundle,
     {signal,limit,warn:run.warn,fail:error=>{broken??=error;run.fail(error);}});
   const message=(error:unknown)=>parts.mask(error instanceof Error?error.message:String(error));
   const failed=(plugin:string,call:string,path:string,error:unknown)=>
-    Error('Plugin '+plugin+' '+call+'() failed at '+path+' ('+whereIs(bundle,path)+'): '+message(error));
+    Error('Plugin '+plugin+' '+call+'() failed'+place(path)+': '+message(error));
   // Error texts of a scheduler also reach live control receipts.
-  const masked=(own:NonNullable<Scheduler['control']>):NonNullable<Scheduler['control']>=>({
+  const masked=(own:NonNullable<Scheduler['control']>,plugin:string,path:string):NonNullable<Scheduler['control']>=>({
     capabilities:own.capabilities,
     ...(own.snapshot&&{async snapshot(signal:AbortSignal){
-      try {return await own.snapshot!(signal);}catch(error){throw Error(message(error));}
+      try {return await own.snapshot!(signal);}catch(error){throw failed(plugin,'control.snapshot',path,error);}
     }}),
     async apply(command,request){
       try {
         const receipt=await own.apply(command,request);
         return receipt.reason?{...receipt,reason:parts.mask(receipt.reason)}:receipt;
-      }catch(error){throw Error(message(error));}
+      }catch(error){throw failed(plugin,'control.apply',path,error);}
     }
   });
   async function create(plan:Journey,path:string){
@@ -376,17 +384,18 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
     try {
       part=await bounded(()=>factory.create(settings,{signal,runId:run.runId,scenario:plan.name,partition:run.partition,
         users:plan.concurrency*plan.browsers.length,durationMs:plan.pacing.durationMs!}),limit,signal,plugin+' create()');
-      if(part?.close)closers.push({name:plugin,close:()=>part.close!()});
+      if(part?.close)closers.push({name:plugin,path,close:()=>part.close!()});
       if(typeof part?.admit!=='function')throw Error('the scheduler has no admit()');
       const other=part.control?.capabilities.find(({kind})=>!['throughput','properties','config-file'].includes(kind));
       if(other)throw Error('a scheduler cannot add the control '+other.kind);
     }catch(error){
       if(signal.aborted)throw signal.reason;
-      if(error instanceof Error&&error.name==='PluginTimeoutError')throw error;
+      if(error instanceof Error&&error.name==='PluginTimeoutError'){error.message+=place(path);throw error;}
       throw failed(plugin,'create',path,error);
     }
     schedulers.set(plan,{
-      part:{admit:(user,iteration,admission)=>part.admit(user,iteration,admission),...(part.control&&{control:masked(part.control)})},
+      part:{admit:(user,iteration,admission)=>part.admit(user,iteration,admission),
+        ...(part.control&&{control:masked(part.control,plugin,path)})},
       fail(call,error){
         broken??=failed(plugin,call,path,error);
         // The other threads of the run stop their new iterations too.
@@ -404,7 +413,7 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
       const row=requestRows.get(plan);
       if(!row&&!inspected)return;
       const mask=(text:string)=>parts.mask(redact(text));
-      return {...row,step,redact:mask,...(inspected&&{inspect:inspectors(parts,path,mask)})};
+      return {...row,step,redact:mask,...(inspected&&{inspect:inspectors(parts,path,mask,place)})};
     },
     // Only the process that writes has outputs.
     outputs:!options.core&&refs.some(found=>found.kind==='listeners')?outputs:undefined,
@@ -424,7 +433,7 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
         await create(plan,'execution['+rows[row]+'].scheduler');
         if(plan.scenario.transport!==undefined||(plan.scenario.requestHooks as unknown[]|undefined)?.length)
           requestRows.set(plan,await createRequestParts(parts,plan.scenario,
-            {signal,runId:run.runId,scenario:plan.name,partition:run.partition},limit,path=>whereIs(bundle,path)));
+            {signal,runId:run.runId,scenario:plan.name,partition:run.partition},limit,where));
       }
       if(!options.core)await outputs.start();
     },
@@ -432,9 +441,9 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
     close(){
       return closing??=Promise.all([outputs.close(),
         ...[...requestRows.values(),steps].map(made=>made.close().catch(error=>run.warn('Plugin '+message(error)))),
-        ...closers.map(async ({name,close})=>{
+        ...closers.map(async ({name,path,close})=>{
         try {await bounded(close,limit,undefined,name+' close()');}
-        catch(error){run.warn('Plugin '+name+' close() failed: '+message(error));}
+        catch(error){run.warn(failed(name,'close',path,error).message);}
       })]);
     },
   };
