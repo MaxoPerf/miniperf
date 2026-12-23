@@ -14,7 +14,7 @@ A scheduler decides when each user starts an iteration. Create one in an empty f
 miniperf sdk scaffold ./plugins/burst.ts --kind scheduler
 ```
 
-The file exports `contributions`, and its name without the extension is the plugin ID. The part inside is `waves`, so a journey names it `burst:waves`. It starts `size` users every `everyMs` milliseconds. Save this journey next to the `plugins` folder.
+The file exports `contributions`, and its name without the extension is the plugin ID. The part inside is `waves`, so a journey names it `burst:waves`. Every `everyMs` milliseconds it lets `size` more users in. A user that is already in starts again with each new group. Save this journey next to the `plugins` folder.
 
 <!-- file: journey.yaml -->
 ```yaml
@@ -73,7 +73,7 @@ miniperf run journey.yaml --trust-tools
 Plugins: burst
 ```
 
-The load chart shows a new group of users every two seconds. `check` and `plan` never run plugin code. `sdk check` and `run` do, so read the file first. Without `--trust-tools` the run stops before any request.
+The first three users start at once. After two seconds the other three join them, and all six start again every two seconds. To let each user run only once, return `false` from `admit` when `iteration` is above 1. `check` and `plan` never run plugin code. `sdk check` and `run` do, so read the file first. Without `--trust-tools` the run stops before any request.
 
 <!-- run exit=1 -->
 ```sh
@@ -108,11 +108,11 @@ Run events need no key. A `hooks` contribution loads with its plugin from `plugi
 
 In a project whose `package.json` says `"type": "commonjs"`, name a plugin file `.mts` (or `.mjs`) instead of `.ts` (or `.js`).
 
-The examples below are taken from the [engine plugin example](../../examples/extensions/engine-plugin/README.md), one file with one part of every kind. Each shows the part, then the line of the journey that names it. `contributions` holds them under the contribution name.
+The examples below are taken from the [engine plugin example](../../examples/extensions/engine-plugin/README.md), one file with one part of every kind. Each shows the part, then the line of the journey that names it. `contributions` holds them under the contribution name. A new file from `sdk scaffold` shows the import and the `export` around it.
 
 ### Scheduler
 
-`slot` is the user's position in this `execution` row, counted from 0. It is not the user id that steps and hooks get as `user`. `iteration` counts from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
+`slot` is the user's position in this `execution` row, from 0 to `concurrency` - 1. It is not the user id that steps and hooks get as `user`. `iteration` counts from 1. Return `true` to start the iteration or `false` to retire the user. Pass `signal` to everything you wait for.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -234,7 +234,7 @@ extract: {order: {plugin: "shop:order-id"}}
 
 ### Check
 
-Return `true` to pass, or the reason for the failure. Checks are synchronous. Checks and extractors receive `response` with `status`, `headers` (lower-case names), `body` (text) and `url`.
+Return `true` to pass, or the reason for the failure. Checks are synchronous. Checks and extractors receive `response` with `status`, `headers` (lower-case names), `body` (text) and `url`. Their second argument holds the `with` values, as in `check(response, options)`.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -255,6 +255,8 @@ checks: {
 ```yaml
 assert: [{plugin: "shop:in-stock"}]
 ```
+
+`assert` and `extract` belong inside `request`, next to `url`.
 
 ### Step
 
