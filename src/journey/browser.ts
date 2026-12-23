@@ -1057,7 +1057,11 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           ()=>({reason:'text differs',field:'browser',expected,actual:found,sensitive:hidden}))
           .catch(async error => {
             // The value of a password field stays hidden.
-            if(action==='assertValue'&&await el.getAttribute('type',{timeout:250}).catch(()=>null)==='password') hidden=true;
+            if(action==='assertValue') {
+              // Null is a field without the attribute. A type that cannot be read hides a value already taken.
+              const type=await el.getAttribute('type',{timeout:250}).catch(()=>undefined);
+              if(type===undefined?found!==undefined:type?.toLowerCase()==='password') hidden=true;
+            }
             if(hidden) noteFailure(error,{sensitive:true});
             if(error instanceof errors.TimeoutError&&found===undefined&&await diagnose(el,false)==='not found')
               noteFailure(error,{reason:'element not found'});

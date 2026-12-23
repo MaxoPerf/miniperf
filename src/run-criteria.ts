@@ -6,6 +6,8 @@ import { CriteriaEvaluator, type CriterionConfig, type CriterionReport } from '.
 import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { isObject, type RunPlan } from './plan.js';
+import {redactResultText} from './ldjson.js';
+import {safe} from './terminal/chart.js';
 
 export class CriteriaExit extends Error {
   constructor(readonly exitCode: 0 | 3, message: string, readonly position: CriterionPosition) { super(message); }
@@ -34,6 +36,9 @@ class CriterionPopulation extends ResultAggregator {
     return this.countedWithoutConnect.has(sample);
   }
 }
+
+/** A label from a result file or a server, safe to print on one line. */
+const printable=(label:string)=>{const text=safe(redactResultText(label));return text.length>200?text.slice(0,200)+'…':text;};
 
 export class RunCriteria {
   private readonly monitors:MonitorCriteria;
@@ -131,10 +136,10 @@ export class RunCriteria {
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
       for (const {rule,criterion} of evaluator.missingLabels()) {
-        const absent = `no ${criterion.tier} is named ${JSON.stringify(criterion.label)}`;
+        const absent = `no ${criterion.tier} is named ${JSON.stringify(printable(criterion.label!))}`;
         if (criterion.optional) { this.warning?.(`Failure criterion ${rule} skipped: ${absent} (optional).`); continue; }
         const seen = [...data.groups({sampleKind:criterion.tier, fromMs:0}, sample=>sample.label || undefined).keys()].slice(0,5);
-        const message = `Failure criterion ${rule} has no data: ${absent}. Seen: ${seen.join(', ') || 'none'}. If the label may be absent, use the mapping form with optional: true.`;
+        const message = `Failure criterion ${rule} has no data: ${absent}. Seen: ${seen.map(printable).join(', ') || 'none'}. If the label may be absent, use the mapping form with optional: true.`;
         // After an early stop the run may simply not have reached the label yet.
         if (this.managed || this.stopVerdict || !criterion.fail) this.warning?.(message);
         else {

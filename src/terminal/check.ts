@@ -1,7 +1,7 @@
 // `check` problems with the source line, a caret and, where one is certain, a fix.
 import {Canvas, safe, type Look} from './chart.js';
 
-export interface Problem {line: number; column: number; message: string}
+export interface Problem {line: number; column: number; message: string; file?: string}
 
 const required = /^(.*?) must have required property '([^']+)'$/;
 
@@ -9,7 +9,7 @@ const required = /^(.*?) must have required property '([^']+)'$/;
 export function collapse(found: readonly Problem[]): Problem[] {
   const places = new Map<string, Problem[]>();
   for (const item of found) {
-    const key = item.line + ':' + item.column;
+    const key = item.file + ':' + item.line + ':' + item.column;
     places.set(key, [...places.get(key) ?? [], item]);
   }
   return [...places.values()].flatMap(items => {
@@ -61,7 +61,9 @@ export function checkReport(file: string, source: string, found: readonly Proble
   const problems = collapse(found);
   let out = paint(`${look.unicode ? '✗ ' : ''}${problems.length} ${kind}${problems.length === 1 ? '' : 's'} in ${file}`, kind === 'problem' ? 'b rd' : 'b ye') + '\n';
   for (const item of problems) {
-    out += '\n' + locate(`${file}:${item.line}:${item.column}`, safe(item.message)) + '\n';
+    out += '\n' + locate(`${item.file ?? file}:${item.line}:${item.column}`, safe(item.message)) + '\n';
+    // Only the project source is at hand.
+    if (item.file) continue;
     for (let n = Math.max(1, item.line - 1); n <= Math.min(lines.length, item.line + 1); n++) {
       out += paint(`${String(n).padStart(5)} ${look.unicode ? '│' : '|'} ${lines[n-1]}`, n === item.line ? '' : 'dim') + '\n';
       if (n !== item.line) continue;

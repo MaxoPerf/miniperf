@@ -11,7 +11,7 @@ scenarios:
       - request:
           url: https://shop.example.test/api/orders/A1
           status: 200
-          assert-jsonpath: [{path: $.order, equals: A1}]
+          assert-jsonpath: [{jsonpath: $.order, expectedValue: A1}]
           judge:
             rubric: The summary names the order, its total and a delivery date in plain language.
             threshold: 0.8

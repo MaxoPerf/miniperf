@@ -1,23 +1,39 @@
-import {existsSync,globSync,realpathSync} from 'node:fs';
+import {existsSync,globSync,readFileSync,realpathSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
-import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {CliArgumentError} from '../arguments.js';
+import type {Problem} from './validate.js';
 
 export interface CiSelection { selected: string[]; skipped: {file:string; reason:string}[]; fullRun: boolean; reason?: string }
-export interface CiFileResult { file:string; exitCode:0|1|2|3|4; journeys: {id:string; passed:boolean; quarantined?:string}[] }
+export interface CiFileResult { file:string; exitCode:0|1|2|3|4; journeys: {id:string; passed:boolean; quarantined?:string}[]
+  /** The results folder of this file's run: it holds the run summary when traffic was possible. */
+  results?:string;
+  /** Why the run threw. A position is relative to the project folder. */
+  refused?:{message:string; file?:string; line?:number; column?:number} }
 export interface CiResult { exitCode:0|1|2|3|4; selection: CiSelection; perFile: CiFileResult[] }
 type Code=CiFileResult['exitCode'];
 
 const ignored=/(^|\/)(\.miniperf|node_modules|\.git)(\/|$)|\.lock\.ya?ml$/;
 const posix=(path:string)=>path.split(sep).join('/');
 
+/** An `execution` list without a journey: `ci` does not run it, and says so. */
+async function isWorkloadFile(path:string){
+  const {parseDocument}=await import('yaml');
+  try{return Array.isArray((parseDocument(readFileSync(path,'utf8')).toJS({maxAliasCount:50}) as {execution?:unknown}|null)?.execution);}
+  catch{return false;}
+}
+
 async function discover(root:string,tests:string){
   const {isJourneyFile}=await import('./dispatch.js');
-  const files=globSync(tests,{cwd:root}).map(posix).filter(file=>!ignored.test(file)&&isJourneyFile(resolve(root,file))).sort();
+  const files:string[]=[],workloads:CiSelection['skipped']=[];
+  for(const file of globSync(tests,{cwd:root}).map(posix).filter(file=>!ignored.test(file)).sort()){
+    if(isJourneyFile(resolve(root,file)))files.push(file);
+    else if(/\.(?:ya?ml|json)$/i.test(file)&&await isWorkloadFile(resolve(root,file)))workloads.push({file,reason:'workload file'});
+  }
   if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests);
-  return files;
+  return {files,workloads};
 }
 
 function changedPaths(root:string,since:string){
@@ -29,8 +45,8 @@ function changedPaths(root:string,since:string){
 /** Which project files could a commit affect? Anything we cannot attribute forces a full run. */
 export async function selectCiFiles(options:{root:string;tests:string;since?:string}):Promise<CiSelection>{
   const {root,tests,since}=options;
-  const files=await discover(root,tests);
-  if(since===undefined) return {selected:files,skipped:[],fullRun:true,reason:'no --since given'};
+  const {files,workloads}=await discover(root,tests);
+  if(since===undefined) return {selected:files,skipped:workloads,fullRun:true,reason:'no --since given'};
   const changed=changedPaths(root,since).filter(path=>!path.startsWith('.miniperf/'));
   const {readProject}=await import('./project.js');
   const {compilationInputs}=await import('./dependencies.js');
@@ -49,12 +65,12 @@ export async function selectCiFiles(options:{root:string;tests:string;since?:str
     }catch{always.add(file);}
   }
   const unattributed=changed.filter(path=>!owners.has(path));
-  if(unattributed.length) return {selected:files,skipped:[],fullRun:true,reason:'unattributable change: '+unattributed.join(', ')};
+  if(unattributed.length) return {selected:files,skipped:workloads,fullRun:true,reason:'unattributable change: '+unattributed.join(', ')};
   const hit=new Set(always);
   for(const path of changed)for(const file of owners.get(path)!)hit.add(file);
   return {
     selected:files.filter(file=>hit.has(file)),fullRun:false,
-    skipped:files.filter(file=>!hit.has(file)).map(file=>({file,reason:'no change since '+since+' reaches it'})),
+    skipped:[...files.filter(file=>!hit.has(file)).map(file=>({file,reason:'no change since '+since+' reaches it'})),...workloads],
   };
 }
 
@@ -72,16 +88,19 @@ export async function runCi(options:{root:string;tests:string;since?:string;froz
   const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name])];
   const perFile:CiFileResult[]=[];
   for(const file of selection.selected){
-    let exitCode:Code;
+    let exitCode:Code,refused:CiFileResult['refused'];
     // A chosen folder makes the run print `inspect` with its path: the last run may not be the failed one.
     const project=resolve(options.root,file),output=join(dirname(project),'.miniperf','results',randomUUID());
     try{const code=await journeyCommand('run',[project,'--output',output,...flags],{interactive:false});exitCode=code===0?0:exitCodeOf({exitCode:code});}
     catch(error){
       process.stderr.write(`miniperf: ${file}: ${error instanceof Error?error.message:String(error)}\n`);
       exitCode=exitCodeOf(error);
+      const problem=(error as {problems?:Problem[]}).problems?.find(found=>found.severity==='error');
+      refused={message:error instanceof Error?error.message:String(error),
+        ...(problem&&{file:problem.file??basename(file),line:problem.line,column:problem.column})};
     }
     // A run exposes a verdict per project, not per journey, so the file is the test case.
-    perFile.push({file,exitCode,journeys:[{id:file,passed:exitCode===0}]});
+    perFile.push({file,exitCode,journeys:[{id:file,passed:exitCode===0}],results:output,...(refused&&{refused})});
   }
   return {exitCode:Math.max(0,...perFile.map(f=>f.exitCode)) as Code,selection,perFile};
 }

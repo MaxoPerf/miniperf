@@ -112,7 +112,7 @@ Percentiles from the serialized histogram use the stored upper-equivalent keys. 
 
 The local consolidator tracks 0, 50, 90, 95, 99, 99.9 and 100 percent by default. Set `modules.consolidator.percentiles` to a list to choose the levels, including fractional values such as 37.51. The running consolidator sorts the levels and removes duplicates. The local final-stats log, CSV and XML reports use this list for both the overall population and each request label.
 
-For transaction reports and pass/fail criteria, each level selects the first HDR bucket whose cumulative count reaches that percentage. These surfaces report the bucket’s lower equivalent in seconds. A measured 2048 ms transaction therefore reports 2.048 s at p100, while its saved histogram key is 2049 ms. A percentile criterion for an untracked level uses the native criterion value of zero when the population has timing data. An unavailable distribution leaves the criterion unavailable.
+For transaction reports and pass/fail criteria, each level selects the first HDR bucket whose cumulative count reaches that percentage. These surfaces report the bucket’s lower equivalent in seconds. A measured 2048 ms transaction therefore reports 2.048 s at p100, while its saved histogram key is 2049 ms. A failure criterion computes the percentile it names, also when that level is not in the list. An unavailable distribution leaves the criterion unavailable.
 
 
 The run aggregator keeps counts, sums, squared sums, bounds and millisecond histogram counts. To combine several seconds, executors or runners, merge the frequencies for corresponding latency buckets. Select the first bucket whose cumulative count reaches the desired fraction of the population. For the example above, the merged frequencies are 19 at 10 ms and one at 800 ms. Rank 19 gives p95 of 10 ms. Rank 20 gives p99 of 800 ms. Averaging the two executors’ p95 values would give 405 ms.
@@ -122,6 +122,12 @@ Selecting **Passed** in the terminal gives 19 transactions and p99 of 10 ms. The
 ## Saved run verdict
 
 A local run saves its verdict beside the results, and `miniperf inspect` shows it again. Native journeys record `completed`, `criterion_failed` for a failed monitor criterion, `run_error` or `interrupted`.
+
+## Run summary
+
+Every local run that saves results writes `run-summary.json` (schema `run-summary` 1.0.0, mode 0600) into the results folder. `run --executor` writes none. It holds the project, target origin, users, start, duration and every criterion with its status (`ok`, `failed`, `notice`, `no data` or `not checked`) and value. For journeys on the built-in engine it also lists the failed steps: file, line, action, status, elapsed time, subject, expected value unless sensitive, and count. Actions and expected values are saved as written, with `${...}` not filled in. It never holds a value found in a response.
+
+`miniperf inspect` reads it, `--compare` shows the change between two runs and `--html FILE` writes a page. See [why did my run fail](result-diagnosis.md#why-did-my-run-fail).
 
 ## Failure evidence
 
@@ -160,6 +166,10 @@ Both Python hooks mark new failed exchanges with `sample_kind: request`. Keep th
 From a built checkout, run `node examples/extensions/result-aggregator/result-aggregator.mjs`. The example creates two independent workers' observations, merges their distributions with `ResultAggregator.merge`, requests four views with `snapshot`, and evaluates a failure criterion against the complete run. Its 19 fast passes and one slow 503 yield a 10 ms p95 and 1000 ms p99. The assertion-only selection is empty and its two percentiles are null. [Runnable example](../examples/extensions/result-aggregator/result-aggregator.mjs)
 
 ## Failure criteria by sample tier
+
+Text rules read `>`, `>=`, `<`, `<=`, `=`, `==` and `!=`, with or without spaces. Quote a label with `'` or `"`; a quoted label may hold `:` and `,`, as in `"p97 of 'Login, step 2'>=500ms"`. A rule may name any percentile from `p0` to `p100`.
+
+A rule whose label never appeared fails a local workload run with exit 3 and names the label. `optional: true` on a mapping rule skips it. A rule with `fail: false`, a run that another rule stopped early and a managed worker only warn, because one worker of several can miss a label. A `hits` rule that a count of zero breaches, such as `hits!=5`, still fails.
 
 String criteria and mappings without a `tier` evaluate transactions. Use a mapping to evaluate requests or steps. For example, a request-only Vegeta workload can fail the run when a checkout request fails.
 

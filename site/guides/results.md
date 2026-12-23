@@ -6,11 +6,27 @@ Replay a saved checkout, find a failure behind an HTTP 200 response and see why 
 
 Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) in a fresh directory. Review [the replay rule](../../examples/performance/checkout/run.yml) and [the saved JMeter samples](../../examples/performance/checkout/checkout.jtl).
 
+```yaml
+# Catch a checkout failure hidden behind HTTP 200
+# The external results loader reads checkout.jtl. The passfail rule marks the run
+# failed if any sample fails and lets processing continue.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: checkout.jtl
+scenarios:
+  checkout: {}
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
+
 ```sh
 miniperf -n examples/performance/checkout/run.yml
 ```
 
-Expect exit code 3. The last checkout is missing the expected text. The criterion marks the run failed, while allowing processing to finish. Check the assertion message as well as the response code. The run did not contact the original application.
+Expect exit code 3. The last checkout is missing the expected text. The criterion marks the run failed, while allowing processing to finish. The summary lists the rule `fail > 0` as `FAILED` with its value, and `miniperf inspect` opens this run again. Check the assertion message as well as the response code. The run did not contact the original application.
 
 ## Combine workers correctly
 

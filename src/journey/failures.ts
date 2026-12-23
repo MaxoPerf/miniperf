@@ -101,6 +101,8 @@ function authored(step:Fields,detail:Detail|undefined){
     }else if(detail?.field==='extraction')subject=detail.name;
     return {action,subject,expected};
   }
+  if(typeof step.assert==='string'||Object.hasOwn(step,'assert')&&!Object.hasOwn(object(step.assert),'css'))
+    return {action:'assert',subject:undefined,expected:step.assert};
   const name=typeof step.action==='string'?step.action:Object.keys(step).find(key=>browserActions.includes(key as never));
   if(name===undefined){
     const kind=['call','ai','assert'].find(key=>Object.hasOwn(step,key));
@@ -111,16 +113,19 @@ function authored(step:Fields,detail:Detail|undefined){
   // These take what to expect, not an element.
   const pageCheck=name==='assertTitle'||name==='assertPageContains'||name==='assertEval';
   const target=pageCheck?undefined:spec.locators??spec.target??spec.selector??(typeof raw==='string'?raw:spec.url);
+  // An address is already in the action, where it is masked.
+  const address=name==='go'||name==='openWindow'||target!==undefined&&target===spec.url;
   const subject=target===undefined?undefined:text(target);
   const expected=spec.expected??(pageCheck&&typeof raw==='string'&&name!=='assertEval'?raw:spec.text&&pageCheck?spec.text:undefined);
   return {action:name+(subject===undefined?'':' '+subject),
-    subject:subject??(name==='assertTitle'?'title':name==='assertPageContains'?'page':undefined),expected};
+    subject:address?undefined:subject??(name==='assertTitle'?'title':name==='assertPageContains'?'page':undefined),expected};
 }
 
 export const credentialName=(name:string)=>name.split(/[.[\]'"]+/).some(part=>privateField.test(part));
 
 /** A saved address keeps its parameter names. A value stays only when it is an unfilled reference. */
-const maskQuery=(action:string)=>action.replace(/([?&][^=&#\s]*=)(?!\$\{[^}]*\}(?:[&#\s]|$))[^&#\s]+/g,'$1********');
+// `(` keeps a JSONPath filter such as `[?(@.id=1)]` as written.
+const maskQuery=(value:string)=>value.replace(/([?&][^=&#\s(]*=)(?!\$\{[^}]*\}(?:[&#\s]|$))[^&#\s]+/g,'$1********');
 const limit=200;
 const cut=(value:string)=>value.length>limit?value.slice(0,limit)+'…':value;
 /** Mask first: a secret cut in half would pass the mask. */
@@ -136,7 +141,7 @@ function shown(value:unknown,mask:(value:string)=>string){
   function deep(item:unknown,depth:number):unknown {
     if(typeof item==='string'){
       if(depth===0&&/^\s*[[{]/.test(item))try{return JSON.stringify(deep(JSON.parse(item),1));}catch{/* plain text */}
-      return mask(item);
+      return maskQuery(mask(item));
     }
     if(depth>32)return '…';
     if(Array.isArray(item))return item.slice(0,100).map(child=>deep(child,depth+1));
@@ -154,9 +159,9 @@ export interface FailureEvent {
 }
 export interface Where {path:string;file:string;line?:number}
 
-const maxGroups=1000;
+const maxGroups=1000,printed=10;
 export function collectFailures(){
-  const groups=new Map<string,FailureEvent&{detail?:Detail;reason:string;parts:ReturnType<typeof authored>;count:number}>();
+  const groups=new Map<string,Omit<FailureEvent,'error'>&{detail?:Detail;reason:string;parts:ReturnType<typeof authored>;count:number}>();
   return {
     add(event:FailureEvent){
       const detail=failureOf(event.error);
@@ -165,22 +170,29 @@ export function collectFailures(){
       const group=groups.get(key);
       if(group)group.count++;
       // Labels with changing values could name endless steps. Criteria count every one of them anyway.
-      else if(groups.size<maxGroups)groups.set(key,{...event,detail,reason,parts,count:1});
+      else if(groups.size<maxGroups){
+        // The error is dropped, and a value that will not be printed with it: either can hold a whole page.
+        const {error:_,...rest}=event;
+        const kept=detail&&{...detail};
+        if(groups.size>=printed)delete kept?.actual;
+        groups.set(key,{...rest,detail:kept,reason,parts,count:1});
+      }
     },
     list(where:(scenario:string,step:Fields)=>Where):LocalFailure[] {
       return [...groups.values()].map(({scenario,step,label,elapsedMs,status,secrets,detail,reason,parts,count})=>{
         const mask=masker([...secrets(),...detail?.secrets??[]]);
         const sensitive=!!detail?.sensitive||parts.subject!==undefined&&credentialName(parts.subject);
         const at=where(scenario,step);
-        const failure:StepFailure={step:clean(label,mask),...at,scenario,action:clean(maskQuery(parts.action),mask),
+        const address=(value:string)=>maskQuery(mask(value));
+        const failure:StepFailure={step:clean(label,address),...at,scenario,action:clean(parts.action,address),
           ...(status!==undefined&&{status}),elapsedMs,
-          ...(parts.subject!==undefined&&{subject:clean(parts.subject,mask)}),reason,
-          ...(parts.expected!==undefined&&!sensitive&&{expected:clean(text(parts.expected),mask)}),count};
+          ...(parts.subject!==undefined&&{subject:clean(parts.subject,address)}),reason,
+          ...(parts.expected!==undefined&&!sensitive&&{expected:typeof parts.expected==='string'?clean(parts.expected,address):shown(parts.expected,mask)}),count};
         const hide=(value:unknown)=>sensitive?'[redacted]':shown(value,mask);
         const expected=detail?.expected??parts.expected;
         return {failure,...(sensitive&&{sensitive}),
           ...(detail&&'actual' in detail&&{actual:hide(detail.actual)}),
-          ...(detail?.url!==undefined&&{resolvedAction:clean((detail.method?detail.method+' ':'')+detail.url,mask)}),
+          ...(detail?.url!==undefined&&{resolvedAction:clean((detail.method?detail.method+' ':'')+detail.url,address)}),
           ...(expected!==undefined&&{resolvedExpected:hide(expected)})};
       });
     },
@@ -197,6 +209,13 @@ export function formatMeasured(actual:number|null,unit:SummaryCriterion['unit'])
   if(unit==='%')return short(actual)+' %';
   return num(Math.round(actual*100)/100)+(unit==='bytes'?' B':'');
 }
+
+/**
+ * The value of a saved row. A monitor rule never has one, and a saved row does not say that it is a monitor rule:
+ * no value in a passed row, or in a failed one that counts, means that there is none to show.
+ */
+export const measuredText=(row:SummaryCriterion):string=>row.status==='not checked'?'—':
+  row.actual!==null||row.status==='no data'||row.status==='failed'&&row.unit!=='count'?formatMeasured(row.actual,row.unit):'—';
 
 interface Reported {
   rule:string; position?:{rule:number;execution?:number}; triggered:boolean; fail?:boolean; policy?:string;
@@ -220,7 +239,7 @@ export function criterionLines(rows:readonly Reported[],{journey=false,stopped=f
 export function criteriaTable(rows:readonly CriterionLine[]):string {
   if(!rows.length)return '';
   const cells=[['Result','Fails when','Actual'],...rows.map(row=>[row.status==='failed'?'FAILED':row.status,safe(row.rule),
-    row.monitor?row.unmeasured?'no data':'—':formatMeasured(row.actual,row.unit)])];
+    row.monitor?row.unmeasured?'no data':'—':measuredText(row)])];
   const [first,second]=[0,1].map(column=>Math.max(...cells.map(row=>width(row[column]!)))+2);
   return '\nFailure criteria\n'+cells.map(row=>'  '+pad(row[0]!,first!)+pad(row[1]!,second!)+row[2]!+'\n').join('');
 }
@@ -231,7 +250,7 @@ const plain=new Set(['JSON value differs','unexpected status','text differs','ex
 
 export function failureBlocks(failures:readonly LocalFailure[],{values,inspect,unicode=true}:{values:boolean;inspect:string;unicode?:boolean}):string {
   let out='';
-  for(const {failure:f,actual,resolvedAction,resolvedExpected,sensitive} of failures.slice(0,10)){
+  for(const {failure:f,actual,resolvedAction,resolvedExpected,sensitive} of failures.slice(0,printed)){
     out+='\n'+(unicode?'✗ ':'x ')+safe(f.step)+'   '+safe(f.file)+(f.line===undefined?'':':'+f.line)+
       (f.count>1?'   '+num(f.count)+' times':'')+'\n';
     out+='  '+(values&&resolvedAction||f.action)+
@@ -244,7 +263,7 @@ export function failureBlocks(failures:readonly LocalFailure[],{values,inspect,u
     const detail=!parts?f.reason:plain.has(f.reason)?parts:f.reason+', '+parts;
     out+='  '+(f.subject===undefined?'':f.subject+'  ')+detail+'\n';
   }
-  if(failures.length>10)out+='\n'+num(failures.length-10)+' more failed step'+(failures.length===11?'':'s')+': '+inspect+'\n';
+  if(failures.length>printed)out+='\n'+num(failures.length-printed)+' more failed step'+(failures.length===printed+1?'':'s')+': '+inspect+'\n';
   return out;
 }
 

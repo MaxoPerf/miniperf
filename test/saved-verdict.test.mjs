@@ -47,8 +47,8 @@ test('original exit and criterion survive read-only JSON, plain, wide and compac
   const saved=JSON.parse(invoke(root,['inspect',dir,'--filter=passed']));
   assert.deepEqual(saved.run_verdict,failed);
   assert.equal(saved.filter,'passed'); assert.equal(saved.summary.count,1); assert.equal(saved.summary.p95Ms,25);
-  assert.equal(inferVersion('inspect-summary',saved),'1.3.0');
-  for (const version of ['1.0.0','1.1.0','1.2.0','1.3.0']) assert.deepEqual(validate('inspect-summary',version,saved),[]);
+  assert.equal(inferVersion('inspect-summary',saved),'1.4.0');
+  for (const version of ['1.0.0','1.1.0','1.2.0','1.3.0','1.4.0']) assert.deepEqual(validate('inspect-summary',version,saved),[]);
   const {run_verdict,...legacy} = saved;
   assert.deepEqual(validate('inspect-summary','1.3.0',legacy),[]);
   for (const bad of [{...failed,exit_code:0},{...failed,reason:secret},{...failed,message:secret},
@@ -57,7 +57,7 @@ test('original exit and criterion survive read-only JSON, plain, wide and compac
   }
   assert.deepEqual(JSON.parse(invoke(root,['inspect',passedDir])).run_verdict,{status:'completed',exit_code:0,reason:'completed'});
   const plain=invoke(root,['inspect',dir,'--plain','--filter=passed']);
-  assert.match(plain,/Original run FAILED · exit 3\nCriterion 2 · run criteria\npassed transactions 1, known failures 0, p95 25 ms/);
+  assert.match(plain,/Original run FAILED · exit 3\nCriterion 2 · run criteria\nFailure criteria\n(?:.+\n)+\npassed transactions 1, known failures 0\n/);
   const pty=spawnSync('python3',[fixture,process.execPath,cli,'inspect',dir,'--filter=passed'],{
     encoding:'utf8',timeout:20000,env:{...process.env,NO_COLOR:'1'},input:JSON.stringify({size:[140,32],actions:[
       {expect:['SAVED','Original run FAILED · exit 3','Criterion 2 · run criteria','1 sample','q exit']},
