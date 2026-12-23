@@ -380,6 +380,17 @@ test('on a terminal the first read is asked about; No sends nothing and offers n
   assert.equal(yes.hits.length,1);
 });
 
+test('Ctrl+C or end of input at the read question cancels the compile and writes nothing',async t=>{
+  for(const key of ['\x03','\x04']){
+    const s=await api(t,[listed]);
+    const cancelled=await s.terminal(['compile','api.yaml'],[['Continue? [y/N]',key]]);
+    assert.equal(cancelled.code,1,cancelled.output);
+    assert.match(cancelled.output,/Cancelled\. Nothing was written\./);
+    assert.equal(s.asked.length,0);
+    await assert.rejects(readFile(s.lock),{code:'ENOENT'});
+  }
+});
+
 test('without a terminal nothing is read without --allow-generated or with --no-share-page',async t=>{
   for(const args of [['compile','api.yaml'],['compile','api.yaml','--allow-generated','--no-share-page']]){
     const s=await api(t,[{cannot:{reason:'no address'}},{cannot:{reason:'no address'}}]);
