@@ -596,7 +596,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))throw invalid();
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))
+        throw Error(invalid().message+(/^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.

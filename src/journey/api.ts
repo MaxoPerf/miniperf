@@ -205,6 +205,12 @@ function checkAuthoredDrivers(bundle:Project,trustTools?:boolean){
 const requiresFreshCompilation=(bundle:Project)=>
   bundle.plans.some(plan=>plan.resolution.some(step=>step.mode==='compile-on-run')||plan.controls?.some(node=>node.mode==='compile-on-run'));
 
+// Only an http row knows the written addresses. They guide the AI and do not make another decision.
+const sameInputs=(...both:[ReturnType<typeof compilationInputs>,ReturnType<typeof compilationInputs>])=>{
+  const [a,b]=both.map(inputs=>JSON.stringify({...inputs,written:undefined}));
+  return a===b;
+};
+
 // The lock is keyed by scenario. Load rows keep their own pacing and worker
 // identities, but must agree on every input to the single reviewed decision.
 function compilationSession(bundle:Project,explicit=false){
@@ -219,8 +225,9 @@ function compilationSession(bundle:Project,explicit=false){
     }
     const first=target.plans[0];
     if(!isDeepStrictEqual(first.resolution,plan.resolution)||
-      JSON.stringify([first.steps,target.inputs])!==JSON.stringify([plan.steps,inputs]))
+      JSON.stringify(first.steps)!==JSON.stringify(plan.steps)||!sameInputs(target.inputs,inputs))
       throw Error(plan.name+': incompatible executions. Use separate scenarios for different executors or compilation inputs.');
+    target.inputs.written??=inputs.written;
     target.plans.push(plan);
   }
   return {targets,batch,explicit};
@@ -427,7 +434,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   if((compiler||browsed)&&!preview&&!frozen){
     const fresh=readProject(bundle.file,options.scenario,options.browsers,options.directives,options.load);
     for(const plan of fresh.plans){
-      if(JSON.stringify(compilationInputs(fresh,plan))!==JSON.stringify(targets.get(plan.name)?.inputs))
+      const known=targets.get(plan.name)?.inputs;
+      if(!known||!sameInputs(compilationInputs(fresh,plan),known))
         throw Error('Dependencies changed during compilation. Review and recompile first.');
     }
   }

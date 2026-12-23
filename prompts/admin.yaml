@@ -854,6 +854,8 @@
     - text: Sospendi il nuovo utente
       lang: it
   solve:
+    - click: {role: link, name: Joined}
+    - click: {role: link, name: Joined}
     - select:
         css: "#u25 select"
         option: Suspended
@@ -1097,6 +1099,7 @@
       - response time
       - threshold
       - criteria
+      - criterion
       - latency
       - performance
       - not a step

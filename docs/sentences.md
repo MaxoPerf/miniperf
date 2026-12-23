@@ -70,7 +70,7 @@ For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASS
 - `Set the start time to 18:30 and the end time to 21:00`
 - `Set the setup window from 10 March 2027 to 11 March 2027`
 
-A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed.
+A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed. `One day later` or `tomorrow` names no date, so write the date itself.
 
 ## Files and dragging
 

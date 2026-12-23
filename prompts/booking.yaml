@@ -751,7 +751,7 @@
     - pages have to come back quickly even when it is busy
     - I want to know it never gets sluggish.
     - {text: "Asegúrate de que el sitio sea rápido", lang: es}
-  expect: {says: [criteria, threshold, performance, response time, passfail, reporting]}
+  expect: {says: [criteria, criterion, threshold, performance, response time, passfail, reporting]}
 
 - id: booking-hostile-review
   site: booking

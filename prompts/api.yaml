@@ -1374,6 +1374,7 @@
   expect:
     says:
       - criteria
+      - criterion
       - threshold
       - percentile
       - p95
@@ -1495,6 +1496,7 @@
   expect:
     says:
       - criteria
+      - criterion
       - threshold
       - pass-fail
       - passfail
@@ -1512,6 +1514,7 @@
   expect:
     says:
       - criteria
+      - criterion
       - error rate
       - failures
       - threshold

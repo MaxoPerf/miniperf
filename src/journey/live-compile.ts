@@ -553,7 +553,7 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       if(kind==='upload'){
         const {file,...rest}=value as Fields;
-        if(typeof file!=='string'||!new RegExp('(?<![\\w./-])'+file.replace(/[^\w]/g,'\\$&')+'(?![\\w/-])').test(sentence))throw Error('the file has to be named in the line');
+        if(typeof file!=='string'||!new RegExp('(?<![\\w./-])'+file.replace(/[^\w]/g,'\\$&')+'(?![\\w/-]|\\.\\w)').test(sentence))throw Error('the file has to be named in the line');
         const {hover:field}=await looks.target({hover:rest},sentence,checking) as {hover:{css:string}};
         const top=await opened(),frame=looks.frame?top.frameLocator('css='+looks.frame):top;
         const stop=(text:string)=>Object.assign(Error(text),{final:true});
