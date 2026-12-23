@@ -13,7 +13,7 @@ import {newLoadState, registeredParts, registerPlugin} from '../dist/plugin-regi
 import {compileConfig, loadConfig} from '../dist/config.js';
 import {compilePlan} from '../dist/plan.js';
 import {builtinExecutors, resolveBuiltinPlan, runSession} from '../dist/session.js';
-import {signalKinds} from '../dist/services/monitor-signals.js';
+import {createSignalClient, monitorContributions, signalKinds} from '../dist/services/monitor-signals.js';
 import {monitorSourceRegistry} from '../dist/monitor-registry.js';
 import {assertNoPluginContributions, cloudPreflight} from '../dist/services/maxoperf-provider.js';
 import {defaults} from '../dist/defaults.js';
@@ -135,6 +135,12 @@ for (const host of [false, true]) test(`the id miniperf is refused for a ${host 
     ? {projectDir: dir, packages: [], files: [{name: './taken.mjs', load: async () => ({manifest: {...manifest('miniperf'), packageVersion: '0.0.0'}, contributions: {executors: {jmeter: {}}}})}]}
     : {projectDir: dir, packages: ['taken']}),
   {message: `Plugin ${host ? './taken.mjs' : 'taken'} cannot use the reserved ID miniperf`});
+});
+
+test('monitoring takes a built-in source from its entry', t => {
+  const create = t.mock.method(monitorContributions.prometheus, 'create', () => async () => 1);
+  createSignalClient('prometheus', {label: 'a', metric: 'b', timeout: '2s', url: 'http://127.0.0.1:1', query: 'up'}, {onMonitoring() {}});
+  assert.deepEqual(create.mock.calls.map(call => call.arguments), [[{url: 'http://127.0.0.1:1', query: 'up'}, {timeoutMs: 2000}]]);
 });
 
 test('a manifest cannot change its id after the check', async () => {
