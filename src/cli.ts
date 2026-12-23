@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-import {existsSync, readFileSync} from 'node:fs';
+import {existsSync, readFileSync, statSync} from 'node:fs';
 import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
@@ -89,7 +89,7 @@ async function main(argv: string[]): Promise<number> {
   if (['plan','compile','run'].includes(argv[0]) && !argv.some(arg=>['--help','-help','-h'].includes(arg))) {
     // A workload file has no journey. `run` does with it what `miniperf FILE` does.
     const {projectKind,refuseJourneyOptions}=await import('./journey/dispatch.js');
-    const args=argv.slice(1), named=args.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&existsSync(arg));
+    const args=argv.slice(1), named=args.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
     const files=named.length?named:args.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
     const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
     const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')];
