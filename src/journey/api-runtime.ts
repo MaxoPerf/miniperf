@@ -192,7 +192,8 @@ export function compiledApiAssertion(predicate:Predicate,instruction:string,resp
   const base={observationId,decisions:0 as const,aiMs:0};
   try{
     if(/^\s*[\[{"]/.test(response.body))parseStrictJson(response.body);
-    const {evidence}=observation(observationId,instruction,response,secrets,'assert');
+    // Nothing leaves the process here. What the reviewed line says, such as a header value to send, is no secret to its own check.
+    const {evidence}=observation(observationId,'',response,secrets.filter(value=>!instruction.includes(value)),'assert');
     const value=evaluatePredicate(predicate,{domain:'http',observationId,fresh:true,complete:true,redacted:evidence.redacted,
       status:evidence.response.status,body:evidence.response.body},observationId);
     if(typeof value!=='boolean')throw unsafe();

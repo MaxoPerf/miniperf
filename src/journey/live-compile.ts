@@ -1,5 +1,5 @@
 import {formMasks} from './form-masks.js';
-import {stateWait} from './check-lines.js';
+import {stateWait,wordsOf} from './check-lines.js';
 import {pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
@@ -541,8 +541,11 @@ export function liveDriver(bundle:Project,options:Settings){
         // A selector that never matched anything would always report something as gone.
         if(absent&&!count){
           if(!checking)return;
-          const texts=[...what.matchAll(/:(?:has-text|text|text-is)\(\s*(["'])(.+?)\1/g)].map(row=>row[2].toLowerCase());
-          if(texts.some(text=>sentence.toLowerCase().includes(text)))return;
+          // It has to name words of the sentence, inside elements that the page has.
+          const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
+          const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');
+          if(words&&at>=0&&!/[\p{L}\p{N}]/u.test((sentence[at-1]??' ')+(sentence[at+words.length]??' '))&&
+            around&&!/[\s>+~]$/.test(around)&&await page.locator('css='+around).count().catch(()=>0))return;
           throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
         }
         if(count!==1)throw Error(what+' matches '+count+' elements, not one');
@@ -575,10 +578,20 @@ export function liveDriver(bundle:Project,options:Settings){
         found={role,name};
       }else throw Error(String(kind)+' needs a ref or a css selector');
       if(kind==='select'){
-        const offered=await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLSelectElement
-          ?[...node.options].flatMap(option=>[option.label,option.value]):undefined,undefined,{timeout:2000});
-        if(!offered)throw Error('select needs a list; open this one with click');
-        if(!offered.includes(String(rest.option)))throw Error('the list has no option "'+String(rest.option)+'"');
+        const list=await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLSelectElement
+          ?{offered:[...node.options].flatMap(option=>[option.label,option.value]),several:node.multiple,some:node.selectedOptions.length>0}:undefined,undefined,{timeout:2000});
+        if(!list)throw Error('select needs a list; open this one with click');
+        const wanted=[rest.option].flat().map(String),missing=wanted.find(option=>!list.offered.includes(option));
+        if(missing!==undefined)throw Error('the list has no option "'+missing+'"');
+        if(Array.isArray(rest.option)&&!list.several)throw Error('this list keeps one option: give "option" as text');
+        // Choosing one option clears the others, so the reply has to say what is selected in the end.
+        if(!Array.isArray(rest.option)&&list.several&&list.some)
+          throw Error('this list keeps several options and choosing one clears the others: give "option" as a list of all that are selected in the end');
+      }
+      if(kind==='assertValue'){
+        const readable=await page.locator('css='+String(found.css)).evaluate(node=>
+          (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});
+        if(!readable)throw Error('assertValue needs a field that is no password field; use assertText for text of the page');
       }
       const state=kind==='wait'?stateWait(rest.condition,String(found.css)):undefined;
       return {[kind]:{...found,...rest,...(kind==='wait'&&{condition:rest.condition??'visible',timeout:rest.timeout??'30s'}),...state}};

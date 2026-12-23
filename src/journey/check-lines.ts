@@ -9,8 +9,12 @@ export function isCheckLine(sentence:string){
   return (asks.test(sentence)||/\bshould\b(?!\s+(?:say|read)\s*:)/i.test(sentence))&&!acts.test(sentence);
 }
 
+/** "Can you press Go for me?" has the form of a question and asks for an action. "Can you see the logo?" does not. */
+export const asksToAct=(sentence:string)=>
+  /^\W*(?:please\s+)?(?:can|could|would|will) you (?!(?:please )?(?:see|find|read|tell|check|confirm|verify|make sure|ensure|spot|show))/i.test(sentence);
+
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
-const negated=/(?<!\p{L})(?:not|never|nicht|pas|non|kein\p{L}*)(?!\p{L})|n['’]t(?!\p{L})/iu;
+const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;
 const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
 const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
 const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
@@ -59,10 +63,33 @@ function stateOf(css:string,condition:string):State|undefined {
   if(/(?::checked|\[aria-checked=["']?true["']?\])$/.test(css))return 'checked';
 }
 
-/** Whether a wait is a check of its own: its state is a claim, and the sentence is about that state. */
-export function provesState(action:object,sentence:string){
+const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
+/** The words a selector looks for, as in p:has-text("at most 120 guests"). */
+export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)$/.exec(String(css))?.[3];
+// What the sentence says that something says: "the amount says "$9"". A state proves nothing about it.
+const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
+const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
+
+const claim=/(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+(?:then\s+|please\s+)?(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm that|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
+/** Whether a sentence claims something that has to be checked, on its own or after an action. */
+export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence);
+
+// An element found by words of the sentence shows that the page says them. Two words or more, or quoted ones,
+// with every number of the sentence, so that a wait for "guests" does not prove "at most 120 guests".
+function saysWords(css:string,condition:string,sentence:string){
+  if(condition!=='present'&&condition!=='visible'||negated.test(sentence)||gone.test(sentence))return false;
+  const words=plain(wordsOf(css)??''),line=plain(sentence),at=line.indexOf(words);
+  if(!words||at<0||/[\p{L}\p{N}]/u.test(line[at-1]??'')||/[\p{L}\p{N}]/u.test(line[at+words.length]??''))return false;
+  return (words.includes(' ')||/["'\u201c\u00ab\u201e]/.test(line[at-1]??''))&&
+    (line.match(/\d+(?:[.,:]\d+)*/g)??[]).every(number=>words.includes(number));
+}
+
+/** Whether an action is a check of its own: it fails when the claim of the sentence is false. */
+export function proves(action:object,sentence:string){
+  if('assertText' in action||'assertValue' in action)return true;
   const wait=(action as {wait?:{css?:unknown;condition?:unknown}}).wait;
   if(typeof wait?.css!=='string'||typeof wait.condition!=='string')return false;
-  const state=stateOf(wait.css,wait.condition);
-  return !!state&&claimed[state](sentence);
+  const state=stateOf(wait.css,wait.condition),words=plain(wordsOf(wait.css)??'');
+  if(!quotedClaims(sentence).every(text=>words.includes(text)))return false;
+  return !!state&&claimed[state](sentence)||saysWords(wait.css,wait.condition,sentence);
 }

@@ -593,7 +593,7 @@ function pausedScriptLockSchema(includeReads=false){
   visit(schema);
   return schema;
 }
-// 1.5.0: select and hover.
+// 1.5.0: select, hover and assertValue.
 function pointerLockSchema(){
   const schema=predicateLockSchema();
   const added=[currentActions,answeredActions].map(item=>{
@@ -1190,7 +1190,7 @@ export const journeyContracts = [
   {
     kind:'lock',version:'1.5.0' as const,
     schema:pointerLockSchema(),
-    changes:'Lock a choice in a list (select) and a hover, which a compile provider asks for by element.',
+    changes:'Lock a choice in a list (select), a hover and a check of what a field holds (assertValue), which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer.',
   },
   {
     kind:'lock',version:'1.4.0' as const,

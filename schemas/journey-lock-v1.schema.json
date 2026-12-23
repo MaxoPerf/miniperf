@@ -1898,9 +1898,23 @@
                             "maxLength": 8192
                           },
                           "option": {
-                            "type": "string",
-                            "minLength": 1,
-                            "maxLength": 8192
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              {
+                                "minItems": 1,
+                                "maxItems": 40,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 8192
+                                }
+                              }
+                            ]
                           }
                         },
                         "required": [
@@ -1935,6 +1949,35 @@
                     },
                     "required": [
                       "hover"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "assertValue": {
+                        "type": "object",
+                        "properties": {
+                          "css": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          },
+                          "expected": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 8192
+                          }
+                        },
+                        "required": [
+                          "css",
+                          "expected"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "assertValue"
                     ],
                     "additionalProperties": false
                   }
@@ -2027,16 +2070,15 @@
                           },
                           "headers": {
                             "type": "object",
-                            "properties": {
-                              "authorization": {
-                                "type": "string",
-                                "pattern": "^Bearer \\$\\{[A-Za-z_]\\w*\\}$"
-                              }
+                            "propertyNames": {
+                              "type": "string",
+                              "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$"
                             },
-                            "required": [
-                              "authorization"
-                            ],
-                            "additionalProperties": false
+                            "additionalProperties": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 256
+                            }
                           },
                           "json": {
                             "type": "object",

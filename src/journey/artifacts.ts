@@ -1,4 +1,4 @@
-import {locators,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
+import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
 import {predicateSchema,httpTest} from './predicate.js';
@@ -57,10 +57,11 @@ const priorActions = z.union([actions, z.tuple([scheduled])]);
 export const deferredActions = z.union([...priorActions.options, deferredAssertion]);
 // A stated pause is compiled locally and is always the only action of its step.
 export const pauseActions = z.tuple([pauseAction]);
-// Lock 1.5.0 adds choosing in a list and hovering, which a provider asks for by element.
+// Lock 1.5.0 adds choosing in a list, hovering and checking what a field holds, which a provider asks for by element.
 const pointerActions=[
-  z.strictObject({select:z.strictObject({css:text,option:text})}),
+  z.strictObject({select:z.strictObject({css:text,option:chosen})}),
   z.strictObject({hover:z.strictObject({css:text})}),
+  z.strictObject({assertValue:z.strictObject({css:text,expected:text})}),
 ] as const;
 const currentActions=z.array(z.union([...action.options,...pointerActions])).min(1).max(maxCompiledActions);
 export const compiledActions = z.union([currentActions, pauseActions]);
@@ -88,9 +89,9 @@ export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateS
   domain:z.literal('http'),
   cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
 })})]);
-// Lock 1.5.0 also: a saved bearer token or a JSON body on a request, and checks of its answer.
+// Lock 1.5.0 also: a saved bearer token, headers written in the sentence or a JSON body on a request, and checks of its answer.
 const answeredRequest=z.strictObject({request:requestAction.shape.request.extend({
-  headers:z.strictObject({authorization:z.string().regex(/^Bearer \$\{[A-Za-z_]\w*\}$/)}).optional(),
+  headers:z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/),z.string().min(1).max(256)).optional(),
   json:z.record(z.string().max(128),z.union([z.string().max(1024),z.number().finite(),z.boolean()])).optional(),
 })});
 export const answeredActions=z.array(z.union([answeredRequest,httpAssertionActions.def.items[0]])).min(1).max(maxCompiledActions);

@@ -41,12 +41,14 @@ const destination=text.refine(value=>{
     return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password&&!url.search&&!url.hash;
   } catch {return false;}
 });
+/** One option of a list, or all that are selected afterwards in a list that keeps several. */
+export const chosen=z.union([text,z.array(text).min(1).max(40)]);
 const twin=z.union([
   pauseAction,scriptAction,
   z.strictObject({go:destination}),keyPress(text),z.strictObject({press:fallbackPress}),
   z.strictObject({wait:z.union([twinTarget,timedWait(text),fallbackWait])}),
   z.strictObject({click:twinTarget}),
-  z.strictObject({select:z.strictObject({css:text,option:text})}),
+  z.strictObject({select:z.strictObject({css:text,option:chosen})}),
   z.strictObject({hover:z.strictObject({css:text})}),
   z.strictObject({type:z.union([
     z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text}),z.strictObject({locators,text}),z.strictObject({locators,value:text})

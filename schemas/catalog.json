@@ -227490,9 +227490,23 @@
                                 "maxLength": 8192
                               },
                               "option": {
-                                "type": "string",
-                                "minLength": 1,
-                                "maxLength": 8192
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 8192
+                                  },
+                                  {
+                                    "minItems": 1,
+                                    "maxItems": 40,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 8192
+                                    }
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -227527,6 +227541,35 @@
                         },
                         "required": [
                           "hover"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "assertValue": {
+                            "type": "object",
+                            "properties": {
+                              "css": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              },
+                              "expected": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "css",
+                              "expected"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "assertValue"
                         ],
                         "additionalProperties": false
                       }
@@ -227619,16 +227662,15 @@
                               },
                               "headers": {
                                 "type": "object",
-                                "properties": {
-                                  "authorization": {
-                                    "type": "string",
-                                    "pattern": "^Bearer \\$\\{[A-Za-z_]\\w*\\}$"
-                                  }
+                                "propertyNames": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z][A-Za-z0-9-]{0,63}$"
                                 },
-                                "required": [
-                                  "authorization"
-                                ],
-                                "additionalProperties": false
+                                "additionalProperties": {
+                                  "type": "string",
+                                  "minLength": 1,
+                                  "maxLength": 256
+                                }
                               },
                               "json": {
                                 "type": "object",
@@ -228151,8 +228193,8 @@
       "$id": "urn:miniperf:journey-lock:1.5.0",
       "title": "MiniPerf compilation lock"
     },
-    "digest": "sha256:26c77b59b6d897eb84312fb806b8715a7493a8ada0511fab7910b01055c3201e",
-    "changes": "Lock a choice in a list (select) and a hover, which a compile provider asks for by element."
+    "digest": "sha256:360ab6dcdf2532819754eed4a74d1aa6ad89a313843ff4cc645082c4dfd2c4f4",
+    "changes": "Lock a choice in a list (select), a hover and a check of what a field holds (assertValue), which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer."
   },
   {
     "id": "journey-lock",

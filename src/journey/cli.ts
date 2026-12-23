@@ -218,7 +218,10 @@ function readable(action:Record<string,unknown>){
   if(kind==='click')return 'click '+target(value);
   if(kind==='type')return 'type '+value.value+' into '+target(value);
   if(kind==='assertText')return 'expect text "'+value.expected+'" in '+target(value);
-  if(kind==='request')return value.method+' '+value.url+(value.json?' '+JSON.stringify(value.json):'')+(value.status?', expect '+value.status:'');
+  if(kind==='assertValue')return 'expect value "'+value.expected+'" in '+target(value);
+  if(kind==='select')return 'select '+JSON.stringify(value.option)+' in '+target(value);
+  if(kind==='hover')return 'hover '+target(value);
+  if(kind==='request')return value.method+' '+value.url+(value.headers?' with '+JSON.stringify(value.headers):'')+(value.json?' '+JSON.stringify(value.json):'')+(value.status?', expect '+value.status:'');
   if(kind==='httpAssert')return 'expect '+value.cases.map(checkText).join(', ');
   return kind+' '+JSON.stringify(value);
 }
@@ -231,7 +234,7 @@ function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][
 function describeLines(rows:(CompiledLine&GateRow)[]){
   return rows.map(row=>'  '+(row.line??'?')+'  '+safe(row.text)+(row.actions?
     row.actions.map((action,i)=>'\n      '+safe(readable(action))+(row.explored?.includes(i)?'  (used to find the target)':'')+
-      (row.unnamed&&/^(?:POST|PUT|PATCH|DELETE) /.test(readable(action))?'  (changes data, the sentence does not name this method)':'')).join(''):
+      (row.unnamed&&/^(?:POST|PUT|PATCH|DELETE) /.test(readable(action))?'  (changes data, the sentence does not name this method or a value)':'')).join(''):
     '  →  '+(row.predicate?safe(row.predicate.cases.map(checkText).join(', ')):'decided by AI during the run'))).join('\n')+'\n';
 }
 function explainLines(rows:(CompiledLine&GateRow)[]){
@@ -303,7 +306,6 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(positionals.length>1&&!urls) throw Error('Expected one project file');
   let file=resolve(positionals[0]??'miniperf.yaml');
   const missing=!urls&&missingProject(positionals[0]);
-  if(missing)throw missing;
   const broker=takeBroker();
   const assignment=command==='run'?assignmentFromEnv():undefined;
   if((flags||urls)&&(assignment||v['project-revision']!==undefined||v.executor!==undefined))throw Error(flags
@@ -314,7 +316,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const saved=await saveQuickFile(urls,flags??{},process.cwd());
     (v.json?console.error:console.log)(quickNotice(urls,flags??{},saved));
     file=resolve(saved);
-  }else if(flags)requireOneRow(file,v.scenario);
+  }else if(flags&&!missing)requireOneRow(file,v.scenario);
   if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
   if(assignment?.captureErrorBodies||resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&(v.tunnel||v['tunnel-token']))){
     // Public bindings and broker grants are reviewed together. Permit output
@@ -328,6 +330,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }
     if(broker)assignment.broker=broker;
   }
+  if(missing)throw missing;
   const compileCorrelation=command==='compile'&&v['approve-correlation']===undefined&&!v['accept-correlation'];
   if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate!==''))
     throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');

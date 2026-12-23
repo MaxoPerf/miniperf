@@ -25,7 +25,7 @@ async function listen(t,handler){
 }
 
 /** A page, a project and a scripted model behind the built-in provider. Each reply sees the request's input. */
-async function setup(t,{html,steps,replies=[],refuseImages=false,executor,vars={}}){
+async function setup(t,{html,steps,replies=[],repeat=false,refuseImages=false,executor,vars={}}){
   const dir=await mkdtemp(join(tmpdir(),'look-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const hits=[],bodies=[],asked=[],images=[],prompts=[];
@@ -47,7 +47,7 @@ async function setup(t,{html,steps,replies=[],refuseImages=false,executor,vars={
       images.push(Buffer.from(content[1].image_url.url.split(',')[1],'base64'));
     }
     asked.push(data);
-    const next=queue.shift();
+    const next=repeat&&queue.length===1?queue[0]:queue.shift();
     if(!next)return res.writeHead(500).end();
     const reply=typeof next==='function'?next(data,images.at(-1)):next;
     res.end(JSON.stringify({choices:[{message:{content:JSON.stringify(reply)},finish_reason:'stop'}]}));
@@ -107,7 +107,7 @@ live('click, select, seats, hover, a date and a check compile and replay without
   const value=parse(await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8'));
   assert.equal(minimumVersion('journey-lock',value),'1.5.0');
   assert.deepEqual(validate('journey-lock','1.5.0',value),[]);
-  assert.deepEqual(validate('journey-lock','1.4.0',value),['select and hover require journey-lock 1.5.0']);
+  assert.deepEqual(validate('journey-lock','1.4.0',value),['select, hover and assertValue require journey-lock 1.5.0']);
   const asked=s.asked.length,before=await readFile(join(s.dir,'miniperf.lock.yaml'),'utf8');
   s.hits.length=0;
   await s.replay();
@@ -231,7 +231,7 @@ live('done without left, a part left out, a question and a refusal never pass',a
       /cannot be done\. Answer of the AI: no archive button \[redacted\] x{200,} Instead: Delete it/],
     [{look:{get:'/notes'}},/invalid_response/],
   ]){
-    const s=await setup(t,{html:'<!doctype html><button id="go">Go</button>',steps:()=>[{ai:'Archive the note'}],replies:[reply]});
+    const s=await setup(t,{html:'<!doctype html><button id="go">Go</button>',steps:()=>[{ai:'Archive the note'}],repeat:true,replies:[reply]});
     await assert.rejects(s.compile({secrets:{KEY:'secret-value-7'}}),message);
     await assert.rejects(s.lock(),{code:'ENOENT'});
   }
@@ -239,10 +239,10 @@ live('done without left, a part left out, a question and a refusal never pass',a
 
 live('a check line runs no action, and a wait alone proves nothing',async t=>{
   const html=`<!doctype html><button onclick="fetch('/clicked')">Delete</button><p id="state">Ready</p>`;
-  const s=await setup(t,{html,steps:()=>[{ai:'Verify it is Ready'}],replies:[
+  const s=await setup(t,{html,steps:()=>[{ai:'Verify it is Ready'}],repeat:true,replies:[
     data=>steps({click:{ref:ref(data,/button "Delete"/)}}),
     data=>{
-      assert.match(data.note,/a check line may only assert or wait/);
+      assert.match(data.note,/a check line may only assert or wait|does not prove the claim/);
       return steps({wait:{css:'#state',condition:'visible'}});
     }]});
   await assert.rejects(s.compile(),/may only assert or wait|invalid_response/);
@@ -467,7 +467,7 @@ live('a check of a state needs no provider on replay, and fails where the state 
 const board='<!doctype html><p id="state">Signed out</p><button id="go" onclick="fetch(\'/clicked\')">Go</button><button id="off" disabled>Off</button>';
 for(const [name,sentence,line] of [['the word list','Make sure it says Signed out','do'],['the AI','Es steht Signed out da','check']])
   live('a line that '+name+' calls a check cannot act and a visible wait proves nothing',async t=>{
-    const s=await setup(t,{html:board,steps:()=>[{ai:sentence}],replies:[
+    const s=await setup(t,{html:board,steps:()=>[{ai:sentence}],repeat:true,replies:[
       data=>({...steps({click:{ref:ref(data,/button "Go"/)}}),line}),
       {...steps({wait:{css:'#state',condition:'visible'}}),line:'do'},
     ]});
@@ -477,7 +477,7 @@ for(const [name,sentence,line] of [['the word list','Make sure it says Signed ou
   });
 
 live('a wait for a state proves only a sentence about that state',async t=>{
-  const s=await setup(t,{html:board,steps:()=>[{ai:'Check that the total is 5'}],
+  const s=await setup(t,{html:board,steps:()=>[{ai:'Check that the total is 5'}],repeat:true,
     replies:[steps({wait:{css:'#off',condition:'disabled'}})]});
   await assert.rejects(s.compile(),/invalid_response|invalid or unsafe/);
 });
@@ -516,4 +516,81 @@ live('a check that something is gone needs a selector that names it, and a chose
   const xpath={click:{locators:[{by:'xpath',value:'//input[starts-with(@value,"a")]/..'}]}};
   const guess=await setup(t,{html:failing,steps:()=>[{ai:'Open the other thing'}],replies:[steps(xpath),steps(xpath),steps(xpath)]});
   await assert.rejects(guess.compile(),/has to be written in the sentence/);
+});
+
+const diet=`<!doctype html><title>Diet</title><label for="diet">Diet</label>
+<select id="diet" multiple><option>Vegan</option><option>Halal</option><option>Gluten free</option></select>
+<label for="name">Name</label><input id="name" value="Mira Holt"><label for="pin">Password</label><input id="pin" type="password" value="Mira Holt">
+<p id="intro">Welcome. We can host at most 120 guests, no pets.</p>
+<button id="tip" onmouseover="document.getElementById('hint').hidden=false">i</button><p id="hint" hidden>Show this number</p>`;
+
+live('a list that keeps several options gets all of them in one choice',async t=>{
+  const pick=option=>({select:{css:'#diet',option}});
+  const s=await setup(t,{html:diet,steps:()=>[{ai:'Select Vegan and Gluten free as diet'}],
+    replies:[steps(pick('Vegan'),pick('Gluten free')),steps(pick(['Vegan','Gluten free']))]});
+  await s.compile();
+  assert.match(s.asked[1].note,/keeps several options/);
+  assert.deepEqual((await s.actions())[0].at(-1),pick(['Vegan','Gluten free']));
+  await s.replay();
+});
+
+live('a field value, a hint and words inside a longer text are checked without AI on replay',async t=>{
+  let html=diet;
+  const say=words=>({wait:{css:'#intro:has-text("'+words+'")',condition:'visible'}});
+  const s=await setup(t,{html:()=>html,steps:()=>[{ai:'Check that the name is Mira Holt'},{ai:'Check that the page says we can host at most 120 guests'},
+    {ai:'When I hover the info sign, then I see Show this number'}],replies:[
+    steps({assertValue:{css:'#pin',expected:'Mira Holt'}}),steps({assertValue:{css:'#name',expected:'Mira Holt'}}),
+    steps(say('guests')),steps(say('at most 120 guests')),
+    {...steps({hover:{css:'#tip'}},{assertText:{css:'#hint',expected:'Show this number'}}),line:'check'}]});
+  await s.compile();
+  assert.match(s.asked[1].note,/no password field/);
+  assert.match(s.asked[3].note,/does not prove the claim/);
+  const asked=s.asked.length;
+  await s.replay();
+  for(const [from,to] of [['value="Mira Holt"','value="Ana"'],['120','60'],['Show this','Hide this']]){
+    html=diet.replace(from,to);
+    await assert.rejects(s.replay(),undefined,to);
+  }
+  assert.equal(s.asked.length,asked);
+});
+
+live('an answer that calls the line a check but acts may say that the line asks for the action',async t=>{
+  const go=data=>steps({click:{ref:ref(data,/button "Go"/)}});
+  const s=await setup(t,{html:board,steps:()=>[{ai:'can you press Go for me?'}],replies:[data=>({...go(data),line:'check'}),data=>({...go(data),line:'do'})]});
+  await s.compile();
+  assert.deepEqual(s.hits.filter(path=>path==='/clicked'),['/clicked']);
+});
+
+live('sentences about cookies, a forgotten password and a named secret are sent, a written password is not',async t=>{
+  const page='<!doctype html><button id="go">Go</button>',secrets={PASSWORD:'Amber-1'};
+  const click=steps({click:{css:'#go'}});
+  for(const ai of ['make the cookie message go away','I forgot my password, my mail is mira@example.com','ask for the password reset mail']){
+    const s=await setup(t,{html:page,steps:()=>[{ai}],replies:[click]});
+    await s.compile();
+    assert.equal(s.asked.length,1,ai);
+  }
+  for(const ai of ['my password is hunter2','I forgot my password hunter2','sign in with the password ${secret.PASSWORD}x','cookie banner and password hunter2','reset password to hunter2']){
+    const s=await setup(t,{html:page,steps:()=>[{ai}],replies:[click]});
+    await assert.rejects(s.compile({secrets}),/secret reference/,ai);
+    assert.equal(s.asked.length,0,ai);
+  }
+});
+
+const proof=`<!doctype html><title>Pay</title><button id="submit" onclick="fetch('/paid')">Submit</button><button id="other" disabled>Other</button>
+<button id="accept" disabled>Accept</button><p id="total">Total</p><p id="state">Unpaid</p><p id="paid">Paid</p><i id="spin" hidden>x</i><p id="amount">$7</p>`;
+const wait=(css,condition)=>({wait:{css,condition}}),says=(css,expected)=>({assertText:{css,expected}});
+for(const [name,ai,...replies] of [
+  ['another element in that state','Check that the Submit button is disabled',steps(wait('#submit','disabled')),steps(wait('#other','disabled'))],
+  ['the name of the element','Check that the Submit button is disabled',steps(wait('#submit','disabled')),steps(says('#submit','Submit'))],
+  ['a check after a refused click','Check that the status says "Paid in full" under Total',steps(says('#state','Paid in full')),steps({click:{css:'#submit'}}),steps(says('#total','Total'))],
+  ['a part of the words','Check that the status says "Paid in full"',steps(says('#state','Paid in full')),steps(says('#paid','Paid'))],
+  ['a check in place of a click','Click Accept and then check that Total is shown',steps({click:{css:'#accept'}}),steps({hover:{css:'#submit'}},says('#total','Total'))],
+  ['a state in place of an amount','Verify the spinner is gone and the amount says "$9"',steps(wait('#spin','hidden'))],
+  ['the opposite state','Comprueba que el botón Other no está desactivado',steps(wait('#other','disabled'))],
+  ['a selector that never matched','Check that the "Order" banner is gone',steps(wait('#nosuch-thing:has-text("Order")','detached'))],
+])live('a false claim does not pass by '+name,async t=>{
+  const s=await setup(t,{html:proof,steps:()=>[{ai}],repeat:true,replies});
+  await assert.rejects(s.compile());
+  await assert.rejects(s.lock(),{code:'ENOENT'});
+  assert.ok(!s.hits.includes('/paid'));
 });

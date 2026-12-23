@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {isCheckLine,provesState,stateWait} from '../dist/journey/check-lines.js';
+import {isCheckLine,proves,stateWait} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
@@ -19,14 +19,14 @@ test('a state proves a sentence about that state and no other',()=>{
       ['enabled','verify I can still pick seat 12C'],
       ['enabled','the button is enabled'],['enabled','Send is not disabled'],['checked','the box is ticked'],['unchecked','the box is not checked'],
       ['hidden','the error is not shown'],['detached','the Milk note is gone']]){
-    assert.equal(provesState(wait(condition),sentence),true,condition+': '+sentence);
-    assert.equal(provesState(wait(condition),'the total is 5'),false);
+    assert.equal(proves(wait(condition),sentence),true,condition+': '+sentence);
+    assert.equal(proves(wait(condition),'the total is 5'),false);
   }
-  assert.equal(provesState(wait('enabled'),'the button is disabled'),false);
-  assert.equal(provesState(wait('checked'),'the box is unchecked'),false);
-  assert.equal(provesState(wait('hidden'),'the error should not be hidden'),false);
-  assert.equal(provesState({wait:{css:'#x',condition:'visible'}},'the error is gone'),false);
-  assert.equal(provesState({wait:{css:'#y, #x:disabled',condition:'present'}},'it is disabled'),false);
+  assert.equal(proves(wait('enabled'),'the button is disabled'),false);
+  assert.equal(proves(wait('checked'),'the box is unchecked'),false);
+  assert.equal(proves(wait('hidden'),'the error should not be hidden'),false);
+  assert.equal(proves({wait:{css:'#x',condition:'visible'}},'the error is gone'),false);
+  assert.equal(proves({wait:{css:'#y, #x:disabled',condition:'present'}},'it is disabled'),false);
 });
 
 test('each state wait passes where the state holds and fails where it does not',{skip:!process.env.MINIPERF_TEST_CHROME,timeout:90000},async t=>{

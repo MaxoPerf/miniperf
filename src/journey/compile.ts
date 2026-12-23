@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {isCheckLine,provesState} from './check-lines.js';
+import {asksToAct,claimsSomething,isCheckLine,proves,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -325,8 +325,15 @@ const sensitiveSentence=new RegExp('(?:'+[
   `fill in the (?:${word} ){1,4}field with ${secretValue}`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
 
+// Words that name no field to fill: a cookie banner, a forgotten password, and a field whose value is a secret reference.
+const harmless=new RegExp([
+  String.raw`cookies?[- ]?(?:banner|popup|pop-up|message|notice|consent|dialog|box|bar|policy|settings|preferences|hinweis|meldung)\b`,
+  String.raw`(?:(?:forgot|forgotten|lost) (?:my |your |the )?password|password[- ](?:reset|recovery)(?: (?:link|mail|email|e-mail|message|page))?)(?=[,.;!?]|$| (?:and|then|for)\b)`,
+  `(?:the |my )?password (?:is |of )?(?=${secretMarker}(?:[\\s,.;!?]|$))`,
+].join('|'),'gi');
+
 function unsafeInstruction(text:string){
-  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker);
+  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker).replace(harmless,'it ');
   if(!sensitiveField.test(marked)&&!authScheme(marked))return false;
   if(text.includes(secretMarker))return true;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
@@ -494,7 +501,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     const spec = Object.values(step)[0];
     const fields = typeof spec === 'string' ? [spec] : Object.entries(spec).flatMap(([key,field])=>{
       if('type' in step&&key==='value'&&field===input)return [];
-      return Array.isArray(field)?field.map(locator=>locator.value as string):[field as string];
+      return Array.isArray(field)?field.map(item=>typeof item==='string'?item:item.value as string):[field as string];
     });
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
@@ -533,14 +540,29 @@ function quoted(text:string,phrase:string){
   return false;
 }
 
-/** Whether an action that worked takes the place of one that failed. A failed check needs a check of the same words,
- *  and a failed click needs an action, not a check that passes without it. */
-function replaces(action:object,failed:Record<string,unknown>,checking:boolean){
-  const before=(failed.assertText as {expected?:unknown}|undefined)?.expected;
-  if(!('assertText' in failed))return 'wait' in failed||!('wait' in action)&&(checking||!('assertText' in action));
-  const now=(action as {assertText?:{expected:string}}).assertText?.expected.toLowerCase();
-  const was=String(before??'').toLowerCase();
-  return now!==undefined&&(quoted(was,now)||quoted(now,was));
+/** What a check expects an element to say or a field to hold. */
+const expects=(action:object)=>{
+  const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>;
+  return (assertText??assertValue)?.expected;
+};
+const acting=['click','type','select','press','go'];
+
+type Fields=Record<string,unknown>;
+type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
+const states=['disabled','enabled','checked','unchecked','hidden','detached','notvisible','notpresent'];
+/** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
+ *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
+function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss){
+  const [kind,target]=Object.entries(miss.raw)[0] as [string,Fields],now=(action.wait??{}) as Fields;
+  const was=expects(miss.raw)??(kind==='wait'?wordsOf(target.css):undefined);
+  if(was!==undefined){
+    const said=expects(action)??wordsOf(now.css);
+    return said!==undefined&&quoted(String(said).toLowerCase(),String(was).toLowerCase());
+  }
+  if(kind==='wait')return !states.includes(String(target.condition))||
+    (raw.wait as Fields|undefined)?.condition===target.condition&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
+  const same=!miss.ran?acting:kind==='type'||kind==='go'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
+  return same.some(name=>name in action);
 }
 
 // A selector counts as written only as a whole backtick span or token, or as the token after "css".
@@ -579,8 +601,8 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 // Requested verification is never dropped from a line's final action list.
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
-  const expected=actions.flatMap(action=>'assertText' in action?[action.assertText.expected]:[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>provesState(action,sentence));
+  const expected=actions.flatMap(action=>expects(action) as string??[]);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
@@ -602,16 +624,30 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 }
 
 // The reviewed destinations bound every generated request, on compile and on replay.
+const inventedValue=(action:Record<string,unknown>,instruction:string)=>Object.values((action.request as {json?:object}|undefined)?.json??{})
+  .some(value=>typeof value!=='string'&&!quoted(instruction,String(value)));
 const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
   const method=(action.request as {method?:string}|undefined)?.method;
   return !!method&&method!=='HEAD'&&!(sentenceMethods(instruction) as string[]).includes(method);
 };
+/** Whether a path is written somewhere: in the sentence, in an earlier request or in what was read. A placeholder such as
+ *  {id} fits any segment. One more segment may follow when it is an id that the sentence names. */
+function knownPath(path:string,instruction:string,texts:readonly string[]){
+  const parts=(value:string)=>value.replace(/\/+$/,'').split('/').slice(1);
+  const wanted=parts(path),same=(a:string,b:string)=>a===b||/^(?::\w+|\$?\{\w+\})$/.test(a);
+  return [instruction,...texts].some(text=>[...text.replace(/https?:\/\/[^/\s"']+/g,' ').matchAll(/\/[\w\-.~%:${}/]*/g)].some(([found])=>{
+    const known=parts(found.replace(/[.:]+$/,'')),extra=wanted[known.length];
+    return known.every((part,i)=>wanted[i]!==undefined&&same(part,wanted[i]))&&
+      (extra===undefined||known.length>0&&wanted.length===known.length+1&&/\d/.test(extra)&&instruction.includes(extra));
+  }));
+}
 // found: what a sentence without a URL may use besides the reviewed destinations.
-function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean}):Entry['actions'] {
+function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean}):Entry['actions'] {
   const invalid=()=>Error(where+': invalid or unsafe compiled action');
   const parsed=answeredActions.safeParse(output);
   if(!parsed.success)throw invalid();
   if('httpAssert' in parsed.data[0]&&!found?.previous)throw Error(where+': HTTP assertions require a preceding request in the same step list');
+  const urls=parsed.data.flatMap(action=>'request' in action?URL.parse(action.request.url)?.pathname.split('/')??[]:[]);
   const written=(value:unknown)=>typeof value==='boolean'||quoted(instruction.toLowerCase(),String(value).toLowerCase());
   const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
@@ -621,17 +657,31 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
       if(!written(expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
+      // "Check that order 7 is confirmed" claims nothing about its number.
+      if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
+        throw Error(where+': '+String(expected)+' only names what is requested. Check what the line claims about it');
       return action;
     }
     const {request}=action;
     const {method,url,form:body,json,headers}=request;
     if(json||headers){
       const saved=found?.saved.get(URL.parse(url)?.origin??'')??[];
-      const name=headers&&/\{(.*)\}/.exec(headers.authorization)![1];
-      if(!found?.derived||name&&!saved.includes(name)||json&&(body||method==='GET'||method==='HEAD'))throw invalid();
-      for(const value of Object.values(json??{})){
+      if(!found?.derived||json&&(body||method==='GET'||method==='HEAD'))throw invalid();
+      for(const [name,value] of Object.entries(headers??{})){
+        if(name.toLowerCase()==='authorization'){
+          const saves=/^Bearer \$\{([A-Za-z_]\w*)\}$/.exec(value)?.[1];
+          if(!saves||!saved.includes(saves))throw invalid();
+        }else if(sensitiveField.test(name)||/^(?:host|connection|content-|transfer-|proxy-|sec-|x-forwarded|x-http|x-original|forwarded)|auth|override|rewrite/i.test(name)||
+            value.includes('${')||/[^\x20-\x7e]/.test(value)||literalCredential(value)||!written(value))
+          throw Error(where+': the value of the header '+name+' must be written in the instruction');
+      }
+      for(const [field,value] of Object.entries(json??{})){
         if(typeof value!=='string')continue;
-        if(value.includes('${')||literalCredential(value)||!written(value))throw invalid();
+        if(value.includes('${')||literalCredential(value))throw invalid();
+        // A GraphQL query is written by the AI. Its values still come from the sentence.
+        const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
+          [...value.matchAll(/"([^"]*)"|(?<![\w.])-?\d+(?:\.\d+)?/g)].map(row=>row[1]??row[0]):[value];
+        if(!values.every(written))throw Error(where+': the value of '+field+' must be written in the instruction');
         assertSafePrompt(value,where);
       }
     }
@@ -642,6 +692,9 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     const target=URL.parse(url);
     let decoded:string;
     try {decoded=decodeURIComponent(url);} catch {throw invalid();}
+    if(target&&found?.known&&!found.known(target.pathname))
+      throw Error(where+': nothing names the address '+redactEvidenceText(target.pathname).slice(0,200)+
+        ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
         status!==undefined&&!instruction.split(/\D+/).includes(String(status))||
@@ -658,6 +711,8 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     }
     return {request:{...request,...(status!==undefined&&{status}),followRedirects:false as const}};
   });
+  if(found?.derived&&claimsSomething(instruction)&&!result.some(action=>'httpAssert' in action||'request' in action&&action.request.status!==undefined))
+    throw Error(where+': the line asks for a check and the answer has none. Add an expect for each claim');
   if(form==='synthetic'&&!fields)throw Error(where+': synthetic form requires at least one form field');
   if(remaining?.size)throw Error(where+': every ai.formInputs pair must be sent exactly once');
   // Schema key order, as reading the lock gives it, so its hash stays the same.
@@ -1251,11 +1306,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
         const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
         looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&await options.httpLook.allowed();
-        const reads=checks||isPromptQuestion(instruction)||readingSentence.test(instruction);
-        if(looks||replayed)derived={origins:options.httpLook.origins,
-          methods:reads?[...sentenceMethods(instruction),'HEAD']:[...apiMethods]};
+        const reads=(checks||isPromptQuestion(instruction))&&!asksToAct(instruction)||readingSentence.test(instruction);
+        // "Verify that I can delete order 9" asks for no deletion. "Verify that DELETE /orders/9 answers 409" does.
+        const checked=isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
+        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
+        if(looks||replayed)derived={origins:options.httpLook.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
       const sent=derived?options.httpLook!.earlier?.(step)??[]:[];
+      const readTexts:string[]=[];
       const saved=new Map<string,string[]>();
       for(const request of sent){
         const origin=URL.parse(request.url)?.origin??'';
@@ -1284,7 +1342,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const generatingBrowser=!options.api&&!runtimeKind&&!pinnedAction;
       if(generatingBrowser&&ai.action!==undefined&&!sequence&&!['act','assert','type','read'].some(action=>action===ai.action))
         throw Error(where+': unsupported generated browser action');
-      const reading=generatingBrowser&&(ai.action==='read'||ai.action===undefined&&/^(?:read|extract)\s/i.test(instruction));
+      // "Read the reviews and add the mug" has more to do than reading. Without a place to save to, it is a sentence like others.
+      const reading=generatingBrowser&&(ai.action==='read'||ai.action===undefined&&/^(?:read|extract)\s/i.test(instruction)&&
+        (step.save!==undefined||!/[,;]|\b(?:and|then)\b/i.test(instruction)));
       // Reading text is the default. Reading an input value must be requested explicitly.
       const readOp=reading?(/^(?:read|extract)\s+(?:the\s+)?(?:input\s+)?value\b/i.test(instruction)?'storeValue':'storeText'):undefined;
       if(reading&&(typeof step.save!=='string'||!isControlDestination(step.save)))
@@ -1302,7 +1362,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const plainAssertion=generatingBrowser&&ai.action===undefined&&/^(?:assert|verify)\s/i.test(instruction)&&
           !/(?:^|[\n.;]|\band(?: then)?|\bthen)\s*(?:click|tap|type|enter|fill|open|visit|navigate|go|wait|press)\s/im.test(guidance);
         // A wait may only lead up to the check that proves the sentence.
-        const proof=(action:object)=>'assertText' in action||provesState(action,instruction);
+        const proof=(action:object)=>proves(action,instruction);
         if((ai.action==='assert'||plainAssertion)&&output.some((action,i)=>!proof(action)&&
             !(generatingBrowser&&'wait' in action&&output.slice(i+1).some(proof))&&
             !(plainAssertion&&'runtime' in action)))
@@ -1477,7 +1537,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(script)return validateScript(output,instruction,where);
         if(derived&&previous&&deferredAssertion.safeParse(output).success)return deferredAssertion.parse(output);
         if(allow){
-          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived});
+          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived,...(looks&&{known:path=>knownPath(path,instruction,[...sent.map(row=>row.url),...readTexts])})});
           if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
             throw Error(where+': compiled HTTP request differs from the literal instruction');
           return checked;
@@ -1650,19 +1710,22 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const used:string[]=[];
               let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
               // The word list or the AI can make this a check. Neither can take that back.
-              let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
+              let checking=checkLine&&!asksToAct(instruction)||ai.action===undefined&&isCheckLine(instruction);
+              // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
+              let doubt=false;
               let failures=0,looks=0;
-              // What failed last. The line is not done before something else took its place.
-              let unmet:{raw:Record<string,unknown>;text:string}|undefined;
-              const failed=(error:unknown,raw:Record<string,unknown>)=>{
+              // What was tried and failed. The line is not done before something took the place of each.
+              let unmet:Miss[]=[];
+              const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
                 signal.throwIfAborted();
-                const looked=(raw.assertText as {expected?:unknown}|undefined)?.expected;
+                const looked=expects(miss?.raw??{});
                 const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
                   String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
                 if(++failures>2)throw (error as Error).message?.startsWith(where)?error:Error(where+': '+text);
-                unmet={raw,text};
-                note='The last action was not done, nothing was sent to the page: '+text;
+                if(miss)unmet.push({...miss,text});
+                note='The last action was not done, nothing was sent to the page: '+(hint??text);
               };
+              const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;;){
                 const view=await looking.looks.view(look?8192:16384);
                 let reply:unknown[];
@@ -1678,12 +1741,21 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   continue;
                 }
                 note=image=look=undefined;
-                if(isMap(reply[0])&&reply[0].line==='check'){checking=true;reply=reply.slice(1);}
+                if(isMap(reply[0])&&reply[0].line==='check'){
+                  reply=reply.slice(1);
+                  if(!checking&&reply.some(raw=>isMap(raw)&&acting.some(kind=>kind in raw))){
+                    doubt=true;
+                    failed(Error('a check line may only assert or wait'),undefined,'you called this a line that only checks, but you act. '+
+                      'When the instruction itself asks for the action, answer "line":"do". Else only check: a check line may only assert or wait');
+                    continue;
+                  }
+                  checking=true;
+                }
                 if(await refuse(reply))continue;
                 const only=single(reply);
                 if(only&&'look' in only){
                   const {look:kind,css,part,full}=only;
-                  if(kind!=='dom'&&kind!=='screenshot')throw invalid();
+                  if(kind!=='dom'&&kind!=='screenshot'){failed(invalid(),undefined,'look is "dom" or "screenshot"');continue;}
                   if(++looks>8)throw Error(where+': the line needs more than 8 looks');
                   used.push(kind+(typeof css==='string'?' '+clean(css):'')+(typeof part==='number'?' part '+part:'')+(full===true?' full':''));
                   if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
@@ -1701,7 +1773,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const more=isDeepStrictEqual(last,{continue:true});
                 const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?last.left:undefined;
                 const fresh=reply.slice(0,-1);
-                if(!more&&!left||more&&!fresh.length)throw invalid();
+                if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
                 let broken=false;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
                 if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
@@ -1710,18 +1782,26 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }else for(const raw of fresh){
                   signal.throwIfAborted();
                   session.checkSource();
-                  if(!isMap(raw)||'continue' in raw||'done' in raw||'runtime' in raw)throw invalid();
+                  if(!isMap(raw)||'continue' in raw||'done' in raw||'runtime' in raw){
+                    failed(invalid(),undefined,isMap(raw)&&'runtime' in raw?'{"runtime":"assert"} can only be the whole answer of a line that only checks. '+
+                      'Here, end with an assertText, or with a wait for the element that shows the result':shape);
+                    broken=true;break;
+                  }
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
-                  let action:Entry['actions'][number];
+                  let action:Entry['actions'][number],missed=false;
                   try{
-                    if(checking&&!('assertText' in raw)&&!('wait' in raw))throw Error('a check line may only assert or wait');
+                    if(checking&&acting.some(kind=>kind in raw))throw Error('a check line may only assert or wait');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
-                    const [bound]=bindLocalInputs([await looking.looks.target(raw,guidance,checking)],form,input);
+                    missed=true;
+                    const found=await looking.looks.target(raw,guidance,checking);
+                    missed=false;
+                    const [bound]=bindLocalInputs([found],form,input);
                     action=validate([...done,bound],instruction,where,form,input,true).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
-                    if('assertText' in action&&!quoted(guidance.toLowerCase(),action.assertText.expected.toLowerCase()))
-                      throw Error('the expected text must be written in the instruction: '+action.assertText.expected);
-                  }catch(error){failed(error,raw);broken=true;break;}
+                    const expected=expects(action) as string|undefined;
+                    if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
+                      throw Error('the expected text must be written in the instruction: '+expected);
+                  }catch(error){failed(error,missed?{raw}:undefined);broken=true;break;}
                   const [kind,target]=Object.entries(action)[0];
                   if(more&&(kind==='click'||kind==='hover')){
                     const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
@@ -1731,10 +1811,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{await looking.execute({...metadata,...action},pathId,true,true,true);}
                   catch(error){
                     // Reading sends nothing, and the browser says when it gave up before sending.
-                    if(!('assertText' in action)&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
-                    failed(error,raw);broken=true;break;
+                    if(expects(action)===undefined&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
+                    failed(error,{raw,ran:action});broken=true;break;
                   }
-                  if(unmet&&replaces(action,unmet.raw,checking))unmet=undefined;
+                  unmet=unmet.filter(miss=>!replaces(raw,action,miss));
                   if(more)explored.push(done.length);
                   done.push(action);
                   executed=true;
@@ -1742,7 +1822,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(broken)continue;
                 if(!more){
                   if(left!.length)throw notDone(left!);
-                  if(unmet&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet.text);
+                  const last=done.at(-1);
+                  if(last&&!('runtime' in last)&&(checking||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&!proves(last,instruction)){
+                    failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
+                      'a wait for a state that the line names, a wait for :has-text("words of the line"), or answer only [{"runtime":"assert"}]');
+                    done.length=explored.length=0;
+                    continue;
+                  }
+                  if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
                   break;
                 }
                 if(++round>10)throw Error(where+': the line is not finished after 10 rounds');
@@ -1750,9 +1837,6 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               await looking.forget?.();
               if(!done.length)throw empty();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form,input);
-              // A wait proves nothing on its own, unless the sentence is about the state it waits for.
-              const last=resolved.at(-1)!;
-              if(checking&&!('runtime' in resolved[0])&&!('assertText' in last)&&!provesState(last,instruction))throw invalid();
               checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);
@@ -1802,21 +1886,37 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const pageLater=!allow&&!options.api&&options.sharePage!==false;
               const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
               const looked:string[]=[];
-              let look:unknown;
+              let look:unknown,note:string|undefined,again=0;
               for(;;){
-                output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look,previous,
-                  earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
+                try{
+                  output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look,previous,...(note&&{note}),
+                    earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
+                }catch(error){
+                  if(!looks||again++===2||!(error as Error).message.endsWith('(invalid_response)'))throw error;
+                  note='The last answer had no allowed form.';
+                  continue;
+                }
                 if(!ending)break;
                 // Without a page the page question comes first, so nobody is asked here yet.
                 if(!pageLater&&await refuse(output))continue;
                 const wanted=looks?single(output)?.look:undefined;
-                if(!isMap(wanted))break;
+                if(!isMap(wanted)){
+                  // Nothing was sent yet, so a wrong answer can be corrected.
+                  const end=looks&&Array.isArray(output)?output.at(-1):undefined;
+                  if(!isMap(end)||(output as unknown[]).length<2||again++===2)break;
+                  try{validateResult((output as unknown[]).slice(0,-1));break;}
+                  catch(error){note='The last answer was not taken: '+clean((error as Error).message.replace(where+': ',''));}
+                  continue;
+                }
                 const method=typeof wanted.head==='string'?'HEAD':'GET',path=wanted.head??wanted.get;
                 if(typeof path!=='string')throw invalid();
                 if(looked.length===4)throw Error(where+': the line needs more than 4 reads');
                 looked.push(method+' '+clean(path));
                 show('Reading '+method+' '+clean(path));
-                try{look=await options.httpLook!.get(method,path,step);}
+                try{
+                  look=await options.httpLook!.get(method,path,step);
+                  if(![404,410].includes((look as {status?:number}).status??0))readTexts.push(path,JSON.stringify(look));
+                }
                 catch(error){signal.throwIfAborted();look={failed:clean((error as Error).message)};}
               }
               if(ending&&Array.isArray(output)){
@@ -1860,7 +1960,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           checkIntent(resolved);
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           const output_={id,sourceHash:inputHash??'',provider:provenance,actions:resolved,...(answer?{answer}:{})};
-          compiled = {...output_,outputHash:actionDigest(output_)};
+          compiled = {id,sourceHash:output_.sourceHash,outputHash:actionDigest(output_),provider:provenance,actions:resolved,...(answer?{answer}:{})};
           if(!carried&&!scheduledActions&&!options.live)options.kept?.set(key,{actions:resolved,provider:provenance});
         }
         const generated=compiled.provider!=='native'&&compiled.provider!=='live';
@@ -1875,7 +1975,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(generated) options.onProviderActions?.(id,compiled.provider);
         if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
           ...(explored.length&&{explored}),
-          ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction))&&{unnamed:true}),
+          ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
           ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};

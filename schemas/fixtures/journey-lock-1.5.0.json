@@ -25,6 +25,21 @@
                     "css": "#country",
                     "option": "France"
                   }
+                },
+                {
+                  "select": {
+                    "css": "#layout",
+                    "option": [
+                      "Theatre",
+                      "Workshop"
+                    ]
+                  }
+                },
+                {
+                  "assertValue": {
+                    "css": "#name",
+                    "expected": "Ada"
+                  }
                 }
               ]
             }
