@@ -34,6 +34,7 @@ export const shortHelp = `Usage: miniperf COMMAND [options]
   compile [FILE]   Turn English steps into reviewed actions
   inspect [DIR]    Show the last or a saved result
   cloud            Run reviewed projects on MaxoPerf
+                   miniperf cloud run FILE   Run a file on MaxoPerf after one approval
 
 Example: miniperf run http://localhost:3000 --users 10 --duration 30s
 In CI: miniperf ci
@@ -53,6 +54,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf cloud compile|compile-status    Generate a separate frozen copy or check its receipt
   miniperf cloud cancel                    Preview and confirm cancellation of a reviewed run
   miniperf cloud status                    Check a reviewed run without starting work
+  miniperf cloud run FILE                    Run a file on MaxoPerf after one approval
   miniperf cloud register|run               Review and launch a managed project revision
   miniperf project schema [project|lock|bundle]  Print offline JSON Schema
   miniperf project import-ai                Convert indented instructions to a new journey

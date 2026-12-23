@@ -39,6 +39,16 @@ miniperf project pack examples/integrations/maxoperf-walkthrough/miniperf.yaml
 
 `check` reports problems with line and column. `plan` lists the steps without sending traffic. `project pack` previews the files and the revision hash that a push would send. The sample names one secret, `SHOP_API_KEY`. Its value never appears in the project.
 
+## The short path (hosted)
+
+One command uploads, registers and starts after one approval. Set `MAXOPERF_API_KEY` and map the secret as in step 3.
+
+```bash
+miniperf cloud run examples/integrations/maxoperf-walkthrough/miniperf.yaml --region us-east-1 --seconds 60 --secret-refs secrets.json
+```
+
+The steps below do the same one at a time, for a team that reviews each of them.
+
 ## 2. Push the project (hosted)
 
 ```bash

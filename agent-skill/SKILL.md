@@ -732,6 +732,10 @@ For `miniperf assistant author` or `miniperf assistant diagnose`, preview any pr
 
 ## Exchange projects and recover cloud runs
 
+`miniperf cloud run FILE --region REGION` prints a review without a terminal and writes nothing.
+Its last line starts that exact paid run. Show the review and run that line only after the user
+approves it. After a failure repeat the same line. A call without it can start a second run.
+
 On compatible deployments, scope `--allow-cloud` with `--origin`, `--account`,
 `--project`, `--name` and `--token-env`. Use `cloud_preview` to compare, push, pull
 or upload results. Inspect files and bindings before transfer. For a transfer,

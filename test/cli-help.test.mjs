@@ -13,7 +13,7 @@ const full=['--help','--all'];
 
 // Every command and option of 0.1.15. A line here is a promise to users: add, never remove.
 const commands=['sdk scaffold|check','cloud push|pull|diff|sync|upload-results','cloud share|unshare|claim|evidence',
-  'cloud review','cloud sources','cloud compile|compile-status','cloud cancel','cloud status','cloud register|run',
+  'cloud review','cloud sources','cloud compile|compile-status','cloud cancel','cloud status','cloud register|run','cloud run FILE',
   'project schema','project import-ai','project import-mcp','project tools','project pin-flows','project freeze',
   'project pack|inspect|diff|unpack','init [--type api|browser','doctor','ai discover','ai probe','record URL --output FILE',
   'browser list|install|serve','browser sessions PROVIDER ACTION','secret set|list|rm NAME','project.yaml [run options]',
@@ -50,6 +50,8 @@ test('alone and with --help: six commands, and nothing is created',t=>{
   assert.deepEqual([...short.matchAll(/^  ([a-z]+)/gm)].map(match=>match[1]),['run','check','init','compile','inspect','cloud']);
   assert.ok(short.includes('  run FILE|URL     Run a test file, or send requests to a URL\n'),short);
   assert.ok(short.includes('  cloud            Run reviewed projects on MaxoPerf\n'),short);
+  assert.ok(short.includes('miniperf cloud run FILE   Run a file on MaxoPerf after one approval\n'),short);
+  assert.match(help('cloud','--help'),/^miniperf cloud run FILE [\s\S]*MAXOPERF_REGION/);
   assert.ok(short.endsWith('Example: miniperf run http://localhost:3000 --users 10 --duration 30s\nIn CI: miniperf ci\n'+
     'English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use\nMore: miniperf --help --all\n'),short);
   assert.deepEqual(readdirSync(dir),[]);
