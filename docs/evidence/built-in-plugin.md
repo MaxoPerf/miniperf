@@ -32,6 +32,20 @@ Revision `c46affdd` against `606ad5c0`, and `552ef8c3` against `dc4b4328`. Both 
 
 `flow` does not meet its limit in this benchmark, which runs for 4 seconds. In five pairs of 20 seconds its medians were 340.5 and 347.7 µs, a ratio of 1.02. CPU profiles of 20 seconds show 329.5 and 329.9 µs per request, and no function differs by more than about 1 µs. No single cause was found.
 
+### On a quieter host
+
+Revision `b3b5bb01` against `0fe713e6`, 15 rounds each, with the host 69% to 88% idle. Both are within the limit, so the excess above is not confirmed.
+
+| Workload | Ratio | Limit | Base median, µs | Head median, µs |
+| --- | ---: | ---: | ---: | ---: |
+| `get` | 1.02 | 1.03 | 384 | 391 |
+| `flow` | 0.98 | 1.03 | 541 | 527 |
+
+```json
+{"schemaVersion":1,"node":"v22.22.0","workload":"get","users":64,"rounds":15,"base":{"cpuUsPerRequest":[376,382,364,370,384,397,364,385,385,406,421,375,390,399,356],"median":384,"requestsPerSecond":3378},"head":{"cpuUsPerRequest":[360,381,391,394,398,362,370,376,370,391,405,404,403,399,391],"median":391,"requestsPerSecond":3337},"ratio":1.02,"failedRequests":0}
+{"schemaVersion":1,"node":"v22.22.0","workload":"flow","users":64,"rounds":15,"base":{"cpuUsPerRequest":[521,552,530,545,534,504,531,506,567,541,548,560,546,490,546],"median":541,"requestsPerSecond":2555},"head":{"cpuUsPerRequest":[512,540,506,522,518,511,538,551,547,527,524,511,557,529,554],"median":527,"requestsPerSecond":2592},"ratio":0.98,"failedRequests":0}
+```
+
 Against the engine before all of this work (`93389c2a`), 5 rounds each: `get` 0.46 (798 to 369 µs), `flow` 0.46 (1,151 to 533 µs).
 
 ```json
