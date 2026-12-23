@@ -540,7 +540,7 @@ function replaces(action:object,failed:Record<string,unknown>,checking:boolean){
   if(!('assertText' in failed))return 'wait' in failed||!('wait' in action)&&(checking||!('assertText' in action));
   const now=(action as {assertText?:{expected:string}}).assertText?.expected.toLowerCase();
   const was=String(before??'').toLowerCase();
-  return now!==undefined&&(was.includes(now)||now.includes(was));
+  return now!==undefined&&(quoted(was,now)||quoted(now,was));
 }
 
 // A selector counts as written only as a whole backtick span or token, or as the token after "css".
