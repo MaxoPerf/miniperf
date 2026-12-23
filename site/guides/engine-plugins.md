@@ -342,6 +342,60 @@ listeners: {
 - {plugin: "shop:csv", with: {file: orders.csv}}
 ```
 
+## Built-in parts
+
+MiniPerf's own parts form one plugin named `miniperf`, registered by the same code as yours. This command lists them, one kind and name per line.
+
+<!-- run -->
+```sh
+miniperf plugin list --built-in
+```
+
+The lines include the parts of journeys, the executors, services and reporters of [Workload files](https://miniperf.io/library/ref-modules.html), the AI and browser session providers, the report readers and the MCP tool areas.
+
+<!-- output -->
+```text
+extractors  miniperf:jsonpath
+schedulers  miniperf:pacing
+transports  miniperf:http
+```
+
+| | Built-in plugin `miniperf` | Your plugin |
+| --- | --- | --- |
+| Loads | Always, without a `plugins` entry | When you name it under `plugins` or with `--plugin` |
+| Permission | None | `--trust-tools` when the journey names it, and a signature for a package |
+| A journey selects a part with | Its short form, such as `rampUp`, `extract: {id: $.id}` or `assert` | `{plugin: "id:name"}` |
+| Works in | Every run | Local runs of the built-in engine |
+
+Two built-in names also work in a journey, `miniperf:pacing` as the `scheduler` and `miniperf:http` as the `transport`. They mean the same as leaving the key out, so you can switch back from your own part without other edits. They take no options.
+
+<!-- file: default.yaml -->
+```yaml
+version: 1
+execution:
+  - scenario: browse
+    concurrency: 2
+    iterations: 1
+    scheduler: {plugin: "miniperf:pacing"}
+scenarios:
+  browse:
+    transport: {plugin: "miniperf:http"}
+    steps:
+      - request: {url: http://127.0.0.1:4173/}
+```
+
+<!-- run -->
+```sh
+miniperf run default.yaml
+```
+
+<!-- output -->
+```text
+✓ COMPLETED
+```
+
+Any other built-in name in a journey stops with a message that points to the short form. No plugin can use the ID `miniperf` or take over a built-in name.
+
 ## Several cores
 
 A local run can [split its users over worker threads](pace-users.md#run-on-several-cores). Each thread loads the plugins again and creates its own schedulers, data sources, transports, request hooks, steps, extractors and checks, so module variables are not shared between users of different threads.
