@@ -18,6 +18,10 @@ scenarios:
           status: 200
           assertJsonpath:
             - {jsonpath: "$.books[0].id", expectedValue: 17}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

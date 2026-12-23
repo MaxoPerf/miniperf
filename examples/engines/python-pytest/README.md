@@ -13,6 +13,10 @@ execution:
     iterations: 1
     scenario:
       script: suite
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

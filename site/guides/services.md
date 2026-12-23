@@ -60,6 +60,10 @@ execution:
     params: {sku: atlas, reads: 3}
 scenarios:
   books: {requests: []} # Local file reads only.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 The file [`guard.yaml`](../../examples/extensions/extension/guard.yaml):

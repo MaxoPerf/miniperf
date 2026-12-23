@@ -44,6 +44,10 @@ execution:
     params: {sku: atlas, reads: 3}
 scenarios:
   books: {requests: []} # Local file reads only.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 The empty request list keeps the work local. MiniPerf passes the execution settings, including `params`, to `create`. The manifest's `configSchema` requires a nonempty SKU and an integer from 1 through 20 for `reads`. Keep your options inside `params` so they have a clear boundary with host fields such as `scenarioId`.

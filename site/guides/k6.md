@@ -37,6 +37,10 @@ execution:
 scenarios:
   books:
     script: k6.js     # The script reads items.csv beside it.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

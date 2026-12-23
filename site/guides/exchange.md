@@ -45,6 +45,10 @@ scenarios:
           - assertText:
               locators: [{by: id, value: status}, {by: css, value: "output"}]
               expected: Reserved
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```bash

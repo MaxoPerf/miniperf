@@ -180,6 +180,10 @@ execution:
 scenarios:
   books:
     script: k6.js     # The script reads items.csv beside it.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 The file [`jmeter.yaml`](../../examples/engines/load-lab/jmeter.yaml):
@@ -203,6 +207,10 @@ scenarios:
     requests:
       - url: http://127.0.0.1:8787/?item=${item}  # Column name from the header.
         label: Find book
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

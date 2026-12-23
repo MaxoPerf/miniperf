@@ -32,6 +32,10 @@ scenarios:
       - increment: {name: finished}
       - barrier: {name: delivered, count: 2, timeout: 5s}
       - assert: 'shared.finished == 2'
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

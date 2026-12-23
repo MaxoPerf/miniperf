@@ -32,6 +32,10 @@ execution:
 scenarios:
   books:
     script: book_reader.py  # The HttpUser reads items.csv beside this file.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

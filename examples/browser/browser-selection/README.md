@@ -17,6 +17,10 @@ scenarios:
     steps:
       - go: http://127.0.0.1:41417/record
       - click: {css: "#reserve"}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

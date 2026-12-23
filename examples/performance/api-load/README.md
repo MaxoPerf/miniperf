@@ -25,6 +25,10 @@ scenarios:
       - ai: Create an order at http://127.0.0.1:8787/orders and expect 201
       - ai: Check that order at http://127.0.0.1:8787/orders/lookup and expect 200
       - ai: {mode: runtime, instruction: The order is paid}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

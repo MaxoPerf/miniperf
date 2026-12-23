@@ -110,6 +110,10 @@ scenarios:
         label: Browse
   purchase:
     script: purchase.js
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```bash

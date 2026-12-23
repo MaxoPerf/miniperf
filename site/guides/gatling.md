@@ -51,6 +51,10 @@ scenarios:
             contains: 200
           - contains: '<p id="item">#{item}</p>'
             regexp: false
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

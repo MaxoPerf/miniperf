@@ -37,6 +37,10 @@ scenarios:
     requests:
       - url: http://127.0.0.1:8787/?item=${item}  # Column name from the header.
         label: Find book
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

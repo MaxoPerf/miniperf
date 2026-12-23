@@ -26,6 +26,10 @@ scenarios:
           url: http://127.0.0.1:8794/checkout?item=eco-handbook
           status: 200                          # 503 and 500 fail the step.
           assert: {contains: Order Confirmed!}   # A declined payment also fails.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

@@ -158,7 +158,9 @@ execution:
 scenarios:
   catalog:
     steps:
-      - request: http://127.0.0.1:41417/api/books
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          label: List books
 ```
 
 ```sh

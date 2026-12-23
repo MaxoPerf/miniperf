@@ -17,6 +17,10 @@ execution:
     iterations: 1
     scenario:
       script: src
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh

@@ -19,6 +19,10 @@ scenarios:
           status: 200
           headers:
             X-Api-Key: ${secret.SHOP_API_KEY}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 ```sh
