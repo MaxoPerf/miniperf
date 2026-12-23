@@ -88,3 +88,17 @@ test('pending requests are frame scoped, failures release them and cancellation 
   controller.abort();
   await assert.rejects(pending,{name:'AbortError'});
 });
+
+test('a request whose answer the page never reads does not hold up the next step',native,async t=>{
+  const server=createServer((req,res)=>{
+    if(req.method==='POST'){res.writeHead(200,{'content-type':'text/plain'});return res.end(' ');}
+    res.writeHead(200,{'content-type':'text/html'}).end(`<button onclick="fetch('/e',{method:'POST'});const p=document.createElement('p');p.textContent='Saved';document.body.append(p);setTimeout(()=>p.remove(),3000)">Save</button>`);
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const dir=await mkdtemp(join(process.cwd(),'.pending-'));
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const file=join(dir,'miniperf.yaml');
+  await writeFile(file,JSON.stringify({scenarios:{save:{browser:{executablePath,timeout:'4s'},steps:[{go:'http://127.0.0.1:'+server.address().port},{click:{role:'button',name:'Save'}},{assertText:{css:'p',expected:'Saved'}}]}}}));
+  const result=await runJourney(file,{signal:t.signal,trustTools:true,directory:join(dir,'out')});
+  assert.equal(result.summary?.failed??result.failed??0,0,JSON.stringify(result).slice(0,500));
+});

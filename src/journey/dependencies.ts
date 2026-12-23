@@ -173,7 +173,7 @@ function writtenRequests(steps:unknown[],line:unknown,env:Record<string,string>)
 }
 /** What the project itself says about addresses: a plain HTTP sentence may use these and no others. */
 export function writtenAddresses(project:Project['project'],plan:Journey,env:Record<string,string>={}){
-  return plan.executor!=='http'?undefined:{origins:writtenOrigins(project,plan.steps,env),
+  return plan.executor!=='http'?undefined:{origins:writtenOrigins(project,plan.steps,env),home:writtenOrigins({baseURL:project.baseURL} as Project['project'],[],env)[0],
     earlier:(step:unknown)=>writtenRequests(plan.steps,step,env)};
 }
 

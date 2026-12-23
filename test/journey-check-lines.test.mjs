@@ -58,8 +58,8 @@ test('only a plain question or a bare claim is a check before the AI answers',()
 });
 
 test('a small amount may be written as a word, an article is no amount',()=>{
-  for(const [line,value] of [['add three mugs',3],['the total should be nine','9'],['für zwei Personen',2],['a dozen eggs',12]])assert.equal(spelled(line,value),true,line);
-  for(const [line,value] of [['check that it has a status',1],['add three mugs',4],['add thirteen mugs',3],['order 15',5]])assert.equal(spelled(line,value),false,line);
+  for(const [line,value] of [['add three mugs',3],['the total should be nine','9'],['für zwei Personen',2],['a dozen eggs',12],['Legg to stykker i handlekurven',2]])assert.equal(spelled(line,value),true,line);
+  for(const [line,value] of [['check that it has a status',1],['add three mugs',4],['add it to the cart',2],['add thirteen mugs',3],['order 15',5]])assert.equal(spelled(line,value),false,line);
 });
 
 test('on and off are states of a switch',()=>{
@@ -97,7 +97,7 @@ test('an action with a claim is told from two actions',()=>{
   assert.equal(mayClaim('Click Save and check the total'),true);
   assert.equal(mayClaim('Fill in the form and check the terms box'),false);
   for(const [action,line,told] of [[text('Save'),'Click Save and check that it says Saved',false],[has('Save'),'Click Save and check that it says Saved',false],
-    [text('total'),'Click Save and check the total is 10',false],[text('10'),'Click Save and check the total is 10',true],[text('Total: 10'),'Click Save and check it says Total: 10',true],
+    [text('total'),'Click Save and check the total is 10',false],[text('10'),'Click Save and check the total is 10',true],[text('Payment'),'Click Next and check that step 2 says Payment',true],[text('Total: 10'),'Click Save and check it says Total: 10',true],
     [text('Saved'),'Click Save and check that it says Saved',true],[wait('visible','body'),'Click Save and the page says Saved',false],[wait('disabled','#x'),'Click Save and check that it is disabled',true]])
     assert.equal(tells(action,line),told,line);
   for(const line of ['A member should be able to easily see the Delete account button','Visitors should be able to review the order','A member should be able to now see the Delete account button','A guest should be able to quickly and easily see the total'])assert.equal(isCheckLine(line),true,line);
@@ -117,5 +117,5 @@ test('a check proves every word of its claim, and every claim of the sentence',(
   assert.deepEqual(claimsOf('Check that it is red and large'),['Check that it is red and large']);
   for(const line of ['Click Save and check the total is 10','Click Save and the page says Saved','Click Buy; the total must be 10','Click Save, it should say: Saved','Click Save and confirm the total is 10','Click Save so that the message Saved appears','Click Buy then you see Thank you'])
     assert.equal(actsAndClaims(line),true,line);
-  for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join'])assert.equal(actsAndClaims(line),false,line);
+  for(const line of ['Tick the terms and check the newsletter','Open the page that says Pricing','A visitor should be able to join','Cancel my flight to Berlin and confirm it'])assert.equal(actsAndClaims(line),false,line);
 });

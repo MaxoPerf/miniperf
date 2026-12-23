@@ -212,13 +212,15 @@ function line(row:Row,clean:(text:string)=>string){
 
 /** Runs in the page: remembers short texts that appear, so that a message that is gone again can still be read. */
 export const rememberTexts=()=>{
-  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,Set<string>|undefined>;
-  if(page[key]){page[key].clear();return;}
-  const shown=page[key]=new Set<string>();
+  const key=Symbol.for('miniperf.shown'),page=globalThis as unknown as Record<symbol,{shown:Set<string>;before:string}|undefined>;
+  const before=(document.body?.innerText??'').replace(/\s+/g,' ');
+  if(page[key]){page[key].shown.clear();page[key].before=before;return;}
+  const shown=new Set<string>(),kept=page[key]={shown,before};
   const read=(element:Element|null)=>{
     if(!(element instanceof HTMLElement)||!element.isConnected||!element.checkVisibility({opacityProperty:true,visibilityProperty:true}))return;
     const text=element.innerText.replace(/\s+/g,' ').trim();
-    if(text.length<2||text.length>200)return;
+    // What the page said before the action is no message of it.
+    if(text.length<2||text.length>200||kept.before.includes(text))return;
     shown.delete(text);
     shown.add(text);
     if(shown.size>200)shown.delete(shown.values().next().value!);
@@ -236,7 +238,7 @@ export const rememberTexts=()=>{
 export async function goneTexts(page:Page,secrets:readonly string[]){
   const texts=await page.evaluate(()=>{
     const now=document.body.innerText.replace(/\s+/g,' ');
-    return [...(globalThis as unknown as Record<symbol,Set<string>|undefined>)[Symbol.for('miniperf.shown')]??[]].filter(text=>!now.includes(text)).slice(-5);
+    return [...(globalThis as unknown as Record<symbol,{shown:Set<string>}|undefined>)[Symbol.for('miniperf.shown')]?.shown??[]].filter(text=>!now.includes(text)).slice(-5);
   }).catch(()=>[]);
   const clean=redactor(secrets);
   return texts.map(text=>clean(text));

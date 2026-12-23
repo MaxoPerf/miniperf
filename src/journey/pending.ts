@@ -1,5 +1,5 @@
 import {setTimeout as delay} from 'node:timers/promises';
-import type {BrowserContext,Frame,Request} from 'playwright-core';
+import type {BrowserContext,Frame,Request,Response} from 'playwright-core';
 
 const actions=new Set(['go','click','doubleClick','contextClick','mouseUp','drag','submit','keys','press','select',
   'type','typeSecret','editContent','scriptEval','openWindow','switchWindow','switchFrame','check','uncheck',
@@ -24,7 +24,10 @@ export function watchPageRequests(context:BrowserContext,signal:AbortSignal){
     frames.delete(request);
     pending.set(frame,(pending.get(frame)??1)-1);
   }
+  // A page that never reads the answer of a fetch never gets its end. Its effects start with the answer anyway.
+  const answered=(response:Response)=>{setTimeout(()=>finish(response.request()),500).unref();};
   context.on('request',start);
+  context.on('response',answered);
   context.on('requestfinished',finish);
   context.on('requestfailed',finish);
   return async function waitForEffects(frame:Frame,action:string,budget=5000){
@@ -45,6 +48,7 @@ export function watchPageRequests(context:BrowserContext,signal:AbortSignal){
       process.emitWarning('Page requests still pending after '+action+(caps===2?'. Further automatic request waits disabled for this session.':'.'),{code:'MINIPERF_SETTLE_CAPPED'});
       if(caps===2){
         context.off('request',start);
+        context.off('response',answered);
         context.off('requestfinished',finish);
         context.off('requestfailed',finish);
       }

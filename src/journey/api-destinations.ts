@@ -16,7 +16,7 @@ const writes:[RegExp,(typeof apiMethods)[number]][]=[
 const acting:[RegExp,(typeof apiMethods)[number]][]=[[/\b(?:creates|submits|adds|registers)\b/i,'POST'],[/\breplaces\b/i,'PUT'],[/\b(?:deletes|removes)\b/i,'DELETE']];
 // What may stand before the verb of an order.
 const lead=/^(?:(?:please|now|also|first|next|finally|just|again|\p{L}+ly|(?:can|could|would) you|let's|(?:i|we)(?:'d| would)? (?:want|need|like|have) to|try to|go and|(?:at|on|in|to|with|using|against|from|as) ?(?=[,:]|$|\p{L}))[\s,:]*)+/iu;
-const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
+const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|his|her|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
 /** GET and the write methods that a sentence orders. "Get the latest post" and "items I can delete" order none. */
 export function sentenceMethods(instruction:string){
   const clauses=instruction.replace(/https?:\/\/\S+/gi,' , ').split(/[.;,:!?\n]+(?:\s|$)|\b(?:and|then|but)\b/i).map(text=>text.trim().replace(/^\W+/,'').replace(lead,''));
@@ -24,7 +24,7 @@ export function sentenceMethods(instruction:string){
   return ['GET' as const,...(['POST','PUT','PATCH','DELETE'] as const).filter(method=>new RegExp('\\b'+method+'\\b').test(instruction)||
     !reads&&new RegExp('\\b'+method+' (?:request|call)\\b','i').test(instruction)||
     // After a reading order, "and place of birth" and "and update time" name fields. "And delete it" is an order.
-    clauses.some(text=>(!reads||ordered.test(text))&&writes.some(([verb,name])=>name===method&&verb.test(text)))||!reads&&acting.some(([verb,name])=>name===method&&verb.test(instruction)))];
+    clauses.some(text=>(!reads||!/^(?:post|place|update|patch|put|register|submit)\b/i.test(text)||ordered.test(text))&&writes.some(([verb,name])=>name===method&&verb.test(text)))||!reads&&acting.some(([verb,name])=>name===method&&verb.test(instruction)))];
 }
 /** A sentence that only reads or claims something. It gets no write method it does not name. */
 export const readingSentence=/^\W*(?:please\s+)?(?:get(?! rid of\b)|fetch|read|show|list|view|look|see|find|check(?! ?(?:out|in)\b)|verify|assert|make sure|ensure|confirm(?= (?:that|whether|if)\b)|expect)\b/i;

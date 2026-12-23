@@ -28,10 +28,10 @@ export function onlyAsks(sentence:string){
 // Small amounts are often written as words: "add three mugs", "the total should be nine".
 const amounts=[
   // No articles: "check that it has a status" says nothing about a 1.
-  'zero|zéro|cero','one|once|single|eins|einmal|uno|jeden','two|couple|pair|twice|zwei|deux|dos|due|dois|duas|dwa|dwie',
-  'three|drei|trois|tres|três|tre|trzy','four|vier|quatre|cuatro|quattro|quatro|cztery','five|fünf|cinq|cinco|cinque|pięć',
+  'zero|zéro|cero','one|once|single|eins|einmal|uno|jeden','two|couple|pair|twice|zwei|deux|dos|due|dois|duas|dwa|dwie|twee|två|to(?= (?:stk|stykk))',
+  'three|drei|trois|tres|três|tre|trzy|drie','four|vier|quatre|cuatro|quattro|quatro|cztery|fire|fyra','five|fünf|cinq|cinco|cinque|pięć|vijf|fem',
   'six|sechs|seis|sei|sześć','seven|sieben|sept|siete|sette|sete|siedem','eight|acht|huit|ocho|otto|oito|osiem',
-  'nine|neun|neuf|nueve|nove|dziewięć','ten|zehn|dix|diez|dieci|dez|dziesięć','eleven|elf|onze|undici',
+  'nine|neun|neuf|nueve|nove|dziewięć|negen','ten|zehn|dix|diez|dieci|dez|dziesięć|tien','eleven|elf|onze|undici',
   'twelve|dozen|zwölf|douze|doce|dodici|doze',
 ].map(list=>new RegExp(String.raw`(?<!\p{L})(?:`+list+String.raw`)(?!\p{L})`,'iu'));
 /** Whether the sentence writes this small whole number as a word. */
@@ -91,12 +91,12 @@ function stateOf(css:string,condition:string):State|undefined {
 
 const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
 /** The words a selector looks for, as in p:has-text("at most 120 guests"). */
-export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)$/.exec(String(css))?.[3];
+export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)(?::visible)?$/.exec(String(css))?.[3];
 // What the sentence says that something says: "the amount says "$9"". A state proves nothing about it.
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
-const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= (?:that|the|it|there)(?!\p{L}))|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
+const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= that(?!\p{L})| (?:the|it|there)(?!\p{L})[^.;,]*?\s(?:is|are|says?|shows?|reads?|appears?|exists?)(?!\p{L}))|expect|vérifie\p{L}*|prüfe?|überprüfe?|comprueba|verifica|controlla|confirme que|verifique|controleer|sprawdź|проверь)(?!\p{L})/iu;
 /** Whether a sentence claims something that has to be checked, on its own or after an action. */
 export const claimsSomething=(sentence:string)=>isCheckLine(sentence)||/^\W*(?:verify|assert|check)\s/i.test(sentence)||claim.test(sentence)||result.test(sentence);
 const result=/\bshould\b(?!\s+(?:be able(?! to (?:(?:\w+ly|now|then|also|still|always|just|and|even) )*(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow|say\s*:|read\s*:))/i;
@@ -213,6 +213,8 @@ export const tells=(action:object,sentence:string)=>{
   const part=plain(claimPart(sentence)),words=plain(String(text)).replace(/^\((\d+)\)$/,'$1'),at=part.indexOf(words);
   // "The total is 10" is not told by an element that says "total".
   const numbers=(value:string):string[]=>value.match(/\d+(?:[.,:]\d+)*/g)??[];
-  if(claimsOf(part).some(claim=>claim.includes(words)&&numbers(claim).length>0&&!numbers(claim).some(number=>numbers(words).some(own=>own===number))))return false;
+  // The 2 of "step 2 says Payment" only names what says it.
+  const said=(claim:string)=>claim.slice([...claim.matchAll(copula)].findLast(row=>content(claim.slice(row.index+row[0].length)).length)?.index??0);
+  if(claimsOf(part).some(claim=>claim.includes(words)&&numbers(said(claim)).length>0&&!numbers(said(claim)).some(number=>numbers(words).some(own=>own===number))))return false;
   return at>=0&&!/[\p{L}\p{N}]/u.test(part[at-1]??'')&&!/[\p{L}\p{N}]/u.test(part[at+words.length]??'');
 };

@@ -52,7 +52,7 @@ async function setup(t,{line,answer,first,described=true,lines}){
   const env={SHOP_PASSWORD:password,PATH:'/usr/bin:/bin',HOME:dir,XDG_CONFIG_HOME:join(dir,'config'),TMPDIR:tmpdir(),TERM:'xterm'};
   await mkdir(join(env.XDG_CONFIG_HOME,'miniperf'),{recursive:true});
   await writeFile(join(env.XDG_CONFIG_HOME,'miniperf','config.json'),JSON.stringify({compile:{provider:'local',model:'m',endpoint:model+'/v1'}}));
-  await writeFile(join(dir,'shop.yaml'),stringify({...(lines&&{baseURL:url}),execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:lines?lines.map(ai=>({ai})):[
+  await writeFile(join(dir,'shop.yaml'),stringify({...(lines&&{baseURL:url}),execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:lines?lines.map(line=>typeof line==='string'?{ai:line}:line):[
     {request:{method:'POST',url:url+'/api/login',json:{email:'t@example.com',password},extract:{token:'$.token'}}},
     ...first?.(url)??[],{ai:line}]}}},{lineWidth:0}));
   const run=args=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env,timeout:60000},
@@ -299,7 +299,7 @@ test('a refusal is checked with the status that the API description names',{time
   assert.equal((await s.run(frozen)).code,0);
   // What is not there is a 404, whether or not a description names it.
   const missing=status=>(data,url)=>reply([{request:{method:'GET',url:url+'/api/orders/999',bearer:'token',status}}],'check');
-  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe','Bestellung 999 existiert nicht mehr']){
+  for(const line of ["Requesting order 999, which doesn't exist, should return not found",'O pedido 999 já não existe','Bestellung 999 existiert nicht mehr','Check that nothing is there for order 999','order 999 exists no longer','the deleted order 999 does not exist, while the service works']){
     const gone=await setup(t,{line,answer:missing(404)});
     const out=await gone.run(run);
     assert.doesNotMatch(out.output,/invalid or unsafe/,line);
@@ -365,7 +365,7 @@ test('only an order names a write method, not a word that looks like one',()=>{
     ['Create an order at https://x.test/a','GET POST'],['Please delete order 7','GET DELETE'],['I want to get rid of order 7','GET DELETE'],['At https://x.test/a, update the status to paid','GET PUT'],
     ['Get order 7, then remove it','GET DELETE'],['Send a POST to /orders','GET POST'],['Send a post request to /orders','GET POST'],['A customer creates an order','GET POST'],['Quickly add two mugs','GET POST'],
     ['Get the name and place of birth at https://x.test/a','GET'],['Show the title and post date at https://x.test/a','GET'],['Read the order at https://x.test/a and update time','GET'],
-    ['Look at https://x.test/a, then remove duplicates from your answer','GET'],['Check the stock, then create an order','GET POST'],['Fetch order 9 and delete order 9','GET DELETE'],
+    ['Check the stock, then create an order','GET POST'],['Find user ann and update her email','GET PUT'],['Read the list, then delete duplicates','GET DELETE'],['Check the cart and remove items','GET DELETE'],['Fetch order 9 and delete order 9','GET DELETE'],
   ])assert.equal(sentenceMethods(line).join(' '),methods,line);
 });
 
@@ -398,14 +398,18 @@ test('a sentence signs in with a secret, and its token serves the same and the n
 });
 
 test('a secret goes only into a field for one, and only when the sentence names it',{timeout:200000},async t=>{
+  const plain='Log in as t@example.com with password ${secret.SHOP_PASSWORD}';
   const review=(data,url)=>reply([{request:{method:'POST',url:url+'/api/reviews',json:{text:'<secret SHOP_PASSWORD>'}}}]);
   for(const [line,answer,message] of [
     ['Post a review on product 1 whose text is ${secret.SHOP_PASSWORD}',review,/only into a field for one/],
+    [plain,(data,url)=>reply([signIn(url,{},{password_hint:'<secret SHOP_PASSWORD>'})]),/only into a field for one/],
+    [plain,(data,url)=>reply([{request:{method:'POST',url:url+'/api/reviews',json:{password:'<secret SHOP_PASSWORD>'}}}]),/only sent to sign in/],
+    [plain,(data,url)=>reply([signIn(url),{request:{method:'POST',url:url+'/api/account',json:{password:'<secret SHOP_PASSWORD>'}}}]),/sent once|nothing names/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{user:'<secret SHOP_PASSWORD>'})]),/only into a field for one/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{password:'<secret OTHER>'})]),/only into a field for one/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{},{})]),/has to send/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{url:url+'/api/login?p=<secret SHOP_PASSWORD>'})]),/invalid or unsafe/],
-    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn('https://evil.example')]),/invalid or unsafe|origin/],
+    ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn('https://evil.example')]),/a secret goes only to|invalid or unsafe/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD}',(data,url)=>reply([signIn(url,{headers:{'X-Note':'<secret SHOP_PASSWORD>'}})]),/must be written|invalid or unsafe/],
     ['Log in as t@example.com with password ${secret.SHOP_PASSWORD} and check the answer',(data,url)=>reply([signIn(url),expect('$.token','<secret SHOP_PASSWORD>')]),/never compared with a secret|invalid_response/],
   ]){
@@ -415,4 +419,20 @@ test('a secret goes only into a field for one, and only when the sentence names 
     assert.match(result.output,message,line);
     assert.ok(!s.bodies.some(body=>body.includes(password)),line);
   }
+});
+
+test('a secret stays with the base address when the file also names another server',{timeout:100000},async t=>{
+  const got=[],other=await listen(t,async(req,res)=>{let body='';for await(const chunk of req)body+=chunk;got.push(body);res.writeHead(200,{'content-type':'application/json'}).end('{"token":"x"}');});
+  const line='Sign in as t@example.com with ${secret.SHOP_PASSWORD}',request={request:{method:'GET',url:other+'/api/login'}};
+  const s=await setup(t,{lines:[request,line],answer:()=>reply([signIn(other)])});
+  const result=await s.run(withSecret(run));
+  assert.notEqual(result.code,0);
+  assert.match(result.output,/a secret goes only to/);
+  assert.ok(!got.some(body=>body.includes(password)));
+  // A token of a sign-in answer is not written into another request, whatever its name.
+  const spill=await setup(t,{lines:[line+', then order product 1'],answer:(data,url)=>reply([{request:{...signIn(url).request,extract:{key:'$.access'}}},
+    {request:{method:'POST',url:url+'/api/orders',json:{note:'${key}'}}}])});
+  const leaked=await spill.run(withSecret(run));
+  assert.notEqual(leaked.code,0);
+  assert.ok(!spill.hits.includes('POST /api/orders'),leaked.output);
 });

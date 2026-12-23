@@ -845,11 +845,17 @@ live('a message that is gone again before the AI looks is checked by the words i
   const click=(name,...more)=>data=>({steps:[press(name)(data),...more,{continue:true}]});
   const s=await setup(t,{html,steps:()=>[{ai:'Click Subscribe and check that it says on the list'}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),shown('on the list')]});
   await s.compile();
-  assert.deepEqual((await s.actions())[0].map(action=>action.wait?.css),[undefined,':text("on the list")','b']);
+  assert.deepEqual((await s.actions())[0].map(action=>action.wait?.css),[undefined,':text("on the list"):visible','b']);
   await s.replay();
   for(const [line,text] of [['Click Subscribe and check that it says on the list','welcome'],['Click Subscribe and check that it says Sold out','Sold out']]){
     const bad=await setup(t,{html,steps:()=>[{ai:line}],replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),...Array(6).fill(()=>steps({shown:text}))]});
     await assert.rejects(bad.compile(),/shown/,text);
+  }
+  // Part of a word, a denial and a text that was there before prove nothing.
+  for(const [message,text] of [['Order unpaid','paid'],['Not saved','saved'],['Total is 100','10'],['Cart','Cart']]){
+    const bad=await setup(t,{html:html.replace('You are on the list, welcome',message),steps:()=>[{ai:'Click Subscribe and check that it says '+text}],
+      replies:[click('Subscribe',{wait:{css:'b',condition:'detached'}}),...Array(6).fill(()=>steps({shown:text}))]});
+    await assert.rejects(bad.compile(),/shown/,message);
   }
   // Only the last action counts.
   const old=await setup(t,{html,steps:()=>[{click:{role:'button',name:'Save'}},{pauseFor:'1s'},{ai:'Click Quiet and check that it says Saved'}],replies:[click('Quiet'),

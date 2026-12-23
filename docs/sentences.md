@@ -123,7 +123,7 @@ In a scenario with `executor: http` a sentence can ask your API. See [HTTP sente
 - `Check that the response header x-api-version is 2`
 - `Sign in as tester@example.com with ${secret.PASSWORD}, then get my profile`
 
-The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
+The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. It is sent once, to a sign-in address of your `baseURL` or of an address that the sentence names. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
 
 AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 
