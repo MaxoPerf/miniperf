@@ -36,6 +36,22 @@ node examples/api/journey/server.mjs
 
 Wait for `Library ready at http://127.0.0.1:41417`. Leave the server running.
 
+<!-- file: examples/api/first-run/books.yaml -->
+```yaml
+# Check that the library returns the expected first book.
+version: 1
+headers:
+  X-Reader: guest
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          status: 200
+          assertJsonpath:
+            - {jsonpath: "$.books[0].id", expectedValue: 17}
+```
+
 **Terminal B** · Open the same extracted folder. [books.yaml](https://github.com/MaxoPerf/miniperf/blob/main/examples/api/first-run/books.yaml) sends `X-Reader: guest` to `/api/books`. It expects HTTP 200 and checks that `$.books[0].id` equals **17**.
 
 ```sh

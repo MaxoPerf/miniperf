@@ -34,6 +34,7 @@ Wait for `Library ready at http://127.0.0.1:41417`. Leave this terminal running.
 
 Open **terminal B** in the same folder. Open [books.yaml](../../examples/api/first-run/books.yaml) in your editor. The download already contains this test. If you're writing it yourself, save this as `examples/api/first-run/books.yaml`.
 
+<!-- file: examples/api/first-run/books.yaml -->
 ```yaml
 # Check that the library returns the expected first book.
 version: 1

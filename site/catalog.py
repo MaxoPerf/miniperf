@@ -336,6 +336,10 @@ def render(out,mp,tracked,pages,revision):
                 readme=links['examples/ai/flow-control/README.md']
                 prerequisites=(f'Read [the browser project setup]({readme}#review-a-larger-project) before running. '
                                'Live browser questions require a vision model. Review [the browser evidence sent to the model](ref-intent.html#runtime-actions-and-evidence).')
+            # The command may run a parent file: show every other tracked YAML it names.
+            other=''.join(f'\n`{path}`\n\n```yaml\n{(mp/path).read_text().rstrip()}\n```\n'
+                          for path in dict.fromkeys(re.findall(r'[\w./-]+\.ya?ml',item['command']))
+                          if path in links and path!=name and not path.endswith('.lock.yaml'))
             md=f"""# {title}
 
 {item['why']}
@@ -351,7 +355,7 @@ def render(out,mp,tracked,pages,revision):
 ```yaml
 {text.rstrip()}
 ```
-
+{other}
 ## Check the result
 
 {item['verify']}
@@ -475,6 +479,9 @@ def render(out,mp,tracked,pages,revision):
             title=title,group=group,kind=kind,body=highlight(body),desc=desc,lead=lead,
             markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
+    for article in content.values():
+        for field in ('body','plain','lead'):
+            article[field]=article[field].replace('{{miniperf-version}}',version)
     for row in catalog:
         publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
     def tiles(items):
