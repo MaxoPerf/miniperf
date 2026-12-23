@@ -63,9 +63,9 @@ export interface CompileOptions {
   /** "file:line" of a step, for messages. */
   locate?:(path:string)=>string|undefined;
   /** GET and HEAD reads for an HTTP sentence that names no URL. */
-  httpLook?:{origins:string[];allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>;
-    /** The written requests before a step, and the values they save. */
-    earlier?:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
+  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
+  /** The origins that the project writes, and the written requests before a step with the values they save. */
+  written?:{origins:string[];earlier:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
@@ -974,10 +974,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 
 // Materialize reviewed lock entries for a separate authoring snapshot only.
 // Never pass this path through runtime options, including untyped SDK input.
-export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'>){
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'written'>){
   const pins=new Map<object,Record<string,unknown>[]>();
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true,stampPolicy:true},undefined,pins);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -1004,8 +1004,8 @@ export async function compileReviewedSnapshot(steps:unknown[],options:Parameters
     }
   }
   collect(reviewed);
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:false,explicit:true},undefined,undefined,seeds);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
+  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:false,explicit:true},undefined,undefined,seeds);
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
@@ -1316,18 +1316,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const ruled=!!reviewed&&reviewed.length===1&&('httpAssert' in reviewed[0]||'runtime' in reviewed[0]);
       const claims=checks&&!/^(?:get|fetch|request|call)\s/i.test(instruction)&&
         // A replay has no provider, so a lock with a request decides by itself.
-        (reviewed?ruled:options.replies!==2||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
-      if(options.api&&mode!=='runtime'&&!authored&&options.httpLook?.origins.length&&!deterministic(instruction)&&!claims&&
-          [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
+        // Without a request before it there is no answer that a line could be about.
+        (reviewed?ruled:options.replies!==2&&precedingRequest||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
+      const sends=!!options.api&&mode!=='runtime'&&!authored&&!!options.written?.origins.length&&!deterministic(instruction)&&!claims&&
+        [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined);
+      if(sends){
         const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
-        looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&await options.httpLook.allowed();
+        looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&!!await options.httpLook?.allowed();
         const reads=onlyAsks(instruction)||readingSentence.test(instruction);
         // "Verify that I can delete order 9" asks for no deletion. "Verify that DELETE /orders/9 answers 409" does.
         const checked=isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
         const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
-        if(looks||replayed)derived={origins:options.httpLook.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
+        if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
-      const sent=derived?options.httpLook!.earlier?.(step)??[]:[];
+      const sent=derived?options.written!.earlier(step):[];
       const readTexts:string[]=[];
       const saved=new Map<string,string[]>();
       for(const request of sent){
@@ -1335,7 +1337,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         saved.set(origin,[...saved.get(origin)??[],...request.saves]);
       }
       const previous=precedingRequest;
-      const assertion=checks&&!derived;
+      const assertion=checks&&!derived&&!(sends&&!precedingRequest);
       const allow=assertion?undefined:authored??derived;
       const form=authorizedForm(ai,mode,!!options.live,where,!!allow);
       const sequence=actionSequence(ai,mode,where);
@@ -1436,7 +1438,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         continue;
       }
       if(assertion){
-        if(!precedingRequest)throw Error(where+': HTTP assertions require a preceding request in the same step list');
+        if(!precedingRequest)throw Error(where+': HTTP assertions require a preceding request in the same step list'+
+          (options.written?.origins.length?'':', or a baseURL that says where to send one'));
         if(step.save!==undefined||step.sensitive!==undefined||Object.keys(ai).some(key=>!['action','mode','instruction','directives','instructions'].includes(key)))
           throw Error(where+': a deterministic HTTP assertion must be read-only');
         if(guidance.includes('${')||guidance.length>2000)throw Error(where+': HTTP assertions require static public guidance of at most 2000 characters');

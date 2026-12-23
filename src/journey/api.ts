@@ -28,7 +28,7 @@ import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtim
 import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
 import {createTools} from './tools.js';
-import {compilationInputs,coordinationDigest} from './dependencies.js';
+import {compilationInputs,writtenAddresses,coordinationDigest} from './dependencies.js';
 import {basename,dirname,join,relative,resolve} from 'node:path';
 import {shellQuote} from './failures.js';
 import {mkdir,writeFile} from 'node:fs/promises';
@@ -243,39 +243,8 @@ function gateRows(bundle:Project,lines:OpenLine[]):(OpenLine&GateRow)[]{
     return {...line,file:basename(at?.file||bundle.file),line:at?.line,text:line.instruction};
   });
 }
-/** The origins of baseURL and of the URLs the project writes. */
-function writtenOrigins(project:Project['project'],steps:unknown[],env:Record<string,string>){
-  const found=new Set<string>();
-  const add=(value:unknown)=>{
-    if(typeof value!=='string')return;
-    const url=URL.parse(value.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all));
-    if(url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.host.includes('$'))found.add(url.origin);
-  };
-  const walk=(node:unknown)=>{
-    if(!node||typeof node!=='object')return;
-    for(const [key,value] of Object.entries(node)){if(key==='url')add(value);walk(value);}
-  };
-  add(projectBaseURL(project.baseURL));
-  walk(steps);
-  return [...found].slice(0,16);
-}
 const privateHeader=/authorization|cookie|token|secret|key|pass|auth|session|credential|signature/i;
 /** One read for the compile provider: no credentials, no redirect, and only status and redacted body go back. */
-/** The written requests before a step. The AI may name their addresses and saved values, never a value. */
-function writtenRequests(steps:unknown[],line:unknown,env:Record<string,string>){
-  const found:{method:string;url:string;saves:string[]}[]=[];
-  const walk=(node:unknown):boolean=>{
-    if(node===line)return true;
-    if(!node||typeof node!=='object')return false;
-    const request=(node as {request?:Record<string,unknown>}).request;
-    if(typeof request?.url==='string')found.push({method:String(request.method??'GET'),
-      url:request.url.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all),
-      saves:Object.keys({...request.extract as object,...request['extract-jsonpath'] as object})});
-    return Object.values(node).some(walk);
-  };
-  walk(steps);
-  return found;
-}
 async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,headers:unknown[],hidden:string[],signal:AbortSignal){
   const url=URL.parse(path,origins[0]);
   if(!url||!origins.includes(url.origin)||url.username||url.password)throw Error('Only these origins may be read: '+origins.join(', '));
@@ -294,18 +263,18 @@ async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,
 const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
 
 async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
-  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'>){
+  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'>&{env?:Record<string,string>}){
   const open:OpenLine[]=[];
   for(const {plans:[plan],inputs} of targets.values()){
     const {signal,step,until,changed,trustTools,preview}=options;
-    open.push(...await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,trustTools,signal,step,until,changed,preview,
+    open.push(...await compileSteps(plan.steps,{...inputs,written:writtenAddresses(bundle.project,plan,options.env),projectTools:bundle.project.tools,trustTools,signal,step,until,changed,preview,
       api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,resolution:plan.resolution},batch) as OpenLine[]);
   }
   return gateRows(bundle,open);
 }
 
 /** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
-export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;load?:LoadOverride}){
+export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;load?:LoadOverride;env?:Record<string,string>}){
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
   const {targets,batch}=compilationSession(bundle);
   return openInTargets(bundle,targets,batch,options);
@@ -348,7 +317,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const compile=({plans,inputs}:NonNullable<ReturnType<typeof targets.get>>,precheck?:boolean,nodes=new Map<object,ReturnType<typeof runtimeNode>>())=>{
     const [plan]=plans;
     signal.throwIfAborted();
-    const origins=plan.executor==='http'?writtenOrigins(bundle.project,plan.steps,options.env??{}):[];
+    const written=writtenAddresses(bundle.project,plan,options.env),origins=written?.origins??[];
     const source=readFileSync(bundle.file,'utf8');
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
@@ -368,14 +337,13 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const at=stepSources(plan,bundle.file,source)(path);
         return at?.line===undefined?undefined:basename(at.file||bundle.file)+':'+at.line;
       },
-      httpLook:origins.length?{origins,
+      written,httpLook:origins.length?{
         allowed:async()=>{
           if(precheck||!compiler?.compile||options.sharePage===false||
             !await(options.confirmHttpLook?options.confirmHttpLook(origins):options.allowGenerated))return false;
           await readSecrets();
           return true;
         },
-        earlier:step=>writtenRequests(plan.steps,step,options.env??{}),
         get:(method,path,step)=>readForProvider(origins,method,path,
           [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
           [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal)}:undefined,

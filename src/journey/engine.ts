@@ -753,7 +753,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},[...sensitive,...vars.sensitive])
               :undefined;
             const execute=(evaluator:Evaluator,managed?:RuntimeOptions)=>
-              runRuntimeStep(ai,resolve(ai.input),active,{supportsVision:evaluator.supportsVision,
+              runRuntimeStep(ai,resolve(ai.input),active,{supportsVision:evaluator.supportsVision,remember:evaluator.remember,
                 decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),clock.off)},
                 // Short environment values such as "1" are not secrets and would black out the page.
                 stepSignal,access,{budget,clock,onReceipt:record,
@@ -823,7 +823,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             const before=slice.remaining;
             try{
               await runRuntimeStep({instruction:intent,action:loopMode,...(typed!==undefined&&{input:typed})},typed,active,
-                {supportsVision:evaluator.supportsVision,decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off)},
+                {supportsVision:evaluator.supportsVision,remember:evaluator.remember,decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),rungClock.off)},
                 stepSignal,undefined,{budget:slice,clock:rungClock,secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)]});
             }catch(error){
               // Nothing was touched when the provider is unsure of the target, so the next rung may try.

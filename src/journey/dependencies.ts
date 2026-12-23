@@ -5,6 +5,7 @@ import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
 import {toolPins} from './tool-pins.js';
+import {projectBaseURL} from './yaml-keys.js';
 
 export function localFile(root:string,name:string) {
   const base=realpathSync(root);
@@ -127,7 +128,44 @@ export function compilationInputs(bundle:Project,plan:Journey){
     const result=stepLocations(plan,bundle.file,project,paths);
     return result.length?' Stale steps: '+result.join(', ')+(paths.size>result.length?' …':'')+'.':'';
   };
-  return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate}};
+  return {dependencyHashes:pins,dependencies,stepInputs,dependencyTrace:{uses,locate},written:writtenAddresses(bundle.project,plan)};
+}
+
+/** The origins of baseURL and of the URLs the project writes. */
+function writtenOrigins(project:Project['project'],steps:unknown[],env:Record<string,string>){
+  const found=new Set<string>();
+  const add=(value:unknown)=>{
+    if(typeof value!=='string')return;
+    const url=URL.parse(value.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all));
+    if(url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.host.includes('$'))found.add(url.origin);
+  };
+  const walk=(node:unknown)=>{
+    if(!node||typeof node!=='object')return;
+    for(const [key,value] of Object.entries(node)){if(key==='url')add(value);walk(value);}
+  };
+  add(projectBaseURL(project.baseURL));
+  walk(steps);
+  return [...found].slice(0,16);
+}
+/** The written requests before a step. The AI may name their addresses and saved values, never a value. */
+function writtenRequests(steps:unknown[],line:unknown,env:Record<string,string>){
+  const found:{method:string;url:string;saves:string[]}[]=[];
+  const walk=(node:unknown):boolean=>{
+    if(node===line)return true;
+    if(!node||typeof node!=='object')return false;
+    const request=(node as {request?:Record<string,unknown>}).request;
+    if(typeof request?.url==='string')found.push({method:String(request.method??'GET'),
+      url:request.url.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all),
+      saves:Object.keys({...request.extract as object,...request['extract-jsonpath'] as object})});
+    return Object.values(node).some(walk);
+  };
+  walk(steps);
+  return found;
+}
+/** What the project itself says about addresses: a plain HTTP sentence may use these and no others. */
+export function writtenAddresses(project:Project['project'],plan:Journey,env:Record<string,string>={}){
+  return plan.executor!=='http'?undefined:{origins:writtenOrigins(project,plan.steps,env),
+    earlier:(step:unknown)=>writtenRequests(plan.steps,step,env)};
 }
 
 /** Identical bytes for independent supervisor inspection and worker admission. */

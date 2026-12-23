@@ -681,7 +681,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(!v['check-free']){
       if(!v.frozen&&!v.preview){
         try{
-          openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools']});
+          openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools'],env:publicEnv??bindings(v.env)});
         }catch{/* the command reports an invalid project */}
       }
       const named=v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)['compile-'+name]!==undefined);
