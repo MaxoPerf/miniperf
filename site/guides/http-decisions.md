@@ -17,6 +17,24 @@ Use a short question and tell the compiler which field to compare. The [complete
 
 With the synthetic shop running, compile and inspect the lock before running.
 
+The file [`compiled-branch.yaml`](../../examples/ai/flow-control/compiled-branch.yaml):
+
+<!-- file: examples/ai/flow-control/compiled-branch.yaml -->
+```yaml
+# Compile a reusable rule. Only one POST runs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: 'Is the order confirmed?'
+        mode: compiled
+        directives: ['Compare the JSON field $.status to the string confirmed.']
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
+
 ```sh
 miniperf compile compiled-branch.yaml
 ```
@@ -44,7 +62,7 @@ Review compiler data sharing and charges before using a provider. Runtime decisi
 
 ## Choose a branch with AI
 
-This example requires a development build with AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
+This example requires AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
 
 ```yaml
 # The evaluator answers one question. Only one POST runs.
@@ -60,6 +78,22 @@ scenarios:
 ```
 
 Start the shop with `node examples/ai/flow-control/shop.mjs` from the directory containing `examples`. Leave it running. Open `branch.yaml` and check that all three URLs start with `http://127.0.0.1:41421/`. The plan shows only the request paths. In another terminal, review both POSTs and the one-decision limit before compiling and running the test.
+
+The file [`branch.yaml`](../../examples/ai/flow-control/branch.yaml):
+
+<!-- file: examples/ai/flow-control/branch.yaml -->
+```yaml
+# The evaluator answers one question. Only one POST runs.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: {ai: 'Is the order confirmed?'}
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
 
 ```sh
 cd examples/ai/flow-control
@@ -107,7 +141,7 @@ Review `allow` as you would a request. `origins` lists exact HTTP(S) origins wit
 
 MiniPerf never follows a redirect from a follow-up. Project headers without a `headerRules` scope stay on the origin of the previous response. Response text is untrusted and can only steer the choice within your lists. A denied choice fails the step with `RUNTIME_AI_REQUEST_DENIED` and sends nothing. A spent budget records `RUNTIME_AI_CALL_BUDGET_EXCEEDED`. Request bodies and responses are limited to 32 KiB.
 
-Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with `--provider` or `--runtime-provider`. Frozen runs call the model for these declared steps only.
+Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with a saved provider (`miniperf ai use`) or `--runtime-provider`. Frozen runs call the model for these declared steps only.
 
 For journeys without AI flow controls, the k6 HTTP, JMeter, Locust and Gatling drivers, both `driver:` journeys and `run --executor`, support `assert`, `act`, `type`, `read` and `tools` with the same `allow` lists and call budgets. Pass `--trust-tools` for tools. They differ from the built-in runner in these ways.
 
@@ -127,7 +161,32 @@ Managed and free evaluation support `assert` without tools. They reject the othe
 node examples/ai/http-runtime/server.mjs
 ```
 
-In a second terminal, compile the first request without a model. Then run the frozen steps with your local model.
+In a second terminal, compile the file with your provider. Then run the frozen steps with your local model.
+
+The file [`shop.yaml`](../../examples/ai/http-runtime/shop.yaml):
+
+<!-- file: examples/ai/http-runtime/shop.yaml -->
+```yaml
+# Start server.mjs, then set up a provider with miniperf ai use, compile this file once and run it frozen with a runtime provider.
+execution:
+  - executor: http
+    scenario: shop
+scenarios:
+  shop:
+    steps:
+      # Compile asks your AI provider once and saves the request in shop.lock.yaml.
+      - ai:
+          instruction: GET http://127.0.0.1:8787/orders and expect 200
+          allow: {origins: ["http://127.0.0.1:8787"]}
+      - ai:
+          mode: runtime
+          action: act
+          instruction: Open the newest order
+          allow: {origins: ["http://127.0.0.1:8787"], methods: [GET], calls: 1}
+      - ai: {mode: runtime, action: read, instruction: the order id}
+        save: orderId
+      - ai: {mode: runtime, instruction: The order is paid}
+```
 
 ```sh
 miniperf compile examples/ai/http-runtime/shop.yaml
@@ -139,6 +198,7 @@ miniperf run examples/ai/http-runtime/shop.yaml --frozen --runtime-provider loca
 
 Decide the requests once, review them and replay them without a model. Add `ai.allow` to a compiled step of an `executor: http` scenario.
 
+<!-- file: orders.yaml -->
 ```yaml
 execution:
   - executor: http
@@ -165,9 +225,9 @@ miniperf run orders.yaml --frozen
 - Every URL needs an allowed origin and method, on compile and on replay. User information, fragments, variables and recognized secrets are rejected. Add `calls` to runtime steps only.
 - `action` is optional. Use a list of `request` entries to require that count.
 - `formInputs` binds each value locally to a urlencoded field. The compiler sees a marker rather than the value; the eventual request sends it once. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
-- A literal instruction such as `GET http://127.0.0.1:8787/orders and expect 200` compiles without a provider.
+- An explicit `request:` step needs no AI. A sentence such as `GET http://127.0.0.1:8787/orders and expect 200` needs a provider to compile.
 - `--step`, `--until` and `--changed` compile part of the scenario, as for browser steps.
-- `--live --allow-generated` sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. It does not share response data, so `--share-page` is rejected. An HTTP scenario never gets an automatic browser pass.
+- `--live --allow-generated` sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. An HTTP scenario never gets an automatic browser pass. For a sentence without a URL, see [HTTP sentences](compilation.md#http-sentences).
 - Requests use project headers, header rules and cookies like authored `request` steps. Redirects are not followed. A lock request without `followRedirects: false` is rejected as modified.
 - [`project freeze`](frozen-replay.md#save-a-frozen-copy) writes the reviewed requests into the copy as plain `request` steps. The copy needs no lock or provider, so `ai.allow` no longer applies to it. This also turns `mode: compile-on-run` HTTP steps into a repeatable run.
 

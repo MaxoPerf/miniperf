@@ -9,7 +9,7 @@ import {parse,stringify} from 'yaml';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {assertSafePrompt,compileSteps,lockPath,publishCompilation} from '../dist/journey/compile.js';
 import {credentials,ordinary} from './literal-credential-variants.mjs';
-import {deterministic} from '../dist/journey/deterministic.js';
+import {reader} from './helpers-reader.mjs';
 
 function setup(t){
   const root=mkdtempSync(join(tmpdir(),'mp-lock-'));
@@ -22,8 +22,8 @@ function setup(t){
 for(const style of ['block','flow'])test('selective edits and additions preserve quoted keys, comments and CRLF in '+style+' locks',async t=>{
   const {options,lock,read}=setup(t);
   const steps=[{id:'home',ai:'Click #home'}];
-  await compileSteps(steps,options);
-  await compileSteps(steps,{...options,scenario:'other'});
+  await compileSteps(steps,{...options,provider:reader.compile});
+  await compileSteps(steps,{...options,scenario:'other',provider:reader.compile});
   const {shop,other}=parse(read()).scenarios;
   const reviewed=style==='flow'?
     'version: 1\ncompiler: 1.0.0\nscenarios: { "shop": '+JSON.stringify(shop)+', # retained\n "other": '+JSON.stringify(other)+', # end of mapping\n }\n':
@@ -32,7 +32,7 @@ for(const style of ['block','flow'])test('selective edits and additions preserve
   writeFileSync(lock,bytes);
   await compileSteps(steps,{...options,frozen:true});
   for(const scenario of ['other','added']){
-    await compileSteps([{ai:'Click #next'}],{...options,scenario});
+    await compileSteps([{ai:'Click #next'}],{...options,scenario,provider:reader.compile});
     const updated=read();
     assert.ok(updated.includes(bytes.slice(bytes.indexOf('scenarios:'),bytes.indexOf('"other"'))));
     assert.deepEqual(parse(updated).scenarios[scenario].steps[0].actions,[{click:{css:'#next'}}]);
@@ -97,7 +97,7 @@ test('self-contained deterministic projects support lockless frozen inspection u
 test('oversized step ids fail before provider calls and invalid replacements leave the reviewed lock usable',async t=>{
   const {lock,options,read}=setup(t);
   const source=[{id:'x'.repeat(8192),ai:'Click #home'}];
-  await compileSteps(source,options);
+  await compileSteps(source,{...options,provider:reader.compile});
   const original=read();
   let calls=0;
   const provider=async()=>{calls++;return [{click:{css:'#next'}}];};
@@ -118,7 +118,7 @@ test('sensitive typing rejects literals before inference and retains only exact 
     assert.equal(existsSync(lock),false);
   }
   const steps=[{ai:'Type "${secret.LOGIN}" into #passwd'}];
-  await compileSteps(steps,options);
+  await compileSteps(steps,{...options,provider:reader.compile});
   assert.ok(read().includes('${secret.LOGIN}'));
   await compileSteps(steps,{...options,frozen:true});
 });
@@ -128,14 +128,14 @@ test('provider and recomputed cache reject sensitive literal via '+Object.keys(t
   const {lock,options,read}=setup(t);
   const steps=[{ai:'Provide DUMMY_ONLY'}];
   const actions=[{type:{...target,value:'DUMMY_ONLY'}}];
-  await assert.rejects(compileSteps(steps,{...options,provider:async()=>actions}),/unsafe/);
+  await assert.rejects(compileSteps(steps,{...options,provider:async()=>actions}),/unsafe|a password is never written/);
   assert.equal(existsSync(lock),false);
   await compileSteps(steps,{...options,provider:async()=>[{click:{css:'#cart'}}]});
   const data=parse(read()),step=data.scenarios.shop.steps[0];
   step.actions=actions;
   step.outputHash='sha256:'+createHash('sha256').update(JSON.stringify(actions)).digest('hex');
   writeFileSync(lock,stringify(data));
-  for(const frozen of [false,true])await assert.rejects(compileSteps(steps,{...options,frozen}),/unsafe/);
+  for(const frozen of [false,true])await assert.rejects(compileSteps(steps,{...options,frozen}),/unsafe|a password is never written/);
 });
 
 const named='Type "${secret.LOGIN}" into #password';
@@ -156,7 +156,7 @@ for(const separator of ['\n',' and ','; ','. Then ', ', ']){
 
 test('directives and ambiguous sensitive inputs fail during preflight without replacing a lock',async t=>{
   const {options,read}=setup(t);
-  await compileSteps([{ai:named}],options);
+  await compileSteps([{ai:named}],{...options,provider:reader.compile});
   const original=read();
   let calls=0;
   const provider=async()=>{calls++;return [{click:{css:'#ok'}}];};
@@ -300,9 +300,9 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
 
   test(mode+' sends supported sensitive forms unchanged',async t=>{
     const seen=[];
-    const provider=async prompt=>{seen.push(prompt);return [{click:{css:'#ok'}}];};
+    let reply;
+    const provider=async prompt=>{seen.push(prompt);return reply;};
     const onRuntimeStep=({ai})=>seen.push([...(ai.directives??[]),ai.instruction].join('\n'));
-    let sent=0;
     for(const [first,last] of [
       ['Type "${secret.LOGIN}" into your password field','Click Submit'],
       ['Enter ${secret.LOGIN} in css #Verify-password','Click the password reset link'],
@@ -317,15 +317,13 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
         assertSafePrompt(prompt,'test');
         const ai={mode,instruction:parts.at(-1),directives:parts.slice(0,-1)};
         seen.length=0;
+        // A sentence that types a secret must compile to that typing.
+        reply=ai.instruction.includes('${secret.LOGIN}')?[{type:{css:'#password',value:'${secret.LOGIN}'}}]:[{click:{css:'#ok'}}];
         // A fresh lock per form, so a cached entry cannot hide a missing call.
         await compileSteps([{ai}],{...setup(t).options,provider,onRuntimeStep});
-        // Locally deterministic instructions never reach a provider.
-        const local=mode!=='runtime'&&deterministic(ai.instruction.trim());
-        assert.deepEqual(seen,local?[]:[prompt],JSON.stringify(ai));
-        if(!local)sent++;
+        assert.deepEqual(seen,[prompt],JSON.stringify(ai));
       }
     }
-    assert.ok(sent);
   });
 
   test(mode+' rejects every other sentence that mentions a sensitive field',async t=>{
@@ -375,9 +373,9 @@ for(const mode of ['auto','compiled','compile-on-run','runtime']){
 
 test('Bearer and Basic are restricted only where they read as an authorization scheme',()=>{
   for(const text of ['Click the Basic plan','Select Basic shipping','Choose the basic T-shirt then continue',
-    'Open the Bearer bonds page','Pick Basic PlayStation bundle'])assertSafePrompt(text,'test');
+    'Open the Bearer bonds page','Pick Basic PlayStation bundle','Send Basic ${secret.LOGIN}'])assertSafePrompt(text,'test');
   for(const text of ['Use Basic auth as DUMMY','Set the header to Basic DUMMY','Send Bearer DUMMY in headers',
-    'Send Bearer dXNlcjpwYXNz','Send Basic hunter2x','Send "Bearer DUMMY_ONLY"','Send Basic ${secret.LOGIN}',
+    'Send Bearer dXNlcjpwYXNz','Send Basic hunter2x','Send "Bearer DUMMY_ONLY"',
     'Send Bearer abc.def.ghi'])
     assert.throws(()=>assertSafePrompt(text,'test'),/secret reference/,text);
 });
@@ -397,17 +395,17 @@ for(const [css,value] of [...credentials.map(value=>['#item',value]),['#password
     const {options,lock}=setup(t);
     for(const ai of [{instruction:'Checkout',formInputs:{[css]:value}},{instruction:'Checkout',data:'synthetic'}]){
       await assert.rejects(compileSteps([{ai}],{...options,provider:typed(css,value)}),
-        e=>/formInputs|unsafe/.test(e.message)&&!e.message.includes('DUMMY'),css+' '+value);
+        e=>/formInputs|unsafe|a password is never written/.test(e.message)&&!e.message.includes('DUMMY'),css+' '+value);
       assert.equal(existsSync(lock),false);
     }
   });
 
 test('quoted click labels may name sensitive fields but never carry values',()=>{
-  for(const ok of ['Click button "Forgot password"','Click link "Reset your password"','Click "Show password"',
+  for(const ok of ['Click Forgot password','Click the Forgot password','Click button "Forgot password"','Click link "Reset your password"','Click "Show password"',
     'Click the "Forgot password" button','Click the "API key" link','Click "Say \\"password\\" now"','Click "a\n password"',
     'Type ${secret.PW} into the password field and click "Sign in"'])
     assertSafePrompt(ok,'test');
-  for(const bad of ['Click Forgot password','Click the Forgot password','Click "Forgot password" with hunter2',
+  for(const bad of ['Click "Forgot password" with hunter2',
     'Click "Sign in" password hunter2','Click "password ${secret.PW}"','Click button "password ${secret.PW}"',
     'Click "unterminated password','Click "Forgot password" button hunter2','Type hunter2 into the password field and click "Go"'])
     assert.throws(()=>assertSafePrompt(bad,'test'),/use a secret reference/,bad);

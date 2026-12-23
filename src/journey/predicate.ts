@@ -33,7 +33,7 @@ export function validatePredicate(raw:unknown,request:PredicateRequest):Predicat
   return result;
 }
 
-/** A narrow, explicit instruction can be translated without a provider. */
+/** The old sentence reader. It only verifies, carries and prepares `provider: native` lock entries. */
 export function localPredicate(request:PredicateRequest):Predicate|undefined {
   if(request.domain!=='http'||request.labels||request.guidance.length!==1)return;
   const match=/^Compare the JSON field (\$[\w.\[\]]+) to the string ([\w -]+)\.?$/i.exec(request.guidance[0].trim());
@@ -57,6 +57,7 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
     if(test.kind==='text')return evidence.body.includes(test.contains);
     let value:unknown=parseStrictJson(evidence.body);
     for(const key of apiCorrelationPath(test.path)!) {
+      if(key==='length'&&Array.isArray(value)){value=value.length;continue;}
       if(!value||typeof value!=='object'||(typeof key==='number'?!Array.isArray(value):Array.isArray(value))||!Object.hasOwn(value,key))throw Error('Missing field');
       value=(value as Record<string|number,unknown>)[key];
     }

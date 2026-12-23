@@ -153,3 +153,15 @@ test('reports carry the real reason for a failed check, a breached rule, an unre
   assert.match(d.read('out/ci.junit.xml'),/hits &gt;= 1: 1/);
   assert.match(d.read('out/sarif.json'),/"startLine": 5/);
 });
+
+test('a journey without version is found, and left out workload files are named',async t=>{
+  const d=await demoEnv(t);
+  writeFileSync(join(d.root,'plain.yaml'),'scenarios:\n  a:\n    steps:\n      - request: '+d.origin+'/\nexecution:\n  - {scenario: a, executor: http}\n');
+  writeFileSync(join(d.root,'load.yml'),'execution:\n  - executor: k6\n    scenario: {script: checkout.js}\n');
+  const found=await d.ci(['--tests','{plain,load}.{yaml,yml}']);
+  assert.equal(found.code,0,found.out+found.err);
+  assert.match(found.out,/pass plain\.yaml/);assert.match(found.out,/skipped load\.yml: workload file/);
+  const none=await d.ci(['--tests','load.yml']);
+  assert.equal(none.code,2,none.out+none.err);
+  assert.match(none.err,/No MiniPerf project files match --tests load\.yml\. Left out as workload files, which ci does not run: load\.yml\. Run one with miniperf run FILE\./);
+});

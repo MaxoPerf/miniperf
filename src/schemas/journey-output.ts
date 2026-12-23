@@ -154,3 +154,12 @@ export const modeJourneyOutputs={
     changes:'Report compiled control modes and resolutions with the remaining live demand.',
   },
 } as const;
+
+const compiledLine=object({scenario:text,path:text,line:positive.optional(),result:z.enum(['reused','compiled','healed']),
+  reason:z.enum(['new','changed','dependency']).optional(),dependency:text.optional()});
+export const compileLinesOutput=modeJourneyOutputs['journey-compile'].shape.extend({
+  schemaVersion:z.enum(['1.0.0','1.1.0','1.2.0']),
+  scenarios:z.array(z.union([journeyOutputs['journey-compile'][1].shape.scenarios.element,
+    modeJourneyOutputs['journey-compile'].shape.shape.scenarios.element])).min(1),
+  lines:z.array(compiledLine).optional(),
+});

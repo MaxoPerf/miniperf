@@ -68,3 +68,12 @@ test('detaching the last pinned call removes the snapshot, and unpreservable cal
   assert.deepEqual(parse(await readFile(file,'utf8')).scenarios.main,{steps:[{ai:'Click A'}]});
   await assert.rejects(cli('flow-detach','--scenario','main','--step','steps[0]'),/flow call/);
 });
+
+test('detaching keeps the directives and mode that a plain sentence inherits',async t=>{
+  const {file,cli,expanded}=await fixture(t,'scenarios:\n  main:\n    steps:\n      - use: login\n',
+    {'login.yaml':'mode: compile-on-run\ndirectives: [Guest only]\nsteps:\n  - Click Sign in\n'});
+  const preview=await cli('flow-detach','--scenario','main','--step','steps[0]');
+  await cli('flow-detach','--scenario','main','--step','steps[0]','--apply','--revision',preview.revision);
+  assert.deepEqual(parse(await readFile(file,'utf8')).scenarios.main.steps,[{ai:'Click Sign in',directives:['Guest only'],mode:'compile-on-run'}]);
+  assert.equal(expanded()[1][0][0],'compile-on-run');
+});

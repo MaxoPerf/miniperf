@@ -7,8 +7,9 @@ import {createServer} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {compileJourney,runJourney,planJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
-test('the documented HTTP runtime example compiles offline and runs against its server',async t=>{
+test('the documented HTTP runtime example compiles and runs against its server',async t=>{
   const probe=createServer().listen(0,'127.0.0.1');
   await once(probe,'listening');
   const {port}=probe.address();
@@ -28,7 +29,7 @@ test('the documented HTTP runtime example compiles offline and runs against its 
   server.stdout.on('data',chunk=>{log+=chunk;});
 
   assert.equal(planJourney(file,{explain:true})[0].resolution.filter(item=>item.allow).length,2);
-  await compileJourney(file,{signal:t.signal});
+  await compileJourney(file,{signal:t.signal,compileProvider:reader});
   const choices={act:{kind:'request',method:'GET',url:origin+'/orders/17'},read:{kind:'value',path:'$.id'},
     assert:{kind:'assertion',outcome:'pass'}};
   const result=await runJourney(file,{directory:join(root,'results'),signal:t.signal,frozen:true,runtimeProvider:{

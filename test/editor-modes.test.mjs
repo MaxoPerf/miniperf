@@ -12,6 +12,7 @@ import {extractFlow} from '../dist/editor/extract.js';
 import {describeReceipt} from '../dist/terminal/report.js';
 import {lockPath} from '../dist/journey/compile.js';
 import {project,serve} from './api-intent-fixture.mjs';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 const modes=['auto','compiled','compile-on-run','runtime'];
 const order=`      - request: {url: BASE/order}
@@ -26,7 +27,9 @@ const at=(text,part)=>{
   const lines=text.slice(0,text.indexOf(part)).split('\n');
   return {line:lines.length-1,character:lines.at(-1).length};
 };
-const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{timeout:20000});
+// No agent commands, keys or saved defaults: PATH and HOME hold only the fixture. The project is always the second argument.
+const bare=file=>{const root=dirname(file);return {PATH:root,HOME:root,TMPDIR:root,XDG_CONFIG_HOME:root};};
+const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{timeout:20000,env:bare(args[1])});
 async function fixture(t,steps=order){
   const root=await mkdtemp(join(tmpdir(),'editor-modes-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -96,7 +99,8 @@ test('editor and terminal show fresh evidence, offline lock state and billable d
     assert.doesNotMatch(value,/Frozen runs still evaluate|Is the order|127\.0\.0\.1/);
     if(mode==='runtime')assert.match(value,/runtime decide.*http.*\n.*peak.*1.*30/i);
     else {
-      assert.match(value,/rule.*\n.*peak.*0.*30/i);
+      // Without a compiled entry, auto may still need a live decision; compiled modes never do.
+      assert.match(value,mode==='auto'?/lock missing or stale.*\n.*peak.*1.*30/i:/rule.*\n.*peak.*0.*30/i);
       assert.doesNotMatch(value,/requires runtime/);
     }
   }
@@ -104,9 +108,9 @@ test('editor and terminal show fresh evidence, offline lock state and billable d
   assert.match(hover(source),/runtime \(default\)/);
   assert.match(hover(source.replace('scenarios:', 'ai: {mode: compiled}\nscenarios:')),/compiled \(project\)/);
   assert.match(hover(text),/missing|prepare/i);
-  await compileJourney(file,{signal:t.signal});
+  await compileJourney(file,{signal:t.signal,provider:reader});
   const lock=await readFile(lockPath(file),'utf8');
-  assert.match(hover(text),/locked rule/i);
+  assert.match(hover(text),/locked rule.*\n.*peak.*0.*30/i);
   assert.match(hover(text.replace('/order','/other')),/stale/i);
   const {stdout}=await cli('plan',file,'--explain','--show-guidance');
   assert.match(stdout,/steps\[1\].*auto.*locked rule/i);
@@ -143,8 +147,9 @@ test('free allowance checks refuse native runtime requests before contacting eit
 
 test('JSON review only includes raw rule content on request and keeps nested call mode provenance',{timeout:30000},async t=>{
   const {file,text,log}=await fixture(t);
-  const compiled=JSON.parse((await cli('compile',file,'--json')).stdout);
-  assert.equal(compiled.schemaVersion,'1.1.0');
+  const {env}=await readerEnv(t);
+  const compiled=JSON.parse((await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json'],{timeout:20000,env})).stdout);
+  assert.equal(compiled.schemaVersion,'1.2.0');
   assert.equal(compiled.scenarios[0].controls[0].resolution,'prepared');
   const plan=JSON.parse((await cli('plan',file,'--explain','--json')).stdout);
   assert.equal(plan.schemaVersion,'1.2.0');
@@ -160,8 +165,8 @@ test('JSON review only includes raw rule content on request and keeps nested cal
   await writeFile(file,text.split('steps:\n')[0]+'steps:\n      - use: ./inner.yaml\n        mode: auto\n');
   const nested=JSON.parse((await cli('plan',file,'--json')).stdout);
   const [control]=nested.scenarios[0].controls;
-  assert.deepEqual([control.executionMode,control.modeSource,control.resolution],['auto','call','local']);
-  assert.equal(nested.scenarios[0].runtimeAI.peakDemand,0);
+  assert.deepEqual([control.executionMode,control.modeSource,control.resolution],['auto','call','unresolved']);
+  assert.equal(nested.scenarios[0].runtimeAI.peakDemand,1);
   await assert.rejects(cli('run',file,'--frozen','--strict-replay','--break','1'),/stale/i);
   assert.deepEqual(log,[]);
 });
@@ -276,9 +281,8 @@ test('extraction expands a prompt alias whose anchor stays in the source',async 
 });
 
 const providerCli=(file,settings={})=>{
-  const root=dirname(file);
   return promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',file,'--json'],{
-    timeout:20000,env:{PATH:root,HOME:root,TMPDIR:root,XDG_CONFIG_HOME:root,...settings}
+    timeout:20000,env:{...bare(file),...settings}
   });
 };
 const compiledQuestion=order.replace(/          directives:.*\n/,'').replace('mode: auto','mode: compiled');
@@ -295,15 +299,16 @@ test('configured compilers may prepare a question even without a separate AI act
   assert.deepEqual(log,[]);
 });
 
-test('installed agents do not receive questions through discovery for another action',{timeout:30000},async t=>{
+test('a detected installed agent also compiles questions',{timeout:30000},async t=>{
   const {file,log}=await fixture(t,compiledQuestion+'      - ai: {mode: compiled, action: request, instruction: GET BASE/review and expect 200}\n');
   const root=dirname(file);
   await writeFile(join(root,'codex'),'#!/bin/sh\necho called > "$HOME/agent-call"\nexit 1\n',{mode:0o700});
   await assert.rejects(providerCli(file),error=>{
     assert.match(error.stderr,/detected on PATH as codex/);
-    assert.match(error.stderr,/predicate requires a compile provider/);
+    assert.match(error.stderr,/compile provider failed \(unavailable\)/);
     return true;
   });
-  await assert.rejects(readFile(join(root,'agent-call')),{code:'ENOENT'});
+  assert.equal(await readFile(join(root,'agent-call'),'utf8'),'called\n');
+  await assert.rejects(readFile(lockPath(file)),{code:'ENOENT'});
   assert.deepEqual(log,[]);
 });

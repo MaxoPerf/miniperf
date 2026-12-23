@@ -21,6 +21,8 @@ export interface CoreStart {
   runId:string;
   options:{secrets?:Record<string,string>;env?:Record<string,string>;profile?:string;tunnel?:Record<string,string>;
     trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
+  /** The `fail` rules, for a step that may fail without ending its user. */
+  tolerated?:readonly {tier:string;label?:string}[];
   /** The plugins the caller named. The journey's own are in the bundle. */
   plugins:string[];
   /** Shared memory: the arrival slots of every execution. */
@@ -40,7 +42,7 @@ export type ToParent=
   /** Already masked. With `drain`, a plugin failed for the whole run. */
   |{type:'failed';execution:number;slot:number;name:string;message:string;drain?:boolean}
   /** Always the last message. */
-  |{type:'done';completed:number;failed:number;cancelled:number;users:number};
+  |{type:'done';completed:number;failed:number;cancelled:number;users:number;failedIterations?:number};
 export type ToWorker=
   |{type:'start';atUnixMs:number}
   |{type:'ack';batch:number}
@@ -113,6 +115,7 @@ export interface CoreRun {
   count:number;
   settings:CoreStart['options'];
   plugins?:string[];
+  tolerated?:CoreStart['tolerated'];
   onWarning?:(message:string)=>void;
   controls?:ActiveControlRegistry;
   drainSignal?:AbortSignal;
@@ -147,7 +150,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   const threads:State[]=[];
   const pending=new Set<Promise<unknown>>(),terminated:Promise<unknown>[]=[],timers:ReturnType<typeof setTimeout>[]=[];
   const registered=new Set<number>();
-  const totals={users:0,completed:0,failed:0,cancelled:0};
+  const totals={users:0,completed:0,failed:0,cancelled:0,failedIterations:0};
   let failure:(ToParent&{type:'failed'})|undefined,crash:string|undefined,writeError:unknown;
   let refused:(ToParent&{type:'refused'})|undefined,draining=false;
   const warned=new Set<string>();
@@ -281,6 +284,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
       totals.completed+=message.completed;
       totals.failed+=message.failed;
       totals.cancelled+=message.cancelled;
+      totals.failedIterations+=message.failedIterations??0;
       leave(state);
       return;
     }
@@ -298,7 +302,7 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   try {
     const slots=new BigInt64Array(new SharedArrayBuffer(16*plans.length));
     for(let index=0;index<count;index++){
-      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings,plugins:run.plugins??[],slots});
+      const thread=spawn({bundle,partition:{index,count},runId:host.runId,options:run.settings,plugins:run.plugins??[],tolerated:run.tolerated,slots});
       const state:State={thread,gone:false,pools:[],throughMs:Date.now(),silent:0,active:0,failed:0,replies:new Map()};
       threads.push(state);
       thread.on('message',message=>{

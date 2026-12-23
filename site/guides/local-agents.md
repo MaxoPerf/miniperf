@@ -96,6 +96,26 @@ miniperf run "$TEST" --frozen --runtime-provider "$AGENT" --json
 
 Check for zero failures and a visual decision. The evaluator receives masked screenshot data and page metadata. Masking has limits. Keep private information off the page. To test vision alone, run the standalone example.
 
+The file [`forest.yaml`](../../examples/api/journey/forest.yaml):
+
+<!-- file: examples/api/journey/forest.yaml -->
+```yaml
+# Check the artwork on a book cover
+# Chrome opens the local /forest page. The folded YAML text forms a single runtime
+# instruction. With no action specified, the evaluator checks the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - ai:
+          mode: runtime
+          instruction: >-
+            Ensure page shows a picture of a
+            book with a forest cover
+```
+
 ```sh
 miniperf run examples/api/journey/forest.yaml --runtime-provider "$AGENT" --json
 ```
@@ -114,6 +134,28 @@ miniperf ai use reader --runtime-only
 ```
 
 With those defaults saved, `miniperf compile` and `miniperf run --frozen` need no provider flags. A flag for a phase replaces that phase's saved default, so `--compile-provider writer` or `--runtime-provider reader` also works per run. The commands below spell out the same settings as flags. In a fresh example directory, compile with Claude Code, inspect the lock, then evaluate with Codex.
+
+The file [`forest-agent.yaml`](../../examples/api/journey/forest-agent.yaml):
+
+<!-- file: examples/api/journey/forest-agent.yaml -->
+```yaml
+# Combine a generated click with a visual check
+# The reserve instruction identifies the button by name. An ordinary assertion
+# checks Reserved. The last instruction asks for a book with a forest cover and
+# leaves routing on auto.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/forest
+      - id: reserve
+        ai: Find and press the button named "Reserve book"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: output}]
+          expected: Reserved
+      - ai: Ensure page shows a picture of a book with a forest cover
+```
 
 ```sh
 miniperf compile examples/api/journey/forest-agent.yaml \

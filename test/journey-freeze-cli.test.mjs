@@ -5,11 +5,13 @@ import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {exchangeCommand,previewJourneyBundle} from '../dist/journey/exchange.js';
+import {readerEnv} from './helpers-reader.mjs';
 
 test('project freeze previews the locked input and writes only the reviewed frozen copy',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.freeze-cli-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,timeout:20000});
+  const {env}=await readerEnv(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,timeout:20000,env});
   const file=join(dir,'miniperf.yaml');
   const lock=join(dir,'miniperf.lock.yaml');
   const source=`scenarios:

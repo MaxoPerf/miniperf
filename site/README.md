@@ -40,6 +40,7 @@ After building, run these checks with the local server above running.
 ```sh
 python3 site/check_library.py ../miniperf-public
 python3 site/check_seo.py ../miniperf-public
+python3 site/check_addresses.py ../miniperf-public
 MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
 ```
 

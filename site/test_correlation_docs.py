@@ -1,6 +1,7 @@
 """Keep operational warnings ahead of copyable live commands."""
 from pathlib import Path
 import json
+import re
 import subprocess
 from tempfile import TemporaryDirectory
 import unittest
@@ -9,10 +10,15 @@ root = Path(__file__).resolve().parents[1]
 project = 'examples/performance/api-load/shop.yaml'
 
 
+def prose(text):
+    """The guide without the shown files, whose comments repeat its commands."""
+    return re.sub(r'<!-- file: \S+ -->\n```yaml\n.*?\n```\n', '', text, flags=re.S)
+
+
 class CorrelationGuide(unittest.TestCase):
     def test_orders_separate_the_offline_plan_and_the_live_trial(self):
         guide = (root / 'site/guides/correlation.md').read_text()
-        section = guide.split('## Write sentences and let compile link the responses')[1]
+        section = prose(guide.split('## Write sentences and let compile link the responses')[1])
         example = (root / project).read_text()
         for source in (section, example):
             with self.subTest(source=source[:36]):
@@ -29,7 +35,7 @@ class CorrelationGuide(unittest.TestCase):
         before = guide.split('node record.mjs')[0]
         self.assertIn('without redaction', before)
         self.assertIn('configured provider', before)
-        before = guide.split('## Write sentences and let compile link the responses')[1].split('node examples/')[0]
+        before = prose(guide.split('## Write sentences and let compile link the responses')[1]).split('node examples/')[0]
         for term in ('--save-recordings FILE', 'overwrite', '[redacted]', 'non-JSON',
                      'original bodies', 'provider evidence', 'source control'):
             self.assertIn(term, before)

@@ -40,13 +40,39 @@ miniperf ai probe --provider codex --check vision --json
 
 Read the store guide before sending it to the compiler. To generate a fresh plan, start with the source and store guide in a directory without a matching lock. If you already have the recorded lock, skip the first command.
 
+The file [`checkout.yaml`](../../examples/api/journey/checkout.yaml):
+
+<!-- file: examples/api/journey/checkout.yaml -->
+```yaml
+# One guest order with a visual check
+# The store guide applies to every AI step. Let the compiler choose synthetic
+# details for checkout. Save the confirmation after the order.
+version: 1
+name: MaxoMart guest checkout
+browser: {name: chrome, timeout: 15s, viewport: {width: 1280, height: 800}}
+scenarios:
+  guest:
+    directives: [{file: maxomart.md}]
+    steps:
+      - go: https://demo.maxoperf.com/catalog?category=Books
+      - ai: Open Eco Handbook
+      - ai: Check the title and wait up to 15s for the photo
+      - ai: Verify the photo shows a person facing a mountain lake.
+      - ai:
+          instruction: Perform checkout
+          data: synthetic
+          directives: [Guest only, Verify $73.42]
+      - storeText: {css: '[data-testid="order-id"]'}
+        save: orderId
+```
+
 ```sh
 miniperf compile examples/api/journey/checkout.yaml --progress
 miniperf plan examples/api/journey/checkout.yaml --explain
 miniperf compile examples/api/journey/checkout.yaml --frozen
 ```
 
-That compile is offline. To let it read the later checkout pages instead, add `--allow-generated --share-page` (a browser opens against a test store, once per line that needs it). Each page's URL path, field labels and heading selectors go to the provider, and the lock holds the result. If your store guide is empty, name the subtotal selector in the directive, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. A compile that would drop a `Verify` sentence fails and names it.
+That compile is offline. To let it read the later checkout pages instead, add `--allow-generated` (a browser opens against a test store, once per line that needs it). [What the page shows](compilation.md#what-is-sent-and-what-is-never-sent) goes to the provider, and the lock holds the result. If your store guide is empty, name the subtotal selector in the directive, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. A compile that would drop a `Verify` sentence fails and names it.
 
 Open `examples/api/journey/checkout.lock.yaml`. The recorded version expands to 27 steps. A new compilation can differ. Check these three points before running.
 
@@ -98,9 +124,30 @@ A zero count under the assertion filter can still hide an operational error. Che
 These examples use plain sentences and the [store pages guide](../../examples/api/journey/maxomart-shop.md). Compile and replay them the same way.
 
 - [Browse a category](../../examples/api/journey/browse.yaml)
-- [Sign in and out](../../examples/api/journey/sign-in.yaml). Use MiniPerf 0.1.1 or later and a dedicated demo account. From the directory containing `examples/`, check `miniperf secret list` first. Setting an existing name replaces its value and project permissions.
+- [Sign in and out](../../examples/api/journey/sign-in.yaml). Use a dedicated demo account. From the directory containing `examples/`, check `miniperf secret list` first. Setting an existing name replaces its value and project permissions.
 
 Run these commands one at a time. Enter the demo credentials at the hidden prompts. Check that the list shows only the sign-in file beside both names.
+
+The file [`sign-in.yaml`](../../examples/api/journey/sign-in.yaml):
+
+<!-- file: examples/api/journey/sign-in.yaml -->
+```yaml
+# Sign in and out of an existing account
+version: 1
+scenarios:
+  sign-in:
+    steps:
+      - go: https://demo.maxoperf.com/login
+      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
+      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
+      - ai: Click button "Sign in"
+      - ai:
+          instruction: Check Logout is visible
+          directives: [{file: maxomart-shop.md}]
+      - ai:
+          instruction: Click Logout
+          directives: [{file: maxomart-shop.md}]
+```
 
 ```sh
 miniperf secret set SHOPPER_EMAIL --for examples/api/journey/sign-in.yaml

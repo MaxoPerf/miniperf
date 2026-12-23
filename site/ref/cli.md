@@ -1,6 +1,6 @@
 # MiniPerf CLI options and aliases
 
-Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Check `miniperf --version` before using one-dash long options, available from 0.1.1 for commands using the shared parser. Use double dashes for `browser serve`, `secret` and the unsigned plugin override.
+Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Commands that use the shared parser also accept one-dash long options. Use double dashes for `browser serve`, `secret` and the unsigned plugin override.
 
 ## Choose a command
 
@@ -83,7 +83,7 @@ For a compiled decision with strict replay, follow the [compiled order example](
 
 ## Native AI control exports
 
-Use a development build with `miniperf runtime serve` and the matching native plugin. Review the [seven engine prerequisites](../../examples/engines/load-lab/README.md#compare-the-seven-targets) and choose one scenario, one execution, fixed users and iterations, and a `driver` matching `--executor`. Keep monitors, external bindings and credentials out of the journey. Browser exports also exclude tools and hooks.
+Use `miniperf runtime serve` and the matching native plugin. Review the [seven engine prerequisites](../../examples/engines/load-lab/README.md#compare-the-seven-targets) and choose one scenario, one execution, fixed users and iterations, and a `driver` matching `--executor`. Keep monitors, external bindings and credentials out of the journey. Browser exports also exclude tools and hooks.
 
 In native HTTP control plans, give each request an expected status. Omit request retry and cleanup. Other runtime AI steps can only assert without tools. Combining controls with `act`, `type`, `read` or assertion tools fails before export. To stagger fixed users, set `rampUp` (alias `ramp-up`) to at most one hour. JMeter requires whole seconds and Gatling requires whole milliseconds. Partitioned runs cannot use a ramp.
 
@@ -107,6 +107,20 @@ Each event takes a list of calls with `call: namespace.method` and optional `wit
 | k6 browser | `executor: browser`, `driver: k6-browser` | Requires the k6 browser module and Chrome (default) or the selected Chromium installation. Use a single page with literal navigation and clicks. Tab or frame switches and nonempty sensitive bindings are rejected. |
 
 For a local k6 HTTP example, copy [branch.yaml](../../examples/ai/flow-control/branch.yaml) to `journey.yaml` in a fresh directory. Add `driver: k6` beside `executor: http`. Start the [loopback shop](../../examples/ai/flow-control/README.md) in another terminal. Plan the journey and write its lock, then export into a new directory.
+
+<!-- file: journey.yaml -->
+```yaml
+# branch.yaml with "driver: k6" added.
+version: 1
+execution: [{executor: http, driver: k6, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
+      - if: {ai: 'Is the order confirmed?'}
+        then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
+        else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
+```
 
 ```sh
 miniperf plan journey.yaml --explain
@@ -140,6 +154,31 @@ Both formats can have an `execution` list. A Journey schedule selects `journey`,
 
 ## Workload options
 
+<!-- file: examples/engines/load-lab/k6.yaml -->
+```yaml
+# Drive a k6 script with YAML load settings
+# The loadSource field gives YAML control of concurrency and iterations. One user
+# makes two passes through k6.js. The script indexes items.csv with the current
+# iteration number and checks the response body.
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 1
+    iterations: 2     # One reader makes two lookups.
+    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
+    # holdFor: 6s     # Total time, including the ramp.
+    # rampUp: 2s      # Four seconds remain at the target load.
+    files: [items.csv]  # Include the CSV when packaging this script.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf --help
 miniperf -lint examples/engines/load-lab/k6.yaml
@@ -147,6 +186,31 @@ miniperf --install-tools -o modules.install-checker.include=k6
 ```
 
 To run the [Books k6 HTTP example](../../examples/engines/load-lab/README.md#k6-http), start `node server.mjs` from `examples/engines/load-lab` in another terminal. Wait for `Books ready`, then run these commands from the same directory with a fresh `k6-out` path.
+
+<!-- file: examples/engines/load-lab/k6.yaml -->
+```yaml
+# Drive a k6 script with YAML load settings
+# The loadSource field gives YAML control of concurrency and iterations. One user
+# makes two passes through k6.js. The script indexes items.csv with the current
+# iteration number and checks the response body.
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 1
+    iterations: 2     # One reader makes two lookups.
+    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
+    # holdFor: 6s     # Total time, including the ramp.
+    # rampUp: 2s      # Four seconds remain at the target load.
+    files: [items.csv]  # Include the CSV when packaging this script.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```sh
 miniperf -n -o settings.artifactsDir=k6-out k6.yaml
@@ -183,14 +247,14 @@ Look for two transactions with zero known failures and both book names in the se
 | Operation | Options | Usage and limits |
 | --- | --- | --- |
 | `browser list` | | List local browsers and installation status. |
-| `browser sessions PROVIDER ACTION [SESSION]` | | Development build. Use `fleet` or `third-party`. Choose `list`, or supply a session ID for `inspect`, `pause`, `takeover`, `resume` or `close`. |
+| `browser sessions PROVIDER ACTION [SESSION]` | | Use `fleet` or `third-party`. Choose `list`, or supply a session ID for `inspect`, `pause`, `takeover`, `resume` or `close`. |
 | `browser install NAME` | | Download a Playwright build for `chromium`, `firefox` or `webkit`. |
 | `watch check FILE` | `--json` | Repeat validation on save. This is the default watch action. The file defaults to `miniperf.yaml`. |
 | `monitor replay FILE` | `--timeline` | Print breaches as text. The default is JSON. |
 | `monitor sources` | `--plugin PACKAGE` | List sources. Repeat for additional trusted plugins. |
-| `secret list` | | List locally stored secret names in MiniPerf 0.1.1 or later. |
-| `secret rm NAME` | | Remove a stored secret in MiniPerf 0.1.1 or later. Verify its name with `secret list` first. |
-| `secret set NAME` | `--for FILE`, `--any-project` | Requires MiniPerf 0.1.1 or later. Use `--for FILE` for each trusted project file. Setting a name replaces its value and access list. Without either flag, MiniPerf allows `miniperf.yaml` in the current directory if present. If that file is missing, every project gets access. `--any-project` grants access to all projects even with `--for`. Use double dashes. |
+| `secret list` | | List locally stored secret names. |
+| `secret rm NAME` | | Remove a stored secret. Verify its name with `secret list` first. |
+| `secret set NAME` | `--for FILE`, `--any-project` | Use `--for FILE` for each trusted project file. Setting a name replaces its value and access list. Without either flag, MiniPerf allows `miniperf.yaml` in the current directory if present. If that file is missing, every project gets access. `--any-project` grants access to all projects even with `--for`. Use double dashes. |
 | `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
 | `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |
@@ -229,6 +293,17 @@ Inspect every source and included file before granting access. A grant covers **
 - An unauthenticated loopback query needs no grant. Review endpoints and query text even when no credentials are required.
 
 For example, after preparing the [queue lag workload](../guides/monitoring.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
+
+<!-- file: run.yaml -->
+```yaml
+includedConfigs: [queue.yaml]  # The monitor from the guide.
+settings:
+  env:
+    LAG_MS: '$QUEUE_LAG_MS'
+execution:
+  - executor: external-results-loader
+    dataFile: input.jtl
+```
 
 ```sh
 QUEUE_LAG_MS=1000 miniperf -n -allow-monitor command -o settings.artifactsDir=check run.yaml

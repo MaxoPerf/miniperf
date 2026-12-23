@@ -1,0 +1,41 @@
+{
+ "execution": [
+  {
+   "executor": "http",
+   "scenario": "shop",
+   "iterations": 1
+  }
+ ],
+ "scenarios": {
+  "shop": {
+   "steps": [
+    {
+     "ai": {
+      "instruction": "GET http://127.0.0.1:8765/items and expect 200",
+      "allow": {
+       "origins": [
+        "http://127.0.0.1:8765"
+       ],
+       "methods": [
+        "GET"
+       ]
+      }
+     }
+    },
+    {
+     "request": {
+      "url": "http://127.0.0.1:8765/order"
+     }
+    },
+    {
+     "request": {
+      "url": "http://127.0.0.1:8765/private",
+      "headers": {
+       "authorization": "Bearer ${secret.TOKEN}"
+      }
+     }
+    }
+   ]
+  }
+ }
+}

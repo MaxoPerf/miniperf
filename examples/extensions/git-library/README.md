@@ -13,14 +13,9 @@ The greeting should match Ada. A changed expectation must fail. Review remote so
 
 Commit the `library` folder to a Git repository. In your project, preview the files at a full commit hash, then apply the revision the preview printed.
 
-```sh
-miniperf project add-library auth --git https://github.com/OWNER/REPO.git --commit FULL_SHA --path library --json
-miniperf project add-library auth --git https://github.com/OWNER/REPO.git --commit FULL_SHA --path library --apply --revision REVISION --json
-miniperf run run.yaml --trust-tools
-```
-
 Save this as `run.yaml`.
 
+<!-- file: run.yaml -->
 ```yaml
 version: 1
 tools:
@@ -36,6 +31,12 @@ scenarios:
         with: {user: ada}
         save: greeting
       - assert: {expression: "greeting == 'hello ada'"}
+```
+
+```sh
+miniperf project add-library auth --git https://github.com/OWNER/REPO.git --commit FULL_SHA --path library --json
+miniperf project add-library auth --git https://github.com/OWNER/REPO.git --commit FULL_SHA --path library --apply --revision REVISION --json
+miniperf run run.yaml --trust-tools
 ```
 
 The library is copied into `libraries/auth`, so a later commit on the branch does not change your test. Review the code before `--trust-tools`.

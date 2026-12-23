@@ -177,6 +177,18 @@ export function checkRequest(input:unknown):{path:(string|number)[];unknown?:tru
     else if(!templated(path.reduce<any>((value,key)=>value?.[key],spec)))
       found.push({path,message:'Invalid HTTP request at '+path.join('.')+': '+issueMessage(issue)});
   }
+  // A written address is sent as it is, after baseURL went in front of one that starts with /.
+  const {url}=spec;
+  if(typeof url==='string'&&url&&!url.includes('${')){
+    const parsed=URL.parse(url);
+    if(!parsed||!['http:','https:'].includes(parsed.protocol)||parsed.username||parsed.password){
+      const method=/^\s*([a-z]+)\s+\S/i.exec(url)?.[1];
+      // The address is not quoted: it may hold a credential, and a managed run keeps this output.
+      found.push({path:['url'],message:'Invalid HTTP request at url: '+(method
+        ?'write the method apart, as request: {url: /path, method: '+method.toUpperCase()+'}'
+        :'use an http or https address without credentials, or a path that starts with / when baseURL is set')});
+    }
+  }
   return found;
 }
 const extractionKeys=['extract-jsonpath','extract','extract-regexp','extract-xpath','extract-css-jquery'] as const;

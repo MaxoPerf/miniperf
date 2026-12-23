@@ -8,6 +8,28 @@ Your YAML is the source. `miniperf compile` writes `NAME.lock.yaml` beside it wi
 
 ## Recover from a stale lock
 
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
+
 ```sh
 mkdir /tmp/stale-demo
 cp examples/api/journey/guidance.yaml examples/api/journey/reserve.yaml examples/api/journey/style.md /tmp/stale-demo/

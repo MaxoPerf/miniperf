@@ -135,14 +135,9 @@ test('AC4 invalid files agree',{timeout:130000},async t=>{
       assert.ok(result.all.replace(/\s+/g,' ').includes(message),name+'\n'+result.all);
     }
     for(const result of offline)assert.equal(result.status,1,name+'\n'+result.all);
-    if(code==='invalid_request'){assert.equal(running.status,1,name);assert.equal(w.seen.length,0,name);}
-    // A browser step already stopped a run for an unknown key, and still does.
-    if(name==='browser-key.yaml'){assert.notEqual(running.status,0,running.all);assert.equal(w.seen.length,0,name);}
-    if(name==='misindented-method.yaml'){
-      assert.equal(running.status,0,running.all);
-      assert.match(running.all,/will be an error in the next minor release/);
-      assert.deepEqual(w.seen,['GET /']);
-    }
+    // Since wave 2 an unknown key stops a run too.
+    assert.notEqual(running.status,0,name+'\n'+running.all);
+    assert.equal(w.seen.length,0,name);
   }
 });
 
@@ -233,7 +228,10 @@ test('AC7 no secrets',{timeout:120000},async t=>{
 
 test('AC8 summary',{timeout:180000},async t=>{
   const w=await workspace(t);
-  w.write('shop.yaml',journey({shop:stateRule(w.base+'/o')},{reporting:[{module:'passfail',criteria:[
+  // A transaction that exists and never runs gives its rule no data.
+  const shop=stateRule(w.base+'/o');
+  shop.steps.push({if:'1 == 2',then:[{transaction:'never',steps:request('Never',w.base+'/o').steps}]});
+  w.write('shop.yaml',journey({shop},{reporting:[{module:'passfail',criteria:[
     {subject:'fail',condition:'>',threshold:0,stop:false},{subject:'hits',condition:'<',threshold:1,stop:false},
     {subject:'p100',label:'never',condition:'>',threshold:'1s',stop:false}]}]}));
   const failed=await w.run(['run','shop.yaml']);
@@ -257,7 +255,7 @@ test('AC9 inspect',{timeout:120000},async t=>{
   assert.match(none.all,/No run found here\./);
   w.write('load/shop.yaml',journey({shop:stateRule(w.base+'/o')},failRule));
   const first=await w.run(['run','load/shop.yaml']);
-  assert.equal(first.status,1,first.all);
+  assert.equal(first.status,3,first.all);
   const directory=lastRun(w.dir);
   assert.ok(directory.startsWith(join(w.dir,'load')),directory);
   const json=JSON.parse((await w.run(['inspect'])).stdout);
@@ -272,7 +270,7 @@ test('AC9 inspect',{timeout:120000},async t=>{
       env:{PATH:process.env.PATH,HOME:w.dir,TERM:'xterm-256color',LANG:'C.UTF-8'}});
     assert.equal(screen.status,0,screen.stderr);
   }
-  assert.equal((await w.run(['run','load/shop.yaml'])).status,1);
+  assert.equal((await w.run(['run','load/shop.yaml'])).status,3);
   const compared=await w.run(['inspect','--compare']);
   assert.equal(compared.status,0,compared.all);
   assert.match(compared.stdout,/before +now +change\n[\s\S]*p95 Get order/);

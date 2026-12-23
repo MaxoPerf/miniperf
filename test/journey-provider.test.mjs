@@ -523,6 +523,33 @@ for(const entry of ['SDK','CLI']) test(entry+' cancellation stops an agent worke
   assert.equal(await readFile(join(root,'stopped'),'utf8'),'yes');
   assert.deepEqual(await readdir(join(root,'.cache','miniperf','agents')),[]);
 });
+test('an agent CLI may put a sentence before its answer to the page conversation, not after it',async t=>{
+  const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
+  const {resolve,join}=await import('node:path');
+  const root=await mkdtemp(resolve('.claude-prose-')),saved={...process.env};
+  t.after(async()=>{process.env.PATH=saved.PATH;process.env.HOME=saved.HOME;await rm(root,{recursive:true,force:true});});
+  process.env.PATH=root+':'+saved.PATH;
+  process.env.HOME=root;
+  const say=text=>writeFile(join(root,'claude'),`#!/usr/bin/env node
+    process.stdin.resume().on('end',()=>process.stdout.write(${JSON.stringify(text)}));
+  `,{mode:0o700});
+  const client=createProvider({provider:'claude',signal:new AbortController().signal,timeoutMs:8000});
+  const ask=()=>client.compile('pick North',undefined,{v:2,view:{elements:[]}});
+  const answer='{"steps":[{"click":{"ref":17}},{"continue":true}]}';
+  await say('Open the list to see its options.\n\n'+answer);
+  assert.deepEqual(await ask(),[{click:{ref:17}},{continue:true}]);
+  await say(answer+'\nThat opens it.');
+  await assert.rejects(ask(),{code:'invalid_response'});
+  // Only "check" of the kind of a line is passed on.
+  await say('{"steps":[{"done":true,"left":[]}],"line":"check"}');
+  assert.deepEqual(await ask(),[{line:'check'},{done:true,left:[]}]);
+  await say('{"steps":[{"done":true,"left":[]}],"line":"do"}');
+  assert.deepEqual(await ask(),[{done:true,left:[]}]);
+  const verdict={schemaVersion:2,observationId:'o1',kind:'assertion',outcome:'pass'};
+  await say(JSON.stringify({type:'result',subtype:'success',is_error:false,result:'The button is greyed out.\n\n'+JSON.stringify(verdict)}));
+  assert.deepEqual(await client.decide('it is greyed out',{observationId:'o1',pngBase64:'iVBORw0KGgo='}),verdict);
+});
+
 
 test('agent sign-in and quota failures keep a typed code without disclosing agent output',{skip:process.platform==='win32'},async t=>{
   const {mkdtemp,writeFile,rm}=await import('node:fs/promises');

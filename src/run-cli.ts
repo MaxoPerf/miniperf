@@ -10,7 +10,7 @@ import { bindScenarioManifest } from './scenario-manifest.js';
 import { createReadStream, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, relative, resolve } from 'node:path';
-import { defaultConfigLayers, ensurePersonalConfig, expandShorthands, type Arguments } from './arguments.js';
+import { CliArgumentError, defaultConfigLayers, ensurePersonalConfig, expandShorthands, type Arguments } from './arguments.js';
 import { createEarlyLogger, createRunArtifacts, saveProviderReports, type RunArtifacts } from './artifacts.js';
 import {cloudPreflight} from './services/maxoperf-provider.js';
 import { compileConfig, merge } from './config.js';
@@ -279,7 +279,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     return exitCode;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    exitCode = error instanceof CriteriaExit ? error.exitCode : forced ? 130 : 1;
+    exitCode = error instanceof CriteriaExit ? error.exitCode : forced ? 130 : error instanceof CliArgumentError ? 2 : 1;
     if (error instanceof CriteriaExit) {
       verdict = error.exitCode === 3 ? {status:'failed',exit_code:3,reason:'criterion_failed',criterion:error.position}
         : {status:'completed',exit_code:0,reason:'criterion_stop',criterion:error.position};
@@ -291,6 +291,10 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       const table=finishSummary({outcome:ending, exitCode});
       terminal?.finish(exitCode ? 'failed' : 'completed', {...ending, exitCode}, table);
       logger.write(exitCode ? 'error' : 'info',message);
+      // `miniperf URL` needs Java and `miniperf run URL` does not. Not logged: the log hides paths, so the command would not run.
+      const address = message.startsWith('Java 8 or newer is required') ? options.configFiles.find(value => /^https?:/i.test(value)) : undefined;
+      const parsed = address ? URL.parse(address) : null;
+      if (parsed && !parsed.username && !parsed.password) process.stderr.write('To test a URL without Java: miniperf run ' + shellQuote(address!) + '\n');
     }
     return exitCode;
   } finally {

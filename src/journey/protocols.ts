@@ -180,7 +180,7 @@ async function websocket(input:Record<string,unknown>,ctx:Context) {
     raw?.end();
     setTimeout(()=>{raw?.destroy();void dispatcher.destroy();},100).unref();
   });
-  if(!opened)throw Error('WebSocket connection or upgrade failed');
+  if(!opened)throw Object.assign(Error('WebSocket connection or upgrade failed'),{code:'WEBSOCKET_CONNECT_FAILED'});
   const missing=messages.length<wanted;
   const normal=code===1000||code===1005;
   if(code===1006&&sent&&(missing||!wanted))throw uncertain();

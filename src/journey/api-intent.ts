@@ -5,6 +5,7 @@ import { isMap, isScalar, isSeq, parseDocument, visit, type YAMLMap } from 'yaml
 import { aiJson } from './ai-json.js';
 import { apiNativePlan } from './api-native-plan.js';
 import {apiIntentRequest,type Request} from './api-request-intent.js';
+import {ProviderRequired} from './gate.js';
 export {apiIntentRequest};
 export type ApiIntentProvider = {
   compile(instruction: string, access?: undefined, page?: undefined, sequence?: readonly string[]): Promise<unknown[]>;
@@ -30,7 +31,8 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
   const scenario = isMap(scenarios) && scenarios.items.length === 1 && scenarios.items[0].value;
   const steps = isMap(scenario) && scenario.get('steps', true);
   if (!isSeq(steps)) throw Error('Define one API scenario with a steps list');
-  const intents: { index: number; id: string; instruction: string; prompt: string; request: Request; local: boolean; mode: string }[] = [];
+  const intents: { index: number; id: string; instruction: string; prompt: string; request: Request; mode: string; scenario: string; path: string }[] = [];
+  const name = isMap(scenarios) ? String(isScalar(scenarios.items[0]?.key) ? scenarios.items[0].key.value : '') : '';
   function processSteps(steps: unknown, base: string) {
   if (!isSeq(steps)) return;
   for (const [index, step] of steps.items.entries()) {
@@ -94,8 +96,7 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
     const prompt = [...(directives as string[] | undefined ?? []), instruction].join('\n');
     aiJson([prompt], new Set(), 32768);
     const id = step.get('id');
-    const local = ['compiled', 'auto', 'compile-on-run'].includes(mode) && prompt === instruction;
-    intents.push({ index, local, mode, id: typeof id === 'string' ? id : base === 'steps' ? 'step-' + (index + 1) : path, instruction, prompt, request });
+    intents.push({ index, scenario: name, path, mode, id: typeof id === 'string' ? id : base === 'steps' ? 'step-' + (index + 1) : path, instruction, prompt, request });
     visit(ai, (_, node) => {
       if (isScalar(node) && node.anchor) throw Error('Expand anchored values in request intents before compilation');
     });
@@ -121,18 +122,24 @@ function prepareApiIntent(yaml: string, phase: 'preview'|'export'|'run'|'frozen'
   return {output,intents};
 }
 
-/** Predict the only allowed result offline, without consulting a provider or the target. */
-export function previewApiIntent(yaml:string) {
+const openLines = (intents: { scenario: string; path: string; instruction: string }[]) =>
+  intents.map(({ scenario, path, instruction }) => ({ scenario, path, instruction }));
+
+/** Predict the only allowed result offline, without consulting a provider or the target.
+ * `compileCalls` counts the requests that have no matching entry in the lock. */
+export function previewApiIntent(yaml:string,lock?:IntentLock) {
   const {output,intents}=prepareApiIntent(yaml,'preview');
-  return {yaml:output,compileCalls:intents.filter(intent=>!intent.local).length};
+  const open=intents.filter(intent=>!fresh(intent,lock));
+  return {yaml:output,compileCalls:open.length,open:openLines(open)};
 }
 
-/** Resolve literal requests exactly once before a local native launch. */
-export async function prepareNativeRunIntents(yaml: string, provider: ApiIntentProvider|undefined, signal: AbortSignal, executor:string) {
+/** Replay requests reviewed in the lock; ask the provider for the others, before a local native launch. */
+export async function prepareNativeRunIntents(yaml: string, provider: ApiIntentProvider|undefined, signal: AbortSignal, executor:string, lock?: IntentLock) {
   const {output, intents} = prepareApiIntent(yaml, 'run');
-  const required = intents.filter(intent => !intent.local);
+  // compile-on-run asks on every run.
+  const required = intents.filter(intent => intent.mode === 'compile-on-run' || !fresh(intent, lock));
   if(required.length){
-    if (!provider) throw Error('steps[' + required[0].index + ']: compile this request first or authorize a compile provider');
+    if (!provider) throw new ProviderRequired(openLines(required));
     const {requireEmitted}=await import('./api-native-export.js');
     requireEmitted(apiNativePlan(output),executor);
     await confirmIntents(output,required,provider,signal);
@@ -145,6 +152,12 @@ export type IntentLock = { version: 1; steps: Record<string, { hash: string; req
 
 const intentHash = ({prompt,request,mode}:{prompt:string;request:Request;mode:string}) =>
   createHash('sha256').update(JSON.stringify(mode==='compile'||mode==='compiled'?[prompt,request]:[mode,prompt,request])).digest('hex');
+
+function fresh(intent: { id: string; prompt: string; request: Request; mode: string }, lock: IntentLock | undefined) {
+  return Object.hasOwn(lock?.steps ?? {}, intent.id) &&
+    lock!.steps[intent.id].hash === intentHash(intent) &&
+    isDeepStrictEqual(lock!.steps[intent.id].request, intent.request);
+}
 
 export function parseIntentLock(text: string): IntentLock {
   const lock = JSON.parse(text) as IntentLock;
@@ -166,25 +179,21 @@ export async function recompileApiIntent(
   const ids = intents.map((intent) => intent.id);
   const unknown = options.only?.find((id) => !ids.includes(id));
   if (unknown !== undefined) throw Error('Unknown step to recompile: ' + unknown + '. Intent steps: ' + ids.join(', '));
-  const fresh = (intent: (typeof intents)[number]) =>
-    Object.hasOwn(lock?.steps ?? {}, intent.id) &&
-    lock!.steps[intent.id].hash === intentHash(intent) &&
-    isDeepStrictEqual(lock!.steps[intent.id].request, intent.request);
-  const todo = intents.filter((intent) => (options.only ? options.only.includes(intent.id) : !fresh(intent)));
-  if(options.only && intents.some(intent=>!options.only!.includes(intent.id)&&!fresh(intent)))
+  const todo = intents.filter((intent) => (options.only ? options.only.includes(intent.id) : !fresh(intent, lock)));
+  if(options.only && intents.some(intent=>!options.only!.includes(intent.id)&&!fresh(intent, lock)))
     throw Error('Partial recompilation requires a matching lock for each unselected request');
   if (options.frozen) {
-    const stale = intents.find((intent) => !fresh(intent));
+    const stale = intents.find((intent) => !fresh(intent, lock));
     if (stale || options.only)
       throw Error('Frozen compile needs every intent in the lock and unchanged' + (stale ? ': ' + stale.id + ' is missing or changed' : '') + '. No provider was called.');
-  } else if (todo.some(intent => !intent.local)) {
-    if (!provider) throw Error('Recompiling ' + todo.map((intent) => intent.id).join(', ') + ' needs a compile provider');
-    await confirmIntents(output, todo.filter(intent => !intent.local), provider, signal, options);
+  } else if (todo.length) {
+    if (!provider) throw new ProviderRequired(openLines(todo));
+    await confirmIntents(output, todo, provider, signal, options);
   }
   const compiled = options.frozen ? [] : todo.map((intent) => intent.id);
   const next: IntentLock = { version: 1, steps: Object.create(null) };
   for (const intent of intents)
-    if (compiled.includes(intent.id) || fresh(intent))
+    if (compiled.includes(intent.id) || fresh(intent, lock))
       next.steps[intent.id] = { hash: intentHash(intent), request: intent.request };
   return { yaml: output, lock: next, compiled, reused: ids.filter((id) => !compiled.includes(id)) };
 }

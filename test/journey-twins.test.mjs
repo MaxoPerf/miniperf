@@ -50,7 +50,7 @@ test('returning to exact reviewed inputs reuses generated actions and preserves 
   assert.deepEqual((await lock()).scenarios.shop.steps,[]);
   assert.deepEqual((await lock()).scenarios.shop.inactive,original);
   assert.deepEqual(await compileSteps([runtime],{...options,frozen:true}),[runtime]);
-  await assert.rejects(compileSteps([{go:'https://example.test'},source],options),/requires a compile provider/);
+  await assert.rejects(compileSteps([{go:'https://example.test'},source],options),/needs an AI provider to compile/);
   const generated=[];
   assert.deepEqual(await compileSteps([source],{...options,provider,onProviderActions:id=>generated.push(id)}),before);
   assert.equal(calls,1);

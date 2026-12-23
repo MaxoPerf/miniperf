@@ -8,6 +8,7 @@ Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). For
 
 Save this as `catalog.yaml`. Start an HTTP server you control on port 8080 that serves `/items` and `/stock`. With both endpoints responding directly, expect 12 requests across two users.
 
+<!-- file: catalog.yaml -->
 ```yaml
 execution:
   - executor: jmeter
@@ -40,6 +41,7 @@ The first command lints the composed configuration. The second runs the test. Th
 
 Run an existing local HTTP service with the following `example.yml`. Set the URL to a service you control. The k6 adapter resolves its native executable from the configured tool path or the tool cache.
 
+<!-- file: example.yml -->
 ```yaml
 execution:
   - executor: k6
@@ -102,6 +104,7 @@ These are the bundled defaults for a normal CLI invocation. Machine, package and
 MiniPerf adds `MINIPERF_ARTIFACTS_DIR`, the run artifact directory, to this map. For a value from the shell, declare it in `settings.env` before using it elsewhere. MiniPerf resolves `$NAME` and `${NAME}` there against the process environment, then expands `${NAME}` in string values throughout the configuration using the declared map. Each step makes two passes. Undeclared placeholders can reach the engine unchanged. Keep JMeter variable names distinct from environment keys.
 
 ```yaml
+# part of a file
 # Overlay for catalog.yaml. Set CATALOG_ORIGIN in the shell before running.
 settings:
   env:
@@ -134,6 +137,7 @@ MiniPerf reads YAML mappings, including JSON objects and multiple documents sepa
 
 Save the following as `profiles.yaml` and apply it alongside the catalog file. The overlay patches only the first execution. The alias selects an output folder. Keep the list modifier at the top level because merging the alias definition itself consumes nested modifiers. The second command overrides the iteration count again.
 
+<!-- file: profiles.yaml -->
 ```yaml
 $execution:  # Change the existing first entry in place.
   - concurrency: 1
@@ -435,6 +439,7 @@ Frozen load bundles reject this request field. Portable JMeter API `steps` suppo
 A transaction has a name and a nonempty `do` list. JMeter creates a transaction controller. Generated k6 and Locust walk its nested requests in order and report individual requests. The following JMeter overlay expects `/items` to return a JSON object with an `id`.
 
 ```yaml
+# part of a file
 scenarios:
   catalog:
     ~requests:  # Replace the earlier pair of requests.

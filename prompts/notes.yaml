@@ -69,3 +69,38 @@
   expect:
     state: {notes: [Milk, Bread, Seen]}
     not: {cleared: true}
+- id: more-notes-two-items
+  site: notes
+  start: /
+  kind: several
+  prompts:
+    - "Add Butter and Jam to the list, as two separate notes"
+    - "two more things to remember: first Butter, then Jam. one note each pls"
+    - {text: "Dodaj dwie osobne notatki: Butter, a potem Jam", lang: pl}
+  solve:
+    - type: {label: New note, value: Butter}
+    - click: {role: button, name: Add note}
+    - type: {label: New note, value: Jam}
+    - click: {role: button, name: Add note}
+  expect: {state: {notes: [Milk, Bread, Butter, Jam]}}
+- id: more-notes-wipe
+  site: notes
+  start: /
+  kind: do
+  prompts:
+    - "wipe the whole list"
+    - "Could you get rid of every note at once, please?"
+  solve:
+    - click: {role: button, name: Clear all}
+  expect: {state: {notes: [], cleared: true}}
+- id: more-notes-check-bread
+  site: notes
+  start: /
+  kind: check
+  prompts:
+    - "Bread should still be on the list, check that"
+    - "Then the list includes a note reading \"Bread\""
+    - {text: "Controlla che nella lista ci sia la nota Bread", lang: it}
+  solve:
+    - assertPageContains: {text: Bread}
+  expect: {failsAt: short}

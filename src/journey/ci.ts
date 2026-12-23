@@ -1,4 +1,4 @@
-import {existsSync,globSync,readFileSync,realpathSync} from 'node:fs';
+import {existsSync,globSync,readFileSync,realpathSync,statSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {parseArgs} from 'node:util';
 import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
@@ -18,21 +18,17 @@ type Code=CiFileResult['exitCode'];
 const ignored=/(^|\/)(\.miniperf|node_modules|\.git)(\/|$)|\.lock\.ya?ml$/;
 const posix=(path:string)=>path.split(sep).join('/');
 
-/** An `execution` list without a journey: `ci` does not run it, and says so. */
-async function isWorkloadFile(path:string){
-  const {parseDocument}=await import('yaml');
-  try{return Array.isArray((parseDocument(readFileSync(path,'utf8')).toJS({maxAliasCount:50}) as {execution?:unknown}|null)?.execution);}
-  catch{return false;}
-}
-
 async function discover(root:string,tests:string){
-  const {isJourneyFile}=await import('./dispatch.js');
+  const {projectKind}=await import('./dispatch.js');
   const files:string[]=[],workloads:CiSelection['skipped']=[];
   for(const file of globSync(tests,{cwd:root}).map(posix).filter(file=>!ignored.test(file)).sort()){
-    if(isJourneyFile(resolve(root,file)))files.push(file);
-    else if(/\.(?:ya?ml|json)$/i.test(file)&&await isWorkloadFile(resolve(root,file)))workloads.push({file,reason:'workload file'});
+    if(!/\.(?:ya?ml|json)$/i.test(file)||!statSync(resolve(root,file)).isFile())continue;
+    const kind=projectKind(readFileSync(resolve(root,file),'utf8'));
+    if(kind==='journey')files.push(file);
+    else if(kind==='workload')workloads.push({file,reason:'workload file'});
   }
-  if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests);
+  if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests+(workloads.length?
+    '. Left out as workload files, which ci does not run: '+workloads.map(row=>row.file).join(', ')+'. Run one with miniperf run FILE.':''));
   return {files,workloads};
 }
 
@@ -82,16 +78,16 @@ function exitCodeOf(error:unknown):Code{
   return error instanceof CliArgumentError||String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS')?2:1;
 }
 
-export async function runCi(options:{root:string;tests:string;since?:string;frozen?:boolean;env?:string[]}):Promise<CiResult>{
+export async function runCi(options:{root:string;tests:string;since?:string;frozen?:boolean;env?:string[];secret?:string[]}):Promise<CiResult>{
   const selection=await selectCiFiles(options);
   const {journeyCommand}=await import('./cli.js');
-  const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name])];
+  const flags=[...options.frozen?['--frozen']:[],...(options.env??[]).flatMap(name=>['--env',name]),...(options.secret??[]).flatMap(name=>['--secret',name])];
   const perFile:CiFileResult[]=[];
   for(const file of selection.selected){
     let exitCode:Code,refused:CiFileResult['refused'];
     // A chosen folder makes the run print `inspect` with its path: the last run may not be the failed one.
     const project=resolve(options.root,file),output=join(dirname(project),'.miniperf','results',randomUUID());
-    try{const code=await journeyCommand('run',[project,'--output',output,...flags]);exitCode=code===0?0:exitCodeOf({exitCode:code});}
+    try{const code=await journeyCommand('run',[project,'--output',output,...flags],{interactive:false});exitCode=code===0?0:exitCodeOf({exitCode:code});}
     catch(error){
       process.stderr.write(`miniperf: ${file}: ${error instanceof Error?error.message:String(error)}\n`);
       exitCode=exitCodeOf(error);
@@ -105,11 +101,11 @@ export async function runCi(options:{root:string;tests:string;since?:string;froz
   return {exitCode:Math.max(0,...perFile.map(f=>f.exitCode)) as Code,selection,perFile};
 }
 
-export const ciUsage='miniperf ci [--tests GLOB] [--since REF] [--frozen] [--env NAME]...\n    [--format junit,sarif] [--output DIR] [--baseline REF|FILE] [--quarantine FILE] [--no-quarantine]\n  miniperf ci --unquarantine ID --evidence N [--quarantine FILE]\n  Run the project files a change could affect. Exit 0 pass, 1 error, 2 usage, 3 criterion breach, 4 frozen lock drift.\n';
+export const ciUsage='miniperf ci [--tests GLOB] [--since REF] [--frozen] [--env NAME]... [--secret NAME]...\n    [--format junit,sarif] [--output DIR] [--baseline REF|FILE] [--quarantine FILE] [--no-quarantine]\n  miniperf ci --unquarantine ID --evidence N [--quarantine FILE]\n  Run the project files a change could affect. Exit 0 pass, 1 error, 2 usage, 3 criterion breach, 4 frozen lock drift.\n';
 
 export async function ciCommand(args:string[]):Promise<number>{
   const {values:v,positionals}=parseArgs({args,allowPositionals:true,options:{
-    tests:{type:'string'},since:{type:'string'},frozen:{type:'boolean'},env:{type:'string',multiple:true},format:{type:'string'},output:{type:'string'},baseline:{type:'string'},quarantine:{type:'string'},
+    tests:{type:'string'},since:{type:'string'},frozen:{type:'boolean'},env:{type:'string',multiple:true},secret:{type:'string',multiple:true},format:{type:'string'},output:{type:'string'},baseline:{type:'string'},quarantine:{type:'string'},
     'no-quarantine':{type:'boolean'},unquarantine:{type:'string'},evidence:{type:'string'},help:{type:'boolean',short:'h'},
   }});
   if(v.help){process.stdout.write(ciUsage);return 0;}
@@ -127,11 +123,11 @@ export async function ciCommand(args:string[]):Promise<number>{
   const formats=(v.format??'').split(',').filter(Boolean);
   for(const format of formats) if(format!=='junit'&&format!=='sarif') throw new CliArgumentError('--format accepts junit and sarif: '+format);
   if(formats.length&&!v.output) throw new CliArgumentError('--format requires --output DIR');
-  for(const name of v.env??[])
+  for(const name of [...v.env??[],...v.secret??[]])
     if(!/^[a-zA-Z_]\w*$/.test(name)||process.env[name]===undefined) throw new CliArgumentError('Missing environment binding: '+name);
   const quarantine=v['no-quarantine']?[]:v.quarantine!==undefined||existsSync(quarantinePath)?report.readQuarantine(quarantinePath):[];
   const baseline=report.readBaseline(v.baseline,root,baselinePath);
-  const raw=await runCi({root,tests:v.tests??'**/*.{yml,yaml}',since:v.since,frozen:v.frozen,env:v.env});
+  const raw=await runCi({root,tests:v.tests??'**/*.{yml,yaml}',since:v.since,frozen:v.frozen,env:v.env,secret:v.secret});
   const result=report.applyQuarantine(raw,quarantine);
   const {selection}=result;
   process.stdout.write(`ci: ${selection.selected.length} selected, ${selection.skipped.length} skipped${selection.reason?' ('+selection.reason+')':''}\n`);

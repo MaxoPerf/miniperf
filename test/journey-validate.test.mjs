@@ -16,7 +16,8 @@ test('every example and compiled fixture loads with no problem',()=>{
     exclude:path=>/invalid-journeys|node_modules|\.miniperf|\.lock\.ya?ml$/.test(path)});
   let checked=0;
   for(const file of files){
-    const text=readFileSync(root+file,'utf8');
+    // The benchmark fills this address in before it reads its projects.
+    const text=readFileSync(root+file,'utf8').replaceAll('__BASE__','http://127.0.0.1:8765');
     let project;
     try{project=parse(text);}catch{continue;}
     if(!isJourneyDocument(project))continue;
@@ -51,6 +52,7 @@ scenarios:
       - request: {url: "\${config.url}", status: "\${config.status}", follow-redirects: "\${config.follow}"}
       - request: {url: /x, timeot: 1}
         sav: y
+baseURL: http://shop.test
 `;
   assert.deepEqual(validateProject(text,invalid+'inline.yaml').map(p=>[p.line,p.column]),[[7,28],[8,9]]);
 });

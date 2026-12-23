@@ -56,7 +56,7 @@ async function project(t,{stale}) {
   const ai=createServer(async(req,res)=>{
     let raw='';for await(const c of req)raw+=c;
     prompts.push(raw);
-    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:replies[prompts.length-1]})}}]}));
+    res.end(JSON.stringify({choices:[{message:{content:JSON.stringify({steps:replies[prompts.length-1],left:[]})}}]}));
   });
   for(const s of [shop,ai]){s.listen(0,'127.0.0.1');await once(s,'listening');}
   t.after(async()=>{for(const s of [shop,ai]){s.closeAllConnections();s.close();}await rm(root,{recursive:true,force:true});});

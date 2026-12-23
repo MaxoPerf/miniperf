@@ -11,7 +11,7 @@ export interface CompileQuestion {
 import {selectionAnswer} from './artifacts.js';
 export {selectionAnswer};
 export type SelectionAnswer=z.infer<typeof selectionAnswer>;
-export type QuestionHandler=(question:CompileQuestion,signal:AbortSignal)=>Promise<{questionId:string;optionId:string}>;
+export type QuestionHandler=(question:CompileQuestion,signal:AbortSignal)=>Promise<{questionId:string;optionId:string;text?:string}>;
 
 export async function chooseTarget(path:string,targets:{id:string;role:string}[],ask:QuestionHandler,signal:AbortSignal){
   signal.throwIfAborted();
@@ -29,6 +29,18 @@ export async function chooseTarget(path:string,targets:{id:string;role:string}[]
     if(!option||reply.questionId!==question.id) throw Error('Invalid or stale compilation answer');
     return {questionId:question.id,optionId:option.id,label:option.label};
   } finally {signal.removeEventListener('abort',stop);}
+}
+
+/** A question of the compile provider: one of its choices, or a typed answer. */
+export async function askAnswer(path:string,prompt:string,choices:string[],ask:QuestionHandler,signal:AbortSignal):Promise<string>{
+  const question:CompileQuestion={id:randomUUID(),path,prompt,
+    options:[...choices.map((label,i)=>({id:String(i+1),label})),{id:'text',label:'Type an answer'}]};
+  const reply=await ask(structuredClone(question),signal);
+  signal.throwIfAborted();
+  const option=question.options.find(item=>item.id===reply?.optionId);
+  const answer=option?.id==='text'?reply.text?.trim().slice(0,300):option?.label;
+  if(reply?.questionId!==question.id||!answer)throw Error('Invalid or stale compilation answer');
+  return answer;
 }
 
 export function terminalQuestions(json:boolean):QuestionHandler {
@@ -49,7 +61,10 @@ export function terminalQuestions(json:boolean):QuestionHandler {
       }
       const option=/^[1-9]\d?$/.test(value.trim())?question.options[Number(value)-1]:undefined;
       if(!option) throw Error('Compilation cancelled');
-      return {questionId:question.id,optionId:option.id};
+      if(option.id!=='text')return {questionId:question.id,optionId:option.id};
+      const text=(await Promise.race([io.question('Your answer: ',{signal}),closed])).trim();
+      if(!text)throw Error('Compilation cancelled');
+      return {questionId:question.id,optionId:option.id,text};
     } finally {io.close();}
   };
 }

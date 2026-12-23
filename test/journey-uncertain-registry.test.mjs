@@ -25,7 +25,7 @@ const registry=[
   ...sites('P7',producers,'src/journey/engine.ts',{"'UncertainError'":1,"_UNCERTAIN'":2,"'uncertain'":1}),
   ...sites('P8',producers,'src/journey/native-journey.ts',{"'UNCERTAIN'":1}),
   ...sites('P9',producers,'src/connect.ts',{"'uncertain'":2}),
-  ...sites('P10',producers,'src/journey/outcomes.ts',{"'UncertainError'":1,"_UNCERTAIN'":1,"'uncertain'":3}),
+  ...sites('P10',producers,'src/journey/outcomes.ts',{"'UncertainError'":2,"_UNCERTAIN'":1,"'uncertain'":3}),
   // A plugin step that was cut off by its time limit may already have applied its effect.
   ...sites('P11','test/engine-plugin-request.test.mjs','src/journey/protocols.ts',{'uncertain:true':1},'a plugin step fails like a tool call, masked and bounded'),
 ];

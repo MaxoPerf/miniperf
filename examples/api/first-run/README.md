@@ -2,6 +2,28 @@
 
 Use Node.js 22.12 or later and npm. Download the [repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/heads/main.zip) into an empty folder, unzip it and open the extracted folder containing `examples/` in two terminals. In terminal A run `npm install -g @maxoperf/miniperf`, then `node examples/api/journey/server.mjs`. Wait for `Library ready at http://127.0.0.1:41417`. In terminal B run this local request.
 
+The file [`books.yaml`](books.yaml):
+
+<!-- file: examples/api/first-run/books.yaml -->
+```yaml
+# Check that the library returns the expected first book.
+version: 1
+headers:
+  X-Reader: guest
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          status: 200
+          assertJsonpath:
+            - {jsonpath: "$.books[0].id", expectedValue: 17}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf run examples/api/first-run/books.yaml --json
 ```

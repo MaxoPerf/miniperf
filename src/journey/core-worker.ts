@@ -10,6 +10,7 @@ import type {CoreStart,Pool,ToParent,ToWorker} from './cores.js';
 import {executeProject,type Core} from './engine.js';
 import {collectFailures} from './failures.js';
 import type {JourneyOutcome} from './outcomes.js';
+import {toleratedBy} from './criteria.js';
 import {pacerControls} from './pacing.js';
 import {defaultPartLimitMs} from './part-limits.js';
 import {countSteps,type Project} from './project.js';
@@ -17,7 +18,7 @@ import {prepareDatasets} from './variables.js';
 
 const port=parentPort!;
 const post=(message:ToParent)=>port.postMessage(message);
-const {bundle,partition,runId,options,plugins,slots}=workerData as CoreStart;
+const {bundle,partition,runId,options,plugins,tolerated,slots}=workerData as CoreStart;
 const abort=new AbortController(),drain=new AbortController();
 type Counts=Pick<Pool,'paused'|'stopped'|'admitted'|'waiting'|'users'>;
 // One entry per execution, in the order the engine registers them.
@@ -149,7 +150,7 @@ const masked=(error:unknown)=>Object.values(options.secrets??{}).filter(Boolean)
   .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Journey failed');
 const warn=(message:string)=>post({type:'warning',message});
 const failures=collectFailures();
-let totals={users:0,completed:0,failed:0,cancelled:0};
+let totals={users:0,completed:0,failed:0,cancelled:0,failedIterations:0};
 try {
   const {project,root,plans}=bundle;
   // The parts are loaded here again, with the same checks, from what the parent loaded.
@@ -159,9 +160,10 @@ try {
     limit:options.pluginTimeoutMs??defaultPartLimitMs});
   await data.create();
   const report=await executeProject(bundle as Project,{...options,directory:'',signal:abort.signal,drainSignal:drain.signal,
-    controls,core,parts,runId,onWarning:warn,onStepFailure:failures.add,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
+    controls,core,parts,runId,tolerates:toleratedBy(tolerated??[]),onWarning:warn,onStepFailure:failures.add,onUsers:(active,failed)=>post({type:'users',active,failed})},undefined,
     prepareDatasets(project,root,plans,partition,data.sources,(await journeyParts()).dataSources));
-  totals={users:report.users,completed:report.completed,failed:report.failed,cancelled:'cancelled' in report?Number(report.cancelled):0};
+  totals={users:report.users,completed:report.completed,failed:report.failed,cancelled:'cancelled' in report?Number(report.cancelled):0,
+    failedIterations:'failedIterations' in report?Number(report.failedIterations):0};
 } catch(error) {
   // After an abort the parent knows why the run ended.
   if(!ready){

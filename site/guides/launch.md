@@ -37,7 +37,7 @@ miniperf "${launch[@]}" --json
 
 The preview makes no network request. Its `confirm` digest covers the parsed review, destination and launch key. Changing any of them requires another preview. Give an agent a read-only review step first. Require explicit permission before it issues the following command, which can start billable load. Replace `CONFIRM` with the reviewed digest.
 
-For [AI flow control](approve-runtime.md#approve-managed-runtime-ai), a matching development build saves a version `1.1.0` review. Check `test.decisionGrant`, `test.controls` and `test.syncStartRequired` before using its digest. Keep the questions and refresh URLs private. Other reviews retain version `1.0.0`. SDK registration, launch and receipt requests still send the approved policy as `runtime`. If an older client refuses a decision review, upgrade the client and repeat the preview. Never remove fields to make the file load.
+For [AI flow control](approve-runtime.md#approve-managed-runtime-ai), a matching version saves a version `1.1.0` review. Check `test.decisionGrant`, `test.controls` and `test.syncStartRequired` before using its digest. Keep the questions and refresh URLs private. Other reviews retain version `1.0.0`. SDK registration, launch and receipt requests still send the approved policy as `runtime`. If an older client refuses a decision review, upgrade the client and repeat the preview. Never remove fields to make the file load.
 
 ```bash
 miniperf "${launch[@]}" --apply --authorize-load --confirm CONFIRM --json
@@ -314,6 +314,37 @@ miniperf mcp --workspace "$PWD" --allow-cloud --allow-cloud-run "$REVIEW_DIGEST"
 ## Check the example
 
 Check the local package for [group.yaml](../../examples/performance/mixed-load/group.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+
+The file [`group.yaml`](../../examples/performance/mixed-load/group.yaml):
+
+<!-- file: examples/performance/mixed-load/group.yaml -->
+```yaml
+# Split a mixed workload across two workers
+# The catalog request uses three JMeter users. The purchase script uses two k6
+# users. Both executions specify two iterations. The script reads TARGET from its
+# environment.
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 2
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```sh
 miniperf project pack examples/performance/mixed-load/group.yaml --json

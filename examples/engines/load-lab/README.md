@@ -16,6 +16,33 @@ node examples/engines/load-lab/server.mjs
 
 [Start the Books server](#start-the-books-server) if needed. In the second terminal, review [k6.js](k6.js) and run the following commands. MiniPerf can download k6 on first use. The script makes two local requests and MiniPerf saves results in `artifacts/k6`.
 
+The file [`k6.yaml`](k6.yaml):
+
+<!-- file: examples/engines/load-lab/k6.yaml -->
+```yaml
+# Drive a k6 script with YAML load settings
+# The loadSource field gives YAML control of concurrency and iterations. One user
+# makes two passes through k6.js. The script indexes items.csv with the current
+# iteration number and checks the response body.
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 1
+    iterations: 2     # One reader makes two lookups.
+    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
+    # holdFor: 6s     # Total time, including the ramp.
+    # rampUp: 2s      # Four seconds remain at the target load.
+    files: [items.csv]  # Include the CSV when packaging this script.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf -n -o settings.artifactsDir=./artifacts/k6 examples/engines/load-lab/k6.yaml
 miniperf inspect ./artifacts/k6 --plain
@@ -73,6 +100,7 @@ export default async function () {
 
 Save this as `ui.yaml` in the same folder. The script defines the browser and the load together. Adding a local YAML schedule would override the browser configuration, so MiniPerf rejects it.
 
+<!-- file: ui.yaml -->
 ```yaml
 execution:
   - executor: k6

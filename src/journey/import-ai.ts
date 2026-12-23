@@ -55,6 +55,13 @@ export function importAIInstructions(raw: string) {
   return { yaml, lines };
 }
 
+// No compiled action clears cookies, so the draft says it here and not on the first run.
+function checkLine(text: string, where: string) {
+  assertSafePrompt(text, where);
+  if (/^(?:please )?(?:clear|delete|remove) (?:all |the |all the |all of the |browser |my )?cookies\.?$/i.test(text.trim()))
+    throw Error(where + ': a sentence cannot clear cookies. Write the step - {clearCookies: true} in the YAML');
+}
+
 // Headers whose indented body describes one page script instead of native steps. These need a body.
 const scriptHeader = /^((for\s*each|for every|while|repeat until)\b.+|(?:(?:run|use) )?javascript)\s*:$/i;
 // As in the hosted compiler, every other indented colon block is a script too, unless it is a native header.
@@ -142,7 +149,7 @@ function convert(input: string | readonly AIEditorLine[]) {
       body.push({ id, ...metadata, ...call, ...(mode && {mode}) });
       return;
     }
-    assertSafePrompt(instruction, 'AI instructions line ' + line);
+    checkLine(instruction, 'AI instructions line ' + line);
     // A legacy Type value is opaque data. Validate the rest of the instruction.
     const syntax = instruction
       .replace(/^(type|enter) [^\s$]+ (in|into) /i, '$1 $2 ')
@@ -190,7 +197,7 @@ function convert(input: string | readonly AIEditorLine[]) {
     const guidance = [header, ...body].flatMap((l) => l.row?.guidance ?? []);
     for (const entry of guidance) assertSafePrompt(entry, 'AI instructions line ' + line);
     if (text.length > 8192 || lines.length >= 10000) fail(line, 'Split long instructions into smaller projects.');
-    assertSafePrompt(text, 'AI instructions line ' + line);
+    checkLine(text, 'AI instructions line ' + line);
     const id = identify(text, line, row);
     for (const child of body) lines.push({ line: child.line, id });
     frames[depth].body.push({

@@ -1,7 +1,7 @@
 [
   {
     "id": "journey-run-result",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "value": {
       "completed": 8,
       "users": 4,
@@ -11,7 +11,8 @@
       "coresReason": "shared variables",
       "plugins": [
         "burst"
-      ]
+      ],
+      "failedIterations": 1
     }
   }
 ]

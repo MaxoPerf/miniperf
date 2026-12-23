@@ -2,6 +2,8 @@
 
 A shared reservation can use the same click and status check in several scenarios. Each caller can add context, choose a mode and pin a reviewed version. Start with one call, then follow a value through two nested API flows.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 Use Node.js 22.12 or later, Chrome and the MiniPerf CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/api/journey/server.mjs) in one terminal and run the other commands in a second terminal.
 
 ```sh
@@ -30,7 +32,31 @@ scenarios:
         directives: [Reserve one copy]
 ```
 
-Open [reserve.yaml](../../examples/api/journey/reserve.yaml). Its `submit` step clicks the reserve button. An ordinary text assertion then requires **Reserved**. An AI directive can guide a model, but the explicit assertion enforces the result even when MiniPerf resolves the click locally.
+Open [reserve.yaml](../../examples/api/journey/reserve.yaml). Its `submit` step clicks the reserve button. An ordinary text assertion then requires **Reserved**. An AI directive can guide a model, but the explicit assertion enforces the result when the click comes from the saved lock.
+
+The file [`guidance.yaml`](../../examples/api/journey/guidance.yaml):
+
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
 
 ```sh
 miniperf plan examples/api/journey/guidance.yaml --explain
@@ -72,6 +98,21 @@ The [named flow example](../../examples/api/journey/named.yaml) resolves the fil
 
 The quoted title contains a comma. The unquoted secret reference keeps the value outside the YAML. Check the packed manifest for `READER`, then use a dummy value with the local server.
 
+The file [`named.yaml`](../../examples/api/journey/named.yaml):
+
+<!-- file: examples/api/journey/named.yaml -->
+```yaml
+# Pass a quoted title and a secret to a flow
+# The first “with” belongs to Read with identity. The next one introduces the
+# arguments. Quotes keep New, with notes together. The unquoted secret reference
+# binds PASSWORD to READER.
+version: 1
+scenarios:
+  browse:
+    steps:
+      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
+```
+
 ```sh
 miniperf compile examples/api/journey/named.yaml
 miniperf project pack examples/api/journey/named.yaml --json
@@ -92,6 +133,32 @@ The [catalog scenario](../../examples/api/journey/outputs.yaml) calls [find-book
       X-Catalog-Format: ${responseType}
     status: 200
     assert: {contains: Available}
+```
+
+The file [`outputs.yaml`](../../examples/api/journey/outputs.yaml):
+
+<!-- file: examples/api/journey/outputs.yaml -->
+```yaml
+# Use a nested flow’s return values in a request
+# The save mapping on find-book.yaml renames book to selected and media to
+# responseType. The last request uses selected in its path and responseType in
+# X-Catalog-Format.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader-${user.id}
+scenarios:
+  browse:
+    steps:
+      - use: ./flows/find-book.yaml
+        save: {book: selected, media: responseType}
+      - request:
+          url: ${config.origin}/books/${selected}
+          headers:
+            X-Catalog-Format: ${responseType}
+          status: 200
+          assert: {contains: Available}
 ```
 
 ```sh

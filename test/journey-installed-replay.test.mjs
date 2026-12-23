@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { parse, stringify } from 'yaml';
 import { packCli } from '../scripts/cli-archive.mjs';
+import { readerEnv } from './helpers-reader.mjs';
 
 const exec = promisify(execFile);
 const chrome = process.env.MINIPERF_TEST_CHROME;
@@ -41,8 +42,10 @@ test('a clean npm install replays the pinned and selectively recompiled flows of
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   t.after(() => { server.closeAllConnections(); server.close(); });
   const origin = 'http://127.0.0.1:' + server.address().port;
+  const { env: privateEnv, endpoint } = await readerEnv(t);
   // Playwright drives Chrome over pipes. Any direct CLI connection (such as
   // an inference request) must fail even if the command handles the error.
+  // Only compile, which needs an AI provider, may connect.
   const guard = join(root, 'offline.mjs');
   await writeFile(guard, `
     import { Socket } from 'node:net';
@@ -53,10 +56,13 @@ test('a clean npm install replays the pinned and selectively recompiled flows of
   `);
   const cli = async (cwd, ...args) => {
     const binary = join(cwd, 'node_modules/@maxoperf/miniperf/dist/cli.js');
-    const { stdout } = await exec(process.execPath, ['--import', pathToFileURL(guard).href, binary, ...args, '--json'], {
+    const command = args[0] === 'compile'
+      ? [binary, ...args, '--provider', 'local', '--model', 'reader', '--endpoint', endpoint]
+      : ['--import', pathToFileURL(guard).href, binary, ...args];
+    const { stdout } = await exec(process.execPath, [...command, '--json'], {
       cwd, timeout: 35000, signal: t.signal,
       // No inherited credentials, provider settings, user config or cached browsers.
-      env: { PATH: process.env.PATH, HOME: cwd, TMPDIR: root, npm_config_offline: 'true' },
+      env: { PATH: privateEnv.PATH, HOME: cwd, XDG_CONFIG_HOME: cwd, TMPDIR: root, npm_config_offline: 'true' },
     });
     return JSON.parse(stdout);
   };

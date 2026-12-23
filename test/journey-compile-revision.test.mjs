@@ -6,6 +6,7 @@ import {dirname,join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {stringify,parse} from 'yaml';
 import {compileJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 async function fixture(t,steps){
   const root=await mkdtemp(join(tmpdir(),'compile-revision-'));
@@ -44,7 +45,7 @@ test('a concurrent compilation of another scenario merges without extra provider
   let calls=0;
   await compile({provider:{async compile(){
     calls++;
-    await compileJourney(file,{scenario:'other',signal:t.signal});
+    await compileJourney(file,{scenario:'other',signal:t.signal,provider:reader});
     return [{click:{css:'#selected'}}];
   }}});
   assert.equal(calls,1);
@@ -91,7 +92,7 @@ test('removing the lock during a loop stops the next visit and does not restore 
     {repeat:3,steps:[{request:{url}}]},
     {id:'end',assert:true}, {ai:'Click #done'}
   ]);
-  await compile({});
+  await compile({provider:reader});
   await assert.rejects(compile({live:true,trustTools:true,until:'end'}),/superseded/);
   assert.equal(visits,1);
   await assert.rejects(lock(),{code:'ENOENT'});

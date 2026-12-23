@@ -15,11 +15,11 @@ for(const item of corpus) test(item.id+' '+item.line, async t=>{
   writeFileSync(file,'scenarios: {}');
   const options={file,scenario:'golden',frozen:false,signal:new AbortController().signal};
   let calls=0;
-  const provider=async()=>{calls++;return item.reply;};
+  const provider=async()=>{calls++;return item.reply??item.expect;};
   const steps=[{ai:item.line}];
   const actions=result=>result.flatMap(step=>step.steps??[step]).map(({transaction,id,...action})=>action);
   assert.deepEqual(actions(await compileSteps(steps,{...options,provider})),item.expect);
-  assert.equal(calls,item.reply?1:0);
+  assert.equal(calls,1);
   // The same revision replays frozen with no provider at all.
   assert.deepEqual(actions(await compileSteps(steps,{...options,frozen:true})),item.expect);
 });

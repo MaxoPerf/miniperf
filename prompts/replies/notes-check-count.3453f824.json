@@ -1,0 +1,32 @@
+{
+ "id": "notes-check-count",
+ "prompt": "Check that there are 2 notes",
+ "result": "right",
+ "rounds": [
+  {
+   "ask": "compile",
+   "view": "2bbd7f4d754d",
+   "refs": {
+    "2": [
+     "text \"2 notes\"",
+     0
+    ]
+   },
+   "value": [
+    {
+     "line": "check"
+    },
+    {
+     "assertText": {
+      "ref": 2,
+      "expected": "2 notes"
+     }
+    },
+    {
+     "done": true,
+     "left": []
+    }
+   ]
+  }
+ ]
+}

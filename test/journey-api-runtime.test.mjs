@@ -264,3 +264,25 @@ test('rejects invalid policies and unusable counters without partially charging 
     assert.equal(opts.budget.remaining,1);
   }
 });
+
+test('a line about headers sees them, without any that may hold a credential',async()=>{
+  const seen=[],signal=new AbortController().signal;
+  const provider={decideApi:async(_,evidence)=>{seen.push(evidence.response.headers);return {schemaVersion:2,observationId:evidence.observationId,decision:{kind:'assertion',outcome:'pass'}};}};
+  const response={status:200,body:'{"ok":true}',headers:{'x-api-version':'2','Content-Type':'application/json','set-cookie':'sid=hidden',authorization:'Bearer hidden','x-session-id':'hidden','x-csrf':'hidden','x-api-key':'hidden','x-ref':'hidden-reference'}};
+  for(const line of ['The API version header should be 2','The service should be healthy'])
+    await evaluateApiRuntime(line,response,{provider,signal,allowRuntime:true,budget:{remaining:2},secrets:['hidden-reference']});
+  assert.deepEqual(seen,[{'x-api-version':'2','Content-Type':'application/json'},undefined]);
+  seen.length=0;
+  const hidden={'x-sid':'a1','x-pin':'2211','x-otp-code':'99','x-access-code':'77','x-other':'8'};
+  for(const line of ['The response headers are right','The x-sid and x-pin headers are right'])
+    await evaluateApiRuntime(line,{...response,headers:{...hidden,'retry-after':'5','content-type':'application/json'}},{provider,signal,allowRuntime:true,budget:{remaining:2}});
+  assert.deepEqual(seen,Array(2).fill({'retry-after':'5','content-type':'application/json'}));
+});
+
+test('the columns of a CSV answer that hold credentials are hidden',async()=>{
+  const seen=[],signal=new AbortController().signal;
+  const provider={decideApi:async(_,evidence)=>{seen.push(evidence.response.body);return {schemaVersion:2,observationId:evidence.observationId,decision:{kind:'assertion',outcome:'pass'}};}};
+  for(const body of ['user,password,api_key,city\nmira,"hunter,2",k-9,Rome\nali,x7,k-8,Oslo\n','"user";"Access Code"\r\n"mira";"4411"'])
+    await evaluateApiRuntime('Mira is in the list',{status:200,body,headers:{'content-type':'text/csv'}},{provider,signal,allowRuntime:true,budget:{remaining:2}});
+  assert.deepEqual(seen,['user,password,api_key,city\nmira,[REDACTED],[REDACTED],Rome\nali,[REDACTED],[REDACTED],Oslo\n','"user";"Access Code"\r\n"mira";[REDACTED]']);
+});

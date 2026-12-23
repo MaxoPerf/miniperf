@@ -2,4 +2,4 @@ version: 1
 scenarios:
   shop:
     steps:
-      - request: /orders
+      - request: [/orders]

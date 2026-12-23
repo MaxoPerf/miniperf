@@ -268,7 +268,7 @@ test('--html creates a new file, replaces one only with --force and leaves no pa
 
   const missing=await run(root,['inspect',results,'--html','no/such/report.html']);
   assert.equal(missing.status,1);
-  assert.match(missing.stderr,/ENOENT/);
+  assert.match(missing.stderr,/the folder does not exist/);
   await writeFile(join(results,'maxoperf-kpis.ldjson'),'{bad}\n');
   const damaged=await run(root,['inspect',results,'--html','damaged.html']);
   assert.equal(damaged.status,1);

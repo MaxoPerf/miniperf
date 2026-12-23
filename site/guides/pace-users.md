@@ -42,6 +42,31 @@ To compare admission rates and resource use across source revisions, run the [na
 
 Start the [library server](../../examples/api/journey/server.mjs), then open the [resize example](../../examples/api/journey/resize.yaml) in a second terminal.
 
+The file [`resize.yaml`](../../examples/api/journey/resize.yaml):
+
+<!-- file: examples/api/journey/resize.yaml -->
+```yaml
+# Start small and change concurrency during a timed test
+# The catalog execution reserves four users, starts two and shares eight iteration
+# starts per second across the execution. The hold lasts one minute. X-Reader
+# identifies the user.
+version: 1
+headers:
+  X-Reader: "reader-${user.id}"
+execution:
+  - scenario: catalog
+    concurrency: 4
+    initialConcurrency: 2
+    holdFor: 1m
+    arrivalRate: 8
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          label: List books
+```
+
 ```sh
 miniperf plan examples/api/journey/resize.yaml --explain
 miniperf run examples/api/journey/resize.yaml
@@ -56,6 +81,37 @@ Watch the target, active count and draining count separately. A slow request can
 ## Run on several cores
 
 `miniperf run` splits the virtual users of a local HTTP journey over worker threads. The run still writes one set of results and gives one verdict, one live view and one set of controls.
+
+<!-- file: examples/api/journey/datasets.yaml -->
+```yaml
+# Give each visit a distinct ticket
+# Three reader rows supply Ada, Sam and Lee. The visits generator builds a ticket
+# from row.id with unique-per-iteration allocation. The request sends both values
+# in separate headers.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+datasets:
+  readers:
+    rows: [{name: Ada}, {name: Sam}, {name: Lee}]
+  visits:
+    allocation: unique-per-iteration
+    generate:
+      ticket: "visit-${row.id}"
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: ${config.origin}/api/books
+          headers:
+            X-Reader: ${data.readers.name}
+            X-Ticket: ${data.visits.ticket}
+          status: 200
+```
 
 ```sh
 miniperf run examples/api/journey/datasets.yaml --cores 2

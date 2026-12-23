@@ -105,7 +105,7 @@ test('reject unresolved, dynamic and ambiguous steps without resolving files, to
     [{id:'step-1',...check},/duplicate/],[{id:'bad id',...get},/id/],
     [{use:'missing.yaml'},/use/],[{ai:'use missing',mode:'runtime'},/flow/],
     [{...check,save:'result'},/save/],[{...check,mode:'invalid'},/mode/],
-    [{ai:'check'},/runtime/],[{ai:{...check.ai,tools:['store']}},/tools/],
+    [{ai:'check'},/cannot be compiled for --executor/],[{ai:{...check.ai,tools:['store']}},/tools/],
     [{ai:{...check.ai,compiled:[]}},/compiled/],[{ai:{...check.ai,action:'read'}},/save/],
     [{ai:{...check.ai,instruction:'   '}},/instruction/],
     [{ai:{...check.ai,instruction:'a'.repeat(2001)}},/instruction/],

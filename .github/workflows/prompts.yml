@@ -1,0 +1,29 @@
+name: Prompts
+# Replays the stored AI answers of the prompt database. No provider is called.
+on:
+  pull_request:
+    paths:
+      - 'src/journey/**'
+      - 'prompts/**'
+      - 'scripts/prompts.mjs'
+      - '.github/workflows/prompts.yml'
+permissions:
+  contents: read
+env:
+  NPM_CONFIG_FETCH_RETRIES: 5
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # Ubuntu 24.04 blocks the user namespaces of Chrome's sandbox by default.
+      - name: Allow Chrome's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - run: MINIPERF_TEST_CHROME="$(command -v google-chrome)" npm run check:prompts

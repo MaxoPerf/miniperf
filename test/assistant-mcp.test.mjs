@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { Client } from './mcp-client.mjs';
 import { ElicitRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { reader, readerEnv } from './helpers-reader.mjs';
 
 async function setup(t, approval = true, allowDetails = false) {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-mcp-'));
@@ -16,12 +17,13 @@ async function setup(t, approval = true, allowDetails = false) {
   await writeFile(join(outside,'secret.yml'), 'secret: private\n');
   await symlink(outside, join(dir,'escape'));
   const code = `import {runMcpServer} from ${JSON.stringify(new URL('../dist/mcp.js', import.meta.url).href)}; await runMcpServer({workspace:process.argv[1],allowWrites:true,allowEvidenceDetails:${allowDetails}});`;
-  const transport = new StdioClientTransport({command:process.execPath,args:['--input-type=module','-e',code,dir],stderr:'pipe'});
+  const {env} = await readerEnv(t);
+  const transport = new StdioClientTransport({command:process.execPath,args:['--input-type=module','-e',code,dir],env,stderr:'pipe'});
   const client = new Client({name:'fixture-client',version:'1.0.0'},{capabilities:{elicitation:{form:{}}}});
   client.setRequestHandler(ElicitRequestSchema, async () => approval ? ({action:'accept',content:{confirm:true}}) : ({action:'decline'}));
   await client.connect(transport);
   t.after(async () => { await client.close(); await rm(dir,{recursive:true,force:true}); await rm(outside,{recursive:true,force:true}); });
-  return {dir, client};
+  return {dir, client, env};
 }
 const body = result => JSON.parse(result.content[0].text);
 
@@ -161,13 +163,18 @@ test('native journeys bind approval to flow contents and expose offline compilat
   assert.equal((await apply(preview)).isError,true);
   assert.equal(body(await apply(body(await call('project_preview',{content})))).applied,true);
   assert.equal(body(await call('project_validate')).valid,true);
+  const gate=/needs an AI provider to compile\.\nCompile it in a terminal first: miniperf compile test\.yml$/;
+  const gated=await call('journey_compile');
+  assert.equal(gated.isError,true);
+  assert.match(body(gated).error,gate);
+  assert.equal((await call('journey_compile',{frozen:true})).isError,true);
+  await writeFile(flow,'steps: [{click: {css: "#changed"}}]');
   const summary=body(await call('journey_compile'));
   assert.equal(summary.scenarios[0].steps,1);
   assert.doesNotMatch(JSON.stringify(summary),/changed/);
-  assert.equal((await call('journey_compile',{frozen:true})).isError,true);
   await assert.rejects(readFile(join(dir,'test.lock.yaml')),{code:'ENOENT'});
   await writeFile(flow,'steps: [{ai: "find a private thing"}]');
-  assert.match(body(await call('journey_compile')).error,/Provider required/);
+  assert.match(body(await call('journey_compile')).error,gate);
   const unsafe=content.replace('./shared.yaml','./escape/secret.yml');
   assert.equal(body(await call('project_preview',{content:unsafe})).valid,false);
 });
@@ -356,7 +363,7 @@ test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   const project='variablesLifetime: virtualUser\nscenarios: {main: {steps: [{ai: "Click CSS #continue"}]}}';
   await writeFile(file,project);
   const {compileJourney}=await import('@maxoperf/miniperf');
-  await compileJourney(file,{signal:AbortSignal.timeout(10000)});
+  await compileJourney(file,{signal:AbortSignal.timeout(10000),provider:reader});
   const check=()=>client.callTool({name:'journey_compile',arguments:{path,frozen:true}});
   assert.equal(body(await check()).frozen,true);
   await writeFile(file,project.replace('virtualUser','iteration'));
@@ -428,7 +435,7 @@ test('agent activation binds the archive, workspace, client decision and exclusi
 
 // feature: mcpTools/project_tools toolKeys/inject
 test('project_tools exposes offline signatures without importing code or forwarding project details',async t=>{
-  const {client,dir}=await setup(t);
+  const {client,dir,env}=await setup(t);
   const input={version:1,tools:{
     shop:{module:'private.mjs',functions:{buy:{parameters:['sku'],description:'do-not-show',ai:true}}},
     stock:{mcp:'local'},
@@ -451,7 +458,7 @@ test('project_tools exposes offline signatures without importing code or forward
   assert.deepEqual(inventory.tools[3].methods[0].aiPhases,['runtime']);
   const {inspectJourneyTools}=await import('@maxoperf/miniperf');
   assert.deepEqual(inventory,inspectJourneyTools(JSON.stringify(input)));
-  const cli=(...flags)=>promisify(execFile)(process.execPath,['dist/cli.js','project','tools',join(dir,'demo.yaml'),...flags],{timeout:15000});
+  const cli=(...flags)=>promisify(execFile)(process.execPath,['dist/cli.js','project','tools',join(dir,'demo.yaml'),...flags],{timeout:15000,env});
   assert.deepEqual(JSON.parse((await cli('--json')).stdout),inventory);
   assert.match((await cli()).stdout,/widget.count.*AI eligible \(runtime\)/);
   await assert.rejects(readFile(join(dir,'called')),{code:'ENOENT'});
@@ -523,7 +530,7 @@ test('guidance corrections point to the owning YAML key without disclosing file 
 // feature: stepActions/pauseFor errorCodes/invalid_step_action
 test('planning and authoring reject unknown journey actions before approval without compiling AI',async t=>{
   const {planJourney}=await import('../dist/index.js');
-  const {client,dir}=await setup(t);
+  const {client,dir,env}=await setup(t);
   const path='test.yml', file=join(dir,path), flow=join(dir,'private.yaml');
   const call=(name,args={})=>client.callTool({name,arguments:{path,...args}});
   const content='scenarios:\n  main:\n    steps:\n      - ai: Decide what to click\n      - use: ./private.yaml\n';
@@ -535,7 +542,7 @@ test('planning and authoring reject unknown journey actions before approval with
   assert.equal(invalid.diagnostics[0].code,'invalid_step_action');
   assert.doesNotMatch(JSON.stringify(invalid),/PRIVATE|test.yml|miniperf-mcp/i);
   assert.throws(()=>planJourney(file),/Expected exactly one step action/);
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir});
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,env});
   await assert.rejects(cli('assistant','author','--file',path),error=>{
     assert.equal(error.code,1);
     assert.deepEqual(JSON.parse(error.stdout).validation,invalid);
@@ -671,7 +678,16 @@ scenarios:
           directives: ["Compare the JSON field $.status to the string confirmed."]
 `;
   await writeFile(join(dir,path),content);
-  const result=await client.callTool({name:'journey_compile',arguments:{path,executor:'k6'}});
+  const check=()=>client.callTool({name:'journey_compile',arguments:{path,executor:'k6'}});
+  // An English check is not compiled for another executor; the explicit status check on the request still exports.
+  const refused=await check();
+  assert.equal(refused.isError,true);
+  assert.match(body(refused).error,/^Cannot export HTTP plan\./);
+  assert.match(body(refused).error,/cannot be compiled for --executor\. Write it as an explicit check/);
+  assert.doesNotMatch(body(refused).error,/confirmed|example\.org|orders/);
+  await writeFile(join(dir,path),content.slice(0,content.indexOf('      - ai:'))
+    );
+  const result=await check();
   assert.equal(result.isError,undefined);
   const preview=body(result);
   assert.equal(preview.requests,1);
@@ -796,7 +812,7 @@ steps:
 
 // feature: cliFlags/accept-correlation cliFlags/approve-correlation
 test('indexed correlation metadata from stdio can be approved by CLI without exposing recorded orders',async t=>{
-  const {client,dir}=await setup(t);
+  const {client,dir,env}=await setup(t);
   const path='orders.yaml',correlate='visits.json';
   await writeFile(join(dir,path),`version: 1
 execution: [{executor: http, scenario: shop}]
@@ -822,7 +838,7 @@ scenarios:
   assert.deepEqual(candidates,[{id,producer:'list',path:'$.orders[0].id',consumer:'lookup',parameter:'ref',ambiguous:false,evidence:candidates[0].evidence,alternatives:[]}]);
   const {stdout,stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile',path,
     '--correlate',correlate,'--approve-correlation',digest,'--accept-correlation',id,'--output','approved','--json'],
-    {cwd:dir,timeout:15000});
+    {cwd:dir,timeout:15000,env});
   assert.doesNotMatch(stdout+stderr,captures);
   assert.deepEqual(JSON.parse(stdout).ids,[id]);
   const approved=await readFile(join(dir,'approved/api.yaml'),'utf8');
@@ -884,7 +900,7 @@ test('monitor_replay returns aggregate verdicts only from one local workspace re
 
 // feature: projectKeys/mcp toolKeys/mcp
 test('offline CLI, SDK and MCP report trust and transport effects without running project code',async t=>{
-  const {client,dir}=await setup(t);
+  const {client,dir,env}=await setup(t);
   const {inspectJourneyTools}=await import('@maxoperf/miniperf');
   const marker=join(dir,'opened');
   await writeFile(join(dir,'private.mjs'),"import fs from 'node:fs';fs.writeFileSync(new URL('opened',import.meta.url),'yes');");
@@ -909,7 +925,7 @@ test('offline CLI, SDK and MCP report trust and transport effects without runnin
   await writeFile(file,text);
   const inventory=inspectJourneyTools(text);
   const agent=body(await client.callTool({name:'project_tools',arguments:{path:'tools.yaml'}}));
-  const {stdout,stderr}=await promisify(execFile)(process.execPath,['dist/cli.js','project','tools',file,'-json'],{timeout:15000});
+  const {stdout,stderr}=await promisify(execFile)(process.execPath,['dist/cli.js','project','tools',file,'-json'],{timeout:15000,env});
   assert.deepEqual(JSON.parse(stdout),inventory);
   assert.deepEqual(agent,inventory);
   assert.doesNotMatch(stdout+stderr,/hidden|private|\.mjs|\/mcp/i);

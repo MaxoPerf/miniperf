@@ -12,7 +12,7 @@ Start with the [extension setup](extension.md). Run the commands below from `sto
 
 ## Review the installed input
 
-Use MiniPerf 0.1.1 or later. Each `--allow-unsigned-plugin` grants permission for that invocation. Only use it with the reviewed example in this directory. The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
+Each `--allow-unsigned-plugin` grants permission for that invocation. Only use it with the reviewed example in this directory. The tool reads the file next to the installed plugin. Inspect that exact file, then run the tool.
 
 ```sh
 cat node_modules/local-stock-probe/stock.json
@@ -40,6 +40,47 @@ services:
 ```
 
 Load [run.yaml](../../examples/extensions/extension/run.yaml) first so the same session has the plugin and its workload. The service receives its own `params` from the overlay.
+
+The file [`run.yaml`](../../examples/extensions/extension/run.yaml):
+
+<!-- file: examples/extensions/extension/run.yaml -->
+```yaml
+# Measure local file reads with a custom executor
+# The plugins list names the installed npm package. The executor name combines the
+# manifest ID stock with the contribution lookup. The params select atlas and request
+# three reads.
+settings:
+  # Name of the installed npm package.
+  plugins: [local-stock-probe]
+  artifactsDir: results
+execution:
+  # Manifest ID and executor ID.
+  - executor: stock:lookup
+    scenario: books
+    params: {sku: atlas, reads: 3}
+scenarios:
+  books: {requests: []} # Local file reads only.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+The file [`guard.yaml`](../../examples/extensions/extension/guard.yaml):
+
+<!-- file: examples/extensions/extension/guard.yaml -->
+```yaml
+# Check a catalog fingerprint before measuring stock
+# Load run.yaml first and guard.yaml second. The stock:guard service compares the
+# configured digest with a SHA-256 hash of the parsed catalog serialized by the
+# plugin.
+# Merge this file after run.yaml to enable the service.
+services:
+  - module: stock:guard
+    params:
+      # Review the installed catalog before approving a new fingerprint.
+      digest: fedc6ac6220f61dcb1a1f36fe609c5f519593247f42954f39fedf5d43df1f4c4
+```
 
 ```sh
 miniperf -n --allow-unsigned-plugin run.yaml guard.yaml
@@ -105,6 +146,33 @@ export async function quantity({ sku }, { hook, signal }) {
 ```
 
 Compile, then run without tool permission first.
+
+The file [`journey.yaml`](../../examples/extensions/extension/journey.yaml):
+
+<!-- file: examples/extensions/extension/journey.yaml -->
+```yaml
+# Check inventory from a journey hook
+# The catalog namespace exposes quantity from local-stock-probe. The loop binds atlas
+# and primer to sku. Its beforeEach hook saves units and the body checks for a
+# positive value.
+version: 1
+tools:
+  catalog:
+    package: local-stock-probe
+    functions: {quantity: {}}
+scenarios:
+  books:
+    steps:
+      - forEach: [atlas, primer]
+        as: sku
+        hooks:
+          beforeEach:
+            - call: catalog.quantity
+              with: {sku: "${sku}"}
+              save: units
+        steps:
+          - assert: "units > 0"
+```
 
 ```sh
 miniperf compile journey.yaml

@@ -192,7 +192,7 @@ assert (site/'library/reference.html').is_file()
 # The replay clip belongs to step 3, not to the hero commands that also pass --frozen.
 start=(site/'library/guide-start.html').read_text()
 step3=start.index('Compile, inspect and replay</h2>')
-assert step3<start.index('data-motion="../assets/tours/replay-project"')<start.index('Read the project</h2>')<start.index('Run what the recording shows</h2>')
+assert start.index('Read the project</h2>')<step3<start.index('data-motion="../assets/tours/replay-project"')<start.index('Run what the recording shows</h2>')
 terminal=(site/'library/docs-terminal.md').read_text()
 for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
     assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()

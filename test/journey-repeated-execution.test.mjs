@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
 import {compileJourney,editJourney,inspectJourney,runJourney} from '@maxoperf/miniperf';
 import {inspectFrozenPlan} from '../dist/journey/api.js';
+import {reader} from './helpers-reader.mjs';
 
 async function fixture(t,steps,rows=[{concurrency:1},{concurrency:2,iterations:3}]){
   const root=await mkdtemp(join(tmpdir(),'mp-repeated-'));
@@ -67,7 +68,7 @@ test('live compilation visits a repeated scenario once and frozen replay execute
 test('different executors may share deterministic actions but require separate runtime evidence',async t=>{
   const rows=[{executor:'journey'},{executor:'http'}];
   const local=await fixture(t,[{ai:'Click CSS #continue'}],rows);
-  await compileJourney(local.file,local.options);
+  await compileJourney(local.file,{...local.options,provider:reader});
   await compileJourney(local.file,{...local.options,frozen:true});
   const runtime=await fixture(t,[{ai:{mode:'runtime',action:'assert',instruction:'Check total'}}],rows);
   await assert.rejects(compileJourney(runtime.file,runtime.options),/cart.*incompatible/i);

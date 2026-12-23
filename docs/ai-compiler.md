@@ -14,6 +14,10 @@ The compiler turns plain-language lines into frozen, reviewable actions and reco
 
 A repeat compile of an unchanged scope makes no provider call. A scenario name that does not exist is rejected with `No matching execution` and nothing is written. `--step` and `--until` need one scenario.
 
+## Choose the provider
+
+Run `miniperf ai use` once on a terminal. It checks the installed agents with one small request each, saves the only one that answers or asks which one to keep, and offers `openai` or `anthropic` when their key variable is set. Run it again to change. In CI nothing is checked or saved: pass `--compile-provider` or set `MINIPERF_AI_PROVIDER`. See [the order and the settings](../site/guides/choose-provider.md#set-your-ai-provider-once). For what compile sends and does on your page, read [how AI reads your page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts).
+
 ## Choose how a line runs
 
 The mode is resolved from the most specific level: line, then call (`use:` with `mode:`), then flow, then scenario, then project, then the default `auto`. `miniperf plan project.yaml --explain` prints the winning mode and its source for every line. A compile that fails never becomes runtime spend: the run stops with the compile error and the runtime provider is not called.

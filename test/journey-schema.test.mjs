@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import { execFileSync } from 'node:child_process';
 import { parse } from 'yaml';
-import { catalog, validate, inferVersion } from '../dist/schemas/index.js';
+import { catalog, validate, inferVersion, minimumVersion } from '../dist/schemas/index.js';
 
 const id = 'journey-project';
 const errors = (value) => validate(id, '1.14.0', value);
@@ -23,7 +23,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     schema,
   );
   // Examples that use a newer feature validate against the release that introduced it.
-  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0'};
+  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.35.0'};
   let count = 0;
   for (const name of await readdir('examples/api/journey')) {
     if (!name.endsWith('.yaml')) continue;
@@ -100,12 +100,13 @@ test('actual compiled actions and packed files validate with their own versioned
   const { join, resolve } = await import('node:path');
   const dir = await mkdtemp(resolve('.contract-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const { env } = await (await import('./helpers-reader.mjs')).readerEnv(t);
   const cli = (...args) =>
     JSON.parse(
       execFileSync(
         process.execPath,
         [resolve('dist/cli.js'), ...args, '--json'],
-        { cwd: dir, encoding: 'utf8' },
+        { cwd: dir, encoding: 'utf8', env },
       ),
     );
   await writeFile(
@@ -464,6 +465,35 @@ test('whole header maps select the same reader at project and scenario scope', a
   assert.equal(inferVersion(id, value), '1.0.0');
   request.headers = '${localHeaders}';
   assert.ok(validate(id, latest, value).length);
+});
+
+test('baseURL, short forms and text criteria need journey-project 1.35.0; old forms keep their version',()=>{
+  const project=(step,more={})=>({version:1,scenarios:{shop:{steps:[step]}},execution:[{scenario:'shop',executor:'http'}],...more});
+  const rule=criteria=>({reporting:[{module:'passfail',criteria:[criteria]}]});
+  const plain={request:{url:'http://shop.test/a'}};
+  const old={subject:'fail',condition:'>',threshold:1,stop:false};
+  for(const value of [
+    project(plain,{baseURL:'http://shop.test'}),project(plain,{'base-url':'http://shop.test'}),
+    project({request:'http://shop.test/a'}),
+    project({transaction:'T',steps:[{request:'/a'}]},{baseURL:'${config.origin}'}),
+    project({request:{url:'http://shop.test/a',assertJsonpath:{'$.state':'confirmed'}}}),
+    project({websocket:{url:'ws://shop.test/a',receive:1,'assert-jsonpath':{'$.ready':true}}}),
+    project(plain,rule('p95 of Get order > 500ms')),
+    project(plain,rule({subject:'fail',condition:'>',threshold:1})),
+    project(plain,rule({subject:'rc500',condition:'>',threshold:0,tier:'request',stop:false})),
+  ]){
+    assert.equal(minimumVersion('journey-project',value),'1.35.0',JSON.stringify(value));
+    assert.equal(inferVersion('journey-project',value),'1.35.0');
+    assert.deepEqual(validate('journey-project','1.35.0',value),[],JSON.stringify(value));
+    assert.notDeepEqual(validate('journey-project','1.34.0',value),[],JSON.stringify(value));
+  }
+  for(const value of [project(plain),project(plain,rule(old)),
+    project({request:{url:'http://shop.test/a',assertJsonpath:[{jsonpath:'$.a'}]}})]){
+    assert.notEqual(minimumVersion('journey-project',value),'1.35.0',JSON.stringify(value));
+    assert.deepEqual(validate('journey-project','1.35.0',value),[]);
+  }
+  for(const value of [rule({...old,stop:true}),rule({subject:'bytes',condition:'>',threshold:1})])
+    assert.notDeepEqual(validate('journey-project','1.35.0',project(plain,value)),[]);
 });
 
 test('engine plugin keys need journey-project 1.34.0 and keep earlier versions strict',async()=>{

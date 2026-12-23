@@ -2,6 +2,7 @@
 
 Miniperf can read a completed Unix-time `logger_brief_t` report from Linux Phantom. Select the format explicitly in an `external-results-loader` scenario. A replay reads local files and sends no HTTP requests. Supplying `executor: pbench` still requires an executor registered under that name.
 
+<!-- file: replay.yml -->
 ```yaml
 execution:
   - executor: external-results-loader

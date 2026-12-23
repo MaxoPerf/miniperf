@@ -206,6 +206,12 @@ test('a check may scroll to its evidence, and then still judges the page it sees
   assert.equal(await page.evaluate(()=>scrollY),7);
   assert.equal(new Set(seen).size,2);
   assert.equal(budget.remaining,2);
+  // A longer scroll than the viewport moves by one viewport.
+  await page.evaluate(()=>scrollTo(0,0));
+  let asked=0;
+  await evaluateRuntime(step('assert'),page,async(_,e)=>decision(e,asked++?{kind:'assertion',outcome:'pass'}
+    :{kind:'action',op:'scroll',distancePx:2048,direction:'down'}),new AbortController().signal,{budget:{remaining:2}});
+  assert.equal(await page.evaluate(()=>scrollY),await page.evaluate(()=>innerHeight));
   seen.length=0;
   await assert.rejects(evaluateRuntime(step('assert'),page,judge('fail'),new AbortController().signal,{budget}),{name:'AssertionError'});
   await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e)=>select(e,'Purchase'),new AbortController().signal,{budget:{remaining:1}}),/PROVIDER_UNAVAILABLE/);
@@ -277,6 +283,30 @@ test('a provider refusal is reported apart from authorization and availability',
       t.signal,{onReceipt:r=>receipts.push(r)}),{message:'RUNTIME_AI_'+reason});
     assert.equal(receipts.at(-1).reasonCode,'RUNTIME_AI_'+reason);
   }
+});
+
+test('a check looks again when the page changed while AI decided, and a wait lasts until the page changes',native,async t=>{
+  const page=await shop(t);
+  const verdicts=[];
+  await evaluateRuntime(step('assert'),page,async(_,e)=>{
+    // The page changes while the first answer is on its way. That answer must not count.
+    if(verdicts.push(e.observationId)===1)await page.evaluate(()=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'Saved'}));});
+    return decision(e,{kind:'assertion',outcome:verdicts.length===1?'fail':'pass'});
+  },t.signal);
+  assert.equal(new Set(verdicts).size,2);
+  let count=0;
+  await assert.rejects(evaluateRuntime(step('assert'),page,async(_,e)=>{
+    await page.evaluate(n=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'tick '+n}));},++count);
+    return decision(e,{kind:'assertion',outcome:'pass'});
+  },t.signal),/TARGET_CHANGED/);
+  assert.equal(count,3);
+  await page.evaluate(()=>setTimeout(()=>{document.body.append(Object.assign(document.createElement('p'),{textContent:'Loaded'}));},700));
+  const seen=[];
+  await evaluateRuntime(step('assert'),page,async(_,e)=>{
+    seen.push(e.elements.some(item=>item.name==='Loaded'));
+    return decision(e,seen.at(-1)?{kind:'assertion',outcome:'pass'}:{kind:'wait',ms:100});
+  },t.signal);
+  assert.deepEqual(seen,[false,true]);
 });
 
 test('receipts time inference, tools, the browser driver and the application separately',native,async t=>{
@@ -406,4 +436,17 @@ test('a wait on a visible disabled target passes at once',native,async t=>{
   await evaluateRuntime({action:'act',instruction:'Wait for Purchase',runtimeOperation:'wait',runtimeArguments:{timeout:'1s'}},page,
     async(_,e)=>select(e,'Purchase'),t.signal);
   assert.ok(Date.now()-start<5000,'took '+(Date.now()-start)+' ms');
+});
+
+test('a check knows how many replies are left, and what a scroll left behind only until the page changes',native,async t=>{
+  const page=await shop(t);
+  await page.evaluate(()=>document.body.style.height='3000px');
+  const seen=[];
+  const replies=[{kind:'action',op:'scroll',distancePx:5,direction:'down'},{kind:'wait',ms:1},{kind:'assertion',outcome:'pass'}];
+  const active={page,markChanged:async()=>{},settle:async()=>{}};
+  await runRuntimeStep(step('assert'),undefined,active,{remember:true,decide:async(_,e)=>{seen.push(e);return decision(e,replies[seen.length-1]);}},
+    new AbortController().signal,undefined,{budget:{remaining:9}});
+  const left=seen.map(e=>e.repliesLeft);
+  assert.deepEqual(left,left.map((_,i)=>left[0]-i),'a wait uses a reply too');
+  assert.deepEqual(seen.map(e=>'earlier' in e),[false,true,false]);
 });

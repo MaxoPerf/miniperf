@@ -3,9 +3,35 @@
 
 Review a flow update, control which child files change and restore a known version if the new behavior is wrong.
 
+To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
+
 ## Trace shared instructions and AI mode
 
 From the checkout root, inspect the [guidance example](../../examples/api/journey/guidance.yaml). Planning expands the [reservation flow](../../examples/api/journey/reserve.yaml) and reads the [workspace instructions](../../examples/api/journey/style.md) without opening a browser, executing tools or contacting a model.
+
+The file [`guidance.yaml`](../../examples/api/journey/guidance.yaml):
+
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
 
 ```sh
 miniperf plan examples/api/journey/guidance.yaml --explain
@@ -20,13 +46,14 @@ The most specific explicit mode wins in the same scope order. The default is aut
 
 For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
 
-For a provider-generated text check in a browser pass (`compile --live`, or `--allow-generated --share-page`), set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing page evidence. Other provider steps need permission to share the page and execute generated actions, and their selectors must come from the page or be written in the instruction. Runtime visual checks still default to `assert`.
+For a provider-generated text check in a browser pass (`compile --live` or `--allow-generated`), set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing page evidence. Other provider steps need permission to execute generated actions, and their selectors must come from the page or be written in the instruction. Runtime visual checks still default to `assert`.
 
 `plan --explain` also names the layer that set each `config` key, such as `config.shop · from profiles.ci`. It prints no values.
 
 Run `miniperf plan project.yaml --explain` before compiling. A short AI step in a flow that inherits runtime mode can only check the page. Choose `act` for a browser interaction, `read` to extract a value or `type` to fill a field. Supply a string `input` for `type`. If you meant to compile the step, override the inherited mode with `auto`. The planner checks these choices before the compiler can send an earlier instruction to a provider.
 
 ```yaml
+# part of a file
 scenarios:
   cart:
     ai: {mode: runtime}
@@ -104,6 +131,17 @@ Check each `from` and `to` against the intended source and revision. The example
 
 Apply only the printed `revision` to the disposable copy. Repeat the review for each affected scenario. Check the plan before recompiling under your usual provider approvals.
 
+The unpacked `migration/miniperf.yaml` looks like this:
+
+<!-- file: migration/miniperf.yaml -->
+```yaml
+version: 1
+scenarios:
+  main:
+    steps:
+      - use: flows/form.yaml
+```
+
 ```sh
 miniperf project pin-flows migration/miniperf.yaml --scenario main --restore CORRECTED_SHA256 --apply --revision REVISION
 miniperf plan migration/miniperf.yaml --scenario main --explain --json
@@ -175,6 +213,17 @@ sources:
     tokenEnv: MAXOPERF_TOKEN
 ```
 
+Your `miniperf.yaml` may look like this:
+
+<!-- file: miniperf.yaml -->
+```yaml
+version: 1
+scenarios:
+  reader:
+    steps:
+      - use: maxoperf://team@3/flows/login.yaml
+```
+
 ```sh
 miniperf project fetch-flows miniperf.yaml --scenario reader \
   --allow-token MAXOPERF_TOKEN=https://app.maxoperf.example
@@ -218,6 +267,7 @@ The SDK equivalents are `fetchFlowSources`, `previewFlowRewrite`, `compareFlowRe
 Put `Read with identity.yaml` in the project's `flows` directory as shown in the example and reference its name in [the scenario](../../examples/api/journey/named.yaml).
 
 ```yaml
+# part of a file
 scenarios:
   browse:
     steps:
@@ -227,6 +277,21 @@ scenarios:
 The first `with` belongs to the name. The next one introduces the arguments. Quote a value containing a comma with double quotes. Keep `secret:READER` unquoted so MiniPerf binds it at execution. The parameter `PASSWORD` must accept a secret. Use `var:NAME` to refer to a variable instead. The flow expands before compilation and this example requires no model.
 
 Start `node examples/api/journey/server.mjs` in another terminal. Use only a dummy value with the local demo. Compile and preview the package before supplying that value.
+
+The file [`named.yaml`](../../examples/api/journey/named.yaml):
+
+<!-- file: examples/api/journey/named.yaml -->
+```yaml
+# Pass a quoted title and a secret to a flow
+# The first “with” belongs to Read with identity. The next one introduces the
+# arguments. Quotes keep New, with notes together. The unquoted secret reference
+# binds PASSWORD to READER.
+version: 1
+scenarios:
+  browse:
+    steps:
+      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
+```
 
 ```bash
 miniperf compile examples/api/journey/named.yaml
@@ -251,6 +316,32 @@ Use [the catalog scenario](../../examples/api/journey/outputs.yaml) when more th
 ```
 
 Start `node examples/api/journey/server.mjs` in one terminal. From the checkout root in another terminal, run the commands below.
+
+The file [`outputs.yaml`](../../examples/api/journey/outputs.yaml):
+
+<!-- file: examples/api/journey/outputs.yaml -->
+```yaml
+# Use a nested flow’s return values in a request
+# The save mapping on find-book.yaml renames book to selected and media to
+# responseType. The last request uses selected in its path and responseType in
+# X-Catalog-Format.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader-${user.id}
+scenarios:
+  browse:
+    steps:
+      - use: ./flows/find-book.yaml
+        save: {book: selected, media: responseType}
+      - request:
+          url: ${config.origin}/books/${selected}
+          headers:
+            X-Catalog-Format: ${responseType}
+          status: 200
+          assert: {contains: Available}
+```
 
 ```sh
 miniperf compile examples/api/journey/outputs.yaml

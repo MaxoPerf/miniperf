@@ -10,7 +10,7 @@ description: >
 # Operate MiniPerf
 
 Install with `npm install -g @maxoperf/miniperf` or run `npx @maxoperf/miniperf --help`.
-Check `miniperf --version` before using extension commands. From 0.1.1, use
+Check `miniperf --version` before using extension commands. Use
 `miniperf sdk scaffold my-plugin --typescript` and import plugin types from
 `@maxoperf/miniperf/sdk`. The SDK is bundled. Run `miniperf sdk check dist/index.js`
 only for a trusted plugin after installing and building it. The check runs plugin code.
@@ -38,7 +38,7 @@ Generated Selenium steps run in Chrome or Firefox (`scenario.browser`, `modules.
 and accept `if`, `loop` and `foreach` blocks, frame and window actions, `drag` and `typeSecret`.
 Named screenshots in a loop get `-2`, `-3` suffixes. Unsupported `moz:firefoxOptions` keys
 (only `args`, `binary`, `prefs`) and `loopOverData` are rejected. Failed response capture and proxy recording require Chrome.
-Development builds can use Safari on macOS with Remote Automation enabled. Set
+Journeys can use Safari on macOS with Remote Automation enabled. Set
 `scenario.browser` to `safari` and `modules.selenium.headless` to `false`. Use one visible
 user per Mac. Native Safari qualification is pending. See
 `docs/executors.md` under "Branches, loops, frames and windows" before editing such a journey.
@@ -111,14 +111,75 @@ Generated Apiritif requests reuse connections per virtual user. Set
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
 
+## The short path
+
+Start here for a new test. Replace the address with your own target, and test only a system you may load.
+
+1. Run a URL. This needs no file and no AI provider.
+
+   ```sh
+   npx @maxoperf/miniperf run http://localhost:3000/ --users 10 --duration 30s
+   ```
+
+2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`. On a terminal without `--url` it asks for one. Ctrl+C there writes nothing.
+   Its one step is a `GET` that expects status 200 and a JSON reply, and it has no failure criteria.
+   Below is that file edited: the step is in the short form without those checks, and two criteria are added.
+
+   <!-- file: miniperf.yaml -->
+   ```yaml
+   version: 1
+   baseURL: http://localhost:3000
+   scenarios:
+     smoke:
+       steps:
+         - request: /
+   reporting:
+     - module: passfail
+       criteria:
+         - p95 > 500ms
+         - fail > 1%
+   ```
+
+3. Read the failure criteria. Each line says what a failure looks like. The run fails when one matches.
+   They are the only pass or fail rules besides the step checks.
+4. Compile. A plain English step needs an AI provider the first time: set it once with `miniperf ai use`.
+   Explicit steps such as `request` and `go` need none. Review the lock file, then replay it with `--frozen`.
+
+   ```sh
+   miniperf compile miniperf.yaml
+   miniperf run miniperf.yaml --frozen
+   ```
+
+5. Inspect the last run.
+
+   ```sh
+   miniperf inspect --plain
+   ```
+
 ## Change the HTTP engine with a plugin
 
 Use a one-file plugin when a journey needs its own load shape, protocol client, request signature, step, extraction, check, data source or result output. The contracts are in preview, need Node.js 22.18 for `.ts` files and run in local MiniPerf only.
 
+<!-- file: burst.yaml -->
+```yaml
+version: 1
+baseURL: http://localhost:3000
+plugins: [./plugins/burst.ts]
+execution:
+  - scenario: browse
+    concurrency: 6
+    duration: 6s
+    scheduler: {plugin: "burst:waves"}
+scenarios:
+  browse:
+    steps:
+      - request: /
+```
+
 ```sh
 miniperf sdk scaffold ./plugins/burst.ts --kind scheduler
 miniperf sdk check ./plugins/burst.ts
-miniperf run journey.yaml --trust-tools
+miniperf run burst.yaml --trust-tools
 ```
 
 Kinds are `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` and `output`. List the file under `plugins`, then name the part as `{plugin: "burst:waves", with: {...}}` under `execution[].scheduler`, `scenarios.X.transport`, `scenarios.X.requestHooks`, a `- plugin:` step, `datasets.X`, `extract.NAME`, `assert[]` or `outputs[]`. A scheduler needs a `duration`. Read the file before `sdk check` or `--trust-tools`, because both run its code, and ask before doing so for a file you did not write. `check` and `plan` never load it. A package that the journey names also needs `--trust-tools`, since its signature does not cover its dependencies. `miniperf ci`, managed runs and script drivers refuse plugins that a journey names. `transport` and `requestHooks` do not apply to `websocket` or `grpc` steps. See the [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md).
@@ -170,7 +231,7 @@ Use journey `websocket` and `grpc` steps for those protocols, with a journey 1.2
 
 Keep planning offline unless the user wants a MaxoPerf allowance check. Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current free decisions. With `miniperf mcp --allow-free-check https://app.maxoperf.com`, call `free_runtime_allowance` with `{"schemaVersion":"1.0.0"}`. Only the configured host sees the network address; the [allowance rules](../site/guides/choose-provider.md#use-maxoperf-runtime-ai-without-an-account) cover the rest. Treat `exhausted` as a stop even with decisions left. Show the UTC reset and offer a user-selected alternative. Never switch providers or start a run automatically.
 
-For visual checks in an offline compile, start with a short instruction like `- ai: Verify the photo shows a mountain lake`. Look for `runtime: assert` in the reviewed lock and `runtime (lock)` in `miniperf plan --explain`. If a visual judgment must run on every replay, verify the decision or set runtime mode explicitly. Confirm permission to send page evidence to the selected evaluator.
+For a visual check, write a short sentence such as `- Verify the photo shows a mountain lake`. It needs an AI provider to compile. Look for `runtime: assert` in the reviewed lock and `runtime (lock)` in `miniperf plan --explain`. If a visual judgment must run on every replay, verify the decision or set runtime mode explicitly. Confirm permission to send page evidence to the selected evaluator.
 
 Check the effective mode of each AI step and control. It defaults to `auto`; explicit `auto` overrides an inherited setting. Plain questions in controls are shorthand for the equivalent `ai` mapping. `compiled` uses a reviewed reusable rule on fresh evidence, `compile-on-run` resolves again before each run, and `runtime` evaluates live. Review both possible effects and the rule; a frozen live control still needs an evaluator, while strict replay refuses it before traffic. Prefer omitting `action` for unconstrained compilation. For runtime checks omit `action` on journey readers 1.10.0 or later. It defaults to `assert`. Always name `act`, `type` or `read` explicitly. For a hand-authored `compiled` list, omit `action` unless you want to constrain the list. Keep the enclosing `save` for a read. A `compile-on-run` instruction resolves afresh before each run. Inspect prompts and directives before sharing them with a provider. Preserve one instruction even when it generates several actions. For a required click and two checks use `action: [click, assertText, assertText]` in the AI mapping with a journey 1.4.0 reader. Verify the generated selectors and text separately. On a sequence mismatch preserve the required actions and correct the instruction or provider. When specifying an intent for pinned or runtime actions, use a scalar. Never infer approval for new actions from an earlier lock. For frozen execution, pin the reviewed list in compiled mode and recompile. Use journey 1.5.0 or later for pinned navigation, CSS waits and key presses. Use 1.14.0 or later for ordered `locators` or named page targets on reviewed waits and presses. Preserve selector order and send the key once. Verify destinations, inputs and keys before replay. See `examples/api/journey/reviewed-form.yaml`.
 
@@ -293,13 +354,13 @@ draw from worker-local stripes and may exhaust a stripe during execution.
 
 ## Check a native journey budget
 
-On a build with journey schema 1.24.0, use project `reporting` with `module: passfail` and explicit `criteria` mappings. Label warm-up separately. For five calls under 600 ms, fail the measured label on `p100 >= 600ms` or `hits != 5`. Quote `condition: "!="` in YAML. Schema 1.23.0 needs the pair `hits < 5` and `hits > 5`. Give each mapping `stop: false`. Use a whole journey on one worker. Check exact labels if a criterion reports unavailable evidence. A final exact count treats an empty selection as zero. The run exits 3 for unavailable evidence or a breach. Keep HTTP status and JSON checks on the request. Inspect the saved transaction tier and preserve the original run exit code.
+Put a `passfail` module in the project `reporting` and write `criteria` as text. Label warm-up separately. For five calls under 600 ms, write `p100 of List books>=600ms` and `hits of List books!=5`. Add `continue as failed` to check every rule at the end. Use a whole journey on one worker. Check exact labels if a criterion reports unavailable evidence. A final exact count treats an empty selection as zero. The run exits 3 for unavailable evidence or a breach. Keep HTTP status and JSON checks on the request. Inspect the saved transaction tier and preserve the original run exit code.
 
 ## Explain a failed run
 
 Read the `✗` blocks and the criteria table first, or run `miniperf inspect --plain` for the last local run. `inspect --compare [DIR]` compares two runs and `inspect --html FILE` writes an offline page. `run-summary.json` in the results folder holds criteria and failed steps without values from responses. The value found is printed only by a local run outside CI. Do not ask the user to paste it into a shared place.
 
-Run `miniperf check FILE` after editing. It rejects unknown keys, which `run` only warns about until the next minor release. In workload rules, `>=` and `<=` work with labels, any percentile is computed, and a label that never appeared fails a local run unless the mapping rule has `optional: true`.
+Run `miniperf check FILE` after editing. It rejects unknown keys, and so do `run` and `ci`. In workload rules, `>=` and `<=` work with labels, any percentile is computed, and a label that never appeared fails a local run unless the mapping rule has `optional: true`.
 
 ## Check workload signals
 
@@ -419,6 +480,44 @@ Reconcile before retrying. This policy does not enable managed fleet coordinatio
 
 ## Compile and replay a journey
 
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```sh
 miniperf plan miniperf.yaml --explain --json
 miniperf doctor miniperf.yaml --json
@@ -435,7 +534,7 @@ such as `If loop.first:` in ordinary mode. Inspect `flow_resolve` or the plan ab
 each control's path, masked evidence type and peak demand. Review the target origins,
 the shared 30-decision limit and the provider before granting read-only `decide` access.
 An action or assertion grant does not authorize a decision. For local controls, pass
-`--runtime-provider NAME` or `--provider NAME` explicitly. Saved settings, automatic
+`--runtime-provider NAME` explicitly. Saved settings, automatic
 detection and free evaluation do not grant decision access. A provider plugin must declare
 `runtime` for HTTP and browser decisions, plus `vision` for a page. Insufficient
 evidence stops the visit. Never substitute a negative answer or retry automatically.
@@ -461,18 +560,15 @@ by `visitId`. A successful false is a decision. Check `skippedSlots` and the fin
 An unknown charge may still incur a cost. Reconcile usage and effects before retrying.
 
 Use `miniperf ai discover` offline,
-then save the choice once as an AI profile (`miniperf ai use NAME --provider KIND --model M --endpoint URL --api-key-env VAR`, then `miniperf ai use NAME`, or `miniperf ai use KIND` for an installed agent; inspect with `miniperf ai use --show`) or set `MINIPERF_AI_PROVIDER`. Per run, pass `--compile-provider` and `--runtime-provider` separately or one shared
-`--provider`, each a kind or an AI profile name (never the project `--profile`). Any flag for a phase replaces that phase's environment and saved default; sources never merge. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
+then save the choice once as an AI profile (`miniperf ai use KIND --model M --endpoint URL --api-key-env VAR`, or just `miniperf ai use KIND` for an installed agent; inspect with `miniperf ai use --show`) or set `MINIPERF_AI_PROVIDER`. Per run, pass `--compile-provider` and `--runtime-provider` each a kind or an AI profile name (never the project `--profile`). Any flag for a phase replaces that phase's environment and saved default; sources never merge. With none set, an installed codex, claude, cursor-agent or agy is used when a step needs AI. Verify image support and consent for instructions, page data, screenshots
 and model costs. After cancellation check for partial tool effects and provider usage
 before requesting another call. In [split mode](../site/guides/choose-provider.md#choose-separate-models-for-compilation-and-runtime),
 keep the approved provider for each role. Bind keys in each AI profile with `--api-key-env`, or per run with `--compile-api-key-env` and `--runtime-api-key-env`.
 An installed agent may still use its saved login. Verify the account for each role.
-Even ordinary compilation can invoke granted tools. `compile` is one command: it stays offline and sends no traffic unless the user consents to a browser pass with `--live`, or with both `--allow-generated --share-page` (then only for a browser AI line that still needs page evidence). Treat `--share-page`,
-`--evaluate-runtime` and `--allow-generated` as separate permissions for sharing
-page evidence (URL path, button and link names, form labels, heading selectors), evaluating runtime steps and executing generated actions. A browser pass can change the target, so run it against a test environment. `--share-page` alone is an error. Never add consent flags the user has not approved; compile prints which to add when a line is unresolved. For AI tool calls,
+Even ordinary compilation can invoke granted tools. A sentence that needs the page makes compile open a browser and really run the steps: on a terminal after one question, without one only with `--allow-generated`. Sharing the page with the compile provider is on by default: the sentence, texts, controls, parts of the DOM or a masked screenshot, and for HTTP sentences answers to GET or HEAD reads. Passwords, project secrets and field values are left out. `--no-share-page` turns it off. MCP and the assistant do not open a browser for such a step and name the command instead. The AI may ask which target is meant or say why it cannot, and then no lock is written. Do not add `--allow-generated` or `--evaluate-runtime` without the user's approval, and use a test environment. Details: [how AI reads a page and acts](../site/guides/compilation.md#how-ai-reads-your-page-and-acts). For AI tool calls,
 require `ai: true`, an explicit step method list and reviewed `--trust-tools`.
 A step with `action: [scriptEval]` (imported from any indented colon block other than `If`, `Otherwise`, `Else` or `Repeat N times`, for example `JavaScript:` or `For each …:`) is the only AI step that may receive generated JavaScript. Review the code in the lock and ask before enabling `--trust-tools`. Never add that action to make a failing instruction compile. `compile --live` rejects these blocks. Compile them without `--live`.
-Use `--provider anthropic --model MODEL --api-key-env ANTHROPIC_API_KEY` for the Anthropic Messages API. An installed agent that reports `unauthorized` needs its own login command. Do not copy its credentials.
+Use `miniperf ai use anthropic --model MODEL --api-key-env ANTHROPIC_API_KEY` for the Anthropic Messages API. An installed agent that reports `unauthorized` needs its own login command. Do not copy its credentials.
 Preview `miniperf ai probe --provider local --endpoint URL --model MODEL --check tools --json` before sending synthetic data with `--send`. Check for a pass. Test visual lookups separately with `--check runtime-tools`. Use an explicit `call` for a mandatory lookup. For a lookup followed by exactly one click, use `action: [click]` and review the selector. A lookup is a host request and never belongs inside `compiled`. Check for side effects before retrying.
 
 For required visual evidence use runtime `tools: [{call: inventory.lookup, with: {sku: book}}]` (journey 1.11.0). String grants are optional. Review trust and data sharing first. A model verdict cannot replace a deterministic assertion.
@@ -636,18 +732,7 @@ labels, executor and time window. For example, add `--tier request --filter fail
 to isolate assertion failures. Check `results.evidence.filter` and compare the selected,
 all and passed populations. A missing count is unknown. Never report it as zero.
 See the [CLI and MCP filter table](../docs/assistants.md) for all nine fields.
-For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider
-request and review its destination and context. Only send the approved request with
-`--send --approve-digest DIGEST`. Choose an OpenAI-compatible endpoint, `--provider anthropic`, or an
-installed agent with `--provider codex`, `claude`, `agy` or `cursor`. See
-[Claude and agent providers](../docs/assistants.md#ask-claude-or-an-installed-agent). For a provider to see KPI totals during diagnosis
-or explanation, approve `--include-result-summary` separately. For comparisons use
-`--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all
-minus passed, in milliseconds). MCP `results_explain` and the Node.js library's
-`explainResults` accept `includeResultComparison: true` to produce the same
-`comparison` object. Never send the full report as context. For hosted authoring or
-diagnosis, check `miniperf assistant hosted --help` and review the exact account or run
-before sending. Treat suggestions as proposals and validate edits separately.
+For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider request and review its destination and context. Only send the approved request with `--send --approve-digest DIGEST`. Choose an OpenAI-compatible endpoint, `--provider anthropic`, or an installed agent with `--provider codex`, `claude`, `agy` or `cursor`. See [Claude and agent providers](../docs/assistants.md#ask-claude-or-an-installed-agent). For a provider to see KPI totals during diagnosis or explanation, approve `--include-result-summary` separately. For comparisons use `--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all minus passed, in milliseconds). MCP `results_explain` and the Node.js library's `explainResults` accept `includeResultComparison: true` to produce the same `comparison` object. Never send the full report as context. For hosted authoring or diagnosis, check `miniperf assistant hosted --help` and review the exact account or run before sending. Treat suggestions as proposals and validate edits separately.
 
 ## Exchange projects and recover cloud runs
 
