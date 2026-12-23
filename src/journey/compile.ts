@@ -22,7 +22,7 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {asksToAct,claimsSomething,isCheckLine,proves,wordsOf} from './check-lines.js';
+import {claimsSomething,isCheckLine,onlyAsks,proves,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -517,7 +517,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value))throw invalid();
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value))throw invalid();
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.
@@ -625,7 +625,7 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 
 // The reviewed destinations bound every generated request, on compile and on replay.
 const inventedValue=(action:Record<string,unknown>,instruction:string)=>Object.values((action.request as {json?:object}|undefined)?.json??{})
-  .some(value=>typeof value!=='string'&&!quoted(instruction,String(value)));
+  .some(value=>typeof value!=='string'&&!spelled(instruction,value)&&!quoted(instruction,String(value)));
 const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
   const method=(action.request as {method?:string}|undefined)?.method;
   return !!method&&method!=='HEAD'&&!(sentenceMethods(instruction) as string[]).includes(method);
@@ -648,7 +648,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   if(!parsed.success)throw invalid();
   if('httpAssert' in parsed.data[0]&&!found?.previous)throw Error(where+': HTTP assertions require a preceding request in the same step list');
   const urls=parsed.data.flatMap(action=>'request' in action?URL.parse(action.request.url)?.pathname.split('/')??[]:[]);
-  const written=(value:unknown)=>typeof value==='boolean'||quoted(instruction.toLowerCase(),String(value).toLowerCase());
+  const written=(value:unknown)=>typeof value==='boolean'||spelled(instruction,value)||quoted(instruction.toLowerCase(),String(value).toLowerCase());
   const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   let fields=0;
@@ -1306,7 +1306,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
         const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
         looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&await options.httpLook.allowed();
-        const reads=(checks||isPromptQuestion(instruction))&&!asksToAct(instruction)||readingSentence.test(instruction);
+        const reads=onlyAsks(instruction)||readingSentence.test(instruction);
         // "Verify that I can delete order 9" asks for no deletion. "Verify that DELETE /orders/9 answers 409" does.
         const checked=isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
         const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
@@ -1638,7 +1638,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }
             const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
             // "... should say: TEXT" asks to change a text, it does not check one.
-            const checkLine=assertOnly||runtimeVerb(instruction)==='assert'&&!/\bshould\s+(?:say|read)\s*:/i.test(instruction);
+            const checkLine=assertOnly||runtimeVerb(instruction)==='assert'&&(options.replies!==2||onlyAsks(instruction)||/^(?:assert|verify)\s/i.test(instruction))&&!/\bshould\s+(?:say|read)\s*:/i.test(instruction);
             const clickLine=options.replies!==2&&!sequence&&clickVerb.test(instruction);
             // Tool results and page content never meet, and declared checks need no page.
             const withPage=browser&&!assertOnly&&!names.length&&!lookups.length?browser:undefined;
@@ -1710,7 +1710,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const used:string[]=[];
               let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
               // The word list or the AI can make this a check. Neither can take that back.
-              let checking=checkLine&&!asksToAct(instruction)||ai.action===undefined&&isCheckLine(instruction);
+              let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
               // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
               let doubt=false;
               let failures=0,looks=0;
@@ -1721,7 +1721,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 const looked=expects(miss?.raw??{});
                 const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
                   String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
-                if(++failures>2)throw (error as Error).message?.startsWith(where)?error:Error(where+': '+text);
+                if(++failures>3)throw (error as Error).message?.startsWith(where)?Error((error as Error).message+(hint?': '+hint:'')):Error(where+': '+text);
                 if(miss)unmet.push({...miss,text});
                 note='The last action was not done, nothing was sent to the page: '+(hint??text);
               };
@@ -1905,7 +1905,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   const end=looks&&Array.isArray(output)?output.at(-1):undefined;
                   if(!isMap(end)||(output as unknown[]).length<2||again++===2)break;
                   try{validateResult((output as unknown[]).slice(0,-1));break;}
-                  catch(error){note='The last answer was not taken: '+clean((error as Error).message.replace(where+': ',''));}
+                  catch(error){
+                    const said=(error as Error).message.replace(where+': ','');
+                    note='The last answer was not taken: '+(/preceding request/.test(said)?'no request comes before this line, so the answer needs the request first, then the expect':clean(said));
+                  }
                   continue;
                 }
                 const method=typeof wanted.head==='string'?'HEAD':'GET',path=wanted.head??wanted.get;

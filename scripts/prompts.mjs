@@ -112,7 +112,7 @@ const local=value=>Array.isArray(value)?value.map(local):value&&typeof value==='
 const chrome=process.env.MINIPERF_TEST_CHROME;
 export function journey(record,steps){
   const opened=record.start===false?[]:[{go:'${env.SITE}'+record.start}];
-  return stringify({...(record.start===false&&{execution:[{executor:'http',scenario:'prompt'}]}),scenarios:{prompt:{
+  return stringify({...(record.start===false&&{baseURL:'${env.SITE}',execution:[{executor:'http',scenario:'prompt'}]}),scenarios:{prompt:{
     ...(record.start===false?{}:{browser:{name:'chrome',timeout:'8s',...(chrome&&{executablePath:chrome})}}),
     steps:[...opened,...local([...record.before??[],...steps])]}}},{lineWidth:0});
 }

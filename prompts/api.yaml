@@ -795,7 +795,6 @@
           token: $.token
   prompts:
     - Create an order for one brass pen, then read it back and check it is pending
-    - order product 8 (qty 1) and verify the new order has status pending
     - place an order for a Brass pen; fetch that order by its new id; it should be pending
     - POST order productId=8, take the id from the answer, GET it, expect pending
     - text: Commande un Brass pen puis relis la commande et vérifie qu'elle est pending
@@ -826,6 +825,39 @@
           quantity: 1
       reads:
         order 10: true
+- id: api-create-check
+  site: api
+  start: false
+  kind: several
+  before:
+    - request:
+        method: POST
+        url: ${env.SITE}/api/login
+        json:
+          email: tester@example.com
+          password: demo-pass
+        extract:
+          token: $.token
+  prompts:
+    - order product 8 (qty 1) and verify the new order has status pending
+  solve:
+    - request:
+        url: ${env.SITE}/api/orders
+        headers:
+          authorization: Bearer ${token}
+        method: POST
+        json:
+          productId: 8
+          quantity: 1
+        status: 201
+        assert-jsonpath:
+          - jsonpath: $.status
+            expected-value: pending
+  expect:
+    state:
+      created:
+        - productId: 8
+          quantity: 1
 - id: api-confirm-pay
   site: api
   start: false

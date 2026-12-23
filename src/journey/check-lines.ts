@@ -1,3 +1,5 @@
+import {isPromptQuestion} from './prompt-source.js';
+
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
 const act=String.raw`(?:click|tap|type|enter|fill|open|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|buy|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
@@ -13,13 +15,35 @@ export function isCheckLine(sentence:string){
 export const asksToAct=(sentence:string)=>
   /^\W*(?:please\s+)?(?:can|could|would|will) you (?!(?:please )?(?:see|find|read|tell|check|confirm|verify|make sure|ensure|spot|show))/i.test(sentence);
 
+/** A plain question or a bare claim, which changes nothing. "We are two and want seats" and "Order 9 has left, ship it" are neither:
+ *  there the provider says whether the line acts. */
+export function onlyAsks(sentence:string){
+  const line=sentence.trim();
+  if(!isPromptQuestion(line)||asksToAct(line))return false;
+  if(/^\W*(?:is|are|was|were|does|did|has)\s/i.test(line))return true;
+  return !/[,;]|[.!?]\s+\S|(?<!\p{L})(?:and|then|so|but|und|dann|et|puis|y|luego|e|poi|depois)(?!\p{L})/iu.test(line)&&
+    !/^\W*(?:i|we|you|my|our|when|if|as|since|because|now|once|after|before|do|have|please)(?!\p{L})/iu.test(line);
+}
+
+// Small amounts are often written as words: "add three mugs", "the total should be nine".
+const amounts=[
+  // No articles: "check that it has a status" says nothing about a 1.
+  'zero|zéro|cero','one|once|single|eins|einmal|uno|jeden','two|couple|pair|twice|zwei|deux|dos|due|dois|duas|dwa|dwie',
+  'three|drei|trois|tres|três|tre|trzy','four|vier|quatre|cuatro|quattro|quatro|cztery','five|fünf|cinq|cinco|cinque|pięć',
+  'six|sechs|seis|sei|sześć','seven|sieben|sept|siete|sette|sete|siedem','eight|acht|huit|ocho|otto|oito|osiem',
+  'nine|neun|neuf|nueve|nove|dziewięć','ten|zehn|dix|diez|dieci|dez|dziesięć','eleven|elf|onze|undici',
+  'twelve|dozen|zwölf|douze|doce|dodici|doze',
+].map(list=>new RegExp(String.raw`(?<!\p{L})(?:`+list+String.raw`)(?!\p{L})`,'iu'));
+/** Whether the sentence writes this small whole number as a word. */
+export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
+
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
 const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;
 const cannot=words(String.raw`(?:cannot|can['’]?t|can not|unable to|nobody can|no one can) (?:\p{L}+ )?(?:click|press|submit|tap|use|select|choose|pick)`);
 const disabled=words(String.raw`disabled|greyed|grayed|inactive|unavailable|désactivé|grisé|deaktiviert|ausgegraut|desactivad|deshabilitad|disabilitat|desativad|uitgeschakeld|wyłączon|отключ|неактив`);
 const enabled=words(String.raw`enabled|clickable|available|(?:can|able to) (?:still )?(?:click|press|submit|tap|choose|pick)|activée?(?!\p{L})|aktiv(?:iert)?(?!\p{L})|activad|habilitad|abilitat|ativad|ingeschakeld|włączon|активн`);
-const checked=words(String.raw`checked|ticked|selected|switched on|turned on|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
-const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|décoché|abgewählt|desmarcad|deselezionat`);
+const checked=words(String.raw`checked|ticked|selected|switched on|turned on|(?:is|are|be|stays?|remains?) on(?!\p{L})|(?:ist|sind|bleibt) an(?!\p{L})|eingeschaltet|encendid|accesa|coché|angehakt|ausgewählt|markiert|marcad|seleccionad|selezionat|отмечен|выбран`);
+const unchecked=words(String.raw`unchecked|unticked|unselected|deselected|switched off|turned off|(?:is|are|be|stays?|remains?) off(?!\p{L})|(?:ist|sind|bleibt) aus(?!\p{L})|ausgeschaltet|apagad|spent[aoei]|décoché|abgewählt|desmarcad|deselezionat`);
 const gone=words(String.raw`hidden|gone|removed|deleted|invisible|disappear|vanish|no longer|(?:not|n['’]t) (?:be )?(?:visible|shown|displayed|there|present|listed)|(?:not|n['’]t) (?:see|appear|show|exist)|there (?:is|are) no(?!\p{L})|no \p{L}+ (?:is |are )?(?:shown|visible|listed)|caché|masqué|disparu|supprimé|versteckt|verschwunden|entfernt|nicht (?:mehr )?(?:sichtbar|angezeigt|da)|oculto|desapare|eliminad|nascost|sparit|скрыт|исчез|удал`);
 const stillThere=words(String.raw`(?:not|n['’]t) (?:be |been )?(?:hidden|gone|removed|deleted|invisible)`);
 const either=(sentence:string,yes:RegExp,no:RegExp)=>negated.test(sentence)?no.test(sentence):yes.test(sentence);
