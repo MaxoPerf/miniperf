@@ -22,7 +22,45 @@ You need Node.js 22.18 or later. Start the shop in one terminal.
 node server.mjs
 ```
 
-Check the plugin and run the journey in another.
+Check the plugin and run the journey in another. This is the whole file:
+
+<!-- file: examples/extensions/engine-plugin/journey.yaml -->
+```yaml
+# Every part of the HTTP engine comes from plugins/shop.ts. Start server.mjs, then:
+#   miniperf run journey.yaml --trust-tools
+version: 1
+plugins: [./plugins/shop.ts]
+execution:
+  - scenario: buy
+    concurrency: 4
+    duration: 3s
+    scheduler: {plugin: "shop:waves", with: {everyMs: 500, size: 2}}
+datasets:
+  users: {plugin: "shop:users", with: {count: 1000}}
+outputs:
+  - {plugin: "shop:csv", with: {file: orders.csv}}
+scenarios:
+  buy:
+    transport: {plugin: "shop:node"}
+    requestHooks: [{plugin: "shop:sign", with: {key: demo-key}}]
+    steps:
+      - label: Create order
+        request:
+          url: http://127.0.0.1:4173/orders
+          method: POST
+          json: {user: "${data.users.name}"}
+          extract: {order: {plugin: "shop:order-id"}}
+          assert: [{plugin: "shop:in-stock"}]
+      - plugin: shop:publish
+        label: Publish order
+        with: {topic: orders, message: "${order}"}
+        save: receipt
+      - label: Send receipt
+        request:
+          url: http://127.0.0.1:4173/receipts
+          method: POST
+          body: ${receipt}
+```
 
 ```sh
 miniperf sdk check ./plugins/shop.ts

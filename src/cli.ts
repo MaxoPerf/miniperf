@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import {existsSync, readFileSync} from 'node:fs';
-import {CliArgumentError, helpText, parseArguments} from './arguments.js';
+import {existsSync, readFileSync, statSync} from 'node:fs';
+import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 import {enginePluginsRan} from './journey/part-limits.js';
@@ -12,6 +12,11 @@ async function main(argv: string[]): Promise<number> {
     // Env is inherited by plugin worker processes.
     process.env.MINIPERF_ALLOW_UNSIGNED_PLUGINS='1';
     argv=argv.filter(value=>value!=='--allow-unsigned-plugin');
+  }
+  const helpFlags=['--help','-help','-h'];
+  // Alone, or with only help flags: the short list, and nothing is created.
+  if(argv.every(arg=>helpFlags.includes(arg)||arg==='--all')&&(!argv.length||argv.some(arg=>helpFlags.includes(arg)))){
+    process.stdout.write(argv.includes('--all')?helpText:shortHelp);return 0;
   }
   const first=argv[0];
   if(process.env.MAXOPERF_MCP_RESOURCE_GRANT!==undefined&&first!=='run'){
@@ -79,9 +84,24 @@ async function main(argv: string[]): Promise<number> {
   // A bare word that is no file is a mistyped command, not a project to run.
   if (first && /^[a-z]{3,}$/.test(first) && !existsSync(first) && !commands.includes(first)) {
     const close = commands.map(name => [distance(first, name), name] as const).sort((a, b) => a[0] - b[0])[0]!;
-    throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run miniperf --help for the list.');
+    throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run miniperf --help --all for the list.');
   }
   if (argv[0] === 'ci') return (await import('./journey/ci.js')).ciCommand(argv.slice(1));
+  if (['plan','compile','run'].includes(argv[0]) && !argv.some(arg=>['--help','-help','-h'].includes(arg))) {
+    // A workload file has no journey. `run` does with it what `miniperf FILE` does.
+    const {projectKind,refuseJourneyOptions}=await import('./journey/dispatch.js');
+    // The value of an option is not a file name.
+    const args=argv.slice(1), bare=args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
+    const files=named.length?named:bare.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
+    const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
+    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')];
+    if(workload!==undefined){
+      const {shellQuote}=await import('./journey/failures.js');
+      if(argv[0]!=='run')throw new Error(workload+' is a workload file with no steps to plan or compile. Run it with: miniperf run '+shellQuote(workload));
+      refuseJourneyOptions(args,workload);
+      return nativeCommand(named.length?args:[...files,...args]);
+    }
+  }
   if (['plan','compile','run'].includes(argv[0])) {
     const {journeyCommand}=await import('./journey/cli.js');
     return journeyCommand(argv[0],argv.slice(1));
@@ -124,8 +144,12 @@ async function main(argv: string[]): Promise<number> {
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
+  return nativeCommand(argv,positional);
+}
+/** `miniperf [options] [configs]`: workloads, URLs for JMeter, scripts and result files. */
+async function nativeCommand(argv: string[], positional?: boolean|''): Promise<number> {
   const options = parseArguments(argv);
-  if (options.help) { process.stdout.write(helpText); return 0; }
+  if (options.help) { process.stdout.write(shortHelp); return 0; }
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   if (options.version) {
     process.stdout.write(`miniperf ${pkg.version}\n`); return 0;

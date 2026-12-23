@@ -165,7 +165,7 @@ test('doctor and compile use the stored secret without a flag, and the compile p
     for await (const part of req) body += part;
     bodies.push(body);
     res.setHeader('content-type', 'application/json');
-    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ steps: [{ click: { role: 'button', name: 'Buy' } }] }) } }] }));
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ steps: [{ click: { role: 'button', name: 'Buy' } }], left: [] }) } }] }));
   });
   provider.listen(0, '127.0.0.1');
   await once(provider, 'listening');

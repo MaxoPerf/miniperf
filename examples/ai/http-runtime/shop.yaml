@@ -1,11 +1,11 @@
-# Start server.mjs, then compile this file once and run it frozen with a runtime provider.
+# Start server.mjs, then set up a provider with miniperf ai use, compile this file once and run it frozen with a runtime provider.
 execution:
   - executor: http
     scenario: shop
 scenarios:
   shop:
     steps:
-      # A literal request compiles offline into shop.lock.yaml.
+      # Compile asks your AI provider once and saves the request in shop.lock.yaml.
       - ai:
           instruction: GET http://127.0.0.1:8787/orders and expect 200
           allow: {origins: ["http://127.0.0.1:8787"]}

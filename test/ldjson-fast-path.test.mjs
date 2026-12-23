@@ -206,3 +206,17 @@ const EXPECTED = {
     untimed:'551fab48b8a0ed61d0a1f916e8f8c4122b328c4791a5c8cd9528bd9768d6e935'},
   rounding:'ba007b30a4e3c896482fc7b58a0ed4adaa0a5530a5854009f8c83fcc8422aeb3',
 };
+
+test('by default a fast run fits in memory, and a long import still writes older seconds to disk', async t => {
+  const live = await setup(t);
+  for (let i = 0; i < 150_000; i++) await live.add(sample());
+  assert.equal((await readFile(live.kpiPath, 'utf8')), '');
+  await live.finalize();
+  assert.equal((await allRows(live)).find(row => row.label === 'checkout').count, 150_000);
+
+  const long = await setup(t);
+  for (let i = 0; i < 150_000; i++) await long.add(sample({executor:'external-results-loader', timestampMs:Math.floor(i / 500) * 1000}));
+  assert.ok((await allRows(long)).length > 0, 'older seconds are on disk before the import ends');
+  await long.finalize();
+  assert.equal((await allRows(long)).filter(row => row.label === 'checkout').reduce((sum, row) => sum + row.count, 0), 150_000);
+});

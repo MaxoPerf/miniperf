@@ -1,0 +1,58 @@
+{
+ "id": "notes-add-and-delete",
+ "prompt": "Add a note Eggs and then delete the Milk note",
+ "result": "right",
+ "rounds": [
+  {
+   "ask": "compile",
+   "view": "2bbd7f4d754d",
+   "refs": {
+    "7": [
+     "textbox \"New note\"",
+     0
+    ],
+    "8": [
+     "button \"Add note\"",
+     0
+    ]
+   },
+   "value": [
+    {
+     "type": {
+      "ref": 7,
+      "value": "Eggs"
+     }
+    },
+    {
+     "click": {
+      "ref": 8
+     }
+    },
+    {
+     "continue": true
+    }
+   ]
+  },
+  {
+   "ask": "compile",
+   "view": "c87c5fbf526e",
+   "refs": {
+    "4": [
+     "button \"Delete\" in \"Milk\"",
+     0
+    ]
+   },
+   "value": [
+    {
+     "click": {
+      "ref": 4
+     }
+    },
+    {
+     "done": true,
+     "left": []
+    }
+   ]
+  }
+ ]
+}

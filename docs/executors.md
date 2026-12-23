@@ -131,9 +131,10 @@ Generated journeys and Python suites accept `concurrency`, `iterations`, `rampUp
 
 Generated Selenium uses Chrome by default. Set `browser: firefox` in the scenario for Firefox. Point `modules.selenium.geckodriverPath` (or `geckodriver.path`) and `firefoxBinary` at local executables when they are not on the default path. Failed response capture and the proxy recorder require Chrome. Firefox and Safari report when capture is unavailable. Edge is not generated.
 
-For **Safari on macOS** in a development build, enable Remote Automation for Safari and install pytest and Selenium. Run the [cart example](#capture-the-viewport-after-a-fallback-click) with `miniperf cart.yaml -o scenarios.cart.browser=safari -o modules.selenium.headless=false`. The generated Selenium test opens a visible window through `/usr/bin/safaridriver`. Use one user per Mac. Set `modules.local.capacity: 1` to run multiple Safari scenarios in sequence. Omit Chrome and Firefox paths, vendor capabilities and `noSandbox`. On other operating systems the run fails before launching a worker. Safari qualification on macOS is pending. Playwright’s `webkit` remains a separate browser choice.
+For **Safari on macOS**, enable Remote Automation for Safari and install pytest and Selenium. Run the [cart example](#capture-the-viewport-after-a-fallback-click) with `miniperf cart.yaml -o scenarios.cart.browser=safari -o modules.selenium.headless=false`. The generated Selenium test opens a visible window through `/usr/bin/safaridriver`. Use one user per Mac. Set `modules.local.capacity: 1` to run multiple Safari scenarios in sequence. Omit Chrome and Firefox paths, vendor capabilities and `noSandbox`. On other operating systems the run fails before launching a worker. Safari qualification on macOS is pending. Playwright’s `webkit` remains a separate browser choice.
 
 ```yaml
+# part of a file
 scenarios:
   shop:
     browser: firefox
@@ -494,6 +495,41 @@ node examples/engines/load-lab/server.mjs
 
 In a second terminal, run two requests and inspect the results.
 
+<!-- file: examples/engines/load-lab/jmeter-assertions.yaml -->
+```yaml
+# Local generated HTTP checks. Start node examples/engines/load-lab/server.mjs first.
+execution:
+  - executor: jmeter
+    scenario: books
+    concurrency: 1
+    iterations: 1
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    requests:
+      - url: /?item=atlas
+        label: Find atlas
+        assert:
+          - subject: http-code
+            contains: 200
+          - subject: headers
+            contains: 'Content-Type: text/html'
+            regexp: false
+          - contains: ['<h1>Books</h1>', '<p id="item">atlas</p>']
+            regexp: false  # Match both strings literally.
+          - contains: 'out of stock'
+            not: true
+      - url: /missing
+        label: Missing book
+        assert:
+          - subject: http-code
+            contains: '^404$'
+            assumeSuccess: true  # Replace the normal HTTP verdict with this check.
+reporting:
+  - module: passfail
+    criteria: ['fail>0']  # Fail the run if either request fails.
+```
+
 ```sh
 miniperf -n -o settings.artifacts-dir=./artifacts/checks examples/engines/load-lab/jmeter-assertions.yaml
 miniperf inspect ./artifacts/checks --plain
@@ -812,6 +848,7 @@ For a local example, save this single Locust listener record as `samples.jsonl` 
 
 Save `replay.yaml` beside it.
 
+<!-- file: replay.yaml -->
 ```yaml
 execution:
   - executor: external-results-loader
@@ -1069,6 +1106,7 @@ node -e "require('node:net').createServer(s => {
 
 Save this as `terminal.yaml`.
 
+<!-- file: terminal.yaml -->
 ```yaml
 modules:
   jmeter:

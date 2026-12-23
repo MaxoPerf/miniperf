@@ -15,7 +15,7 @@ test('a stale observation produces one operational failure without accepting the
     '<a href="/private-link">Continue</a><form action="/private-submit"><button>Submit</button></form>'}));
 
   for (const [label, change, decision] of [
-    ['visual pass', () => document.body.style.backgroundColor = 'blue', {kind:'assertion', outcome:'pass'}],
+    ['visual pass', () => document.body.style.paddingLeft = (parseInt(document.body.style.paddingLeft || '0') + 9) + 'px', {kind:'assertion', outcome:'pass'}],
     ['identical replacement fail', () => document.querySelector('a').replaceWith(document.querySelector('a').cloneNode(true)), {kind:'assertion', outcome:'fail'}],
     ['destination change', () => document.querySelector('a').href = '/changed', {kind:'action', op:'click', targetRef:'e-1'}],
     ['form change', () => document.querySelector('form').action = '/changed', {kind:'action', op:'click', targetRef:'e-2'}],
@@ -36,9 +36,11 @@ test('a stale observation produces one operational failure without accepting the
       await assert.rejects(run(), {message:'RUNTIME_AI_TARGET_CHANGED'});
       await assert.rejects(run(), {message:'RUNTIME_AI_TARGET_CHANGED'});
       assert.equal(page.url(), url);
-      assert.equal(calls, 1);
+      // A check sent nothing, so it looks again until its replies are used up. An action stops at once.
+      const decisions = decision.kind === 'assertion' ? 3 : 1;
+      assert.equal(calls, decisions);
       assert.deepEqual(receipts.map(r => [r.outcome, r.reasonCode, r.decisions]),
-        [['operational_failure', 'RUNTIME_AI_TARGET_CHANGED', 1]]);
+        [['operational_failure', 'RUNTIME_AI_TARGET_CHANGED', decisions]]);
     });
   }
 });

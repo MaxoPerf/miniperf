@@ -1,0 +1,82 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:f6658b332674f2cab1e4f360a41ac4789f0eaf871451f335f9467c6dfc0ab298
+    steps:
+      - id: steps[0]
+        sourceHash: sha256:42ef16338bd499ae82c6c088557e0453a40cddb1c8427482d3b33dc40093f09f
+        outputHash: sha256:5b04f65e64091f530ae7d2a10dda7680215e62c6688bf95f0c5881b904c3d64d
+        provider: native
+        actions:
+          - request:
+              method: GET
+              url: http://127.0.0.1:8765/order
+              status: 200
+              followRedirects: false
+      - id: steps[1]
+        sourceHash: sha256:1f15c0444c3b4e6140c9bb9d48989685508c6338a87d69921ef39429490ababd
+        outputHash: sha256:7bb45c9d9398504f36b1798679bc362fea4d964a778cf3a43a6001d6a38a4f6d
+        provider: native
+        actions:
+          - request:
+              method: GET
+              url: http://127.0.0.1:8765/items
+              status: 200
+              followRedirects: false
+      - id: steps[2]
+        sourceHash: sha256:a35b9593aff3def41a6a16ec59618ac86fe583d1e3e2635519647f485c048bde
+        provider: native
+        actions:
+          - httpAssert:
+              version: 1
+              domain: http
+              cases:
+                - test:
+                    kind: status
+                    equals: 200
+                  value: true
+        outputHash: sha256:f93b6efa74d69a1556c692fd5fd29aec6a2221c875f23cb5c3d951c57671922d
+      - id: steps[3]
+        sourceHash: sha256:98db07fe7d565ab9279c42452e6b7c109a1d1196d800b5dc7a273a6365867fa0
+        provider: native
+        actions:
+          - httpAssert:
+              version: 1
+              domain: http
+              cases:
+                - test:
+                    kind: json
+                    path: $.status
+                    equals: confirmed
+                  value: true
+        outputHash: sha256:087ba29f496bb5ec4250851ecef61aa116ff4612a4f425104c1bf5c38c49e2ef
+      - id: steps[7]
+        sourceHash: sha256:4ec75ee384e59eb052d2c476264ac52ecb835b599cb12370eb7d2f1df8c58f66
+        provider: native
+        actions:
+          - httpAssert:
+              version: 1
+              domain: http
+              cases:
+                - test:
+                    kind: status
+                    equals: 200
+                  value: true
+        outputHash: sha256:da1e2a7e2599c5af240795db37b4c5a24b7b8d4bbe8221dc1eeaecdcc8ac9ea4
+    controls:
+      - id: shop.steps[5]
+        path: steps[5]
+        sourceHash: sha256:b011ff9c4d2628f0c06d59790b7d5bfd3a7734e06c3fd69bca2cc040bb172738
+        provider: native
+        mode: compiled
+        predicate:
+          version: 1
+          domain: http
+          cases:
+            - test:
+                kind: json
+                path: $.status
+                equals: confirmed
+              value: true
+        outputHash: sha256:e3a52f8edcfdae8766de2582e4be33b7a8558e48ea9af3fbdfd8fc84f68647e2

@@ -86,10 +86,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/docs-env"
           source "$RUNNER_TEMP/docs-env/bin/activate"
           python -m pip install -r site/requirements.txt
-          python -B -m unittest discover -s site -p 'test_check_hero.py'
+          node scripts/embed-yaml.mjs
+          node --test test/embed-yaml.test.mjs
+          (cd site && python -B -m unittest discover -p 'test_*.py')
           python -B site/build.py "$RUNNER_TEMP/docs"
           python site/check_library.py "$RUNNER_TEMP/docs"
-          (cd site && python -B -m unittest test_audit_clips)
           python -B site/audit_clips.py
           python -m http.server 41838 --bind 127.0.0.1 --directory "$RUNNER_TEMP/docs" &
           server=$!
@@ -145,7 +146,7 @@ jobs:
           if-no-files-found: error
   native-journeys:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:

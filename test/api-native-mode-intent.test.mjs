@@ -1,24 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {project, serve, skipK6} from './api-intent-fixture.mjs';
-import {runNativeApi} from '../dist/journey/api-native-run.js';
-import {previewApiIntent,recompileApiIntent} from '../dist/journey/api-intent.js';
+import {runNativeApi,runLocalNativeJourney} from '../dist/journey/api-native-run.js';
+import {apiIntentRequest,previewApiIntent,recompileApiIntent} from '../dist/journey/api-intent.js';
+import {runtimeNode} from '../dist/journey/runtime-step.js';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 const intent=(mode,path='/books')=>`      - ai: {mode: ${mode}, action: request, instruction: 'GET BASE${path} and expect 200'}\n`;
 
-test('auto and fresh literal native requests run with no model or live grant', {skip:skipK6}, async t=>{
+// Native intents reach the provider as the bare sentence.
+const literal={async compile(prompt){
+  return [{request:{...apiIntentRequest(prompt.split('\n').at(-1)),followRedirects:false}}];
+}};
+// A journey with a native driver reviews each check, names the step after its source path and hands
+// the predicate to the native run.
+const reviewed=async(path,question,guidance=[])=>{
+  const id=runtimeNode('s',path,'assert','http').stepId;
+  return {id,checks:new Map([[id,(await reader.compilePredicate({domain:'http',question,guidance})).predicate]])};
+};
+const refused=/cannot be compiled for --executor/;
+
+test('auto and fresh literal native requests compile with a provider and run with no live grant', {skip:skipK6}, async t=>{
   const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
   const yaml=project(intent('auto')+intent('compile-on-run','/fresh'),base);
-  const result=await runNativeApi(yaml,'k6',{signal:t.signal,allowGenerated:true});
+  await assert.rejects(runNativeApi(yaml,'k6',{signal:t.signal,allowGenerated:true}),/needs an AI provider to compile/);
+  assert.equal(log.length,0);
+  const result=await runNativeApi(yaml,'k6',{signal:t.signal,allowGenerated:true,compileProvider:literal});
   assert.equal(result.ok,true);
   assert.equal(result.summary.runtimeCalls,0);
   assert.deepEqual(log,[['GET','/books',200],['GET','/fresh',200]]);
 });
 
-test('native local resolution records a replayable request and verifies the locked operation',async()=>{
+test('native compilation records a replayable request and verifies the locked operation',async()=>{
   const yaml=project(intent('auto'),'https://example.org');
-  assert.equal(previewApiIntent(yaml).compileCalls,0);
-  const first=await recompileApiIntent(yaml,undefined);
+  assert.equal(previewApiIntent(yaml).compileCalls,1);
+  await assert.rejects(recompileApiIntent(yaml,undefined),/needs an AI provider to compile/);
+  const first=await recompileApiIntent(yaml,literal);
+  assert.equal(previewApiIntent(yaml,first.lock).compileCalls,0);
   assert.deepEqual(first.compiled,['step-1']);
   assert.deepEqual((await recompileApiIntent(yaml,undefined,{frozen:true,lock:first.lock})).reused,['step-1']);
   first.lock.steps['step-1'].request.method='DELETE';
@@ -28,8 +46,10 @@ test('native local resolution records a replayable request and verifies the lock
 test('native read-only compiled assertions evaluate the current response with zero live demand', {skip:skipK6}, async t=>{
   let state='confirmed';
   const {base}=await serve(t,(_,res)=>res.writeHead(200).end(JSON.stringify({status:state})));
+  const {id,checks}=await reviewed('steps[1]','Is this order confirmed?',['Compare the JSON field $.status to the string confirmed.']);
   const yaml=project(`      - request: {url: 'BASE/orders', status: 200}
-      - ai:
+      - id: ${id}
+        ai:
           mode: compiled
           action: assert
           instruction: Is this order confirmed?
@@ -37,11 +57,13 @@ test('native read-only compiled assertions evaluate the current response with ze
 `,base);
   const receipts=[];
   const opts={signal:t.signal,allowGenerated:true,onAssertionReceipt:r=>receipts.push(r)};
-  const first=await runNativeApi(yaml,'k6',opts);
+  await assert.rejects(runNativeApi(yaml,'k6',opts),refused);
+  const run=()=>runLocalNativeJourney(yaml,'k6',opts,undefined,undefined,undefined,checks);
+  const first=await run();
   assert.equal(first.ok,true);
   assert.deepEqual(first.runtime,{passed:0,failed:0,errors:0});
   state='pending';
-  assert.equal((await runNativeApi(yaml,'k6',opts)).ok,false);
+  assert.equal((await run()).ok,false);
   assert.deepEqual(receipts.map(r=>[r.outcome,r.decisions]),[['passed',0],['assertion_failed',0]]);
   assert.notEqual(receipts[0].observationId,receipts[1].observationId);
 });
@@ -49,15 +71,18 @@ test('native read-only compiled assertions evaluate the current response with ze
 test('native managed read-only steps consume only their live grants and report local receipts',{skip:skipK6}, async t=>{
   const {runBrokeredNativeApi}=await import('../dist/journey/api-native-run.js');
   const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const {id,checks}=await reviewed('steps[1]','Expect HTTP status 200');
   const yaml=project(`      - request: {url: 'BASE/orders', status: 200}
-      - ai: {action: assert, mode: auto, instruction: Expect HTTP status 200}
+      - id: ${id}
+        ai: {action: assert, mode: auto, instruction: Expect HTTP status 200}
 `,base);
   const receipts=[];
   const opts={runId:'managed',runnerId:'worker',signal:t.signal,broker:{path:'/unavailable.sock',handshake:'a'.repeat(64)},
     maxCalls:0,onReceipt:r=>receipts.push(r)};
-  await assert.rejects(runBrokeredNativeApi(yaml,'k6',{...opts,maxCalls:1}),/grant/);
+  await assert.rejects(runBrokeredNativeApi(yaml,'k6',opts),refused);
+  await assert.rejects(runBrokeredNativeApi(yaml,'k6',{...opts,maxCalls:1},undefined,checks),/grant/);
   assert.equal(log.length,0);
-  const result=await runBrokeredNativeApi(yaml,'k6',opts);
+  const result=await runBrokeredNativeApi(yaml,'k6',opts,undefined,checks);
   assert.equal(result.ok,true);
   assert.equal(result.summary.runtimeCalls,0);
   assert.deepEqual(receipts.map(r=>[r.path,r.chargeStatus,r.decisions,r.userId,r.iteration]),[['steps[1]','unbilled',0,1,1]]);
@@ -65,18 +90,20 @@ test('native managed read-only steps consume only their live grants and report l
 
 test('native mixed read-only steps admit just the live evaluator',{skip:skipK6},async t=>{
   const {base}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const {id,checks}=await reviewed('steps[1]','Expect status 200');
   const yaml=project(`      - request: {url: 'BASE/orders', status: 200}
-      - ai: {action: assert, mode: compile-on-run, instruction: Expect status 200}
+      - id: ${id}
+        ai: {action: assert, mode: compile-on-run, instruction: Expect status 200}
       - ai: {action: assert, mode: runtime, instruction: Is this ready?}
 `,base);
   let calls=0;
   const receipts=[];
-  const result=await runNativeApi(yaml,'k6',{signal:t.signal,allowGenerated:true,onAssertionReceipt:r=>receipts.push(r),
+  const result=await runLocalNativeJourney(yaml,'k6',{signal:t.signal,allowGenerated:true,onAssertionReceipt:r=>receipts.push(r),
     runtime:{allowRuntime:true,maxCalls:1,provider:{async decideApi(instruction,{observationId}){
       calls++;
       assert.equal(instruction,'Is this ready?');
       return {kind:'assertion',schemaVersion:2,observationId,outcome:'pass'};
-    }}}});
+    }}}},undefined,undefined,undefined,checks);
   assert.equal(result.ok,true);
   assert.equal(result.summary.runtimeCalls,1);
   assert.equal(calls,1);
@@ -107,17 +134,19 @@ test('fresh native preparation calls the approved compiler once per expanded ins
 
 test('native control branch evaluates its deterministic assertion without a second live grant',{skip:skipK6},async t=>{
   const {base,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
+  const {id,checks}=await reviewed('steps[1].then[1]','Expect status 200');
   const yaml=project(`      - request: {url: 'BASE/state', status: 200}
       - if: {ai: Is it ready?}
         then:
           - request: {url: 'BASE/receipt', status: 200}
-          - ai: {action: assert, instruction: Expect status 200}
+          - id: ${id}
+            ai: {action: assert, instruction: Expect status 200}
 `,base);
   const receipts=[];
-  const result=await runNativeApi(yaml,'k6',{signal:t.signal,allowGenerated:true,onAssertionReceipt:r=>receipts.push(r),
+  const result=await runLocalNativeJourney(yaml,'k6',{signal:t.signal,allowGenerated:true,onAssertionReceipt:r=>receipts.push(r),
     runtime:{allowRuntime:true,maxCalls:1,provider:{async decideControl(_,{observationId}){
       return {kind:'decision',schemaVersion:3,observationId,value:true};
-    }}}});
+    }}}},undefined,undefined,undefined,checks);
   assert.equal(result.ok,true);
   assert.equal(result.summary.runtimeCalls,1);
   assert.deepEqual(receipts.map(r=>r.decisions),[0]);
@@ -134,7 +163,7 @@ test('native CLI preserves request guidance through an explicitly configured com
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const {base:target,log}=await serve(t,(_,res)=>res.writeHead(200).end('ok'));
   const prompts=[];
-  const literal='GET '+target+'/books and expect 200';
+  const sentence='GET '+target+'/books and expect 200';
   const {base:compiler}=await serve(t,(req,res,bytes)=>{
     const wire=JSON.parse(bytes.toString());
     prompts.push(JSON.parse(wire.messages[1].content).instruction);
@@ -145,17 +174,21 @@ test('native CLI preserves request guidance through an explicitly configured com
           action: request
           mode: compile-on-run
           directives: ["Use the public inventory endpoint."]
-          instruction: ${literal}
-      - ai: {action: assert, instruction: Expect status 200}
+          instruction: ${sentence}
 `,target);
+  const {env}=await readerEnv(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,env,timeout:30000});
+  // An English check has no reviewed predicate here, so the plan refuses it.
+  await writeFile(join(dir,'project.yaml'),yaml+'      - ai: {action: assert, instruction: Expect status 200}\n');
+  await assert.rejects(cli('plan','project.yaml','--executor','k6','--json'),
+    error=>refused.test(error.stdout+error.stderr));
   await writeFile(join(dir,'project.yaml'),yaml);
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{cwd:dir,timeout:30000});
   const plan=JSON.parse((await cli('plan','project.yaml','--executor','k6','--json')).stdout);
   assert.deepEqual([plan.compileCalls,plan.runtimeCalls,prompts.length,log.length],[1,0,0,0]);
   const result=JSON.parse((await cli('run','project.yaml','--executor','k6','--allow-generated','--compile-provider','local',
     '--compile-endpoint',compiler+'/v1','--compile-model','fixture','--json')).stdout);
   assert.equal(result.ok,true);
   assert.deepEqual(result.runtime,{passed:0,failed:0,errors:0});
-  assert.deepEqual(prompts,['Use the public inventory endpoint.\n'+literal]);
+  assert.deepEqual(prompts,['Use the public inventory endpoint.\n'+sentence]);
   assert.equal(log.length,1);
 });

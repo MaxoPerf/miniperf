@@ -1,0 +1,69 @@
+version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:e557418b3b03b9af4fda7891ca6c1fa46ac491605fdce38d86030ba98c1072cd
+    steps:
+      - id: steps[0]
+        sourceHash: sha256:3bdda339fd048e7e2c1899564085414cb273f79adc0bc1b09711080ecd218f3a
+        outputHash: sha256:252a75d8cb3d1727adbbdcb934086d86167f1a7f91d95be6a75d7a4d77c9b520
+        provider: native
+        actions:
+          - go: http://127.0.0.1:8765/
+      - id: steps[1]
+        sourceHash: sha256:03d1d46a660d5b70071c3aecb920668ed38110857b83f6f6cbcc9b19442f61a3
+        outputHash: sha256:7cc97d16742d1b3efbb2c0ae7ac14a74a826dc8816d6fb8d281850d890dfc94f
+        provider: native
+        actions:
+          - pauseFor: 2s
+      - id: steps[2]
+        sourceHash: sha256:27b99d5c4a32b6314df81fef4ec41a9bbb0984ff30188b7155a5df944ddf9c35
+        outputHash: sha256:e902312d78d74d387ecbebbedd98bd355b4965e5d0d8f04c0ed50307b0a69c14
+        provider: native
+        actions:
+          - wait:
+              css: "#ready"
+              condition: visible
+              timeout: 5s
+      - id: steps[3]
+        sourceHash: sha256:65e7ea8cf6267183bd101877389209c687591f575b2673b9259dc8865fdc5924
+        outputHash: sha256:bb71a29f38bd4908cc1fb60745dce2a40dc9fbbef098562a6392c6de1b4493e5
+        provider: native
+        actions:
+          - click:
+              css: "#buy"
+      - id: steps[4]
+        sourceHash: sha256:d4d599c3946f7de1a327925b119d17a2df1ba434d76c820eef2767fdaf7e093e
+        outputHash: sha256:5b3cebe412d61ce4429b2e2807566559d193f817cc429b0502a47b26056a22b3
+        provider: native
+        actions:
+          - click:
+              role: button
+              name: Sign in
+      - id: steps[5]
+        sourceHash: sha256:74942f15502a24497cfe8ab3abca0e83e69e69897dd9db944d96c17e5ef751ac
+        outputHash: sha256:4871fc04c3d4821715305131d3ee8c77adde6cfb02aef0ab5e5c56c3853ac530
+        provider: native
+        actions:
+          - type:
+              css: "#search"
+              value: book
+      - id: steps[6]
+        sourceHash: sha256:20b49176c057f9d9cb1a375ff5c1d8f6cda50f10c4a8e3f362b617b7e46e5dba
+        outputHash: sha256:89a3b1c892b67a5ea3a3e9b3ffc075c4f3f2d536bfdf1d9095e89a4698304e21
+        provider: native
+        actions:
+          - type:
+              css: "#password"
+              value: ${secret.PASS}
+      - id: steps[7]
+        sourceHash: sha256:bca173a899e11cb45957e0340a7707412541b0a25c3a4be5f3d68be18fa2fb28
+        outputHash: sha256:f98a32924bd3fa8a4ec0330d3f82746db342a13991d5a37b023b55852ee02913
+        provider: native
+        actions:
+          - call: stock.lookup
+            with:
+              sku: book
+    dependencyHashes:
+      "@tool/stock": 94d0b557d42f0ac4241e345fc1527c974c96b517b97644306c34f2c9c6a3c6bf
+      stock.mjs: 79524f414b304df0d7946586c7ae630a02bf103fd2605564c4ad1a60f42aba8b

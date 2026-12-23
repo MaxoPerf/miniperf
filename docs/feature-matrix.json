@@ -475,6 +475,10 @@
      "doc": "site/ref/journey.md",
      "test": "test/journey-criteria.test.mjs"
     },
+    "baseURL": {
+     "doc": "site/ref/journey.md",
+     "test": "test/journey-base-url.test.mjs"
+    },
     "monitors": {
      "doc": "docs/journeys.md",
      "test": "test/journey-monitors.test.mjs"
@@ -2792,6 +2796,10 @@
      "doc": "site/guides/correlation.md",
      "test": "test/api-autolink.test.mjs"
     },
+    "no-share-page": {
+     "doc": "site/guides/compile-review.md",
+     "test": "test/journey-ai-gate.test.mjs"
+    },
     "save-recordings": {
      "doc": "site/guides/correlation.md",
      "test": "test/api-autolink.test.mjs"
@@ -3180,9 +3188,17 @@
      "doc": "site/guides/compile-review.md",
      "test": "test/journey-cli.test.mjs"
     },
+    "duration": {
+     "doc": "docs/journeys.md",
+     "test": "test/quick-run.test.mjs"
+    },
     "url": {
      "doc": "docs/journeys.md",
      "test": "test/journey-cli.test.mjs"
+    },
+    "users": {
+     "doc": "docs/journeys.md",
+     "test": "test/quick-run.test.mjs"
     },
     "worker-groups": {
      "doc": "site/guides/k6.md",
@@ -3381,6 +3397,14 @@
     "invalid_runtime_action": {
      "doc": "docs/errors.md",
      "test": "test/assistant-mcp.test.mjs"
+    },
+    "criterion_target": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria.test.mjs"
+    },
+    "invalid_criterion": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria.test.mjs"
     },
     "unknown_key": {
      "doc": "docs/errors.md",

@@ -9,12 +9,13 @@ import {fileURLToPath} from 'node:url';
 import {AssistantService} from '../dist/assistant/service.js';
 import {validate} from '../dist/schemas/index.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const invalid=fileURLToPath(new URL('./fixtures/invalid-journeys',import.meta.url));
 const expected=JSON.parse(readFileSync(join(invalid,'expected.json'),'utf8'));
 
-// A copy of the fixtures aimed at a loopback server that counts requests, with an empty HOME.
+// A copy of the fixtures aimed at a loopback server that counts requests, with an empty HOME and the test reader.
 async function workspace(t){
   const seen=[];
   const server=createServer((request,response)=>{seen.push(request.method+' '+request.url);response.end('{}');});
@@ -25,17 +26,18 @@ async function workspace(t){
   const origin='127.0.0.1:'+server.address().port;
   for(const name of readdirSync(dir,{recursive:true}).filter(name=>name.endsWith('.yaml')))
     writeFileSync(join(dir,name),readFileSync(join(dir,name),'utf8').replaceAll('127.0.0.1:9',origin));
-  const env={PATH:process.env.PATH,HOME:dir,TMPDIR:tmpdir(),MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1'};
+  const model=await readerEnv(t);
+  const env={...model.env,MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1'};
   const run=(args,extra={})=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env:{...env,...extra},timeout:30000},
     (error,stdout,stderr)=>done({code:error?error.code:0,out:stdout+stderr})));
-  return {dir,seen,run,origin};
+  return {dir,seen,run,origin,calls:model.calls};
 }
 
 test('check, plan, compile and run agree on every invalid fixture',async t=>{
   const {seen,run}=await workspace(t);
   for(const [name,{code,line,column,message}] of Object.entries(expected)){
-    // `run` only warns for unknown keys, except on browser steps, which already stopped it and still do.
-    const stops=name!=='comment-cut.yaml'&&code!=='unknown_key';
+    // Only a comment that leaves a step of several words lets `run` go on.
+    const stops=name!=='comment-cut.yaml';
     // Text of the position: check prints the file first, a flow problem names the flow.
     const at=':'+line+':'+column;
     seen.length=0;
@@ -50,13 +52,7 @@ test('check, plan, compile and run agree on every invalid fixture',async t=>{
         continue;
       }
       if(stops)assert.equal(result.code,1,label);
-      if(code==='invalid_request'||code==='invalid_profile')assert.equal(seen.length,0,label);
-      if(code==='unknown_key'&&name==='misindented-method.yaml'){
-        assert.match(result.out,/will be an error in the next minor release/,label);
-        assert.deepEqual(seen,['GET /'],label);
-        assert.equal(result.code,0,label);
-      }
-      if(name==='browser-key.yaml')assert.notEqual(result.code,0,label);
+      if(stops)assert.equal(seen.length,0,label);
     }
   }
 });
@@ -100,7 +96,7 @@ profiles:
   assert.match(printed,/unknown_key at line 7, column 9/);
   assert.match(printed,/invalid_profile at line 10, column 5/);
   assert.doesNotMatch(printed,/secretkeyname|secretprofile/);
-  // A step cut at # may not load at all. That error quotes the step in a local run only.
+  // A step cut at # quotes the step in a local run only.
   writeFileSync(file,`version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
@@ -108,12 +104,14 @@ scenarios:
     steps:
       - Click #secretselector
 `);
+  warnings.length=0;
   await assert.rejects(runJourney(file,{directory:join(dir,'cut'),signal:t.signal,frozen:true,
-    assignment:{runId:'run',runnerId:'worker',manifestPath}}),error=>{
-    assert.match(error.message,/comment_cut at line 6, column 15/);
+    assignment:{runId:'run',runnerId:'worker',manifestPath},onWarning:message=>warnings.push(message)}),error=>{
     assert.doesNotMatch(error.message,/secretselector/);
     return true;
   });
+  assert.match(warnings.join('\n'),/comment_cut at line 6, column 15/);
+  assert.doesNotMatch(warnings.join('\n'),/secretselector/);
 });
 
 test('project validation for agents refuses what check refuses',async t=>{
@@ -147,8 +145,8 @@ test('warnings only exit 0 and stay valid, and the report says which is which',a
   assert.equal(broken.schemaVersion,'1.0.0');
 });
 
-test('a run that only warns keeps its header, and freeze works as before',async t=>{
-  const {dir,run,origin}=await workspace(t);
+test('an unknown key stops a run, and freeze works as before',async t=>{
+  const {dir,run,origin,calls}=await workspace(t);
   writeFileSync(join(dir,'extra.yaml'),`version: 1
 execution: [{scenario: shop, concurrency: 3, duration: 1s}]
 scenarios:
@@ -158,8 +156,7 @@ scenarios:
         note: kept
 `);
   const result=await run(['run','extra.yaml','--frozen']);
-  assert.equal(result.code,0,result.out);
-  assert.match(result.out,/3 VUs · duration 00:01/,result.out);
+  assert.equal(result.code,1,result.out);
   assert.match(result.out,/Unknown key note/,result.out);
   // freeze compiles by itself and must not start refusing a project that loaded before.
   const locked=join(dir,'locked.yaml');
@@ -171,9 +168,10 @@ scenarios:
       - id: select
         ai: {mode: compile-on-run, action: [click], instruction: "Click CSS #cart"}
 `);
-  await compileJourney(locked,{signal:t.signal,lenient:true});
+  await compileJourney(locked,{signal:t.signal,lenient:true,provider:reader});
   const frozen=await run(['project','freeze','locked.yaml','--json']);
   assert.equal(frozen.code,0,frozen.out);
+  assert.deepEqual(calls(),[],'run and freeze ask no provider');
 });
 
 test('a refused run and compile through the SDK carry every problem with its position',async t=>{

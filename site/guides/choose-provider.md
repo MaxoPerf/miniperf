@@ -7,6 +7,22 @@ Estimate runtime usage offline before granting provider access. Each live decisi
 
 `miniperf compile` and `miniperf run` need an AI provider only when a step calls for one: a compiled instruction that is not a plain action, or a `mode: runtime` step. Frozen replay of a project with no runtime AI step never asks for or looks for a provider.
 
+### First run and changing it later
+
+On a terminal, one command finds what works and saves it for `compile` and `run`:
+
+```sh
+miniperf ai use
+```
+
+MiniPerf checks every installed agent (`codex`, `claude`, `cursor-agent`, `agy`) with one small real request each, at the same time, waiting at most 30 seconds. The request is a fixed test sentence and holds nothing from your project. It can count against your plan or bill. If exactly one agent answers and no key is set, it is saved at once. Otherwise MiniPerf asks. Enter takes the first row. A row for `OPENAI_API_KEY` or `ANTHROPIC_API_KEY` asks for a model name, checks it with one request, and saves the name of the variable, never the key. Ctrl+C or end of input saves nothing. Run the same command again to change the choice.
+
+`compile` and `run` on a terminal ask the same way when a step has to be compiled and no provider is saved for it. That automatic choice saves only the phase that has no saved default, and the message names what it saved. Only bare `miniperf ai use` replaces both.
+
+Outside a terminal, with `--json`, when `CI` is set and in managed runs, nothing is checked, asked or saved, and bare `ai use` prints its usage. `miniperf ci`, the assistant, MCP and the SDK never choose for you. In CI, name the provider with a flag or `MINIPERF_AI_PROVIDER`. A saved or detected provider that does not start or is not logged in during compilation is not replaced: the error names `miniperf ai use`.
+
+### Save settings under a name
+
 Save the settings once as an AI profile, then select it by name. A profile bundles a provider, model, endpoint and key variable name under a name you choose (lowercase letters, digits, `-` and `_`). It is not the project `--profile` option.
 
 ```sh
@@ -47,6 +63,28 @@ Try the [reservation test](../../examples/api/journey/providers.yaml) with the l
 
 In `examples/api/journey`, substitute your local model names and endpoints for the two example servers. Both must accept structured chat completions. Review the generated actions in `providers.lock.yaml` between commands. The long flags below are the per-run form. To avoid retyping them, save each pair as an AI profile with `miniperf ai use writer --provider local --model writer --endpoint http://127.0.0.1:8080/v1` and `miniperf ai use reader --provider local --model reader --endpoint http://127.0.0.1:8081/v1`, then pass `--compile-provider writer` and `--runtime-provider reader`.
 
+The file [`providers.yaml`](../../examples/api/journey/providers.yaml):
+
+<!-- file: examples/api/journey/providers.yaml -->
+```yaml
+# Use different models for compilation and evaluation
+# The button instruction uses automatic routing. A native text check verifies
+# Reserved. The last AI step explicitly requests a runtime assertion. The companion
+# providers.mjs connects separate writer and reader endpoints.
+version: 1
+browser: {name: chrome}
+scenarios:
+  reserve:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - ai: Find and press the button named "Reserve book"
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the reservation status reads Reserved
+```
+
 ```sh
 miniperf compile providers.yaml \
   --compile-provider local --compile-model writer \
@@ -84,6 +122,29 @@ Count decisions separately from compiler requests, tool calls, provider round tr
 
 Start with the [bookstore and its commented YAML](native-api.md). Set `executor: http` on the execution. A request followed by `mode: runtime` and `ai: Is this book available for immediate delivery?` evaluates the HTTP status and masked response body. Omit `--executor` to use the built-in runner. Choose an external engine only for native script export or execution.
 
+This is `api.yaml` from the [native API guide](native-api.md):
+
+<!-- file: api.yaml -->
+```yaml
+version: 1
+execution:
+  - executor: http       # The source describes HTTP steps.
+    scenario: books
+    concurrency: 2       # Each user runs three iterations.
+    iterations: 3
+scenarios:
+  books:
+    steps:
+      - id: lookup
+        request:
+          followRedirects: false
+          url: 'http://127.0.0.1:8787/?item=atlas'
+          status: 200    # Check the direct response before asking AI.
+      - id: available
+        mode: runtime
+        ai: Is this book available for immediate delivery?
+```
+
 ```sh
 miniperf plan api.yaml --explain --json
 miniperf compile api.yaml
@@ -97,6 +158,27 @@ For [managed execution](launch.md#register-and-launch-a-managed-revision), repla
 ## Use MaxoPerf runtime AI without an account
 
 Use a MaxoPerf API with free evaluation enabled. Start with the [library example](../../examples/api/journey/free-runtime.yaml). The first command works offline. The second asks a configured local MaxoPerf server for your network’s free allowance. Neither starts a browser.
+
+The file [`free-runtime.yaml`](../../examples/api/journey/free-runtime.yaml):
+
+<!-- file: examples/api/journey/free-runtime.yaml -->
+```yaml
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the library page visibly confirms the reservation with Reserved.
+```
 
 ```sh
 miniperf plan examples/api/journey/free-runtime.yaml --explain

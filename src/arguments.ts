@@ -26,6 +26,21 @@ export interface Arguments {
   version: boolean;
 }
 
+export const shortHelp = `Usage: miniperf COMMAND [options]
+
+  run FILE|URL     Run a test file, or send requests to a URL
+  check [FILE]     Report problems in a test file with line and column
+  init             Write a starting test file
+  compile [FILE]   Turn English steps into reviewed actions
+  inspect [DIR]    Show the last or a saved result
+  cloud            Run reviewed projects on MaxoPerf
+
+Example: miniperf run http://localhost:3000 --users 10 --duration 30s
+In CI: miniperf ci
+English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use
+More: miniperf --help --all
+`;
+
 export const helpText = `Usage: miniperf [options] [configs] [-aliases]
 
 Run performance tests from configuration files, URLs, scripts, or result files.
@@ -46,7 +61,15 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf project pin-flows                Review or pin scenario dependencies
   miniperf project freeze [project.yaml]     Preview or save a frozen copy of reviewed AI actions
   miniperf project pack|inspect|diff|unpack  Review and exchange projects offline
-  miniperf init [--type api|browser]         Write miniperf.yaml without sending traffic
+  miniperf run URL [--users N] [--duration D] Send requests to a URL with the built-in engine
+  miniperf init [--type api|browser|login|load] [--url URL]
+                                             Write miniperf.yaml without sending traffic
+  miniperf ci                                Run the project files a change could affect
+  miniperf ai use                            Choose the AI provider for English steps
+  miniperf bench                             Measure API load engines on this machine
+  miniperf judge                             Judge an answer with AI (see judge --help)
+  miniperf import                            Convert recorded traffic and other test files
+  miniperf plugin                            Manage plugins
   miniperf doctor [project.yaml]            Check a journey's local prerequisites
   miniperf ai discover                       Find installed agent commands
   miniperf ai probe                          Preview a synthetic provider check
@@ -64,7 +87,8 @@ Run performance tests from configuration files, URLs, scripts, or result files.
   miniperf lsp                              Serve editor completion and diagnostics over stdio
   miniperf monitor replay FILE  Evaluate recorded monitor checks offline
   miniperf inspect --formats  List result file formats and import limits
-  miniperf inspect [DIR] Inspect the last or a saved run. --compare [DIR] shows the change.
+  miniperf inspect [DIR] [--compare [DIR]] [--html FILE]
+                         Inspect the last or a saved run. --compare shows the change.
                          Select samples with --tier=transaction|step|request
   miniperf assistant     Author tests and inspect results
   miniperf tool          Run a command from an installed plugin (see tool --help)
@@ -74,7 +98,8 @@ Long options and built-in aliases accept one or two dashes unless noted.
   -install-tools, --install-tools  Check and install configured tools
 
 Options:
-  -h, --help               Show this help and exit
+  -h, --help               Show the short help and exit
+      --all                With --help: show every command
       --version            Show version and exit
       --exclude-failed-transactions  Show percentiles for passing transactions
       --allow-monitor NAME     Authorize a trusted monitor kind (repeatable)
@@ -85,6 +110,9 @@ Options:
   -q, --quiet              Print only warnings and errors
   -v, --verbose            Print detailed messages
   -n, --no-system-configs  Skip system and user config files
+
+Journey syntax:   https://miniperf.io/library/docs-journey-syntax.html
+Failure criteria: https://miniperf.io/library/docs-failure-criteria.html
 `;
 
 const flags = {

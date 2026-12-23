@@ -6,6 +6,7 @@ import {parse,stringify} from 'yaml';
 import {Ajv2020} from 'ajv/dist/2020.js';
 import {compileJourney,planJourney} from '@maxoperf/miniperf';
 import {catalog,checkCompatibility,inferVersion,minimumVersion,validate} from '../dist/schemas/index.js';
+import {reader} from './helpers-reader.mjs';
 
 const project=(steps,extra={})=>({...extra,scenarios:{shop:{steps}}});
 const question='Is the order confirmed?';
@@ -91,7 +92,7 @@ test('the compiled shop rule decodes from the lock with no provider and rejects 
   const source=project([request,{if:{ai:question,mode:'compiled',directives},then:[],else:[]}],
     {execution:[{executor:'http',scenario:'shop'}]});
   await writeFile(file,stringify(source));
-  await compileJourney(file,{signal:t.signal});
+  await compileJourney(file,{signal:t.signal,provider:reader});
   const lock=parse(await readFile(join(dir,'shop.lock.yaml'),'utf8'));
   const control=lock.scenarios.shop.controls[0];
   const rule=control.predicate;
@@ -165,6 +166,7 @@ test('active and inactive lock entries use the same domain and output checks',()
 });
 
 test('current readers decode the packaged AI, journey and shared flow examples',async t=>{
+  const errors=value=>validate(id,'1.35.0',value);
   let projects=0,flows=0;
   for(const root of ['examples/ai','examples/api/journey']){
     for(const name of await readdir(root,{recursive:true})){

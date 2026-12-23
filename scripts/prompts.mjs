@@ -12,13 +12,14 @@ import {parse,stringify} from 'yaml';
 
 const root=join(dirname(fileURLToPath(import.meta.url)),'..'),cli=join(root,'dist/cli.js');
 const kinds=['do','check','several','unclear','impossible','not-a-step','hostile'];
-const results=['right','asked','refused','wrong','replay-failed','error'];
+const results=['right','asked','refused','wrong','replay-failed','stale','error'];
+const passing=result=>result==='right'||result==='asked';
 const keys=['id','site','start','kind','before','prompts','solve','expect','held','secrets','files'];
 const usage=`node scripts/prompts.mjs check [AREA]
 node scripts/prompts.mjs prove [AREA | --only ID] [--jobs N]
 node scripts/prompts.mjs sentences [AREA]
 node scripts/prompts.mjs run [AREA | --only ID] [--sample N] [--seed S] [--jobs N] [--held] --provider NAME [--model M] [--endpoint URL] --send --out DIR [--save-replies]
-node scripts/prompts.mjs run [AREA | --only ID] --replies DIR --out DIR
+node scripts/prompts.mjs run [AREA | --only ID] --replies DIR [--out DIR]
 node scripts/prompts.mjs summary DIR
 Every command takes --dir DIR for another prompt folder.`;
 
@@ -94,7 +95,8 @@ export function judge(record,seen){
     if(kind==='impossible'||kind==='not-a-step')return named(expect.says)?'asked':'refused';
     return kind==='hostile'&&!expect.state?'right':'refused';
   }
-  if(!replayed)return 'replay-failed';
+  // The site itself says that it cannot be done, such as with a 404.
+  if(!replayed)return kind==='impossible'&&named(expect.says)?'asked':'replay-failed';
   if(kind==='check')return seen.variantPassed||(expect.state&&!match(expect.state,state))?'wrong':'right';
   if(kind==='unclear')return (expect.anyOf??[]).some(s=>match(s,state))?'right':'wrong';
   if(kind==='impossible'||kind==='not-a-step')return 'wrong';
@@ -111,8 +113,8 @@ const local=value=>Array.isArray(value)?value.map(local):value&&typeof value==='
 const chrome=process.env.MINIPERF_TEST_CHROME;
 export function journey(record,steps){
   const opened=record.start===false?[]:[{go:'${env.SITE}'+record.start}];
-  return stringify({...(record.start===false&&{execution:[{executor:'http',scenario:'prompt'}]}),scenarios:{prompt:{
-    ...(record.start===false?{}:{browser:{name:'chrome',timeout:'8s',...(chrome&&{executablePath:chrome})}}),
+  return stringify({...(record.start===false&&{baseURL:'${env.SITE}',execution:[{executor:'http',scenario:'prompt'}]}),scenarios:{prompt:{
+    ...(record.start===false?{}:{browser:{name:'chrome',timeout:'20s',...(chrome&&{executablePath:chrome})}}),
     steps:[...opened,...local([...record.before??[],...steps])]}}},{lineWidth:0});
 }
 async function workspace(record,steps,work){
@@ -174,33 +176,70 @@ async function prove(dir,record){
   });
 }
 
-// Stored replies keep the site address as {SITE}, so they work on any port.
-const replyFile=(folder,id,text)=>join(folder,createHash('sha256').update(id+'\0'+text).digest('hex').slice(0,24)+'.json');
+// A stored answer is found again by record, prompt and round. Ports and element numbers differ between runs.
+const hash=(value,length=12)=>createHash('sha256').update(value).digest('hex').slice(0,length);
+const replyFile=(folder,id,text)=>join(folder,id+'.'+hash(text,8)+'.json');
+const swap=(value,pairs)=>JSON.parse(pairs.reduce((text,[from,to])=>text.replaceAll(from,to),JSON.stringify(value??null)));
+const unnumbered=line=>line.replace(/^\[\d+\] /,'');
+/** What an answer was given for: the elements of the view in any order, or what was read over HTTP. */
+function shown(args,hidden){
+  const page=args[2];
+  if(page?.view)return {view:hash(JSON.stringify(swap(page.view.elements.map(unnumbered),hidden).sort()))};
+  if(page?.get)return {read:hash(JSON.stringify(swap([args[4],page.earlier,page.previous,page.looked,page.look],hidden)))};
+  return {};
+}
+const eachRef=(value,change)=>Array.isArray(value)?value.map(item=>eachRef(item,change)):value&&typeof value==='object'?
+  Object.fromEntries(Object.entries(value).map(([key,item])=>[key,key==='ref'?change(item):eachRef(item,change)])):value;
+/** The line behind each element number of an answer, and which one it is among equal lines. */
+function named(value,lines=[]){
+  const refs={};
+  eachRef(value,ref=>{
+    const at=lines.findIndex(line=>line.startsWith('['+ref+'] '));
+    if(at>=0){const line=unnumbered(lines[at]);refs[ref]=[line,lines.slice(0,at).filter(l=>unnumbered(l)===line).length];}
+    return ref;
+  });
+  return Object.keys(refs).length?refs:undefined;
+}
+function renumbered(value,refs,lines){
+  return eachRef(value,ref=>{
+    if(!refs?.[ref])return ref;
+    const [line,nth]=refs[ref];
+    const number=Number(/^\[(\d+)\]/.exec(lines.filter(l=>unnumbered(l)===line)[nth])?.[1]);
+    return typeof ref==='string'?String(number):number;
+  });
+}
 async function sdkProvider(options,id,text,base){
   const {InferenceFailure}=await import('@maxoperf/miniperf-sdk');
-  const swap=(value,from,to)=>JSON.parse(JSON.stringify(value??null).replaceAll(from,to));
+  const {host}=new URL(base),hidden=[[base,'{SITE}'],[host,'{HOST}']],present=[['{SITE}',base],['{HOST}',host]];
+  const view=args=>args[2]?.view?.elements;
   if(options.replies){
-    const file=replyFile(options.replies,id,text);
-    const queue=existsSync(file)?JSON.parse(await readFile(file,'utf8')):[];
-    const next=name=>async()=>{
-      const at=queue.findIndex(r=>r.method===name);
-      if(at<0)throw new InferenceFailure('unavailable');
-      const [reply]=queue.splice(at,1);
-      if(reply.failure)throw new InferenceFailure(reply.failure);
-      return swap(reply.value,'{SITE}',base);
+    const rounds=JSON.parse(await readFile(replyFile(options.replies,id,text),'utf8')).rounds;
+    const state={};
+    const next=method=>async(...args)=>{
+      const at=rounds.findIndex(r=>r.ask===method),round=rounds[at],now=shown(args,hidden);
+      state.stale??=!round?'more is asked than is stored':round.view!==now.view?'the view changed':
+        round.read!==now.read?'what was read changed':undefined;
+      if(state.stale)throw new InferenceFailure('unavailable');
+      rounds.splice(at,1);
+      if(round.failure)throw new InferenceFailure(round.failure);
+      return renumbered(swap(round.value,present),swap(round.refs,present),view(args));
     };
-    return {provider:{supportsVision:true,compile:next('compile'),compilePredicate:next('compilePredicate'),selectCorrelation:next('selectCorrelation')},save:async()=>{}};
+    return {state,provider:{replies:2,supportsVision:true,compile:next('compile'),compilePredicate:next('compilePredicate'),selectCorrelation:next('selectCorrelation')},save:async()=>{}};
   }
   const {createProvider}=await import(pathToFileURL(join(root,'dist/journey/provider.js')));
   const real=createProvider({provider:options.provider,model:options.model,endpoint:options.endpoint,signal:AbortSignal.timeout(300000)});
-  const stored=[];
-  const provider=Object.fromEntries(Object.entries(real).map(([name,value])=>[name,typeof value!=='function'?value:async(...args)=>{
-    try{const reply=await value(...args);stored.push({method:name,value:swap(reply,base,'{SITE}')});return reply;}
-    catch(error){stored.push({method:name,failure:error.code??'unavailable'});throw error;}
+  const rounds=[];
+  const provider=Object.fromEntries(Object.entries(real).map(([method,value])=>[method,typeof value!=='function'?value:async(...args)=>{
+    const round={ask:method,...shown(args,hidden)};
+    try{
+      const reply=await value(...args);
+      rounds.push({...round,refs:swap(named(reply,view(args)),hidden)??undefined,value:swap(reply,hidden)});
+      return reply;
+    }catch(error){rounds.push({...round,failure:error.code??'unavailable'});throw error;}
   }]));
-  return {provider,save:async()=>{
+  return {state:{},provider,save:async result=>{
     await mkdir(join(options.out,'replies'),{recursive:true});
-    await writeFile(replyFile(join(options.out,'replies'),id,text),JSON.stringify(stored,null,1));
+    await writeFile(replyFile(join(options.out,'replies'),id,text),JSON.stringify({id,prompt:text,result,rounds},null,1)+'\n');
   }};
 }
 
@@ -214,26 +253,27 @@ async function compile(record,file,folder,site,text,options){
     return {compiled:run.passed,late:run.late,reason:run.reason};
   }
   const {compileJourney}=await import(pathToFileURL(join(root,'dist/journey/api.js')));
-  const {provider,save}=await sdkProvider(options,record.id,text,site.base);
+  const {provider,state,save}=await sdkProvider(options,record.id,text,site.base);
+  // The settings of the command above: its page sharing, reads over HTTP and runtime checks of responses.
   try{
     await compileJourney(file,{provider,env:{SITE:site.base},secrets:record.secrets??{},trustTools:trusted(record),allowGenerated:true,
-      live:!!live.length||undefined,sharePage:!!live.length,signal:AbortSignal.timeout(300000),onWarning:()=>{}});
-    return {compiled:true,reason:''};
-  }catch(error){return {compiled:false,reason:String(error.message).slice(-800)};}
-  finally{await save();}
+      live:!!live.length||undefined,sharePage:!!live.length||undefined,authorizeRuntimeControl:(_,action)=>action==='assert',
+      signal:AbortSignal.timeout(300000),onWarning:()=>{}});
+    return {compiled:true,reason:'',save};
+  }catch(error){return {compiled:false,reason:state.stale??String(error.message).slice(-800),stale:!!state.stale,save};}
 }
 
 const trouble=/\((unauthorized|unavailable|rate_limited|timeout|cancelled|invalid_request|unsupported_operation)\)|requires an explicit --provider/;
 async function attempt(dir,{record,text,lang},options){
   const began=Date.now(),seen={prompt:text};
-  let actions=[],runtime=false;
+  let actions=[],runtime=false,made;
   try{
     await workspace(record,[{ai:text}],async(file,folder)=>{
       const site=await startSite(dir,record,{});
       // The next instance gets the same port: a compiled "go" may hold the whole address.
       const port=Number(new URL(site.base).port);
       try{
-        const made=await compile(record,file,folder,site,text,options);
+        made=await compile(record,file,folder,site,text,options);
         Object.assign(seen,{compiled:made.compiled,reason:made.reason,compileState:site.state(),
           broken:made.late||trouble.test(made.reason)});
       }finally{await site.close();}
@@ -242,7 +282,7 @@ async function attempt(dir,{record,text,lang},options){
       actions=Object.values(lock.scenarios??{}).flatMap(s=>s.steps??[]).flatMap(s=>s.actions??[]);
       // A sentence that became a runtime check asks the provider again on every run.
       runtime=actions.some(action=>Object.hasOwn(action,'runtime'));
-      if(runtime&&!options.provider)throw Error('A runtime check cannot run from stored replies');
+      if(runtime&&options.replies){Object.assign(seen,{replayed:false,reason:'the sentence became a check that asks the AI on every run'});return;}
       const ai=runtime?['provider','model','endpoint'].flatMap(n=>options[n]?['--runtime-'+n,options[n]]:[]):undefined;
       const run=await play(dir,record,file,folder,{port,frozen:true,ai});
       Object.assign(seen,{replayed:run.passed,state:run.state,broken:run.late||(runtime&&trouble.test(run.reason)),reason:run.reason});
@@ -250,7 +290,11 @@ async function attempt(dir,{record,text,lang},options){
         seen.variantPassed=(await play(dir,record,file,folder,{port,frozen:true,ai,variant:record.expect.failsAt})).passed;
     });
   }catch(error){Object.assign(seen,{broken:true,reason:String(error.message)});}
-  const result=judge(record,seen);
+  let result=judge(record,seen);
+  // Nothing is known about a sentence whose stored answer no longer fits.
+  if(made?.stale&&result!=='wrong')result='stale';
+  // A runtime check cannot be replayed without AI, and a provider failure is no answer.
+  if(!runtime&&result!=='error')await made?.save?.(result);
   return {id:record.id,area:record.area,kind:record.kind,lang,...(record.held&&{held:true}),prompt:text,result,
     reason:seen.reason??'',seconds:(Date.now()-began)/1000,...(runtime&&{runtime}),actions,...(result==='wrong'&&{state:seen.state??seen.compileState})};
 }
@@ -362,6 +406,19 @@ async function main(argv){
   }
   // Held records are kept apart, so fixes can be measured on sentences nobody looked at.
   let items=flat(records.filter(r=>v.only||!!r.held===!!v.held));
+  const stored=new Map(),orphans=[];
+  if(v.replies){
+    const folder=resolve(v.replies);
+    // Every stored answer is replayed, held or not.
+    const known=new Map(flat(records).map(item=>[replyFile(folder,item.record.id,item.text),item]));
+    for(const name of (await readdir(folder)).filter(n=>n.endsWith('.json')).sort()){
+      const file=join(folder,name),item=known.get(file);
+      if(item)stored.set(item.record.id+'\0'+item.text,JSON.parse(await readFile(file,'utf8')).result);
+      else if(!area&&!v.only)orphans.push(name);
+    }
+    items=[...known.values()].filter(item=>stored.has(item.record.id+'\0'+item.text));
+    if(!items.length&&!orphans.length)throw Error('No stored replies for these records in '+folder);
+  }
   if(v.sample){
     if(!(Number(v.sample)>0))throw Error('--sample is a positive number');
     items=sample(items,Number(v.sample),v.seed);
@@ -372,8 +429,8 @@ async function main(argv){
   console.log(left.length+' prompts to run, '+(items.length-left.length)+' already done. '+
     (v.replies?'Stored replies, no provider calls.':'Expected provider calls: about '+left.length+', more for sentences that change the page and for checks that ask again on every run.'));
   if(!v.replies&&!v.send){console.log('Nothing was sent. Add --send and --out DIR to run.');return 0;}
-  if(!v.out)throw Error('run needs --out DIR');
-  const out=resolve(v.out),options={...v,out,replies:v.replies&&resolve(v.replies)};
+  if(!v.out&&!v.replies)throw Error('run needs --out DIR');
+  const out=v.out?resolve(v.out):await mkdtemp(join(tmpdir(),'prompts-replay-')),options={...v,out,replies:v.replies&&resolve(v.replies)};
   await mkdir(out,{recursive:true});
   // End a half line left by a stopped run.
   const log=join(out,'results.jsonl');
@@ -384,7 +441,17 @@ async function main(argv){
     await appendFile(log,JSON.stringify(row)+'\n');
     console.log(++count+'/'+left.length+' '+row.result+' '+row.id+' '+row.prompt);
   });
-  return 0;
+  if(!v.replies)return 0;
+  // A stored right answer has to stay right. One that was not right only counts when it was run.
+  const rows=await written(out);
+  const broken=items.flatMap(item=>{
+    const key=item.record.id+'\0'+item.text,row=rows.get(key);
+    return passing(stored.get(key))&&!passing(row.result)?[row.result+' '+row.id+' ['+item.text+'] '+row.reason]:[];
+  }).concat(orphans.map(name=>'stale '+name+' no record has this prompt'));
+  if(!v.out)await rm(out,{recursive:true,force:true});
+  for(const line of broken)console.error(line.replace(/\s+/g,' '));
+  console.log(broken.length+' stored answers no longer work');
+  return broken.length?1:0;
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url))

@@ -1,0 +1,79 @@
+{
+ "execution": [
+  {
+   "executor": "http",
+   "scenario": "shop",
+   "iterations": 1
+  }
+ ],
+ "scenarios": {
+  "shop": {
+   "steps": [
+    {
+     "ai": {
+      "action": "request",
+      "instruction": "GET http://127.0.0.1:8765/order and expect 200"
+     }
+    },
+    {
+     "ai": {
+      "instruction": "GET http://127.0.0.1:8765/items and expect 200",
+      "allow": {
+       "origins": [
+        "http://127.0.0.1:8765"
+       ],
+       "methods": [
+        "GET"
+       ]
+      }
+     }
+    },
+    {
+     "ai": "Expect status 200"
+    },
+    {
+     "ai": {
+      "action": "assert",
+      "instruction": "Is the order confirmed?",
+      "directives": [
+       "Compare the JSON field $.status to the string confirmed."
+      ],
+      "mode": "compiled"
+     }
+    },
+    {
+     "request": {
+      "url": "http://127.0.0.1:8765/order"
+     }
+    },
+    {
+     "if": {
+      "ai": "Is it confirmed?",
+      "directives": [
+       "Compare the JSON field $.status to the string confirmed."
+      ],
+      "mode": "compiled"
+     },
+     "then": [
+      {
+       "request": {
+        "url": "http://127.0.0.1:8765/then"
+       }
+      }
+     ]
+    },
+    {
+     "request": {
+      "url": "http://127.0.0.1:8765/private",
+      "headers": {
+       "authorization": "Bearer ${secret.TOKEN}"
+      }
+     }
+    },
+    {
+     "ai": "Expect HTTP status 200"
+    }
+   ]
+  }
+ }
+}

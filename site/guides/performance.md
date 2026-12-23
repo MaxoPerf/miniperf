@@ -14,6 +14,39 @@ node examples/api/journey/server.mjs
 
 In a second terminal, check the path and sample data with [datasets.yaml](../../examples/api/journey/datasets.yaml).
 
+The file [`datasets.yaml`](../../examples/api/journey/datasets.yaml):
+
+<!-- file: examples/api/journey/datasets.yaml -->
+```yaml
+# Give each visit a distinct ticket
+# Three reader rows supply Ada, Sam and Lee. The visits generator builds a ticket
+# from row.id with unique-per-iteration allocation. The request sends both values
+# in separate headers.
+version: 1
+config:
+  origin: http://127.0.0.1:41417
+datasets:
+  readers:
+    rows: [{name: Ada}, {name: Sam}, {name: Lee}]
+  visits:
+    allocation: unique-per-iteration
+    generate:
+      ticket: "visit-${row.id}"
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: ${config.origin}/api/books
+          headers:
+            X-Reader: ${data.readers.name}
+            X-Ticket: ${data.visits.ticket}
+          status: 200
+```
+
 ```sh
 miniperf run examples/api/journey/datasets.yaml --json
 ```
@@ -22,6 +55,7 @@ Look for three users, six completed visits and zero failures. If you see HTTP 40
 
 Save the following as `catalog.yaml`. The two checks catch a rejected request and a successful response missing the expected book.
 
+<!-- file: catalog.yaml -->
 ```yaml
 # Stagger four users and cap the scenario at five starts per second.
 version: 1
@@ -60,6 +94,10 @@ For a comparison, run a warm-up first. Repeat the measured run in fresh director
 At five starts per second and an average visit lasting 0.8 seconds, roughly four users will be busy on average. Four leaves little room for slower visits. If completions fall short, check whether users are occupied before increasing the requested rate.
 
 Replace the execution block in a copy of `catalog.yaml` for each trial. Keep `scenario: catalog`. Recompile each edited file and choose a new output directory.
+
+```sh
+cp catalog.yaml paired.yaml
+```
 
 | Experiment | Settings for the execution | What to compare |
 | --- | --- | --- |
@@ -100,6 +138,31 @@ Use `rampWorkers` or `ramp-workers` with a positive ramp on the built-in HTTP ex
 
 The [resize example](../../examples/api/journey/resize.yaml) reserves four users, starts two and shares eight starts per second for one minute. Use an interactive terminal.
 
+The file [`resize.yaml`](../../examples/api/journey/resize.yaml):
+
+<!-- file: examples/api/journey/resize.yaml -->
+```yaml
+# Start small and change concurrency during a timed test
+# The catalog execution reserves four users, starts two and shares eight iteration
+# starts per second across the execution. The hold lasts one minute. X-Reader
+# identifies the user.
+version: 1
+headers:
+  X-Reader: "reader-${user.id}"
+execution:
+  - scenario: catalog
+    concurrency: 4
+    initialConcurrency: 2
+    holdFor: 1m
+    arrivalRate: 8
+scenarios:
+  catalog:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          label: List books
+```
+
 ```sh
 miniperf plan examples/api/journey/resize.yaml --explain
 miniperf run examples/api/journey/resize.yaml --output resize-results
@@ -114,6 +177,10 @@ The rate limit remains eight starts per second. Adding users may leave throughpu
 ## Feed identities from CSV
 
 Copy [datasets.yaml](../../examples/api/journey/datasets.yaml) to `examples/api/journey/csv-readers.yaml` beside [cities.csv](../../examples/api/journey/cities.csv). Replace only the `datasets` section.
+
+```sh
+cp examples/api/journey/datasets.yaml examples/api/journey/csv-readers.yaml
+```
 
 ```yaml
 # Read named columns from the CSV using the declared dataset binding.
@@ -138,6 +205,26 @@ For fixed workloads, supply one row per user by default or one per visit with `u
 ## Measure browser capacity separately
 
 With Chrome installed, run the [reservation journey](../../examples/api/journey/browsers.yaml). Then plan a second browser matrix.
+
+The file [`browsers.yaml`](../../examples/api/journey/browsers.yaml):
+
+<!-- file: examples/api/journey/browsers.yaml -->
+```yaml
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
+version: 1
+browser: firefox
+scenarios:
+  library:
+    browser:
+      viewport: {width: 720, height: 800}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
 
 ```sh
 miniperf run examples/api/journey/browsers.yaml --browsers chrome --output browser-alone --json

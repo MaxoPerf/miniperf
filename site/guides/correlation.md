@@ -29,6 +29,7 @@ createServer((req, res) => {
 
 Save this complete example as `direct.yaml`. Use `extract` to save a response value and `query` to send it. Leave out the user and iteration counts for one visit.
 
+<!-- file: direct.yaml -->
 ```yaml
 version: 1
 execution:
@@ -65,6 +66,7 @@ Prefer `extract` and `query` for new tests. Native API export also accepts `requ
 
 Save the original test as `shop.yaml`. Leave the changing query parameter out of the source. Keep constant query parameters in the URL.
 
+<!-- file: shop.yaml -->
 ```yaml
 version: 1
 execution:
@@ -153,6 +155,7 @@ Expect 12 measured requests, zero failures and zero runtime decisions. The CLI g
 
 Native API exports can reuse a response string in a later same-origin query. Use an explicit rule when the response shape is known. Save this as `orders.yaml` and check it offline with `miniperf plan orders.yaml --executor k6`.
 
+<!-- file: orders.yaml -->
 ```yaml
 version: 1
 execution:
@@ -178,6 +181,10 @@ scenarios:
 Start at `$` and use 1–16 segments. Each public identifier or array index counts once. Indexes are zero-based integers from 0 to 65535 without leading zeros. For a root array, `$[1][0].sku` selects the second group, then its first item, then the string field `sku`. Use fixed positions only when the service guarantees ordering. An absent index or a non-string value fails extraction.
 
 For automatic discovery, copy `orders.yaml` to `unbound.yaml` and remove the entire `extract` and `query` blocks. Explicit bindings take precedence. Record 2–16 complete visits to the same endpoints. Save a JSON array of visits in `visits.json`. Each visit is an ordered array of objects with `id`, full `url`, numeric `status` and response `body` as a string. Keep these files private.
+
+```sh
+cp orders.yaml unbound.yaml
+```
 
 To try this with the store above, use a fresh directory and copy `store.mjs` and `record.mjs` into it. In `store.mjs`, change `JSON.stringify({reservation: {id}})` to `JSON.stringify({orders: [{id}]})`. Replace the two calls to `observe` in `record.mjs` with these lines.
 
@@ -212,6 +219,7 @@ miniperf run order-review/api.yaml --executor k6 --allow-generated
 
 Save `receipt.yaml`. The first request returns an order ID in `X-Order-Id` and a line ID in the JSON body. The second sends both as query parameters on the same origin.
 
+<!-- file: receipt.yaml -->
 ```yaml
 version: 1
 execution:
@@ -295,6 +303,10 @@ When the recorder prints `Ready for replay`, run `miniperf run receipt.yaml --ex
 For discovery, copy `receipt.yaml` to `discover.yaml` and remove both the `extract` and `query` blocks. The optional `responseHeaders` field on a recording row maps public header names to strings. Record each name once, without case variants. Use 2–16 visits with rotating values in `receipts.json`.
 
 ```sh
+cp receipt.yaml discover.yaml
+```
+
+```sh
 miniperf plan discover.yaml --correlate receipts.json --output receipts-review.json
 ```
 
@@ -306,6 +318,7 @@ When a recorded visit carries `responseHeaders` with `content-type` set to `appl
 
 Save `redirect.yaml`. The POST must return 303. Extract only the case-sensitive `orderId` query parameter from its `Location` header and send it as `ref` to the explicit lookup URL. No request goes to the redirect destination.
 
+<!-- file: redirect.yaml -->
 ```yaml
 version: 1
 execution:
@@ -370,6 +383,10 @@ console.log('Ready for replay');
 In another terminal, run the journey. For discovery, copy `redirect.yaml` to `redirect-source.yaml` and remove the entire `extract` and `query` blocks. The `location` selector disables automatic navigation. If you also run the unbound source as an ordinary HTTP journey, set `followRedirects: false` on the producer to retain its direct response. Compare the recorded `responseHeaders.Location` with the later query on every visit.
 
 ```sh
+cp redirect.yaml redirect-source.yaml
+```
+
+```sh
 miniperf run redirect.yaml --json
 miniperf plan redirect-source.yaml --correlate redirects.json --output redirect-review.json
 ```
@@ -391,6 +408,7 @@ Use 1–128 `name=value` pairs separated by `&`. Names must be unique ignoring c
 
 Save `fields.yaml`. The lookup uses two public values from earlier responses on the same origin. Each selector takes one exact field name.
 
+<!-- file: fields.yaml -->
 ```yaml
 version: 1
 execution:
@@ -463,6 +481,10 @@ console.log('Ready for replay');
 Once you see `Ready for replay`, open another terminal. Copy `fields.yaml` to `unbound-fields.yaml` and remove both `extract` blocks and the `query` line from the copy. Discovery uses the recorded `Content-Type` in `responseHeaders`.
 
 ```sh
+cp fields.yaml unbound-fields.yaml
+```
+
+```sh
 miniperf run fields.yaml --json
 miniperf plan unbound-fields.yaml --correlate fields.json --output fields-review.json
 ```
@@ -529,6 +551,35 @@ scenarios:
 ### Preview the load offline
 
 From the repository root or the directory containing the unpacked [examples](https://miniperf.io/assets/miniperf-examples.zip), check [shop.yaml](../../examples/performance/api-load/shop.yaml) without contacting the target or an AI provider.
+
+The file [`shop.yaml`](../../examples/performance/api-load/shop.yaml):
+
+<!-- file: examples/performance/api-load/shop.yaml -->
+```yaml
+# Preview only: miniperf plan examples/performance/api-load/shop.yaml --explain
+# 100 users need 100 runtime AI checks, above the limit of 30 decisions per run.
+# For a live trial, set concurrency to 1, remove rampUp and check the plan again.
+# Verify the compile and runtime providers first. An installed agent may be selected.
+# Approve charges and sharing of instructions, URLs and response data. Use demo data.
+# Compile sends real POST and GET probes and writes a local lock. Each frozen run
+# creates orders, calls AI per user and saves results under .miniperf/results/.
+# Start the target: node examples/performance/api-load/server.mjs
+# Compile: miniperf compile examples/performance/api-load/shop.yaml
+# Review shop.lock.yaml before running the one-user test.
+# Run: miniperf run examples/performance/api-load/shop.yaml --frozen
+version: 1
+execution: [{executor: http, scenario: shop, concurrency: 100, rampUp: 1m}]
+scenarios:
+  shop:
+    steps:
+      - ai: Create an order at http://127.0.0.1:8787/orders and expect 201
+      - ai: Check that order at http://127.0.0.1:8787/orders/lookup and expect 200
+      - ai: {mode: runtime, instruction: The order is paid}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```sh
 miniperf plan examples/performance/api-load/shop.yaml --explain

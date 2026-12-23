@@ -26,11 +26,15 @@ Typed values also reject sensitive target IDs.
 | Check text | `Assert text "Password updated"`, `Verify that the text "Saved" is visible` |
 | Wait | `Wait for #token-list to be visible within 10s` |
 | Navigate | `Open https://example.test/account` (also `Visit`, `Go to`, `Navigate to`) |
+| Sign in in your own words | `user mira, password ${secret.PASSWORD}, sign me in`. After the reference only plain words may follow |
+| Message about a password | `make sure an error about the wrong password appears` |
+| Page about a password | `go to the forgotten password page` |
+| Choose cookies | `Reject all cookies` |
 
 - A field is `#id`, `.class`, `css #id`, or up to four words followed by `field` or `input`. The words contain only letters and hyphens. Use a selector for a label that contains words such as `verify`, `type` or `click`.
 - A quoted click label (`Click "Label"`, `Click button "Label"`, `Click link "Label"`, `Click the "Label" button` or `link`) may contain any text, including sensitive words, because it names a click target and is never typed. A secret reference inside the quotes, or any value after the closing quote, is rejected. Escape an inner quote as `\"`.
 - A click label without quotes is a single word, or up to four words followed by `button`, `link`, `field` or `input`.
-- Every typed value must be `${secret.NAME}`, including a username in the same instruction. Quotes around the reference are optional.
+- A value for a sensitive field must be `${secret.NAME}`. Quotes around the reference are optional. MiniPerf types a secret into one-line fields only, never into a text such as a review or a message.
 - Join sentences with a space, a new line, `.`, `,`, `;`, `and` or `then`. Directives follow the same rules, so remove general advice such as `Prefer accessible names` from these steps.
 - Quoted labels and text are sent to the provider as written. Never put a credential in them.
 
@@ -59,7 +63,7 @@ One completed iteration includes two visits. Stop the fixture with Ctrl+C. Keep 
 Use a regular UTF-8 file up to 1 MiB. Keep credentials outside the file. The draft preserves authored text, including any sensitive values you enter.
 
 - Start a transaction with `# Name`. Line numbers such as `1.`, `2)` and `Step 3:` are optional. Indent with two spaces or one tab per level, up to four levels.
-- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression for plain `If`. In a development build with AI controls, explicitly prefix a free-form question with `@runtime`. The importer preserves both paths offline. A misplaced child fails with a source line number.
+- Put a child below `Repeat 2 times:`, or on the same line after a space. Pair `If loop.first:` with an optional `Otherwise:` or `Else:` at the same depth. Use a native boolean expression for plain `If`. With AI controls, explicitly prefix a free-form question with `@runtime`. The importer preserves both paths offline. A misplaced child fails with a source line number.
 - Prefix a `Use` line with `@onrun` to compile the flow on every run. Other lines do not accept it.
 - Prefix an action with `@compiled` or `@runtime`. Runtime instructions beginning with Assert, Check or Verify become assertions. Click, Select, Tap and Scroll become runtime actions. Write runtime reads and typed input directly in YAML. Check provider permissions before executing a runtime draft.
 - A line ending in a colon with indented lines below it opens a JavaScript block, unless it is an `If`, `Otherwise`, `Else` or `Repeat N times` header. This includes `JavaScript:`, `For each row:`, `While the Next button is enabled:` and `Add every product to the cart:`, as in the MaxoPerf console. The header and its indented lines become one instruction with `action: [scriptEval]`. Body lines take no modes or pins. See [compile a JavaScript block](#compile-a-javascript-block).
@@ -92,7 +96,7 @@ The compiler writes one `scriptEval` with literal source and a `vars` mapping, u
 
 ### Fixed pauses
 
-Instructions such as `Wait 5 seconds`, `Pause 1.5 seconds`, `Please wait for two seconds.` or `Sleep 1 minute` compile to `pauseFor` without a provider. Other wording that says wait, pause or sleep and states the time goes to the compile provider, which may return one pause of that length. A provider cannot add a pause nobody asked for or change a stated timeout. To wait for an element, describe its state, for example `Wait up to 45 seconds for the results`.
+Instructions such as `Wait 5 seconds`, `Pause 1.5 seconds`, `Please wait for two seconds.` or `Sleep 1 minute` compile to `pauseFor`. Like every sentence, they need an AI provider to compile. Write `pauseFor: 5s` as a step to skip the provider. For other wording that says wait, pause or sleep and states the time, the provider may return one pause of that length. A provider cannot add a pause nobody asked for or change a stated timeout. To wait for an element, describe its state, for example `Wait up to 45 seconds for the results`.
 
 ### Map source lines in an editor
 

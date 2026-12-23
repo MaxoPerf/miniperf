@@ -6,6 +6,7 @@ Plan a two-user test, inspect the files for k6, JMeter, Locust and Gatling, then
 
 Use Node.js 22.12 or later and npm in a new directory. Install the CLI globally with `npm install -g @maxoperf/miniperf` or replace `miniperf` with `npx @maxoperf/miniperf`. Save this as `api.yaml`.
 
+<!-- file: api.yaml -->
 ```yaml
 version: 1
 execution:
@@ -31,6 +32,10 @@ A runtime assertion reads the preceding response. Append a second `ai` step with
 ## Keep the engine choice in the project
 
 To use the same engine locally and on an eligible MaxoPerf worker, copy `api.yaml` to `books.yaml` and replace only its execution block. Keep the bookstore steps above.
+
+```sh
+cp api.yaml books.yaml
+```
 
 ```yaml
 execution:
@@ -233,6 +238,7 @@ You can add a single assertion to a hand-written script. The [public plugin coll
 
 Use this form when you want a provider to turn an explicit request instruction into a reviewable YAML step. Save it as `intent.yaml`. The method, URL and expected status define what the provider may generate. For a known request, writing `request` directly skips the model call.
 
+<!-- file: intent.yaml -->
 ```yaml
 version: 1
 execution:
@@ -414,6 +420,7 @@ Send a JSON order and a plain text note to a local receiver. It returns 422 if t
 
 Save this as `orders.yaml` in a new directory. Use synthetic values throughout. Generated files contain the literal headers and bodies.
 
+<!-- file: orders.yaml -->
 ```yaml
 version: 1
 headers: {X-Store: books}          # Project default for both requests
@@ -528,6 +535,7 @@ steps:
 
 Save `shelf.yaml` beside it. Each call gets its own ID and a different quantity rule.
 
+<!-- file: shelf.yaml -->
 ```yaml
 version: 1
 directives: [Use only the response]

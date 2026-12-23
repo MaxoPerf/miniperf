@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
 import {runJourney,compileJourney,planJourney,createJourneyProvider,previewJourneyFreeze,freezeJourney} from '@maxoperf/miniperf';
 import {createHash} from 'node:crypto';
+import {reader} from './helpers-reader.mjs';
 
 async function listen(t,handler){
   const server=createServer(handler);
@@ -62,10 +63,13 @@ test('HTTP compile locks ordered requests and replays them frozen without a prov
   await assert.rejects(f.run(),/stale|drift/);
 });
 
-test('a literal request instruction compiles offline and checks its status',async t=>{
+test('a literal request instruction needs a provider to compile and checks its status',async t=>{
   const f=await fixture(t);
   await f.write([f.ai({instruction:'GET '+f.base+'/missing and expect 404'})]);
-  await f.compile();
+  await assert.rejects(f.compile(),/needs an AI provider to compile/);
+  await assert.rejects(readFile(f.lock),{code:'ENOENT'});
+  assert.equal(f.hits.length,0);
+  await f.compile({provider:reader});
   assert.equal((await f.run()).failed,0);
   assert.equal(f.hits.length,1);
 });
@@ -145,7 +149,10 @@ test('HTTP live compile sends each request while compiling and writes no lock on
   assert.deepEqual(f.hits.map(h=>h.url),['/start','/missing']);
   f.hits.length=0;
   await assert.rejects(f.compile({live:true,provider:f.compiler(f.get('/a'),f.get('/b'))}),/--allow-generated/);
-  await assert.rejects(f.compile({...options,sharePage:true,provider:f.compiler(f.get('/a'),f.get('/b'))}),/share-page/i);
+  // An explicit sharePage is accepted and changes nothing: HTTP compilation sends no response data.
+  await f.compile({...options,sharePage:true,provider:f.compiler(f.get('/a'),f.post('/b'))});
+  assert.equal(f.prompts.at(-1).page,undefined);
+  await rm(f.lock);
   f.hits.length=0;
   await f.compile({...options,provider:f.compiler(f.get('/a'),f.post('/b'))});
   assert.deepEqual(f.hits.map(h=>[h.method,h.url]),[['GET','/start'],['GET','/a'],['POST','/b']]);
@@ -161,7 +168,7 @@ test('the built-in provider asks for HTTP requests with the reviewed destination
     for await(const chunk of req)raw+=chunk;
     bodies.push(JSON.parse(raw));
     res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{finish_reason:'stop',
-      message:{content:JSON.stringify({steps:[f.get('/a'),f.post('/b')]})}}]}));
+      message:{content:JSON.stringify({steps:[f.get('/a'),f.post('/b')],left:[]})}}]}));
   });
   await f.write([f.ai({action:two})]);
   await f.compile({provider:createJourneyProvider({provider:'local',model:'m',endpoint:model+'/v1',signal:t.signal})});
@@ -224,7 +231,7 @@ test('compiled HTTP requests never follow a redirect, on fresh compile or from a
   for(const [ai,reply] of cases){
     await rm(f.lock,{force:true});
     await f.write([{ai}]);
-    await f.compile(reply&&{provider:f.compiler(...reply)});
+    await f.compile({provider:reply?f.compiler(...reply):reader});
     moved.length=0;
     assert.equal((await f.run()).failed,0);
     assert.equal(moved.length,1);

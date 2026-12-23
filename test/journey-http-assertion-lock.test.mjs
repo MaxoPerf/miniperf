@@ -8,6 +8,7 @@ import {parse,stringify} from 'yaml';
 import {compileJourney,inspectFrozenPlan,runJourney} from '../dist/journey/api.js';
 import {previewJourneyFreeze,freezeJourney} from '../dist/journey/freeze.js';
 import {minimumVersion,validate} from '../dist/schemas/index.js';
+import {reader} from './helpers-reader.mjs';
 
 const instruction='Is the order confirmed?';
 const directives=['Compare the JSON field $.status to the string confirmed.'];
@@ -40,7 +41,7 @@ async function shop(t){
 test('a compiled request and HTTP assertion lock evaluate each response with no runtime grant',async t=>{
   const {file,url,data,calls,write,settings,receipts,read}=await shop(t);
   await write([{ai:{action:'request',instruction:'GET '+url+' and expect 200'}},{ai:{action:'assert',instruction,directives}}],{mode:'compiled'});
-  await compileJourney(file,settings());
+  await compileJourney(file,{...settings(),provider:reader});
   const lock=await read();
   assert.deepEqual(lock.scenarios.shop.steps[1].actions,[{httpAssert:predicate}]);
   assert.equal(minimumVersion('journey-lock',lock),'1.4.0');
@@ -93,7 +94,8 @@ test('shorthand and explicit HTTP assertions share fresh preparation and freeze 
 test('Auto permits only explicit runtime fallback and rechecks authorization before traffic',async t=>{
   const {file,request,write,settings,lock,calls,receipts}=await shop(t);
   await write([request,{ai:{action:'assert',instruction:'Expect HTTP status 200',mode:'compiled'}},instruction]);
-  const compileProvider={compilePredicate:async()=>({kind:'needs-runtime'})};
+  // The provider compiles the status check and leaves the open question for run time.
+  const compileProvider={compilePredicate:async request=>request.question===instruction?{kind:'needs-runtime'}:reader.compilePredicate(request)};
   await assert.rejects(compileJourney(file,{...settings(),compileProvider}),/explicitly authorized/);
   await compileJourney(file,{...settings(),compileProvider,authorizeRuntimeControl:()=>true});
   const before=await readFile(lock,'utf8');
@@ -151,7 +153,7 @@ test('runtime ignores a compatible inactive assertion and stale edits never reac
   assert.deepEqual(await read(),old);
   await write([request,{...check('compiled'),directives:['Apply stricter checks.']}]);
   await assert.rejects(runJourney(file,{...settings(),frozen:true}),/stale/);
-  await assert.rejects(compileJourney(file,settings()),/requires a compile provider/);
+  await assert.rejects(compileJourney(file,settings()),/needs an AI provider to compile/);
   assert.deepEqual(await read(),old);
   assert.deepEqual(calls,[]);
 });
@@ -160,7 +162,7 @@ test('rejects forged, effectful and malformed assertion actions before compilati
   const {file,request,write,settings,read,calls,lock}=await shop(t);
   const ai={mode:'compiled',action:'assert',instruction,directives};
   await write([request,{ai}]);
-  await compileJourney(file,settings());
+  await compileJourney(file,{...settings(),compileProvider:reader});
   const original=await read();
   const {createHash}=await import('node:crypto');
   for(const changed of [true,{...predicate,domain:'browser'},{...predicate,cases:[{...predicate.cases[0],value:false}]},
@@ -168,6 +170,8 @@ test('rejects forged, effectful and malformed assertion actions before compilati
     const edited=structuredClone(original);
     const step=edited.scenarios.shop.steps[0];
     step.actions[0].httpAssert=changed;
+    // Only a lock of an earlier release says native; its entry is checked against the old reader.
+    step.provider='native';
     step.outputHash='sha256:'+createHash('sha256').update(JSON.stringify([step.id,step.sourceHash,step.provider,step.actions])).digest('hex');
     await writeFile(lock,stringify(edited));
     await assert.rejects(runJourney(file,{...settings(),frozen:true}),/Invalid compilation lock|modified native predicate/);
@@ -189,7 +193,7 @@ test('rejects forged, effectful and malformed assertion actions before compilati
 test('explicit live compilation captures only the generated request and checks the same response twice',async t=>{
   const {file,url,write,settings,calls,receipts}=await shop(t);
   await write([{ai:{action:'request',instruction:'GET '+url+' and expect 200'}},{ai:{instruction,directives}},{ai:{action:'assert',instruction:'Expect status 200'}}]);
-  await compileJourney(file,{...settings(),live:true});
+  await compileJourney(file,{...settings(),live:true,allowGenerated:true,provider:reader});
   assert.deepEqual(calls,['/order']);
   assert.deepEqual(receipts.map(r=>[r.outcome,r.decisions]),[['passed',0],['passed',0]]);
 });
@@ -202,7 +206,7 @@ test('native managed replay needs a broker exactly when an assertion remains liv
   const assignment={manifestPath,runId:'assigned',runnerId:'worker',nativeApiEngine:'k6'};
   const steps=[request,{ai:{action:'assert',instruction,directives}}];
   await write(steps,{mode:'compiled',driver:'k6'});
-  await compileJourney(file,settings());
+  await compileJourney(file,{...settings(),provider:reader});
   await runJourney(file,{...settings(),assignment,frozen:true});
   assert.deepEqual(receipts.map(r=>[r.userId,r.iteration,r.chargeStatus,r.decisions]),[[1,1,'unbilled',0]]);
   await write([...steps,{ai:{mode:'runtime',action:'assert',instruction}}],{mode:'compiled',driver:'k6'});
@@ -230,7 +234,7 @@ test('native assertions and control predicates share fresh evidence across expan
     {if:check,then:[{request:{url:url+'/receipt',status:200}}],else:[{request:{url:url+'/pending',status:200}}]}
   ]}));
   await write([{id:'first',use:'./check.yaml'}],{driver:'k6',mode:'runtime'});
-  await compileJourney(file,settings());
+  await compileJourney(file,{...settings(),provider:reader});
   const nodes=[];
   await inspectFrozenPlan(file,t.signal,nodes);
   assert.deepEqual(nodes,[]);
@@ -268,7 +272,8 @@ test('a native assertion uses the last of multiple compiled requests',async t=>{
   const allow={origins:[new URL(url).origin],methods:['GET']};
   await write([{id:'batch',ai:{action:['request','request'],instruction:'Fetch the order twice and expect 200',allow}},
     {ai:{instruction,directives}}],{mode:'compiled',driver:'k6'});
-  await compileJourney(file,{...settings(),compileProvider:{compile:async()=>[url+'/before',url].map(url=>({request:{method:'GET',url,status:200}}))}});
+  await compileJourney(file,{...settings(),compileProvider:{compilePredicate:reader.compilePredicate,
+    compile:async()=>[url+'/before',url].map(url=>({request:{method:'GET',url,status:200}}))}});
   await runJourney(file,{...settings(),allowGenerated:true,frozen:true,strictReplay:true});
   assert.deepEqual(calls,['/order/before','/order']);
   assert.deepEqual(receipts.map(r=>[r.outcome,r.decisions]),[['passed',0]]);

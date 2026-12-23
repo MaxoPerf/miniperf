@@ -7,7 +7,7 @@ import {parse} from 'yaml';
 import {outcome, missing} from './fixtures/journey-corpus.mjs';
 
 const corpus=parse(readFileSync('test/fixtures/journey-corpus.yaml','utf8'));
-// Cases the hosted compiler answers with only `go` and `pauseFor`, which MiniPerf does not compile locally.
+// Cases the hosted compiler answers with only `go` and `pauseFor`, whose wording the plain answers do not cover.
 const needsProvider=['NAV-003','NAV-005','NAV-010','NAV-011','NAV-012','PCT-010','I18N-002','I18N-005'];
 // MiniPerf never adds a scheme, so a provider cannot complete these either.
 const bareDomain=['NAV-003'];
@@ -40,7 +40,7 @@ test('every case replays with its recorded classification and provider request',
   });
 });
 
-test('hosted navigation and pauses compile locally, apart from the listed wording',async()=>{
+test('hosted navigation and pauses have one plain answer, apart from the listed wording',async()=>{
   const gaps=[];
   for(const item of corpus){
     if(!item.hosted.every(kind=>kind==='native')||!item.actions.length||

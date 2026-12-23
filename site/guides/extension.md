@@ -8,7 +8,7 @@ This example reads [two book quantities](../../examples/extensions/extension/plu
 
 Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and inspect the [package metadata](../../examples/extensions/extension/plugin/package.json) and [plugin code](../../examples/extensions/extension/plugin/index.mjs) first. Both the checker and runner execute local JavaScript with your permissions.
 
-This exercise requires the bundled SDK in MiniPerf 0.1.1 or later. If npm still offers 0.1.0, use a reviewed package built from a 0.1.1 checkout in place of the package name below, or wait for the release. Check the version before continuing.
+This exercise uses the SDK that is bundled with the current MiniPerf.
 
 In a POSIX shell, copy the example to a new directory. The `--install-links` flag installs a copy of the plugin so the lockfile records its version.
 
@@ -27,17 +27,27 @@ The scoped package supplies the public SDK import `@maxoperf/miniperf/sdk`. The 
 
 Open [run.yaml](../../examples/extensions/extension/run.yaml). The package name tells MiniPerf what to load. The manifest ID `stock` and the executor key `lookup` select the implementation.
 
+<!-- file: examples/extensions/extension/run.yaml -->
 ```yaml
-# Register the plugin package, then select its executor and input parameters.
+# Measure local file reads with a custom executor
+# The plugins list names the installed npm package. The executor name combines the
+# manifest ID stock with the contribution lookup. The params select atlas and request
+# three reads.
 settings:
+  # Name of the installed npm package.
   plugins: [local-stock-probe]
   artifactsDir: results
 execution:
+  # Manifest ID and executor ID.
   - executor: stock:lookup
     scenario: books
     params: {sku: atlas, reads: 3}
 scenarios:
-  books: {requests: []}
+  books: {requests: []} # Local file reads only.
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
 ```
 
 The empty request list keeps the work local. MiniPerf passes the execution settings, including `params`, to `create`. The manifest's `configSchema` requires a nonempty SKU and an integer from 1 through 20 for `reads`. Keep your options inside `params` so they have a clear boundary with host fields such as `scenarioId`.

@@ -5,6 +5,7 @@ import {mkdtemp,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
+import {reader} from './helpers-reader.mjs';
 
 test('managed compiled branch reports only executed reviewed effect indices',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'effects-'));
@@ -17,7 +18,7 @@ test('managed compiled branch reports only executed reviewed effect indices',asy
   const file=join(dir,'project.yaml'),manifestPath=join(dir,'manifest.json'),directory=join(dir,'out');
   await writeFile(file,JSON.stringify({execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps:[request('/status'),{if:{mode:'compiled',ai:'Confirmed?',directives:['Compare the JSON field $.status to the string confirmed.']},then:[request('/receipt')],else:[request('/pending')]}]}}}));
   await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executor:'http',executionIndex:0,scenarioRef:'shop',scenarioId:'scn-0000000000',artifactStem:'00-scn-0000000000'}]}));
-  await compileJourney(file,{directory,signal:t.signal});
+  await compileJourney(file,{directory,signal:t.signal,compileProvider:reader});
   const publicRows=[];
   await runJourney(file,{directory,signal:t.signal,frozen:true,assignment:{runId:'run',runnerId:'worker',manifestPath},onRuntimeReceipt:r=>publicRows.push(r)});
   const trace=(await readdir(directory)).find(name=>name.endsWith('.ai.ldjson'));

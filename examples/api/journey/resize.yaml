@@ -16,3 +16,4 @@ scenarios:
     steps:
       - request:
           url: http://127.0.0.1:41417/api/books
+          label: List books

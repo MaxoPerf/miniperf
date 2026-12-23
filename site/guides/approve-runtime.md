@@ -15,6 +15,56 @@ The [reservation example](../../examples/api/journey/managed-reservation.yaml) m
 
 Start `node examples/api/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](choose-provider.md#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
 
+The file [`managed-reservation.yaml`](../../examples/api/journey/managed-reservation.yaml):
+
+<!-- file: examples/api/journey/managed-reservation.yaml -->
+```yaml
+# Review a reservation before moving to managed execution
+# SITE supplies the API and browser origin. READER is a public header value. Two
+# compiled instructions click the button and check the status and label. A runtime
+# assertion checks their placement.
+version: 1
+scenarios:
+  reserve:
+    steps:
+      - request:
+          url: "${env.SITE}/api/books"
+          headers: {X-Reader: "${env.READER}"}
+          status: 200
+      - go: "${env.SITE}/record"
+      - id: reserve-book
+        ai:
+          mode: compiled
+          action: act
+          instruction: Click the Reserve book button
+          compiled:
+            - click:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+      - id: check-reservation
+        ai:
+          instruction: Verify the status and the Reserve book button label
+          compiled:
+            - id: status
+              assertText:
+                locators:
+                  - {by: id, value: reservation-status}
+                  - {by: css, value: "output#status"}
+                expected: Reserved
+            - id: button
+              assertText:
+                locators:
+                  - {by: id, value: reserve}
+                  - {by: css, value: "button#reserve"}
+                expected: Reserve book
+      - id: review-reservation
+        ai:
+          mode: runtime
+          action: assert
+          instruction: Check that the Reserved status is visible beside the Reserve book button
+```
+
 ```bash
 miniperf compile examples/api/journey/managed-reservation.yaml
 SITE=http://127.0.0.1:41417 READER=demo miniperf run \
@@ -141,7 +191,7 @@ The preview starts no traffic. The launch digest covers both `test.publicEnv` an
 Each origin must include the scheme and optional port. Omit paths, wildcards and trailing slashes. Repeat `--runtime-origin` for each additional site. Review ordinary HTTP requests and browser navigation separately, since these origins do not filter that traffic.
 
 - `--runtime-mode assert` permits assertions and reading. Add `--runtime-mode act` to allow clicks and typing.
-- [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) requires separate `--runtime-mode decide` consent in a compatible development build. Neither existing mode grants it. Include each exact approved `--runtime-origin`, `--share-evidence` and a reviewed `--max-decisions` covering the peak. The inspector, broker and every worker must support the reviewed revision and driver. Local success does not establish managed availability.
+- [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control) requires separate `--runtime-mode decide` consent in a compatible version. Neither existing mode grants it. Include each exact approved `--runtime-origin`, `--share-evidence` and a reviewed `--max-decisions` covering the peak. The inspector, broker and every worker must support the reviewed revision and driver. Local success does not establish managed availability.
   After registration, compare `test.decisionGrant` with the exact origins, modes and decision limit you requested. Check `test.controls` for the target, driver, peak demand and each question, branch or refresh. Native HTTP and native browser control runs reject external environment values and workspace tunnels, even with an approved runtime policy. For multiple workers, verify `test.syncStartRequired` and the synchronized start window. If these details are missing or differ, stop and [recover the current review](launch.md#recover-a-lost-review-file) before approving traffic.
 - Use a duration of at most 86,398 seconds. The 1–30 decision cap covers all workers, users and iterations together. For two workers, set the cart execution to `concurrency: 2` and supply `--workers 2` when registering. Each execution must have at least as many users as workers. The CLI requests synchronized start and the service issues a separate broker credential to each worker. Budget at least one decision per runtime step per worker and allow for all iterations. A wait or scroll can require another decision. Budget exhaustion can stop an evaluation before the journey finishes.
 - To change the approved scope, register again with a fresh key. A test editor can revoke it with `maxoperf revoke-miniperf-runtime test TEST_ID --yes --json` or `DELETE /v1/tests/{testId}/runtime-ai-authorization`. Verify that GET returns `authorization: null`. The deprecated PUT leaves existing grants unchanged. Revocation prevents new decisions. It cannot undo completed actions.

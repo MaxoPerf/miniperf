@@ -53,6 +53,7 @@ node -e "require('node:http').createServer((req,res)=>{console.log(req.url);res.
 A native plan (`compile --executor`) accepts these on top of ordered requests. MiniPerf flattens each block into ordered steps before it writes any engine file, so every step keeps one label that maps back to the YAML in `source-map.json`.
 
 ```yaml
+# part of a file
 scenarios:
   admin:
     steps:
@@ -86,6 +87,36 @@ Selective recompile applies to request intents (`ai: {action: request, instructi
 ## Check the example
 
 Inspect the plan for [quoted-fields.yaml](../../examples/api/journey/quoted-fields.yaml) from the directory containing `examples/`. The preview reads the project without starting traffic.
+
+The file [`quoted-fields.yaml`](../../examples/api/journey/quoted-fields.yaml):
+
+<!-- file: examples/api/journey/quoted-fields.yaml -->
+```yaml
+# Read JSON fields containing dots and spaces
+# The first request checks the boolean field in stock under the first entry of
+# book.list. Collect the catalog numbers and open the first matching book.
+version: 1
+name: Find a book by catalog number
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: reader
+scenarios:
+  find:
+    steps:
+      - request:
+          url: ${config.origin}/api/catalog
+          status: 200
+          assertJsonpath:
+            - jsonpath: '$["book.list"][0]["in stock"]'
+              expectedValue: true
+          extract:
+            bookIds: "$['book.list'][*]['catalog number']"
+      - request:
+          url: ${config.origin}/books/${bookIds.0}
+          status: 200
+          assert: {contains: 'Reserve book'}
+```
 
 ```sh
 miniperf plan examples/api/journey/quoted-fields.yaml --explain

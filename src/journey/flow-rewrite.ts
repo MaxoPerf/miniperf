@@ -1,4 +1,5 @@
 import {rewriteChildren} from './edits.js';
+import {certainFlowCall} from './prompt-source.js';
 import {readdirSync,existsSync} from 'node:fs';
 import {basename,dirname,join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
@@ -116,11 +117,16 @@ function detached(input:string,scenario:string,step:string){
   const path=stepPath(step);
   const node=project.doc.getIn(['scenarios',scenario,...path],true);
   let call:unknown=isNode(node)?node.toJSON():undefined;
-  if(typeof call==='string')call=readUse(call);
-  else if(record(call)&&typeof call.ai==='string'){const use=readUse(call.ai);if(use){const {ai:_,...rest}=call;call={...rest,...use};}}
+  const plan=project.plan(project.text);
+  // A `use` sentence is not a call, so it is never rewritten into one.
+  const named=(text:string)=>{
+    const use=readUse(text),name='flows/'+String(use?.use)+'.yaml';
+    return use&&(certainFlowCall(text)||plan.flowPins[name]||existsSync(join(project.root,name)))?use:undefined;
+  };
+  if(typeof call==='string')call=named(call);
+  else if(record(call)&&typeof call.ai==='string'){const use=named(call.ai);if(use){const {ai:_,...rest}=call;call={...rest,...use};}}
   if(!record(call)||typeof call.use!=='string')throw Error('Select a flow call to detach');
   if(call.use.includes('://'))throw Error('Detach needs a local flow. Copy the pinned source into flows/ first.');
-  const plan=project.plan(project.text);
   const key=localKey(call.use,plan.flowPins);
   const content=plan.flowPins[key]?.content;
   if(content===undefined)throw Error('Cannot find the selected flow source');
@@ -133,9 +139,11 @@ function detached(input:string,scenario:string,step:string){
   const mode=call.mode??flow.mode;
   const prefix=(typeof call.id==='string'?call.id:step)+'.';
   function move(item:unknown):unknown{
-    let next=typeof item==='string'?readUse(item)??item:item;
+    let next=typeof item==='string'?named(item)??item:item;
+    // A plain sentence has no place for what it inherits, so it becomes an ai step.
+    if(typeof next==='string'&&(inherited.length||mode!==undefined))next={ai:next};
     if(!record(next))return next;
-    if(typeof next.ai==='string'){const use=readUse(next.ai);if(use&&existsSync(join(project.root,'flows',use.use+'.yaml'))){const {ai:_,...rest}=next;next={...rest,...use};}}
+    if(typeof next.ai==='string'){const use=named(next.ai);if(use){const {ai:_,...rest}=next;next={...rest,...use};}}
     const result={...next as Fields};
     const isCall=typeof result.use==='string';
     if(isCall){

@@ -1,4 +1,4 @@
-import {locators,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction} from './twin.js';
+import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,dragAction,uploadAction,frameSwitch,dialogAnswer,messageWait} from './twin.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
 import {predicateSchema,httpTest} from './predicate.js';
@@ -57,7 +57,19 @@ const priorActions = z.union([actions, z.tuple([scheduled])]);
 export const deferredActions = z.union([...priorActions.options, deferredAssertion]);
 // A stated pause is compiled locally and is always the only action of its step.
 export const pauseActions = z.tuple([pauseAction]);
-export const compiledActions = z.union([actions, pauseActions]);
+// Lock 1.5.0 adds choosing in a list, hovering, dragging, giving a file and checking what a field holds, which a provider asks for by element,
+// steps inside a frame, the answer to a dialog of the browser a message that may be gone again
+// and emptying a field.
+const pointerActions=[
+  z.strictObject({select:z.strictObject({css:text,option:chosen})}),
+  z.strictObject({hover:z.strictObject({css:text})}),
+  z.strictObject({assertValue:z.strictObject({css:text,expected:text})}),
+  dragAction,uploadAction,frameSwitch,dialogAnswer,z.strictObject({wait:messageWait}),
+  z.strictObject({type:z.strictObject({css:text,value:z.literal('')})}),
+] as const;
+const currentActions=z.array(z.union([...action.options,...pointerActions])).min(1).max(maxCompiledActions);
+export const compiledActions = z.union([currentActions, pauseActions]);
+export {currentActions};
 export const scriptActions = z.tuple([scriptAction]);
 // HTTP scenarios compile to requests. A browser step never replays them.
 export const requestAction = z.strictObject({request:z.strictObject({
@@ -81,7 +93,13 @@ export const httpAssertionActions=z.tuple([z.strictObject({httpAssert:predicateS
   domain:z.literal('http'),
   cases:z.tuple([z.strictObject({test:httpTest,value:z.literal(true)})]),
 })})]);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions]);
+// Lock 1.5.0 also: a saved bearer token, headers written in the sentence or a JSON body on a request, and checks of its answer.
+const answeredRequest=z.strictObject({request:requestAction.shape.request.extend({
+  headers:z.record(z.string().regex(/^[A-Za-z][A-Za-z0-9-]{0,63}$/),z.string().min(1).max(256)).optional(),
+  json:z.record(z.string().max(128),z.union([z.string().max(1024),z.number().finite(),z.boolean()])).optional(),
+})});
+export const answeredActions=z.array(z.union([answeredRequest,httpAssertionActions.def.items[0]])).min(1).max(maxCompiledActions);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions, answeredActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,

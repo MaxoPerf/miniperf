@@ -1,4 +1,4 @@
-import {prepareNativeRunIntents,type ApiIntentProvider} from './api-intent.js';
+import {prepareNativeRunIntents,type ApiIntentProvider,type IntentLock} from './api-intent.js';
 import {nativeHookLifecycle} from './native-hooks.js';
 import type {Journey} from './project.js';
 import {apiNativeBounds,apiNativeControls} from './api-native-plan.js';
@@ -34,6 +34,8 @@ const launch:Record<NativeApiExecutor,typeof k6ApiLaunch|typeof jmeterApiLaunch|
 export interface NativeApiRunOptions {
   runId?:string;
   compileProvider?:ApiIntentProvider;
+  /** Reviewed requests from `compile --executor`. A matching entry needs no provider. */
+  intentLock?:IntentLock;
   onAssertionReceipt?:ApiBridgeOptions['onReceipt'];
   onControlReceipt?:(receipt:ReplayReceipt)=>void;
   /** Local load warning, e.g. runtime AI steps for many users. */
@@ -132,7 +134,7 @@ export async function runNativeApi(yaml:string,executor:string,options:NativeApi
   options.signal.throwIfAborted();
   if(options.allowGenerated!==true)throw Error('Use --allow-generated after reviewing the native API plan');
   if(!Object.hasOwn(launch,executor))throw Error('Choose a supported native API executor');
-  const prepared=await prepareNativeRunIntents(yaml,options.compileProvider,options.signal,executor);
+  const prepared=await prepareNativeRunIntents(yaml,options.compileProvider,options.signal,executor,options.intentLock);
   return launchNativeApi(prepared,executor,options);
 }
 

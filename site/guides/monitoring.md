@@ -15,6 +15,42 @@ node server.mjs
 
 Open another terminal in the unpacked directory. Inspect [books.yaml](../../examples/integrations/monitoring/books.yaml). It sends requests only to port 8789 on your machine. The tool resolver may need the internet to install k6.
 
+The file [`books.yaml`](../../examples/integrations/monitoring/books.yaml):
+
+<!-- file: examples/integrations/monitoring/books.yaml -->
+```yaml
+# Compare the generator's counters with a controlled delay in the target.
+# Start server.mjs in this folder first. Restart it before repeating the test.
+settings:
+  artifactsDir: books-results
+  checkInterval: 250ms
+execution:
+  - executor: k6
+    scenario: browse
+    concurrency: 2
+    holdFor: 12s
+scenarios:
+  browse:
+    requests:
+      - url: http://127.0.0.1:8789/books
+        label: Books
+services:
+  - module: monitoring
+    local:
+      - label: generator
+        metrics: [cpu, mem, disk-space, engine-loop]
+        interval: 1s
+        logging: true  # Write the local CSV even with no remote reporter.
+    graphite:
+      - label: application
+        address: http://127.0.0.1:8789
+        metrics: [books.delay_ms, books.active]  # Values come from the target.
+        interval: 1s
+        logging: true
+reporting:
+  - module: final-stats
+```
+
 ```sh
 cd examples/integrations/monitoring
 miniperf -n books.yaml
@@ -72,6 +108,7 @@ services:
 
 Save the workload beside it as `run.yaml`. The process variable supplies a nonsecret test value. MiniPerf expands `${LAG_MS}` after combining the files. A separate workload can include the same monitor and supply a different value.
 
+<!-- file: run.yaml -->
 ```yaml
 includedConfigs: [queue.yaml]
 settings:
@@ -159,6 +196,7 @@ services:
 
 Save this as `two.yaml` beside `lag.yaml` and the earlier `input.jtl`. The short replay takes one current measurement per queue. The two instances share a file and maintain independent verdicts.
 
+<!-- file: two.yaml -->
 ```yaml
 includedConfigs:
   - path: lag.yaml
@@ -267,11 +305,12 @@ services:
 
 A [journey project](../../docs/journeys.md) takes the same sources under `monitors`. No `module` or `services` wrapper is needed. The run exits 3 when a check fails, even if every request passed.
 
+<!-- file: shop.yaml -->
 ```yaml
 scenarios:
   shop:
     steps:
-      - request: {url: 'http://127.0.0.1:8789/books'}
+      - request: 'http://127.0.0.1:8789/books'
 execution:
   - {scenario: shop, executor: http}
 monitors:
@@ -342,6 +381,51 @@ Use the [local control guide](../../docs/live-control.md) for supported changes.
 ## Collect all three sources on Linux
 
 Stop the original server first. From `examples/integrations/monitoring`, start [peer.mjs](../../examples/integrations/monitoring/peer.mjs) with `node peer.mjs`. It serves the bookstore and Graphite on port 8789 and a small ServerAgent protocol fixture on port 8790. Both bind to loopback. Run the [three-source example](../../examples/integrations/monitoring/three-sources.yaml) from the same directory in another terminal.
+
+The file [`three-sources.yaml`](../../examples/integrations/monitoring/three-sources.yaml):
+
+<!-- file: examples/integrations/monitoring/three-sources.yaml -->
+```yaml
+# Start peer.mjs first. It serves the bookstore, Graphite and a TCP test peer.
+# Compare machine load, application delay and process memory in one 12-second run.
+settings:
+  artifactsDir: three-results
+  checkInterval: 250ms
+execution:
+  - executor: k6
+    scenario: browse
+    concurrency: 2
+    holdFor: 12s
+scenarios:
+  browse:
+    requests:
+      - url: http://127.0.0.1:8789/books
+        label: Books
+services:
+  - module: monitoring
+    local:
+      - label: generator
+        # Linux only. Disk and network rates include activity from other processes.
+        metrics: [cpu, mem, disk-space, engine-loop, bytes-recv, bytes-sent, disk-read, disk-write, conn-all]
+        interval: 1s
+        logging: true  # Write the local CSV even with no remote reporter.
+    graphite:
+      - label: application
+        address: http://127.0.0.1:8789
+        metrics: [books.delay_ms, books.active]  # Values come from the target.
+        interval: 1s
+        logging: true
+    # The fixture subscribes over TCP and measures the bookstore process.
+    server-agent:
+      - address: 127.0.0.1:8790
+        label: bookstore
+        metrics: [process.rss_bytes]  # Custom fixture metric in bytes.
+        interval: 1s
+        timeout: 3s
+        logging: true
+reporting:
+  - module: final-stats
+```
 
 ```sh
 miniperf -n three-sources.yaml

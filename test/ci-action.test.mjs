@@ -57,6 +57,21 @@ test('ci-demo is clean by default and fails with CI_DEMO_FAIL=1 via --env',async
   assert.equal(await ci('1'),1);
 });
 
+test('ci fills a secret that is named and says which one is missing',async t=>{
+  const cwd=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ci-secret-'));t.after(()=>rmSync(cwd,{recursive:true,force:true}));
+  let seen;const server=createServer((q,r)=>{seen=q.headers['x-key'];r.end('{}');});
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  writeFileSync(join(cwd,'a.yaml'),`version: 1\nscenarios:\n  a:\n    steps:\n      - request: {url: "http://127.0.0.1:${server.address().port}/", headers: {X-Key: "\${secret.CI_KEY}"}}\n`);
+  const env={...process.env,CI_KEY:'k-123456',XDG_CONFIG_HOME:cwd};
+  const missing=await exec(process.execPath,[cli,'ci'],{cwd,env}).then(()=>0,error=>error);
+  assert.equal(missing.code,1);assert.match(missing.stderr,/Missing secret CI_KEY/);assert.equal(seen,undefined);
+  await exec(process.execPath,[cli,'ci','--secret','CI_KEY'],{cwd,env});
+  assert.equal(seen,'k-123456');
+  delete env.CI_KEY;
+  assert.equal((await exec(process.execPath,[cli,'ci','--secret','CI_KEY'],{cwd,env}).then(()=>0,error=>error)).code,2);
+});
+
 test('action, gitlab template and docs wire the real CLI and cover every flag and exit code',()=>{
   const action=read('.github/actions/miniperf-ci/action.yml'),gl=read('ci/gitlab-miniperf.yml'),docs=read('docs/ci.md');
   const pin=/@maxoperf\/miniperf@\d+\.\d+\.\d+ ci/;
@@ -64,7 +79,7 @@ test('action, gitlab template and docs wire the real CLI and cover every flag an
   assert.match(action,/upload-sarif@v3/);assert.match(action,/annotate\.mjs/);
   assert.match(gl,/\$CI_PROJECT_DIR\/miniperf-ci/);assert.match(gl,/reports:\s*\n\s*junit:/);
   assert.doesNotMatch(action+gl,/maxoperf\.com|MAXOPERF_API/i);
-  for(const flag of ['--tests','--since','--frozen','--env','--format','--output','--baseline','--quarantine','--no-quarantine','--unquarantine','--evidence'])
+  for(const flag of ['--tests','--since','--frozen','--env','--secret','--format','--output','--baseline','--quarantine','--no-quarantine','--unquarantine','--evidence'])
     assert.ok(docs.includes('`'+flag),'docs missing '+flag);
   for(const code of ['0','1','2','3','4']) assert.match(docs,new RegExp('\\| '+code+' \\|'));
 });

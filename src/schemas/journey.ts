@@ -5,7 +5,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema } from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -593,6 +593,22 @@ function pausedScriptLockSchema(includeReads=false){
   visit(schema);
   return schema;
 }
+// 1.5.0: select, hover, drag, upload, assertValue, switchFrame and dialog.
+function pointerLockSchema(){
+  const schema=predicateLockSchema();
+  const added=[currentActions,answeredActions].map(item=>{
+    const {$schema,...definition}=z.toJSONSchema(item);
+    return definition;
+  });
+  function visit(node:unknown){
+    if(!node||typeof node!=='object')return;
+    Object.values(node).forEach(visit);
+    const {properties}=node as {properties?:Record<string,unknown>};
+    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(...added);
+  }
+  visit(schema);
+  return {...schema,$id:'urn:miniperf:journey-lock:1.5.0'};
+}
 function predicateLockSchema(){
   const schema=pausedScriptLockSchema(true);
   const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
@@ -967,7 +983,54 @@ function enginePluginSchema(){
   row.oneOf.push({required:['plugin']});
   return schema;
 }
+// baseURL, the short request and JSON check forms, and criteria written like workload criteria.
+// Every changed place keeps its former shape as one choice, so older documents stay valid.
+function shortFormSchema(){
+  const schema=structuredClone(enginePluginSchema()) as unknown as Shape&{allOf?:Shape[];properties:Record<string,Shape>;$defs:{step:Shape}};
+  schema.$id='urn:miniperf:journey-project:1.35.0';
+  const describe=(owner:Record<string,Shape>,name:string,description:string)=>{owner[name]={...owner[name],description};};
+  const root=withYamlAliases({type:'object',properties:{baseURL:{type:'string',minLength:1,
+    description:'Scheme, host and port put in front of request, websocket and go addresses that start with /. A path is not allowed.'}}});
+  Object.assign(schema.properties,root.properties);
+  schema.allOf=[...schema.allOf??[],...root.allOf as Shape[]];
+  describe(schema.properties,'scenarios','Named journeys. Each has a list of steps.');
+  describe(schema.properties,'execution','Which scenarios run, with how many users and for how long.');
+  let step=schema.$defs.step;
+  while(!step.anyOf)step=step.else as Shape;
+  (step.anyOf as Shape[]).push({type:'string',maxLength:2000,pattern:'\\S',description:'Any sentence is a step in the author\'s words.'});
+  // freeze pins a choice in a list, a hover, a frame and the answer to a dialog too. The reader checks each pin of such a list.
+  const pointers={type:'array',minItems:1,maxItems:maxCompiledActions,items:{type:'object'},
+    contains:{anyOf:['select','hover','drag','upload','switchFrame','dialog'].map(kind=>({required:[kind]}))}};
+  // Only the newer of the two ai forms grows. The other stays as published.
+  (schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:unknown[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf.push(pointers);
+  const mapping=(step.anyOf as Shape[])[1].properties as Record<string,Shape>;
+  describe(mapping,'label','Name of the step in results and failure criteria.');
+  mapping.request={description:'An address sends GET. A mapping sets the method, headers, checks and extractions; assertJsonpath may map a path to its expected value.',
+    anyOf:[mapping.request,{type:'string',minLength:1}]};
+  for(const action of ['websocket','grpc']){
+    const properties=mapping[action].properties as Record<string,Shape>;
+    const checks={description:'A list of JSON checks, or a map of path to expected value.',anyOf:[properties['assert-jsonpath'],
+      {type:'object',minProperties:1,propertyNames:{pattern:'^\\$'}}]};
+    properties['assert-jsonpath']=properties.assertJsonpath=checks;
+  }
+  const criteria=(schema.properties.reporting as {items:{properties:{criteria:{items:Shape}}}}).items.properties.criteria;
+  const former=criteria.items as {properties:Record<string,Shape>};
+  criteria.items={description:'A rule as text, like p95 of Get order > 500ms, or as a mapping. Rules are checked when the run ends.',anyOf:[
+    criteria.items,
+    {type:'string',minLength:1,maxLength:2000},
+    object({...former.properties,
+      subject:{type:'string',pattern:'^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|stdev-rt|hits|succ|fail|rc[0-9?*]+)$'},
+      tier:values('transaction','request'),
+    },['subject','condition','threshold']),
+  ]};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.35.0' as const,
+    changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled.',
+    schema:shortFormSchema(),
+  },
   {
     kind:'project', version:'1.34.0' as const,
     changes:'Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs.',
@@ -1153,6 +1216,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.5.0' as const,
+    schema:pointerLockSchema(),
+    changes:'Lock a choice in a list (select), a hover, a drag, an upload, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer.',
   },
   {
     kind:'lock',version:'1.4.0' as const,

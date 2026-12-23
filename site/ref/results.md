@@ -6,6 +6,28 @@ Use the run exit code to gate CI. Use `miniperf inspect` to investigate saved me
 
 Choose a fresh output directory for each invocation. The first pair of commands uses a load configuration with `execution` and `scenarios`. The second pair uses a versioned journey project with steps.
 
+<!-- file: load.yaml -->
+```yaml
+execution:
+  - scenario: checkout
+    concurrency: 2
+    iterations: 5
+scenarios:
+  checkout:
+    requests:
+      - http://127.0.0.1:8787/?item=atlas  # Your own test server.
+```
+
+<!-- file: project.yaml -->
+```yaml
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: http://127.0.0.1:8787/?item=atlas
+```
+
 ```sh
 miniperf -o settings.artifactsDir=load-results load.yaml
 miniperf inspect load-results --tier=request --filter=all --plain
@@ -34,7 +56,7 @@ Response values are printed only by a local run outside CI. Saved summaries and 
 
 ## Inspect AI decisions
 
-On a development build with [AI flow control](journey.md#ai-flow-control), pass the run’s `.ai.ldjson` file to `miniperf inspect FILE.ai.ldjson --plain` or `--json`. During a local run, use `--plain` for terminal receipts or `--progress --json` for `runtimeReceipt` events on standard error and a final result on standard output.
+With [AI flow control](journey.md#ai-flow-control), pass the run’s `.ai.ldjson` file to `miniperf inspect FILE.ai.ldjson --plain` or `--json`. During a local run, use `--plain` for terminal receipts or `--progress --json` for `runtimeReceipt` events on standard error and a final result on standard output.
 
 Match the run, source path, user, iteration, loop, visit and attempt. A `decision` records the observation ID, outcome, AI time in milliseconds and a typed value on success. A `terminal` closes the visit with the final outcome, body count and skipped paths. A passed `false` is an answer. Missing completion, failure and unknown charge each have different meanings. A charge marked `unknown` cannot be assumed free.
 
@@ -43,6 +65,23 @@ Provider calls and host messages are outside application request counts and timi
 ## Replay a recorded run offline
 
 The bundled checkout example contains 20 real JMeter samples from a loopback service. Every response was HTTP 200. The last response said `pending`, so its content assertion failed after 186 ms. From the repository root, replay the file into a fresh output directory and inspect the same run twice.
+
+<!-- file: examples/performance/checkout/run.yml -->
+```yaml
+# Catch a checkout failure hidden behind HTTP 200
+# The external results loader reads checkout.jtl. The passfail rule marks the run
+# failed if any sample fails and lets processing continue.
+execution:
+  - executor: external-results-loader
+    scenario: checkout
+    data-file: checkout.jtl
+scenarios:
+  checkout: {}
+reporting:
+  - module: passfail
+    criteria:
+      - fail>0, continue as failed
+```
 
 ```sh
 miniperf -n -o settings.artifacts-dir=./checkout-results examples/performance/checkout/run.yml
@@ -155,7 +194,7 @@ The string form always uses transactions. It reads `>`, `>=`, `<`, `<=`, `=`, `=
 | Mapping key | Accepted values and defaults |
 | --- | --- |
 | `subject` | Required metric from the table below. Names are case-sensitive. Custom criterion classes are unsupported. |
-| `condition` | Required comparison. Use `=`, `==`, `!=`, `<`, `<=`, `>` or `>=`. Quote `"!="` in YAML. This operator requires the development build with journey schema 1.24.0. |
+| `condition` | Required comparison. Use `=`, `==`, `!=`, `<`, `<=`, `>` or `>=`. Quote `"!="` in YAML. |
 | `threshold` | Required nonnegative number or unit-bearing string. Use `%` only with success, failure and response-code counts. |
 | `tier`, `label` | Default `transaction` and all labels. Use `step` or `request` for other populations. A label matches the exact KPI label. |
 | `logic`, `timeframe` | Defaults `for` and 0. Timeframe must resolve to whole seconds. A missing or zero timeframe evaluates once at completion. |

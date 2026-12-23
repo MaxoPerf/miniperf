@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {parse,stringify} from 'yaml';
 import {compileSteps,lockPath} from '../dist/journey/compile.js';
 import {preparedControl} from '../dist/journey/control.js';
+import {reader} from './helpers-reader.mjs';
 
 const hash=value=>'sha256:'+createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const predicate=equals=>({version:1,domain:'http',cases:[{test:{kind:'status',equals},value:true}]});
@@ -73,7 +74,7 @@ test('preview, partial selectors, and prior action outputs preserve control lock
   const order=[];
   const settings={...options,provider:async()=>{order.push('action');return [{click:{css:'#lane'}}];},
     compilePredicate:async request=>{order.push(request.question);return {kind:'compiled',predicate:predicate(200)};}};
-  await assert.rejects(compileSteps(steps,{...settings,preview:true}),/requires a compile provider/);
+  await assert.rejects(compileSteps(steps,{...settings,preview:true}),/needs an AI provider to compile/);
   assert.deepEqual(order,[]);
   await compileSteps(steps,settings);
   const original=await readFile(lock,'utf8');
@@ -111,12 +112,19 @@ test('strict replay verifies a native predicate even if its output checksum was 
   const {options,read,lock}=await fixture(t);
   const control=branch('compiled');
   control.if.directives=['Compare the JSON field $.status to the string confirmed.'];
-  await compileSteps([control],options);
+  await compileSteps([control],{...options,compilePredicate:reader.compilePredicate});
+  // Only an old lock holds a native entry: mark this one as the old reader would have written it.
   const modified=await read();
   const entry=modified.scenarios.shop.controls[0];
+  const save=async()=>{
+    entry.outputHash=hash([entry.id,entry.path,entry.sourceHash,entry.provider,entry.mode,entry.predicate]);
+    await writeFile(lock,stringify(modified));
+  };
+  entry.provider='native';
+  await save();
+  await compileSteps([control],{...options,frozen:true});
   entry.predicate.cases[0].test.equals='pending';
-  entry.outputHash=hash([entry.id,entry.path,entry.sourceHash,entry.provider,entry.mode,entry.predicate]);
-  await writeFile(lock,stringify(modified));
+  await save();
   await assert.rejects(compileSteps([control],{...options,frozen:true}),/modified native predicate/);
 });
 

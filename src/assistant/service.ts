@@ -1,4 +1,6 @@
 import type {WorkerGroup} from '../journey/worker-groups.js';
+import {gateMessage,NeedsPage,ProviderRequired} from '../journey/gate.js';
+import {shellQuote} from '../journey/failures.js';
 import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
 import {expandNativeApi} from '../journey/api-native-flows.js';
 import {InvalidActionSequence,InvalidRuntimeAction} from '../journey/twin.js';
@@ -443,7 +445,12 @@ export class AssistantService {
         if(yaml!==file.text)summary.files.push('reviewed.yaml');
         const {users,iterations,requests,runtimeCalls,files}=summary;
         return {preview:true,executor,users,iterations,requests,runtimeCalls,files,...(compileCalls?{compileCalls}:{})};
-      }catch{throw Error('Cannot export HTTP plan. Check literal request URLs, explicit status codes and runtime assertions locally.');}
+      }catch(error){
+        // The step text stays local; only the reason and the guide leave.
+        const english=error instanceof Error&&/ cannot be compiled for --executor\. (.*)$/.exec(error.message);
+        throw Error('Cannot export HTTP plan. '+(english?'An English check cannot be compiled for --executor. '+english[1]:
+          'Check literal request URLs, explicit status codes and runtime assertions locally.'));
+      }
     }
     try {
       const bundle=parseProject(file.text,file.path,scenario);
@@ -454,7 +461,11 @@ export class AssistantService {
       return {preview:true,frozen,scenarios:redact(summarizeProject(bundle))};
     } catch(error) {
       const message=error instanceof Error?error.message:'';
-      if(message.endsWith('requires a compile provider or an explicit action')) throw Error('Provider required. Review this step with miniperf compile locally.');
+      if(error instanceof ProviderRequired){
+        const {openJourneyLines}=await import('../journey/api.js');
+        throw Error(gateMessage(await openJourneyLines(file.path,{signal:AbortSignal.timeout(30000),scenario}),
+          'Compile it in a terminal first: miniperf compile '+shellQuote(path)));
+      }
       if(message.endsWith('Recompile the project first.')) throw Error('Missing or stale compilation lock.');
       throw Error('Cannot compile journey. Check the project and its dependencies locally.');
     }
@@ -520,7 +531,10 @@ export class AssistantService {
       const {steps,scenarios}=await compileJourney(file.path,{signal,scenario,live,onQuestion:live?ask:undefined,
         ...(provider&&{compileProvider:provider as never})});
       return {revision,steps,scenarios};
-    } catch {throw Error('Cannot compile this project. Check the source, model and answers locally.');}
+    } catch(error) {
+      if(error instanceof ProviderRequired||error instanceof NeedsPage)throw error;
+      throw Error('Cannot compile this project. Check the source, model and answers locally.');
+    }
   }
   async projectManifest(path:string){
     try {

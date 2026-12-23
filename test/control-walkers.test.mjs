@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import {deepStrictEqual} from 'node:assert';
 import {referencedToolNamespaces} from '../dist/journey/tool-pins.js';
+import {reader} from './helpers-reader.mjs';
 
 test('pins tools in every dormant switch case and nested loop',()=>{
   const steps=[{switch:{ai:'status?'},cases:{ready:[{call:'ready.go'}],pending:[{repeat:2,steps:[{call:'pending.go'}]}]}}];
@@ -127,7 +128,7 @@ test('workspace flows in dormant cases acquire pinned children and reject a chan
   const first=await fetchFlowSources(file,'trip',{tokens:{WALKERS_FLOW_TOKEN:origin}});
   deepStrictEqual(first.files.map(f=>f.path),['maxoperf://team@1/flows/child.yaml','maxoperf://team@1/flows/parent.yaml']);
   let review=previewFlowSnapshot(file,'trip'); await pinJourneyFlows(file,'trip',review.revision);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,provider:reader});
   // Reacquire the same version from a fresh cache after the upstream child changes.
   routes[base+'/c/versions/1'].source[0].text='Click #new';
   process.env.MINIPERF_FLOW_CACHE=join(root,'new-cache');

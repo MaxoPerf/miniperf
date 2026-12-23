@@ -5,6 +5,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {stringify} from 'yaml';
 import {compileJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 // Shaped like the reproduced guest-checkout project: steps[0] go, steps[1..4] AI lines.
 const card={click:{css:'[data-testid="product-card-eco-handbook"] a:not([aria-hidden])'}};
@@ -98,13 +99,24 @@ async function free(t,steps,extra={}){
   await write(steps);
   const prompts=[];
   const provider={compile:async text=>{prompts.push(text);return [{click:{css:'#x'+prompts.length}}];}};
-  return {root,prompts,write,compile:()=>compileJourney(file,{scenario:'s',signal:t.signal,provider})};
+  // A lock from before English needed a provider: same actions, entries marked native.
+  const oldLock=async list=>{
+    await write(list);
+    await compileJourney(file,{scenario:'s',signal:t.signal,provider:reader});
+    const lock=join(root,'p.lock.yaml'),text=await readFile(lock,'utf8');
+    assert.match(text,/provider: provider\n/);
+    await writeFile(lock,text.replaceAll('provider: provider\n','provider: native\n'));
+  };
+  return {root,prompts,write,oldLock,compile:()=>compileJourney(file,{scenario:'s',signal:t.signal,provider})};
 }
 const go={go:'https://demo.example.test/'};
 const secret='SEEDED-123456';
 
 test('a native step reaches a later prompt as id and selector only, never its text or value',async t=>{
-  const p=await free(t,[go,{ai:`Type "${secret}" into #x`},{ai:'Click #pay'},{ai:'Perform checkout'}]);
+  const old=[go,{ai:`Type "${secret}" into #x`},{ai:'Click #pay'}];
+  const p=await free(t,old);
+  await p.oldLock(old);
+  await p.write([...old,{ai:'Perform checkout'}]);
   await p.compile();
   assert.equal(p.prompts.length,1);
   assert.match(p.prompts[0],/Earlier steps in this scenario/);
@@ -124,8 +136,10 @@ test('a scheduled tool call reaches a later prompt without its arguments',async 
 });
 
 test('a cached native step stays text-free when only a later step is recompiled',async t=>{
-  const steps=[go,{ai:`Type "${secret}" into #x`},{ai:'Perform checkout'}];
-  const p=await free(t,steps);
+  const old=[go,{ai:`Type "${secret}" into #x`}];
+  const p=await free(t,old);
+  await p.oldLock(old);
+  await p.write([...old,{ai:'Perform checkout'}]);
   await p.compile();
   p.prompts.length=0;
   await p.write([go,{ai:`Type "${secret}" into #x`},{ai:'Perform payment'}]);

@@ -38,6 +38,57 @@ node examples/api/journey/warehouse-http.mjs
 
 Preview the file. This starts nothing and contacts nothing. Add `--project` to see which journey resources need a live connection and which are bundled with the project or remote. A loopback address written in a step, `config`, variable, profile, inline dataset row, header, hook, inline monitor or browser setting is listed as a live connection. Addresses supplied at run time through `${env.NAME}` are not known to the preview.
 
+<!-- file: examples/integrations/connect/connect.yaml -->
+```yaml
+# Expose a local app and one MCP resource to a journey.
+# Start both fixtures first:
+#   node examples/api/journey/server.mjs
+#   node examples/api/journey/warehouse-http.mjs
+# Preview, then consent to each capability by name:
+#   miniperf connect examples/integrations/connect/connect.yaml
+#   miniperf connect examples/integrations/connect/connect.yaml --allow library --allow stock
+version: 1
+capabilities:
+  library:
+    app: http://127.0.0.1:41417
+    paths: [/record]
+    methods: [GET]
+  stock:
+    mcp: {url: "http://127.0.0.1:41419/mcp"}
+    resources: ["warehouse://books/policy"]
+```
+
+<!-- file: examples/integrations/connect/journey.yaml -->
+```yaml
+# Use a local app and MCP resource through `miniperf connect`
+# Each capability has its own origin and session credential. The secret header reaches
+# the app listener, which removes it before forwarding. See docs/connect.md.
+version: 1
+headers:
+  Miniperf-Session: "${secret.LIBRARY_TOKEN}"
+mcp:
+  servers:
+    warehouse:
+      tunnel: stock
+      path: /mcp
+      expectedVersion: "1.0.0"
+tools:
+  inventory:
+    mcp: warehouse
+    functions:
+      policy:
+        resource: warehouse://books/policy
+scenarios:
+  stock:
+    steps:
+      - request:
+          url: "${tunnel.library}/record"
+          status: 200
+      - call: inventory.policy
+        save: policy
+      - assert: {expression: "policy === 'Reserve only books in stock.'"}
+```
+
 ```sh
 miniperf connect examples/integrations/connect/connect.yaml --project examples/integrations/connect/journey.yaml
 ```
@@ -82,6 +133,44 @@ capabilities:
 Allow it with `--allow chrome`. Connect with the printed origin as a `ws` URL and the content of the credential file as its path, such as `ws://127.0.0.1:PORT/CREDENTIAL`. Clients that send headers can use `Miniperf-Session` instead. The URL is a secret for the life of the session. Whoever holds it controls that browser and everything it is signed in to. Use a throwaway profile.
 
 To run a journey in that browser, keep the URL in an environment variable and name the variable on the command line. Do not write the URL into the project file.
+
+<!-- file: examples/api/journey/miniperf.yaml -->
+```yaml
+# Follow a book from API lookup to browser reservation
+# The Reserve transaction imports lookup.yaml. Its bookId goes into catalog.link
+# along with config.origin. The saved URL feeds go. The AI instruction specifies
+# the #reserve selector.
+version: 1
+name: Reserve a book
+config:
+  origin: http://127.0.0.1:41417
+headers:
+  X-Reader: "reader-${user.id}"
+tools:
+  catalog: ./catalog.mjs
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - transaction: Reserve
+        steps:
+          - use: ./lookup.yaml
+          - call: catalog.link
+            with:
+              id: ${bookId}
+              origin: ${config.origin}
+            save: url
+          - go: ${url}
+          - id: reserve
+            ai: "Click CSS #reserve"
+          - assertText:
+              locators: [{by: id, value: status}, {by: css, value: "output"}]
+              expected: Reserved
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```sh
 export BROWSER="ws://127.0.0.1:PORT/$(cat PATH/chrome.token)"

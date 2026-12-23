@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 const browserName=process.env.MINIPERF_WAIT_BROWSER;
 const executablePath=browserName?undefined:process.env.MINIPERF_TEST_CHROME;
@@ -43,7 +44,7 @@ for(const runtime of [false,true])test((runtime?'runtime action':'compiled actio
   }}:undefined;
   await writeFile(file,JSON.stringify({scenarios:{cart:{browsers:[browserName??'chrome'],browser:{executablePath,timeout:'8s'},steps}}}));
   const signal=AbortSignal.timeout(45000);
-  await compileJourney(file,{signal,live:true,trustTools:true,evaluateRuntime:runtime,runtimeProvider});
+  await compileJourney(file,{signal,compileProvider:reader,allowGenerated:true,live:true,trustTools:true,evaluateRuntime:runtime,runtimeProvider});
   await runJourney(file,{signal,frozen:true,trustTools:true,runtimeProvider,directory:join(dir,'out')});
   assert.equal(decisions,runtime?2:0);
   const expected=['/','/fetch','/xhr','/pay'];
@@ -86,4 +87,18 @@ test('pending requests are frame scoped, failures release them and cancellation 
   const pending=wait(frame,'click');
   controller.abort();
   await assert.rejects(pending,{name:'AbortError'});
+});
+
+test('a request whose answer the page never reads does not hold up the next step',native,async t=>{
+  const server=createServer((req,res)=>{
+    if(req.method==='POST'){res.writeHead(200,{'content-type':'text/plain'});return res.end(' ');}
+    res.writeHead(200,{'content-type':'text/html'}).end(`<button onclick="fetch('/e',{method:'POST'});const p=document.createElement('p');p.textContent='Saved';document.body.append(p);setTimeout(()=>p.remove(),3000)">Save</button>`);
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  const dir=await mkdtemp(join(process.cwd(),'.pending-'));
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const file=join(dir,'miniperf.yaml');
+  await writeFile(file,JSON.stringify({scenarios:{save:{browser:{executablePath,timeout:'4s'},steps:[{go:'http://127.0.0.1:'+server.address().port},{click:{role:'button',name:'Save'}},{assertText:{css:'p',expected:'Saved'}}]}}}));
+  const result=await runJourney(file,{signal:t.signal,trustTools:true,directory:join(dir,'out')});
+  assert.equal(result.summary?.failed??result.failed??0,0,JSON.stringify(result).slice(0,500));
 });

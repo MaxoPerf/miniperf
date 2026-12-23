@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,spawnSync} from 'node:child_process';
+import {existsSync} from 'node:fs';
 import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join,resolve} from 'node:path';
+import {delimiter,join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {compileJourney} from '@maxoperf/miniperf';
 import {runAssistantCommand} from '../dist/assistant/cli.js';
@@ -15,6 +16,9 @@ test.after(()=>rm(home,{recursive:true,force:true}));
 for(const name of Object.keys(process.env))
   if(/^(MINIPERF_|ANTHROPIC_|OPENAI_|CODEX_|CURSOR_|GEMINI_|GOOGLE_)|API_KEY|TOKEN/.test(name))delete process.env[name];
 process.env.HOME=process.env.XDG_CONFIG_HOME=home;
+// No installed agent may answer for a missing provider.
+process.env.PATH=process.env.PATH.split(delimiter)
+  .filter(folder=>!['codex','claude','cursor-agent','agy'].some(name=>existsSync(join(folder,name)))).join(delimiter);
 
 const cli=resolve('dist/cli.js');
 const examples=resolve('examples/api/journey');
@@ -104,9 +108,11 @@ test('compile preview agrees on projects that need a provider, page evidence or 
   for(const [label,steps] of Object.entries(projects)){
     const [a,b]=await previewDoors(await workspace(t,{'shop.yaml':JSON.stringify({scenarios:{shop:{steps}}})}));
     assert.deepEqual([a.ok,b.ok],[false,false],label+': '+a.stderr+b.text);
-    assert.match(a.stderr,/requires a compile provider or an explicit action/,label);
-    assert.match(b.text,/Provider required\. Review this step with miniperf compile locally\./,label);
-    assert.doesNotMatch(b.text,privateText,label);
+    assert.match(a.stderr,/needs an AI provider to compile\./,label);
+    const {error}=JSON.parse(b.text);
+    assert.match(error,/needs an AI provider to compile\.\nCompile it in a terminal first: miniperf compile shop\.yaml$/,label);
+    // The message quotes the line that needs a provider. Nothing else of the source may reach an agent.
+    assert.doesNotMatch(error.replace(/ "[^"\n]*" needs an AI provider/g,' needs an AI provider'),privateText,label);
   }
 });
 

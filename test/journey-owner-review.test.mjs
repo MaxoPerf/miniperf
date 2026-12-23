@@ -4,6 +4,7 @@ import {mkdtemp,writeFile,rm,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {planJourneyOwners,compileJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 async function project(t,steps,executor='http'){
   const dir=await mkdtemp(join(tmpdir(),'owners-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -31,12 +32,16 @@ test('review binds the fresh rule in a verified lock, keeping the source choice 
   assert.deepEqual(after[1],before[1]);
   assert.equal((await planJourneyOwners(file,{signal:t.signal}))[0].operation,null);
 });
-test('local rules match first review without a provider',async t=>{
+test('a sentence rule is reviewed only after a provider compiled it',async t=>{
   const {file}=await project(t,[status,{ai:{instruction:'Expect status 200',mode:'compiled',action:'assert'}}]);
   const initial=await planJourneyOwners(file,{signal:t.signal});
-  assert.deepEqual(initial[0].operation,{kind:'rule',rule});
-  await compileJourney(file,{signal:t.signal});
-  assert.deepEqual(await planJourneyOwners(file,{signal:t.signal,prepared:true}),initial);
+  assert.equal(initial[0].operation,null);
+  await compileJourney(file,{signal:t.signal,provider:reader});
+  const reviewed=await planJourneyOwners(file,{signal:t.signal,prepared:true});
+  assert.deepEqual(reviewed[0].operation,{kind:'rule',rule});
+  assert.equal(reviewed[0].mode.resolved,'compiled');
+  const source=rows=>rows.map(({operation,operationDigest,mode:{resolved,...mode},...row})=>({...row,mode}));
+  assert.deepEqual(source(reviewed),source(initial));
 });
 test('same-origin action changes are bound without exposing selector values',async t=>{
   async function review(css){

@@ -1,5 +1,7 @@
 import {runtimeRequestGrant} from './api-request-intent.js';
+import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
+import {locateFailure} from './failures.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import {localHttpAssertion,localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
@@ -8,17 +10,20 @@ export {deterministic};
 import {authScheme,keyFormat,literalCredential,secretMarker} from './public-literal.js';
 export {literalCredential};
 import {InferenceFailure} from '@maxoperf/miniperf-sdk';
-import {compilationInputs} from './dependencies.js';
+import {compilationInputs,namedFiles,unnamedFile} from './dependencies.js';
 import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
-import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
-import {apiDestinations,sentenceAllow,sentenceStatus} from './api-destinations.js';
+import {redactor} from './page-look.js';
+import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,answeredActions,scheduled} from './artifacts.js';
+import {apiDestinations,apiMethods,readingSentence,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
+import {askAnswer,type QuestionHandler} from './questions.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
 import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
+import {actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {liveDriver,LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -40,10 +45,34 @@ export interface CompileProgress {
   path:string;
   mode:typeof modes[number];
   decision:'answered'|'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
+  /** What MiniPerf does for the provider right now, such as "Taking a screenshot". */
+  activity?:string;
 }
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
+/** One English line as this compilation resolved it. */
+export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
+  provider:string;actions?:Entry['actions'];predicate?:Predicate;
+  /** Positions of actions that were used to find the target. */
+  explored?:number[];
+  /** A write method the sentence does not name. A terminal always asks before it runs. */
+  unnamed?:boolean};
 export interface CompileOptions {
+  onLine?:(line:CompiledLine)=>void;
+  /** Asks the user what an unclear sentence means. */
+  askUser?:QuestionHandler;
+  /** "file:line" of a step, for messages. */
+  locate?:(path:string)=>string|undefined;
+  /** GET and HEAD reads for an HTTP sentence that names no URL. */
+  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
+  /** The origins that the project writes, and the written requests before a step with the values they save. */
+  written?:{origins:string[];home?:string;earlier:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
+  /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
+  askClicks?:boolean;
+  /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
+  needsPage?:(line:OpenLine)=>void;
+  /** Provider replies of an earlier pass of this command, so a line is asked for once. */
+  kept?:Map<string,{actions:Entry['actions'];provider:string}>;
   localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
@@ -65,7 +94,7 @@ export interface CompileOptions {
   sharePage?: boolean;
   allowGenerated?: boolean;
   evaluateRuntime?: boolean;
-  /** Run the prime pass and the consent check only, and return the unresolved lines. */
+  /** Run the prime pass and the consent check only, and return the English lines that are not compiled yet. */
   precheck?: boolean;
   onWarning?: (message:string)=>void;
   /** Tells a line's own directives apart from inherited guidance. */
@@ -81,6 +110,12 @@ export interface CompileOptions {
   compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[],owner?:{scenario:string;path:string}) => Promise<unknown[]>;
   projectTools?: unknown;
+  /** 2: the provider may look, ask and say no, and must name what it left out. */
+  replies?: 2;
+  /** false: the provider reads no images. */
+  vision?: boolean;
+  /** Secret values, removed from text the provider wrote before it is shown. */
+  hide?: readonly string[];
   trustTools?: boolean;
   toolAccess?: (names:string[])=>JourneyToolAccess;
   providerId?: string;
@@ -286,12 +321,95 @@ const sensitiveSentence=new RegExp('(?:'+[
   String.raw`(?:assert|verify) (?:that )?(?:the )?text "[^"]*"(?: is (?:visible|present|shown))?`,
   `wait for ${selector}`+String.raw`(?: to (?:appear|disappear|be (?:visible|clickable|present|removed)))?(?: within [1-9]\d{0,4}(?:ms|s))?`,
   String.raw`(?:open|visit|go to|navigate to) https?://\S+?`,
+  `(?:log in|sign in) (?:as|with) ${secretValue} (?:and|with password) ${secretValue}`,
+  `(?:use|enter|type) ${secretValue} as (?:the )?(?:${word} ){0,3}${word}`,
+  `fill in the (?:${word} ){1,4}field with ${secretValue}`,
 ].join('|')+String.raw`)(?=[.;,!]?(?: |$))[.;,!]?(?:(?: and then| and| then)? |$)`,'iy');
 
+// A choice about cookies names no cookie to fill. Nothing that could be a value may stand beside it.
+const cookieChoice=new RegExp([
+  String.raw`cookies?[- ]?(?:banner|popup|pop-up|message|notice|consent|dialog|box|bar|policy|settings|preferences|hinweis|meldung)\b`,
+  String.raw`(?:accept|allow|agree to|reject|decline|refuse|deny|permit|approve|say (?:yes|no) to|(?:do not|don't) want|lehne|akzeptiere|accepte[rz]?|refuse[rz]?|autorise|acepta|rechaza|accetta|rifiuta)`+
+    String.raw` (?:(?:all|any|every|each|the|teh|these|those|other|optional|essential|necessary|unnecessary|only|analytics|marketing|alle|tous|toutes|les|todas|las|tutti|i) ){0,4}cookies?`+
+    String.raw`(?=[,.;!]?(?:$| (?:and|then|but|please|plz|pls|after|from|on|ab|an|und|et|y|e)\b)|[,.;!] )`,
+].join('|'),'gi');
+// The words of a sentence about a password: where its page is, what its message says, what to do after it is typed.
+// Such a sentence is safe only when every word is one of these, so there is no place left for a value.
+const plainWords=new Set(('a about able accept account again agree all am an and another any appears are as ask at be before below box button by can cannot cant change '+
+  'characters check checkbox code email mail one-time put recovery say valid  choose click complaint confirm confirmation continue correct create current customer dialog display displayed do does error expect field '+
+  'find for forgot forgotten form from get give given go had has have i if in incorrect invalid is it keep least let link log logged login long '+
+  'lost make me message missing must my need new next no not of old on one open or our page please press refused register rejected '+
+  'remember repeat reset retype save says screen see send sent short should show shown sign signed signin signup so stay submit sure take terms text that the into '+
+  'their them then there this tick to told too twice update user username verify visible want was wait we weak when which with without wrong you your '+
+  'call fetch use order buy trigger start request receive dont later stay here y und et e accetta acepta termini i los terminos').split(' '));
+const sensitiveWord=/^(?:passwords?|credentials)$/;
+/** Whether words, quoted click labels and secret references are all there is. Typing and list signs aside, a number is a possible code. */
+function plainOnly(text:string){
+  const rest=(/\b(?:forgot|forgotten|lost|reset|recovery)\b/i.test(text)&&!/(?:password|credentials?)\W* (?:is|was|to|as|with)\b|password["']?\s*[:=]/i.test(text)?
+    // A forgotten password is asked for by mail.
+    text.replace(/\b(forgot|forgotten|lost|reset|recovery)-(?=password\b)/gi,'$1 ').replace(/\b(?:(?:mail|email|address) (?:is )?|(?:enter|for|to) )[\w.+-]+@[\w-]+(?:\.[a-z]+)+(?![\w@-])/gi,'it'):text).toLowerCase().replace(new RegExp('(?:click|press|tap) (?:the )?(?:(?:button|link) )?'+label,'g'),' ').replace(/at least \d{1,2} characters/g,' ').replace(/(?<!\S)\d[).](?= )/g,' ');
+  return (rest.match(/[^\s"'.,;:!?()]+(?:'[a-z]+)?/g)??[]).every(item=>item===secretMarker||plainWords.has(item)||sensitiveWord.test(item));
+}
+const secretFirst=new RegExp(`^(?:${secretMarker}|(?:password|"password"|'password'):? (?:is |of |with |to |from )?${secretMarker})(?![\\w-])`);
+// Only words of letters and short numbers, so nothing here looks like a value.
+const lettersOnly=(text:string)=>(text.match(/[^\s.,;:!?()、。]+/g)??[]).every(item=>/^["“”«»]?(?:[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|#?\d{1,3})["“”«»]?$/u.test(item));
+const plainToken=/\b(?:the|an?|that|this|my|our|its|your)(?: (?:returned|received|new|fresh|saved|same|access))? token(?=[.,;!?)]*(?:$| (?:to|and|then|for|when|in|from|we|you|i|it|that)\b))/g;
+/** A sentence about a token that an earlier answer gave. It holds words, short numbers and paths, and no value. */
+const plainTokens=(text:string)=>{
+  const rest=text.toLowerCase().replace(plainToken,'it');
+  return rest!==text.toLowerCase()&&!sensitiveField.test(rest)&&!authScheme(text)&&!/[=:]\s*\S/.test(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '))&&
+    !/\b(?:is|to|as|with|called|named|value|header) [^\s]*\d/.test(rest);
+};
+/** What follows a password that is a reference may ask for other things, but not give a second value. */
+function wordsAfterSecret(text:string){
+  const next=/^\W*([\p{L}\d]*)/u.exec(text)![1];
+  const rest=text.replace(plainToken,'it');
+  return (!next||plainWords.has(next)||/^\d$/.test(next))&&!/\b(?:or|else|otherwise|alternatively|type|enter|fill|write|put|change|new|be|bearer|basic|key|session|header)\b/.test(rest)&&!/[=:]\s*\S/.test(rest)&&
+    !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '));
+}
+/** A sentence about cookies that names no cookie to set. */
+function plainCookie(text:string){
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner');
+  return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
+    !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
+    !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
+    !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
+    [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>next.toLowerCase()==='banner'||plainWords.has(next.toLowerCase()));
+}
+/** A sentence that mentions a password in plain words and holds no literal that could be one. */
+function plainPassword(marked:string){
+  const text=marked.toLowerCase().replace(cookieChoice,'it');
+  if(!text.includes(secretMarker))return [...text.matchAll(/passwords?|credentials/g)].every(row=>afterPassword.test(text.slice(row.index+row[0].length).trimStart()))&&
+    !/\bone-time\b(?! code)/.test(text)&&(text.match(/password|credential|one-time code/g)??[]).length===1&&plainOnly(text);
+  // What stands before the first field and its reference names other fields, such as the user.
+  const at=text.search(new RegExp(`${secretMarker}|["']?(?:password|credential)`));
+  const field=secretFirst.exec(text.slice(at));
+  return !!field&&!sensitiveField.test(text.slice(0,at).replace(plainToken,'it'))&&!authScheme(text.slice(0,at))&&
+    (plainOnly(text.slice(at))||wordsAfterSecret(text.slice(at+field[0].length)));
+}
+
+// A mix of letters and digits, or anything after "=", may be a value. "2nd", "21:00" and "12C" are not.
+const valueLike=(text:string)=>/=\s*\S/.test(text)||(text.match(/[^\s"'“”(),;]+/g)??[]).some(item=>/\p{L}/u.test(item)&&/\d/.test(item)&&item.length>5&&!/^https?:|@|^\d+[\p{L}%]{1,3}\W*$/u.test(item));
+/** Words that may stand right after "password" when no value is given. */
+const afterPassword=/^(?:$|[.,;!?)]|["']?\s*(?:$|[.,;!?)]|(?:and|then|again|twice|both|field|box|input|button|link|page|form|screen|dialog|reset|recovery|request|message|error|hint|rules?|for|in|on|at|as|please|by|via|when|if|because|before|after|too|now|must|should|has|have|does|do|cannot|can|can't|doesn't|don't|mail|email|settings|section|visible|appears?|shows?|comes|pops|gets|or)\b|(?:is|was|are|were|be) (?:(?:not|too|now|still) )*(?:wrong|incorrect|invalid|rejected|refused|missing|required|short|long|weak|forgotten|lost|reset|updated|changed|empty|visible|shown|hidden|masked)\b))/;
+// The word for a password in other languages, and what may follow it without a value.
+const foreignPassword=/(?<!\p{L})(?:passwort|kennwort|contraseña|mot de passe|senha|wachtwoord|hasło|пароль)(?!\p{L})/giu;
+const afterForeign=/^["']?\s*(?:$|[.,;!?)\u0001]|(?:["']?\u0001|fields?|input|box|link|button|page|is (?:visible|shown|wrong|required|empty)|anzeig\p{L}*|sichtbar|vergessen|zurück\p{L}*|änder\p{L}*|wiederhol\p{L}*|erneut|eingeben|ein|und|mit|zur|wird|muss|ist (?:falsch|zu)|feld|olvidad|y|para|es (?:incorrecta|obligatoria)|de|e|et|oublié|est (?:incorrect|obligatoire)|incorrect|errad|esquecid|da|do|em|en|vergeten|en|wijzig\p{L}*|zapomni|i|не|и|забы)(?!\p{L}))/iu;
+function foreignLiteral(marked:string){
+  return [...marked.matchAll(foreignPassword)].some(row=>{
+    const rest=marked.slice(row.index+row[0].length);
+    return !afterForeign.test(rest.replace(/^ (?:mit|con|avec|com|met|z|is|ist|es|est) (?=["']?\u0001)/i,' '))||valueLike(marked);
+  });
+}
+
 function unsafeInstruction(text:string){
-  const marked=text.replace(new RegExp(secretReference,'g'),secretMarker);
-  if(!sensitiveField.test(marked)&&!authScheme(marked))return false;
   if(text.includes(secretMarker))return true;
+  const referenced=text.replace(new RegExp(secretReference,'g'),secretMarker);
+  if(foreignLiteral(referenced))return true;
+  const marked=referenced.replace(cookieChoice,'it');
+  // "Accept the cookie, then set it to abc123": the choice names no value, the rest does.
+  if(marked!==referenced&&(/=\s*\S|\bsid\b|\bsession\s*(?:is|:)/i.test(marked)||/\b(?:set it|its value|the value is)\b/i.test(marked)&&valueLike(marked)))return true;
+  if(!sensitiveField.test(marked)&&!authScheme(marked)||plainPassword(marked)||plainCookie(marked)||plainTokens(marked))return false;
   for(let at=0;at<marked.length;at=sensitiveSentence.lastIndex){
     sensitiveSentence.lastIndex=at;
     if(!sensitiveSentence.test(marked))return true;
@@ -299,13 +417,36 @@ function unsafeInstruction(text:string){
   return false;
 }
 
+const typingForm=/\b(?:log in|sign in|use|enter|type|fill)\b/i;
+/** A new browser result may put a named secret only in a type action, as its whole value. A finished result also types each
+ *  secret that `line` names; one that only a directive names need not be typed. Never applied to replay. */
+function checkSecretTyping(guidance:string,actions:object[],where:string,line=''){
+  const refs=[...new Set(guidance.match(new RegExp(secretReference,'g')))];
+  if(!refs.length||!typingForm.test(guidance)&&!sensitiveField.test(guidance.replace(new RegExp(secretReference,'g'),secretMarker)))return;
+  const refuse=()=>Error(where+': the compiled actions must type '+refs.join(' and ')+' as the whole value of a type action and use it nowhere else');
+  for(const ref of refs){
+    let typed=false;
+    for(const action of actions){
+      const {type}=action as {type?:{value?:unknown}};
+      if(type?.value===ref){
+        typed=true;
+        const {value:_,...rest}=type;
+        if(JSON.stringify(rest).includes(ref))throw refuse();
+      }else if(JSON.stringify(action).includes(ref))throw refuse();
+    }
+    if(line.includes(ref)&&!typed)throw refuse();
+  }
+}
+
 export function assertSafePrompt(input:string, where:string) {
   // Analyze a whitespace-normalized copy of the exact joined guidance.
   const text=input.trim().replace(/\s+/g,' ');
   if (/https?:\/\/[^\s/]*@|https?:\/\/\S*[?#]/i.test(text) || keyFormat.test(text) || unsafeInstruction(text)) {
     throw Error(where+': use a secret reference for sensitive instructions. Guidance that mentions a sensitive field accepts only '+
-      'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. Click #id. '+
+      'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. '+
+      'Log in as ${secret.USER} with password ${secret.PASS}. Use ${secret.PIN} as the PIN. Click #id. '+
       'Click button "Label", Click link "Label", Click "Label", Click the "Label" button. Assert text "Saved". Wait for #id. Open https://example.test/page. '+
+      'To check a message about a password, write its text as the page shows it: Assert text "Wrong password". '+
       'Rewrite the step and its directives in these forms. See "Instructions that mention sensitive fields" in docs/journeys.md.');
   }
 }
@@ -402,6 +543,36 @@ function bindLocalInputs(output:unknown[],form:Form|undefined,input:string|undef
   });
 }
 
+// A date field takes only YYYY-MM-DD. Its year and day must be in the instruction, in any language.
+const ordinals=['first','second','third','fourth','fifth','sixth','seventh','eighth','ninth','tenth','eleventh','twelfth','thirteenth','fourteenth','fifteenth','sixteenth',
+  'seventeenth','eighteenth','nineteenth','twentieth','twenty-first','twenty-second','twenty-third','twenty-fourth','twenty-fifth','twenty-sixth','twenty-seventh','twenty-eighth','twenty-ninth','thirtieth','thirty-first'];
+const statedDate=(instruction:string,value:string)=>{
+  const [,year,day]=/^(\d{4})-(?:0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(value)??[];
+  // The day of a full date is the day of that date only.
+  const numbers:string[]=instruction.replace(/(\d{4})-\d\d-\d\d(?!\d)/g,'$1').match(/\d+/g)??[];
+  return !!year&&numbers.includes(year)&&(numbers.some(number=>Number(number)===Number(day))||
+    new RegExp('(?<![\\w-])'+ordinals[Number(day)-1]?.replace('-','[- ]')+'(?!\\w)','i').test(instruction));
+};
+
+// The names of the months in the languages that sentences are tested in.
+const monthNames=['en','de','fr','es','it','pt','nl','pl'].flatMap(language=>(['long','short'] as const).map(month=>
+  Array.from({length:12},(_,i)=>new Intl.DateTimeFormat(language,{day:'numeric',month}).formatToParts(new Date(2026,i,15)).find(part=>part.type==='month')!.value.replace(/\.$/,'').toLowerCase())));
+const months=[...new Set(monthNames.flat())].join('|');
+const yearStated=new RegExp(String.raw`(?<!\d)(?:19|20)\d\d(?!\d)|['’]\d\d(?!\d)|\d[./-]\d{1,2}[./-]\d\d|\d(?:st|nd|rd|th|\.)? (?:of |de )?(?:${months})\.?,? \d\d(?![\d:])|(?:${months})\.? \d{1,2}(?:st|nd|rd|th)?, \d\d(?![\d:]|\s+(?:people|adults?|persons?|\p{L}{3,}s)(?!\p{L}))|(?:next|last|this) year(?! (?:is|are|was|were|button|link|tab|filter|report)(?!\p{L}))`,'iu');
+/** Years that stand in a date. A year alone, as in "© 2019", dates nothing. */
+const datedYears=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<!\p{L})(?:${months})\.?,?(?: \d{1,2}(?:st|nd|rd|th)?,?)? (?:de )?(20\d\d)(?!\d)|(?<!\d)(20\d\d)[-/.]\d{1,2}(?!\d)|(?<!\d)\d{1,2}[-/.](20\d\d)(?!\d)`,'giu'))]
+  // "Member since March 2019" dates the member, not what the page asks for.
+  .filter(row=>!/(?:since|updated|posted|joined|published|created|founded|modified|registered|born|version|©|copyright)\W*(?:on |in )?(?:\d{1,2} )?$/i.test(text.slice(Math.max(0,row.index-24),row.index)))
+  .map(row=>row[1]??row[2]??row[3]);
+const withYears=(instruction:string,years:Iterable<string>)=>yearStated.test(instruction)?instruction:[instruction,...years].join(' ');
+// "Same day at 16:00" names the day that the page showed.
+const sameDay=/(?<!\p{L})(?:same|keep\p{L}*|unchanged|selben|gleichen?|mism[ao]|mêmes?|stess[ao]|mesm[ao]|dezelfde|zelfde|samme|samma)(?!\p{L})/iu;
+const monthOf=(name:string)=>(monthNames.find(names=>names.includes(name.toLowerCase()))?.indexOf(name.toLowerCase())??-1)+1;
+const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p{L}])(\d{1,2})(?:st|nd|rd|th|\.)? (?:of |de )?(${months})\.?,? (?:de )?(20\d\d)(?!\d)|(?<!\p{L})(${months})\.? (\d{1,2})(?:st|nd|rd|th)?,? (20\d\d)(?!\d)|(?<!\d)(20\d\d)-(\d\d)-(\d\d)(?!\d)`,'giu'))]
+  .map(row=>[row[3]??row[6]??row[7],row[8]??String(monthOf(row[2]??row[4])).padStart(2,'0'),(row[1]??row[5]??row[9]).padStart(2,'0')].join('-'));
+// Only a line that asks for it empties a field.
+const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|reset|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
+
 function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
@@ -411,6 +582,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   const generated=form==='synthetic'?new Set<string>():undefined;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   for (const step of parsed.data) {
+    // The file is pinned by its name in the line, so a line sends no other one.
+    if('upload' in step&&!namedFiles(instruction).includes(step.upload.file))throw Error(invalid().message+'. '+unnamedFile);
     if('wait' in step && 'timeout' in step.wait){
       const timeout=step.wait.timeout;
       if(timeout!=='30s'&&!stated(timeout))throw invalid();
@@ -418,14 +591,17 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     // Pacing is only ever what the instruction asked for.
     if('pauseFor' in step&&(!/\b(wait|pause|sleep)\b/i.test(instruction)||!stated(step.pauseFor)))throw invalid();
     if ('go' in step) {
-      if (!URL.canParse(step.go) || !instruction.split(/\s+/).includes(step.go)) throw invalid();
-      const url = new URL(step.go);
+      // A path is joined to baseURL when it runs, like the go of an authored step.
+      const path=/^\/(?!\/)/.test(step.go)?'http://localhost'+step.go:step.go;
+      if (!URL.canParse(path) || !instruction.split(/\s+/).includes(step.go)) throw invalid();
+      const url = new URL(path);
       if (!['http:','https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) throw invalid();
     }
     const spec = Object.values(step)[0];
     const fields = typeof spec === 'string' ? [spec] : Object.entries(spec).flatMap(([key,field])=>{
       if('type' in step&&key==='value'&&field===input)return [];
-      return Array.isArray(field)?field.map(locator=>locator.value as string):[field as string];
+      return Array.isArray(field)?field.map(item=>typeof item==='string'?item:item.value as string):
+        'drag' in step?[(field as {css:string}).css]:[field as string];
     });
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
@@ -433,7 +609,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }
     }
     if ('type' in step) {
-      if(unsafeType(step))throw invalid();
+      if(unsafeType(step))throw Error(where+': a password is never written in the file or the lock. Use a secret reference such as ${secret.PASSWORD}');
       if(generated){
         if(!('css' in step.type)||generated.has(step.type.css)||!syntheticFixture(step.type.css,step.type.value)||
             literalCredential(step.type.value))throw invalid();
@@ -441,7 +617,10 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(remaining){
         if(!('css' in step.type)||remaining.get(step.type.css)!==step.type.value)throw invalid();
         remaining.delete(step.type.css);
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value))throw invalid();
+      }else if(!step.type.value&&input===undefined){
+        if(!empties.test(instruction))throw Error(invalid().message+'. The line does not ask to empty a field');
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))
+        throw Error(invalid().message+(/^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.
@@ -451,17 +630,47 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   return parsed.data;
 }
 
+/** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
+const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
+
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
-const boundary=/[\s"'`“”‘’()\[\]{}<>]/;
-const closing=/^[.,;:!?]+(?:$|[\s"'`”’)\]}>])/;
+const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
+const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
 
 /** Whether the phrase appears as a whole delimited token or phrase. */
 function quoted(text:string,phrase:string){
   for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
     const rest=text.slice(at+phrase.length);
-    if((!at||boundary.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
+    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
   }
   return false;
+}
+
+/** What a check expects an element to say or a field to hold. */
+const expects=(action:object)=>{
+  const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>;
+  return (assertText??assertValue)?.expected;
+};
+const acting=['click','type','select','press','go','drag','upload'];
+
+type Fields=Record<string,unknown>;
+type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
+/** "Wait until Loading is gone" before a check that says nothing about something that goes away. */
+const paces=(wait:unknown,sentence:string)=>['hidden','detached','notvisible','notpresent'].includes(String((wait as Fields|undefined)?.condition))&&!saysGone(sentence);
+const states=['disabled','enabled','checked','unchecked','hidden','detached','notvisible','notpresent'];
+/** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
+ *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
+function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss){
+  const [kind,target]=Object.entries(miss.raw)[0] as [string,Fields],now=(action.wait??{}) as Fields;
+  const was=expects(miss.raw)??(kind==='wait'?wordsOf(target.css):undefined);
+  if(was!==undefined){
+    const said=expects(action)??now.message??wordsOf(now.css);
+    return said!==undefined&&quoted(String(said).toLowerCase(),String(was).toLowerCase());
+  }
+  if(kind==='wait')return !states.includes(String(target.condition))||
+    (raw.wait as Fields|undefined)?.condition===target.condition&&now.message===undefined&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
+  const same=!miss.ran?acting:kind==='type'||kind==='go'||kind==='drag'||kind==='upload'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
+  return same.some(name=>name in action);
 }
 
 // A selector counts as written only as a whole backtick span or token, or as the token after "css".
@@ -500,9 +709,11 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 // Requested verification is never dropped from a line's final action list.
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
-  const expected=actions.flatMap(action=>'assertText' in action?[action.assertText.expected]:[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value));
+  const expected=actions.flatMap(action=>expects(action) as string??[]);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
+    // "The price is 12. Verify that." The check before it is the one that is meant.
+    if(/^(?:verify|assert|check|confirm)(?: (?:it|this|that))?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
@@ -523,23 +734,154 @@ function validateScript(output:unknown,instruction:string,where:string):Entry['a
 }
 
 // The reviewed destinations bound every generated request, on compile and on replay.
-function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form):Entry['actions'] {
+const inventedValue=(action:Record<string,unknown>,instruction:string)=>Object.values((action.request as {json?:object}|undefined)?.json??{})
+  .some(value=>typeof value!=='string'&&!spelled(instruction,value)&&!quoted(instruction,String(value)));
+/** A GraphQL query goes out as a POST and reads. */
+const graphRead=(request:{url:string;json?:Record<string,unknown>}|undefined)=>!!request&&!request.url.includes('?')&&/\/graphql\/?$/i.test(URL.parse(request.url)?.pathname??'')&&
+  typeof request.json?.query==='string'&&!/\b(?:mutation|subscription)\b/i.test(request.json.query);
+const unnamedWrite=(action:Record<string,unknown>,instruction:string)=>{
+  const method=(action.request as {method?:string}|undefined)?.method;
+  return !!method&&method!=='HEAD'&&!graphRead(action.request as Parameters<typeof graphRead>[0])&&!(sentenceMethods(instruction) as string[]).includes(method);
+};
+/** Whether a path is written somewhere: in the sentence, in an earlier request or in what was read. A placeholder such as
+ *  {id} fits any segment. One more segment may follow when it is an id that the sentence names. */
+function knownPath(path:string,instruction:string,texts:readonly string[]){
+  const parts=(value:string)=>value.replace(/\/+$/,'').split('/').slice(1);
+  const wanted=parts(path),same=(a:string,b:string)=>a===b||/^(?::\w+|\$?\{\w+\})$/.test(a);
+  return [instruction,...texts].some(text=>[...text.replace(/https?:\/\/[^/\s"']+/g,' ').matchAll(/\/[\w\-.~%:${}/]*/g)].some(([found])=>{
+    const known=parts(found.replace(/[.:]+$/,'')),extra=wanted[known.length];
+    return known.every((part,i)=>wanted[i]!==undefined&&same(part,wanted[i]))&&
+      (extra===undefined||known.length>0&&wanted.length===known.length+1&&(/^\$\{\w+\}$/.test(extra)||/\d/.test(extra)&&instruction.includes(extra)));
+  }));
+}
+/** Whether a line claims this true or false: it names the field, and says "not" exactly when the value is false. */
+const meansBoolean=(instruction:string,path:string,value:boolean)=>{
+  if(new RegExp('(?<![\\w])'+value+'(?!\\w)','i').test(instruction))return true;
+  const words=(path.split('.').at(-1)??'').replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[a-z]{3,}/g)??[],line=instruction.toLowerCase();
+  // "The active user is banned" claims "banned". What stands before the verb only names who.
+  const claim=line.split(/\b(?:is|are|was|were|be)\b/).at(-1)!;
+  return words.some(word=>new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(claim))&&value!==negated.test(line);
+};
+const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
+// The line expects the page to say no.
+const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|warn|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
+// "No error", "check for errors", "should not be refused", "the warning is gone": the line expects that there is none.
+const wrong=String.raw`(?:errors?|warnings?|fail|refus|reject|invalid|denied|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis[oa]?|rifiut|errore|avvis|recus|erro|inválid|fout|geweigerd)`;
+const expectsNone=new RegExp(String.raw`(?<!\p{L})(?:no|zero|0|without|any|free of|kein\p{L}*|ohne|sans|aucune?|sin|ning[uú]n\p{L}*|senza|nessun\p{L}*|sem|nenhum\p{L}*|geen|zonder|not|never|nicht|ne|nunca|jamais|n['’]t)\s+(?:\p{L}+\s+){0,2}${wrong}|(?<!\p{L})for (?:errors|warnings)(?!\p{L})|n['’]t\s+(?:\p{L}+\s+){0,2}${wrong}|${wrong}\p{L}*[- ](?:free|frei)|${wrong}\p{L}*\s+(?:\p{L}+\s+){0,3}(?:gone|disappear\p{L}*|hidden|vanish\p{L}*|goes|removed|weg|verschw\p{L}*|dispar\p{L}*|desapar\p{L}*|spar\p{L}*)(?!\p{L})`,'iu');
+// "Save without a title and expect an error" does expect one: only what the line claims counts.
+const noneOf=/(?<!\p{L})(?:nothing|none|neither|nobody|no one|nowhere|rather than|instead of|stays? away|absent|nichts|niemand|statt|rien|personne|nada|nadie|niente|nessuno|niets)(?!\p{L})/iu;
+const expectsRefusal=(line:string)=>line.split(/[,;.!]|(?<!\p{L})(?:and|then|und|dann|et|puis|y|luego|e|poi|en)(?!\p{L})/iu).some(part=>refused.test(part)&&!noneOf.test(part))&&!expectsNone.test(line)&&![negated,gone,/(?<!\p{L})(?:nobody|no one|nowhere)(?!\p{L})/iu].some(none=>none.test(claimPart(line).replace(new RegExp(wrong+String.raw`\p{L}*\s+(?:message\s+)?(?:says|reads|states|tells)(?!\p{L}).*`,'iu'),'')));
+const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
+// What is not there is answered with a 404 on every API, so no description has to name it.
+const absent=/not found|unknown|(?<!\p{L})(?:non|not|n['’]t|no|não|nicht|ne|n['’]|pas)[\s-]*(?:mehr |more |longer )?exist|exist\p{L}* (?:nicht|plus|pas|mehr)|inexist|nicht gefunden|introuvable|no encontrad|não encontrad|non trovat/iu;
+// "Was not removed", "exists" and "is available" speak of something that is there, so a 404 is no proof.
+const present=/(?<!\p{L})(?:not|n['’]t|never|nicht|pas|n[ãa]o|non|no)\s+(?:be |been |yet |longer |more )*(?:removed|deleted|gone|missing|hidden|absent|unknown|lost|gelöscht|entfernt|supprimée?|eliminad\p{L}*|eliminat\p{L}*)|(?<!(?:not|n['’]t|never|longer|no|nobody|none|n[ãa]o|nicht|non|ne|nie)\s(?:[\p{L}\p{N}]+\s){0,3})(?<!\p{L}|n['’])(?:(?:is|are|be|stays?|remains?)\s+(?:still\s+)?(?:visible|shown|listed|available|there|present|reachable|online|accessible)|exists?|loads?|opens|works|succeeds?|existiert|existe|esiste)(?!\p{L}|\s+(?:nicht|pas|plus|mehr)(?!\p{L}))|(?:is|are|came|comes) (?:back|visible|shown|listed)(?!\p{L})|(?<!\p{L}|(?:not|n['’]t|never) (?:be )?)(?:restored|recovered|reinstated)(?!\p{L})|(?<!not )(?<!\p{L})can (?:be |now |again )*(?:read|opened|seen|found|fetched|loaded)|(?:wieder|encore|de nuevo|di nuovo|de novo) (?:da|là|disponible|disponibile|disponível)/iu;
+// "loads without an error" expects the opposite.
+const unrefused=/(?<!\p{L})(?:(?:without|no|not an?|free of|ohne|keine?n?|sans|aucune?|sin|ning[uú]n|senza|nessun|sem|nenhum)\s+(?:an? |any |une? |eine?n? )?|(?:never|not|n['’]t|nicht|nunca|jamais)\s+(?:be |get |return |give |an? )*)(?:fail|error|refus|reject|invalid|forbid|denied|deny|fehl|erreur|errore|erro|falla)/iu;
+const userName=/^(?:user(?:name|id)?|login|e?mail(?:address)?|account(?:id|name)?|clientid|identifier|phone)$/;
+const secretName=/^(?:user|login|account|current|old|new|confirm|repeat|client|api|access|refresh)*(?:password|passwd|passwort|passcode|passphrase|pwd|pw|pass|pin|otp|code|token|secret|key|credential)(?:confirm(?:ation)?)?$/;
+// A name such as SHOP_LOGIN_PASSWORD holds no user name.
+const secretWord=/passw|passphrase|passcode|pwd|credential|token|(?:pw|pass|pin|otp|code|key|secret)$/;
+const signInPath=/\/(?:(?:[\w-]*(?:log|sign)[-_]?(?:in|on|up)|o?auth2?|authenticat(?:e|ion)|authoriz(?:e|ation)|session|(?:[\w-]+[-_])?token|j_security_check|sso)(?:\.\w{2,5})?(?:\/|$)|(?:sessions|(?:[\w-]+[-_])?tokens|register|registration|accounts?|(?:[\w-]+[-_])?passwords?|credentials?|identity|users?)(?:\.\w{2,5})?\/?$)/i;
+// After a sign-in, only what names a thing moves on from an answer to the next request.
+const plainName=/^(?:id|number|no|ref|reference|slug|sku|name|title|status|count|total|price|version|date)$|(?:_id|_number|Id|Number)$/;
+const letters=(name:string)=>name.toLowerCase().replace(/[^a-z]/g,'');
+/** Whether a request field is the one for this secret: a password goes to a password field, a user name to a user field. */
+const fieldFor=(field:string,secret:string)=>secretName.test(letters(field))||userName.test(letters(field))&&!secretWord.test(letters(secret))&&/user|login|mail|account|phone|name|client/i.test(secret);
+// These say plainly that something is not there, whatever else the line says.
+const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})|exists? no (?:longer|more)|nothing (?:(?:is|was) (?:there|here|found|left|stored)|exists)(?!\p{L})|(?<!\p{L})neither [^.]{0,80}?(?:exists?|(?:is|are) (?:there|found|available))(?!\p{L})|(?:is|are|be|was|were) (?:gone|missing|removed|deleted|absent|unknown|not (?:found|there|available))(?!\p{L})/giu;
+// "Nothing is missing" says that all of it is there.
+const nothingLost=/(?<!\p{L})(?:nothing|none|nobody|neither|no(?! longer| more)) [^.;,]{0,80}?(?:gone|missing|removed|deleted|absent|unknown|lost)(?!\p{L})/iu;
+// found: what a sentence without a URL may use besides the reviewed destinations.
+function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
+  home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
   const invalid=()=>Error(where+': invalid or unsafe compiled action');
-  const parsed=requestActions.safeParse(output);
+  const parsed=answeredActions.safeParse(output);
   if(!parsed.success)throw invalid();
+  if('httpAssert' in parsed.data[0]&&!found?.previous)throw Error(where+': HTTP assertions require a preceding request in the same step list');
+  const urls=parsed.data.flatMap(action=>'request' in action?URL.parse(action.request.url)?.pathname.split('/')??[]:[]);
+  const written=(value:unknown)=>typeof value==='boolean'||spelled(instruction,value)||quoted(instruction.toLowerCase(),String(value).toLowerCase());
+  const requests=parsed.data.filter(action=>'request' in action).length;
   const remaining=form&&form!=='synthetic'?new Map(form):undefined;
   let fields=0;
-  const result=parsed.data.map(({request})=>{
-    const {method,url,form:body}=request;
+  const kept=new Map<string,string>(),tokens=new Map<string,string>();
+  // Words of an address claim nothing.
+  const prose=instruction.replace(/https?:\/\/\S+|(?<!\S)\/\S+/g,' ');
+  // What is left without the words that say it is not there must not say that it is there.
+  const left=prose.replace(isAbsent,' ').replace(/,? (?:while|whereas|although|though) the (?:service|server|site|api|rest|others?)(?!\p{L})[^,.;]*/giu,' ');
+  const sent=new Map<string,string>();
+  const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
+  const result=parsed.data.map(action=>{
+    if('httpAssert' in action){
+      if(JSON.stringify(action).includes('${secret.'))throw Error(where+': an answer is never compared with a secret');
+      // A wrong field fails the run, a value nobody wrote could pass it.
+      const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
+      if(!written(expected)||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
+      // "Check that order 7 is confirmed" claims nothing about its number.
+      if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
+        throw Error(where+': '+String(expected)+' only names what is requested. Check what the line claims about it');
+      return action;
+    }
+    const {request}=action;
+    const {method,url,form:body,json,headers}=request;
+    const origin=URL.parse(url)?.origin;
+    // A value saved from an earlier answer of this line goes only to the address it came from.
+    const filled=(text:string)=>text.replace(/\$\{(\w+)\}/g,(whole,name)=>origin&&kept.get(name)===origin?'0':whole);
+    if(json||headers){
+      const saved=found?.saved.get(URL.parse(url)?.origin??'')??[];
+      if(!found?.derived||json&&(body||method==='GET'||method==='HEAD'))throw invalid();
+      for(const [name,value] of Object.entries(headers??{})){
+        if(name.toLowerCase()==='authorization'){
+          const saves=/^Bearer \$\{([A-Za-z_]\w*)\}$/.exec(value)?.[1];
+          if(!saves||!saved.includes(saves)&&tokens.get(saves)!==URL.parse(url)?.origin)throw invalid();
+        }else if(sensitiveField.test(name)||/^(?:host|connection|content-|transfer-|proxy-|sec-|x-forwarded|x-http|x-original|forwarded)|auth|override|rewrite/i.test(name)||
+            value.includes('${')||/[^\x20-\x7e]/.test(value)||literalCredential(value)||!written(value))
+          throw Error(where+': the value of the header '+name+' must be written in the instruction');
+      }
+      for(const [field,value] of Object.entries(json??{})){
+        if(typeof value!=='string'||value.startsWith('${')&&filled(value)==='0')continue;
+        // A secret goes to the field for one, and a secret user name to the field for that.
+        if(namedValue(value)&&found?.derived&&instruction.includes(value)&&fieldFor(field,value.slice(9,-1))){
+          const home=found.home;
+          if(origin!==home&&!instruction.includes(origin??' '))throw Error(where+': a secret goes only to '+(home??'an address that the line names')+'. Write the address in the line to send it to another one');
+          if(!signInPath.test(URL.parse(url)?.pathname??''))throw Error(where+': a secret is only sent to sign in, not to '+redactEvidenceText(URL.parse(url)?.pathname??'').slice(0,100)+'. Write this request yourself if it is meant');
+          if((sent.get(value)??url)!==url)throw Error(where+': a secret is sent once, in the request that signs in');
+          sent.set(value,url);
+          secrets.delete(value);
+          continue;
+        }
+        if(value.includes('${secret.'))throw Error(where+': a secret goes only into a field for one, not into '+redactEvidenceText(field).slice(0,60));
+        if(sensitiveField.test(field)&&!namedValue(value))throw Error(where+': the value of '+field+' has to be a secret reference such as ${secret.PASSWORD}');
+        if(value.includes('${')||literalCredential(value))throw invalid();
+        // A GraphQL query is written by the AI. Its values still come from the sentence.
+        const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
+          [...value.matchAll(/"([^"]*)"|(?<![\w.])-?\d+(?:\.\d+)?/g)].map(row=>row[1]??row[0]):[value];
+        if(!values.every(item=>written(item)||!!found?.named?.(String(item))))throw Error(where+': the value of '+field+' must be written in the instruction');
+        assertSafePrompt(value,where);
+      }
+    }
+    const queries=!!found?.derived&&method==='POST'&&graphRead(request);
+    if(found?.derived&&!allow.methods.includes(method)&&!queries)
+      throw Error(where+': this sentence only reads, so it may not send '+method+'. Name the method in the sentence if you mean it');
     // A sentence such as "expect 201" states the status even when the provider leaves it out.
-    const status=request.status??(parsed.data.length===1?sentenceStatus(instruction):undefined);
+    const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
     const target=URL.parse(url);
     let decoded:string;
-    try {decoded=decodeURIComponent(url);} catch {throw invalid();}
+    try {decoded=decodeURIComponent(filled(url));} catch {throw invalid();}
+    if(target&&found?.known&&!found.known(target.pathname.replace(/%7B/gi,'{').replace(/%7D/gi,'}')))
+      throw Error(where+': nothing names the address '+redactEvidenceText(target.pathname).slice(0,200)+
+        ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
-        !allow.methods.includes(method)||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))||
+        !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
+    if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
+      if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
+      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path))tokens.set(name,origin);
+      if(origin&&/^[A-Za-z_]\w*$/.test(name)&&typeof path==='string'&&/^\$(?:\.[A-Za-z_]\w*|\[\d+\])+$/.test(path)&&!sensitiveField.test(path.split('.').at(-1)!)&&!Object.values(json??{}).some(value=>typeof value==='string'&&namedValue(value))&&
+          (!sent.size&&!headers?.authorization&&!headers?.Authorization||plainName.test(path.split('.').at(-1)!.replace(/\[\d+\]$/,''))))
+        kept.set(name,origin);
+    }
     for(const [name,value] of Object.entries(body??{})){
       fields++;
       if(form==='synthetic'){
@@ -552,9 +894,13 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
     }
     return {request:{...request,...(status!==undefined&&{status}),followRedirects:false as const}};
   });
+  if(secrets.size)throw Error(where+': the request has to send '+[...secrets].join(' and ')+' in a field for it');
+  if(found?.derived&&claimsSomething(instruction)&&!result.some(action=>'httpAssert' in action||'request' in action&&action.request.status!==undefined))
+    throw Error(where+': the line asks for a check and the answer has none. Add an expect for each claim');
   if(form==='synthetic'&&!fields)throw Error(where+': synthetic form requires at least one form field');
   if(remaining?.size)throw Error(where+': every ai.formInputs pair must be sent exactly once');
-  return result;
+  // Schema key order, as reading the lock gives it, so its hash stays the same.
+  return answeredActions.parse(result);
 }
 
 // A question about a response never grants a request, even if it mentions a URL.
@@ -727,7 +1073,7 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
         }else{
           const predicate=validatePredicate(item.predicate,request);
           const local=localPredicate(request);
-          if((item.provider==='native'||local)&&(!local||item.provider!=='native'||!isDeepStrictEqual(local,predicate)))return false;
+          if(item.provider==='native'&&(!local||!isDeepStrictEqual(local,predicate)))return false;
           projectControl(row,{mode:'compiled',predicate});
         }
         append(item.outputHash);
@@ -797,10 +1143,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 
 // Materialize reviewed lock entries for a separate authoring snapshot only.
 // Never pass this path through runtime options, including untyped SDK input.
-export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'>){
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'written'>){
   const pins=new Map<object,Record<string,unknown>[]>();
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:true,stampPolicy:true},undefined,pins);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -827,12 +1173,14 @@ export async function compileReviewedSnapshot(steps:unknown[],options:Parameters
     }
   }
   collect(reviewed);
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api}=options;
-  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,frozen:false,explicit:true},undefined,undefined,seeds);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
+  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:false,explicit:true},undefined,undefined,seeds);
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
-  if(options.precheck)options={...options,onProgress:undefined,onProviderActions:undefined,onRuntimeStep:undefined,onWarning:undefined};
+  // The open pass only asks what is not compiled yet: it never calls a provider.
+  if(options.precheck)options={...options,onProgress:undefined,onProviderActions:undefined,onRuntimeStep:undefined,onWarning:undefined,
+    onLine:undefined,provider:undefined,compilePredicate:undefined};
   const {file,scenario:name,frozen,signal,provider} = options;
   signal.throwIfAborted();
   if (!name || Object.hasOwn(Object.prototype,name)) throw Error('Invalid compile scenario name');
@@ -876,6 +1224,25 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const inactive:Entry[]=[];
   const earlierSteps=(path:string)=>trail.filter(e=>precedes(e.path,path));
   const prior = new Map([...(previous?.steps??[]),...(previous?.inactive??[])].map(item => [item.id,item]));
+  // Old entries of the sentence reader that a changed line elsewhere made stale. Each one is carried once.
+  const spare=new Set([...(previous?.steps??[]),...(previous?.inactive??[])].filter(item=>item.provider==='native'));
+  const spareControls=new Set([...(previous?.controls??[]),...(previous?.inactiveControls??[])].filter(item=>item.provider==='native'&&item.mode==='compiled'));
+  function carry<T>(pool:Set<T>,own:T|undefined,match:(item:T)=>boolean,take=true){
+    const found=own&&pool.has(own)&&match(own)?own:[...pool].find(match);
+    if(found&&take)pool.delete(found);
+    return found;
+  }
+  const open:OpenLine[]=[];
+  const pageLines:OpenLine[]=[];
+  // Why a line was compiled again, as far as a lock without its text can tell.
+  const why=(path:string,before:boolean)=>!before?{reason:'new' as const}:
+    drift.message&&(affected.has('')||affected.has(path))?{reason:'dependency' as const,dependency:drift.paths.join(', ')}:{reason:'changed' as const};
+  async function probe(line:OpenLine,work:()=>Promise<unknown>){
+    try{if(await work())return true;}
+    catch(error){if(!options.precheck||!(error instanceof ProviderRequired))throw error;}
+    if(options.precheck)open.push(line);
+    return false;
+  }
   const ids = new Set<string>();
   let prefix = base;
   // Replay the old fingerprint in parallel only up to the first changed
@@ -919,21 +1286,24 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
+    const line={scenario:name,path,instruction:request.question};
     if(candidate){
       provenance=candidate.provider;
       if(candidate.mode==='runtime'){
-        if(mode!=='auto'||(!pins&&await options.authorizeRuntimeControl?.(request,action)!==true))
+        if(mode!=='auto'||(!pins&&!options.precheck&&await options.authorizeRuntimeControl?.(request,action)!==true))
           throw Error(where+': runtime resolution requires explicit authorization');
         binding={mode:'runtime'};
       }else binding={mode:'compiled',predicate:validatePredicate(candidate.predicate,request)};
-      if((provenance==='native'||local)&&(!local||provenance!=='native'||!isDeepStrictEqual(local,binding.predicate)))
+      if(provenance==='native'&&(!local||!isDeepStrictEqual(local,binding.predicate)))
         throw Error(where+': modified native predicate lock');
     }else{
       if(frozen)throw stale(where);
       if(options.step&&!selected)throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-      if(local)binding={mode:'compiled',predicate:local};
-      else {
-        if(options.preview||!options.compilePredicate)throw Error(where+': predicate requires a compile provider');
+      {
+        if(options.preview||!options.compilePredicate){
+          if(!options.preview&&options.provider)throw Error(where+': predicate requires a compile provider');
+          throw new ProviderRequired([line]);
+        }
         provenance=options.providerId??'provider';
         if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
         const compiler=options.compilePredicate;
@@ -982,7 +1352,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
             assertSafePrompt([...request.guidance,request.question].join('\n'),where);
-            const rule=localPredicate(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
+            const rule=localPredicate(request),old=oldControls.get(pathId);
+            if(rule&&old?.provider==='native'&&old.mode==='compiled'&&isDeepStrictEqual(old.predicate,rule))options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}
           }
           const position=chain.length;
           let record:ControlEntry|undefined;
@@ -993,10 +1364,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(mode!=='runtime')extend(record.outputHash);
             return true;
           });
+          const local=mode==='runtime'?undefined:localPredicate({domain:options.api?'http':'browser',question:control.question,
+            guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
+          const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
+          const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
           const prepareControl=async()=>{
             if(record)return;
             advance();
-            if(cursor!==position)throw Error(where+': unresolved action before control in compilation prefix');
+            if(cursor!==position&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before control in compilation prefix');
             session.checkSource();
             const domain=options.api?'http':'browser';
             const identity=hash([prefix,pathId,control,mode,domain]);
@@ -1012,8 +1387,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(previousRule)inactiveControls.push(previousRule);
             }
             const selected=options.step!==undefined&&target?.path===pathId;
-            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&(!selected&&(mode!=='compile-on-run'||frozen));
-            const candidate=seed?.entry??(reusable?cached:undefined);
+            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
+            let candidate=seed?.entry??(reusable?cached:undefined);
+            if(candidate&&candidate===cached)spareControls.delete(cached!);
+            if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
+              candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
             let provenance='native';
             if(mode==='runtime'){
@@ -1030,16 +1408,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const output={id:control.id,path:pathId,sourceHash:identity,provider:provenance,...binding};
             record={...output,outputHash:controlDigest(output)};
             if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(record)});
+            if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
+              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
             advance();
           };
           jobs.set(pathId,prepareControl);
-          if(options.live){
-            known.push(async()=>{
-              advance();
-              if(cursor===position)await prepareControl();
-              return record!==undefined;
-            });
-            if(mode==='auto'||mode==='compile-on-run')liveAdmission.push(()=>{
+          if(options.live||options.precheck){
+            known.push(async()=>mode==='runtime'&&options.precheck?true:
+              probe({scenario:name,path:pathId,instruction:control.question},async()=>{
+                advance();
+                if(cursor===position||options.precheck&&carriable())await prepareControl();
+                return record!==undefined;
+              }));
+            if(options.live&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
             });
           }
@@ -1093,15 +1475,51 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(keys.some(key=>Object.hasOwn(Object.prototype,key))||params&&(params.length!==keys.length||params.some(key=>!keys.includes(key))))
           throw Error(where+': invalid required lookup arguments');
       }
-      const assertion=options.api&&mode!=='runtime'&&isHttpAssertion(ai);
-      const allow=mode==='runtime'||assertion?undefined:compiledDestinations(ai,step,!!options.api,where);
+      // A plain HTTP sentence without a URL: the provider may read the project's addresses to find the path.
+      // Replay needs no look: the lock holds the request.
+      const authored=mode==='runtime'?undefined:compiledDestinations(ai,step,!!options.api,where);
+      const checks=!!options.api&&mode!=='runtime'&&isHttpAssertion(ai);
+      let derived:ApiDestinations|undefined,looks=false;
+      // A check that a fixed rule or an earlier compile already holds stays on the assertion path.
+      const reviewed=prior.get(id)?.actions;
+      const ruled=!!reviewed&&reviewed.length===1&&('httpAssert' in reviewed[0]||'runtime' in reviewed[0]);
+      const claims=checks&&!/^(?:get|fetch|request|call)\s/i.test(instruction)&&
+        // A replay has no provider, so a lock with a request decides by itself.
+        // Without a request before it there is no answer that a line could be about.
+        (reviewed?ruled:options.replies!==2&&precedingRequest||/^(?:expect (?:http )?status|compare the json field) /i.test(instruction));
+      const sends=!!options.api&&mode!=='runtime'&&!authored&&!!options.written?.origins.length&&!deterministic(instruction)&&!claims&&
+        [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined);
+      if(sends){
+        const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
+        looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&!!await options.httpLook?.allowed();
+        const reads=onlyAsks(instruction)||readingSentence.test(instruction);
+        // "Verify that I can delete order 9" asks for no deletion. "Verify that DELETE /orders/9 answers 409" does.
+        const checked=isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
+        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
+        if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
+      }
+      const sent=derived?options.written!.earlier(step):[],written=sent.length;
+      const readTexts:string[]=[];
+      const saved=new Map<string,string[]>();
+      // What the sentences before this one send is known once they are compiled.
+      const learn=()=>{
+        if(!derived)return;
+        sent.splice(written,Infinity,...earlierSteps(pathId).flatMap(entry=>entry.actions.flatMap(action=>'request' in action?
+          [{method:action.request.method,url:action.request.url,saves:Object.keys(action.request.extract??{})}]:[])));
+        saved.clear();
+        for(const request of sent){
+          const origin=URL.parse(request.url)?.origin??'';
+          saved.set(origin,[...saved.get(origin)??[],...request.saves]);
+        }
+      };
+      const previous=precedingRequest;
+      const assertion=checks&&!derived&&!(sends&&!precedingRequest);
+      const allow=assertion?undefined:authored??derived;
       const form=authorizedForm(ai,mode,!!options.live,where,!!allow);
       const sequence=actionSequence(ai,mode,where);
       const script=sequence?.[0]==='scriptEval';
       if(lookups.length&&script)throw Error(where+': required compile lookups cannot be used with scripts');
       if(script&&Array.isArray(ai.tools)&&ai.tools.length)throw Error(where+': a page script cannot use AI tools');
-      if(allow&&options.live&&options.sharePage)
-        throw Error(where+': HTTP compilation does not share response data. Remove --share-page.');
       if(options.api && mode==='runtime' && ai.action==='request'){
         const active={...step,ai:{...ai,mode}};
         runtimeRequestGrant(active,pathId);
@@ -1117,7 +1535,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const generatingBrowser=!options.api&&!runtimeKind&&!pinnedAction;
       if(generatingBrowser&&ai.action!==undefined&&!sequence&&!['act','assert','type','read'].some(action=>action===ai.action))
         throw Error(where+': unsupported generated browser action');
-      const reading=generatingBrowser&&(ai.action==='read'||ai.action===undefined&&/^(?:read|extract)\s/i.test(instruction));
+      // "Read the reviews and add the mug" has more to do than reading. Without a place to save to, it is a sentence like others.
+      const reading=generatingBrowser&&(ai.action==='read'||ai.action===undefined&&/^(?:read|extract)\s/i.test(instruction)&&
+        (step.save!==undefined||!/[,;]|\b(?:and|then)\b/i.test(instruction)));
       // Reading text is the default. Reading an input value must be requested explicitly.
       const readOp=reading?(/^(?:read|extract)\s+(?:the\s+)?(?:input\s+)?value\b/i.test(instruction)?'storeValue':'storeText'):undefined;
       if(reading&&(typeof step.save!=='string'||!isControlDestination(step.save)))
@@ -1134,7 +1554,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           throw Error(where+': expected action sequence ['+sequence.join(', ')+']');
         const plainAssertion=generatingBrowser&&ai.action===undefined&&/^(?:assert|verify)\s/i.test(instruction)&&
           !/(?:^|[\n.;]|\band(?: then)?|\bthen)\s*(?:click|tap|type|enter|fill|open|visit|navigate|go|wait|press)\s/im.test(guidance);
-        if((ai.action==='assert'||plainAssertion)&&output.some(action=>!('assertText' in action)&&!(plainAssertion&&'runtime' in action)))
+        // A wait may only lead up to the check that proves the sentence.
+        const proof=(action:object)=>proves(action,instruction);
+        if((ai.action==='assert'||plainAssertion)&&output.some((action,i)=>!proof(action)&&
+            !(generatingBrowser&&'wait' in action&&output.slice(i+1).some(proof))&&
+            !(plainAssertion&&'runtime' in action)))
           throw Error(where+': expected only text assertions for this generated AI check');
       }
       // A mode switch must never dispatch the old action. Keep it only for exact
@@ -1190,12 +1614,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         continue;
       }
       if(assertion){
-        if(!precedingRequest)throw Error(where+': HTTP assertions require a preceding request in the same step list');
+        if(!precedingRequest)throw Error(where+': HTTP assertions require a preceding request in the same step list'+
+          (options.written?.origins.length?'':', or a baseURL that says where to send one'));
         if(step.save!==undefined||step.sensitive!==undefined||Object.keys(ai).some(key=>!['action','mode','instruction','directives','instructions'].includes(key)))
           throw Error(where+': a deterministic HTTP assertion must be read-only');
         if(guidance.includes('${')||guidance.length>2000)throw Error(where+': HTTP assertions require static public guidance of at most 2000 characters');
         const request:PredicateRequest={domain:'http',question:ai.instruction,guidance:directives,mode:mode as PredicateRequest['mode'],signal};
-        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);const rule=localHttpAssertion(request);if(rule)options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
+        if(options.preparation){validatePredicateRequest(request);assertSafePrompt([...request.guidance,request.question].join('\n'),where);const rule=localHttpAssertion(request);if(rule&&cached?.provider==='native'&&isDeepStrictEqual(cached.actions,[{httpAssert:rule}]))options.localReview?.(pathId,[{httpAssert:rule}]);else{const {signal:_,...publicRequest}=request;options.preparation(pathId,{kind:'predicate',request:publicRequest});}}
         const semantics=hash(['http','assert',request.question,directives]);
         const selected=options.step!==undefined&&target?.path===pathId;
         let record:Entry|undefined,active:Action|undefined;
@@ -1205,26 +1630,35 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           extend(record.outputHash);
           return true;
         });
+        const local=localHttpAssertion(request);
+        const matches=(item:Entry)=>isDeepStrictEqual(item.actions,[{httpAssert:local}]);
+        const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spare,cached,matches,false);
         const prepareAssertion=async(execute:boolean)=>{
           if(!record){
             advance();
-            if(!inputHash)throw Error(where+': unresolved action before HTTP assertion in compilation prefix');
+            if(!inputHash&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before HTTP assertion in compilation prefix');
             const seed=seeds?.[seedIndex++];
             if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!=='compiled'))
               throw Error(where+': frozen snapshot assertion differs from reviewed source');
             let candidate=seed?.entry;
-            if(!candidate&&!selected&&cached&&(mode!=='compile-on-run'||pins)&&
+            if(!candidate&&(!selected||options.preview)&&cached&&(mode!=='compile-on-run'||pins)&&
                 (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash)){
               const [action]=cached.actions;
               if(cached.answer||cached.provider==='live'||!('httpAssert' in action||'runtime' in action))throw invalidLock();
               candidate='httpAssert' in action?{mode:'compiled',predicate:action.httpAssert,provider:cached.provider}:
                 {mode:'runtime',provider:cached.provider};
+              spare.delete(cached);
             }
-            if(!candidate&&!localHttpAssertion(request)&&options.compilePredicate)progress('inferring');
+            if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local&&carry(spare,cached,matches))
+              candidate={mode:'compiled',predicate:local,provider:'native'};
+            if(!candidate&&options.compilePredicate)progress('inferring');
             const {binding,provenance}=await resolveRule(request,id,pathId,where,selected,candidate,'assert');
             const actions=binding.mode==='compiled'?httpAssertionActions.parse([{httpAssert:binding.predicate}]):deferredAssertion.parse([{runtime:'assert'}]);
-            const output={id,sourceHash:inputHash,provider:provenance,actions};
+            const output={id,sourceHash:inputHash??'',provider:provenance,actions};
             record={...output,outputHash:actionDigest(output)};
+            options.onLine?.({scenario:name,path:pathId,instruction:request.question,provider:provenance,
+              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
             active={...(binding.mode==='runtime'?step:metadata),ai:{...ai,mode:binding.mode,action:'assert'}};
             if(binding.mode==='compiled'){
               bindHttpAssertion(active,{path:pathId,predicate:binding.predicate});
@@ -1238,12 +1672,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             pins?.set(step,actions);
             advance();
           }
-          if(execute)await options.live!.execute(active!,pathId,record.provider!=='native');
+          if(execute)await options.live!.execute(active!,pathId,record!.provider!=='native');
         };
         jobs.set(pathId,prepareAssertion);
-        if(options.live){
-          known.push(async()=>{advance();if(inputHash)await prepareAssertion(false);return !!record;});
-          liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
+        if(options.live||options.precheck){
+          known.push(async()=>probe({scenario:name,path:pathId,instruction:request.question},
+            async()=>{advance();if(inputHash||options.precheck&&carriable())await prepareAssertion(false);return !!record;}));
+          // A top-level check follows its request in order. A nested one needs its prefix before a branch runs.
+          if(options.live&&pathId.includes('.'))liveAdmission.push(()=>{if(!record)throw Error(where+': live compilation requires a reviewed prefix before this assertion');});
         }
         materialize.push(()=>result.push(active!));
         continue;
@@ -1259,8 +1695,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const native=readOp?(readSelector?[{[readOp]:{css:readSelector[1]}}]:undefined):
         typeSelector?[{type:{css:typeSelector[1],value:localInput}}]:allow?literal&&validateRequests(literal,instruction,where,allow):
         scheduledActions?[...scheduledActions]:script||sequence&&sequence.length>1?undefined:deterministic(instruction);
-      if(options.preparation&&native)options.localReview?.(pathId,native.map(step=>actionFields(step,where)));
-      if(options.preparation&&!native)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
+      const reviewedNative=!!native&&cached?.provider==='native'&&isDeepStrictEqual(cached.actions,native);
+      if(options.preparation&&reviewedNative)options.localReview?.(pathId,native!.map(step=>actionFields(step,where)));
+      if(options.preparation&&!reviewedNative)options.preparation(pathId,{kind:'actions',prompt:preparationPrompt(sequence,allow,form,localInput,guidance)});
       const selected=stopped;
       const activeSteps:Action[]=[];
       let resolvedEntry:Entry|undefined;
@@ -1277,12 +1714,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
         if(assertOnly||Array.isArray(ai.tools)&&ai.tools.length){
           if(!options.allowGenerated)throw Error(where+': Review generated checks before enabling --allow-generated.');
-        }else if(!(exactClick&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
-            !(options.sharePage&&options.allowGenerated))
-          throw Error(where+': Review page sharing and generated actions before enabling --share-page and --allow-generated.');
+        }else if(!(exactClick&&options.askClicks&&!form&&(!sequence||sequence.length===1&&sequence[0]==='click')&&/^click\s/i.test(instruction))&&
+            !(options.sharePage!==false&&options.allowGenerated))
+          throw new NeedsPage([{scenario:name,path:pathId,instruction}]);
       };
-      if(!native)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
-      const validateResult=(output:unknown)=>{
+      if(!scheduledActions)unresolved.push({where,done:()=>!!resolvedEntry,consent:()=>consent(true)});
+      const validateResult=(output:unknown,locked=false)=>{
         if(readOp){
           const parsed=readActions.safeParse(output);
           if(!parsed.success||!Object.hasOwn(parsed.data[0],readOp))throw Error(where+': expected one '+readOp+' action');
@@ -1292,8 +1729,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           return parsed.data;
         }
         if(script)return validateScript(output,instruction,where);
+        if(derived&&previous&&deferredAssertion.safeParse(output).success)return deferredAssertion.parse(output);
         if(allow){
-          const checked=validateRequests(output,instruction,where,allow,form);
+          const checked=validateRequests(output,instruction,where,allow,form,{saved,previous,derived:!!derived,home:options.written?.home??(options.written?.origins.length===1?options.written.origins[0]:undefined),...(looks?{
+            known:path=>knownPath(path,instruction,[...sent.map(row=>row.url),...readTexts]),
+            shown:text=>readTexts.some(read=>/"paths\\*":/.test(read)&&new RegExp('"'+text+'\\\\*":').test(read)),
+            // "confirm order 9" names the value confirmed, once a read showed it.
+            named:value=>readTexts.some(read=>read.includes(value))&&(instruction.toLowerCase().match(/\p{L}{4,}/gu)??[])
+              .some(word=>value.toLowerCase().startsWith(word)&&value.length<=word.length+4),
+          }:{shown:()=>true,named:()=>true})});
           if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
             throw Error(where+': compiled HTTP request differs from the literal instruction');
           return checked;
@@ -1303,21 +1747,28 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const deferred=deferredAssertion.safeParse(output);
           if(deferred.success)return deferred.data;
         }
-        return validate(output,instruction,where,form,typeof localInput==='string'?localInput:undefined);
+        // The page named the year of a day without one when this was compiled.
+        const dates=!locked||!Array.isArray(output)?[]:output.flatMap(row=>datedDays(String((row as {type?:{value?:unknown}}).type?.value)));
+        return validate(output,[withYears(instruction,dates.map(day=>day.slice(0,4))),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
+      const sameActions=(item:Entry)=>!item.answer&&isDeepStrictEqual(item.actions,native);
+      const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!native&&!lookups.length&&!(options.step&&selected)&&
+        !!carry(spare,cached,sameActions,false);
       // True when this visit already executed the line's actions, round by round.
+      const explored:number[]=[];
       const prepare=async(execute:boolean)=>{
         let executed=false;
         let compiled:Entry;
+        learn();
         const reuse = cached && reusable();
         if (reuse) {
           if(scheduledActions){
             if(cached.provider!=='native'||!isDeepStrictEqual(cached.actions,scheduledActions))
               throw Error(where+': modified scheduled tool call');
           }else{
-            const checked=validateResult(cached.actions);
+            const checked=validateResult(cached.actions,true);
             // Replay runs the lock, so it must carry everything the check adds, such as followRedirects: false.
             if(allow&&!isDeepStrictEqual(checked,cached.actions))throw Error(where+': modified HTTP compilation lock');
           }
@@ -1326,29 +1777,33 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           }
         }
         if (reuse) checkIntent(cached.actions);
-        if (reuse && !(options.step && selected)) {
+        if (reuse && !(options.step && selected && !options.preview)) {
           compiled = cached;
+          spare.delete(cached);
           progress('cached');
         } else {
           if (frozen) throw stale(where);
           if (options.step && !selected) throw Error(where+': stale prerequisite. Compile through this step with --until first.');
-          let output:unknown = lookups.length?undefined:native;
-          let provenance = 'native';
+          const carried=carriable()?carry(spare,cached,sameActions):undefined;
+          const key=name+'.'+pathId,kept=carried?undefined:options.kept?.get(key);
+          let output:unknown = carried?.actions??kept?.actions??scheduledActions;
+          let provenance = kept?.provider??'native';
           let answer:SelectionAnswer|undefined;
           let resolved:Entry['actions']|undefined;
           // Auto compiles a line it never visited offline. Only --live requires the visit.
           const pass=options.live&&(execute||options.live.forced)?options.live:undefined;
           if(!output&&options.live?.forced&&!execute)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&pass&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
+          if(!output&&pass&&options.askClicks&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
             const clicked=await pass.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
             if(output) provenance='live';
           }
           if (!output) {
-            if (!provider || options.preview) throw Error(where+': ambiguous instruction requires a compile provider or an explicit action');
+            if (!provider || options.preview) throw new ProviderRequired([{scenario:name,path:pathId,instruction}]);
             // Browser steps only: an HTTP or script step has no page to continue from. Newest first until 4096 bytes. A native or live step's text never went to a provider, so only its id and brief actions are shown.
+            let kind:unknown;
             const visible=allow||script?[]:earlierSteps(pathId).filter(e=>!('runtime' in e.actions[0])&&!('request' in e.actions[0]));
             const seen:string[]=[];
             for(let i=visible.length-1,size=-1;i>=0;i--){
@@ -1364,7 +1819,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
-            const browser=allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass;
+            // Every browser line compiled with a page, for a provider that looks at it.
+            const looking=options.replies===2&&!allow&&!script&&!readOp&&!lookups.length&&!names.length&&
+              options.sharePage!==false&&options.allowGenerated?pass:undefined;
+            const browser=looking??(allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass);
             if(browser)consent(false);
             const access=names.length?options.toolAccess!(names):undefined;
             const expected=readOp?[readOp]:ai.action==='type'?['type']:sequence?.slice();
@@ -1382,25 +1840,30 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
             }
             const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
-            const checkLine=assertOnly||runtimeVerb(instruction)==='assert';
-            const clickLine=!sequence&&clickVerb.test(instruction);
+            // "... should say: TEXT" asks to change a text, it does not check one.
+            const checkLine=assertOnly||runtimeVerb(instruction)==='assert'&&(options.replies!==2||onlyAsks(instruction)||/^(?:assert|verify)\s/i.test(instruction))&&!/\bshould\s+(?:say|read)\s*:/i.test(instruction);
+            const clickLine=options.replies!==2&&!sequence&&clickVerb.test(instruction);
             // Tool results and page content never meet, and declared checks need no page.
             const withPage=browser&&!assertOnly&&!names.length&&!lookups.length?browser:undefined;
-            const ask=async(page?:LiveEvidence)=>{
-              if(page&&Buffer.byteLength(JSON.stringify({instruction:prompt,page}))>65536)
+            // An image is sent beside the request, so it does not count against its size.
+            const said:string[]=[];
+            const ask=async(page?:LiveEvidence|Record<string,unknown>,bind=true)=>{
+              const told=[...said,prompt].join('\n');
+              if(page&&Buffer.byteLength(JSON.stringify({instruction:told,page:{...page,image:undefined}}))>65536)
                 throw Error(where+': page evidence exceeds 65536 bytes. Supply explicit actions.');
               session.checkSource();
               const reply=await infer(async()=>{
-                const args=[prompt,access,page,expected,allow,requiredResults.length?requiredResults:undefined] as const;
+                const args=[told,access,page as LiveEvidence|undefined,expected,allow,requiredResults.length?requiredResults:undefined] as const;
                 const out=options.includeOwner?await provider(...args,{scenario:name,path:pathId}):await provider(...args);
-                return bindLocalInputs(out,form,typeof localInput==='string'?localInput:undefined);
+                return bind?bindLocalInputs(out,form,typeof localInput==='string'?localInput:undefined):out;
               },signal,where);
               signal.throwIfAborted();
               session.checkSource();
               return reply;
             };
-            const empty=()=>Error(where+': compile provider returned no actions'+(withPage?'':
-              '. Add explicit selectors to the line, or use --allow-generated --share-page so compile can read them from the page.'));
+            const empty=()=>Error(where+(options.replies===2?': this step cannot be done. The AI found no action for it':
+              ': compile provider returned no actions')+(withPage||options.api?'':
+              '. Add explicit selectors to the line, or use --allow-generated so compile can read them from the page.'));
             provenance = options.providerId ?? 'provider';
             if (!provenance.trim() || ['native','live'].includes(provenance)) throw Error(where+': invalid compile provider identity');
             const entryFor=options.resolution?.find(item=>item.path===pathId);
@@ -1408,11 +1871,322 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               .map(item=>item.text!):directives as string[];
             const verify=(list:Entry['actions'])=>checkVerification(list,[instruction,...ownDirectives],
               (directives as string[]).filter(text=>!ownDirectives.includes(text)),clickLine,where,options.onWarning);
-            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&options.sharePage&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
+            if(options.live&&!allow&&!script&&!assertOnly&&!names.length&&!withPage&&!looking&&options.sharePage!==false&&options.allowGenerated)options.onWarning?.(where+': compiled without page evidence');
             progress('inferring');
-            if(withPage&&!sequence&&!clickLine){
+            // Text a provider wrote: cut, without control characters and secrets.
+            const clean=(text:unknown)=>redactor(options.hide??[])(String(text??'')).slice(0,300);
+            const invalid=()=>Error(where+': compile provider failed (invalid_response)');
+            const single=(reply:unknown)=>Array.isArray(reply)&&reply.length===1&&isMap(reply[0])?reply[0]:undefined;
+            const notDone=(left:unknown[])=>Error(where+': not done: '+left.slice(0,8).map(clean).join('; ')+'. Answer of the AI.');
+            const show=(activity:string)=>{
+              options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision:'inferring',activity});
+              signal.throwIfAborted();
+            };
+            // An answer that is no action fails the line with its own words. A user who is there is asked first.
+            const refuse=async(reply:unknown)=>{
+              const {ask:question,cannot}=single(reply)??{};
+              if(options.replies!==2||question===undefined&&cannot===undefined)return false;
+              const at=options.locate?.(pathId);
+              if(isMap(question)){
+                const choices=(Array.isArray(question.choices)?question.choices:[]).slice(0,4).map(clean).filter(Boolean);
+                const words=clean(question.question);
+                if(options.askUser&&said.length<3){
+                  const answer=await askAnswer(pathId,'"'+instruction+'": '+words+' (question of the AI)',choices,options.askUser,signal);
+                  assertSafePrompt(answer,where);
+                  said.push('The user was asked "'+words+'" and answered: '+answer);
+                  options.onWarning?.((at??where)+': to be clear without a question, write in the file: '+JSON.stringify(instruction+': '+answer));
+                  return true;
+                }
+                throw Error((at?at+' ':where+': ')+'"'+instruction+'" can mean '+(choices.join(' or ')||'more than one thing')+
+                  '. Say which one. Answer of the AI: '+words);
+              }
+              if(!isMap(cannot))throw invalid();
+              throw Error((at??where)+': this step cannot be done. Answer of the AI: '+clean(cannot.reason)+
+                (cannot.instead?' Instead: '+clean(cannot.instead):''));
+            };
+            if(looking){
               const done:Entry['actions'][number][]=[];
-              const invalid=()=>Error(where+': compile provider failed (invalid_response)');
+              const input=typeof localInput==='string'?localInput:undefined;
+              const local=[...(input?[input]:[]),...(form&&form!=='synthetic'?form.values():[])];
+              looking.looks.hide(local);
+              const kinds=ai.action==='type'?['type']:sequence;
+              const used:string[]=[];
+              let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
+              // The word list or the AI can make this a check. Neither can take that back.
+              let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
+              // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
+              let doubt=false;
+              let failures=0,looks=0,malformed=0,insisted=false,judged=false;
+              // The years a page showed: "19 March" on such a page needs no year of its own.
+              const years=new Set<string>();
+              const days=new Set<string>();
+              const dated=()=>[withYears(instruction,years),...days].join(' ');
+              // What the page said before this line acted, and the alerts that an action brought up.
+              let first='';
+              const alerts=new Set<object>();
+              const framed=(action:object)=>'switchFrame' in action||'dialog' in action;
+              // The name of the element that each check chose.
+              let chosen='';
+              const names=new Map<object,string>();
+              // A check ran and its claim was false. No other form of the check takes that back.
+              let refuted=false;
+              // The answer to a dialog waits for the action that asks, and only after the page asked once.
+              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false;
+              for(const text of await looking.looks.asked())
+                options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
+              // What was tried and failed. The line is not done before something took the place of each.
+              let unmet:Miss[]=[];
+              // Actions that ran before another one of the same answer failed. The page may not show that they did.
+              let began=0,ran:object[]=[];
+              const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
+                signal.throwIfAborted();
+                const looked=expects(miss?.raw??{});
+                refuted||=checking&&!!miss?.ran;
+                const text=clean((looked===undefined?'':'check for "'+looked+'" failed: ')+
+                  String((error as Error)?.message??error).replace(/\u001b\[[\d;]*m/g,''));
+                // AI can judge on every run what no fixed check could prove. A check that ran and failed stays a failure.
+                if(++failures>3&&checking&&!refuted&&done.every(action=>'wait' in action||expects(action)!==undefined)){
+                  options.onWarning?.((options.locate?.(pathId)??where)+': no fixed check proves this line, so AI checks it on every run: '+(hint??text).slice(0,200));
+                  unmet=[];
+                  done.splice(0,Infinity,{runtime:'assert'});
+                  explored.length=0;
+                  judged=true;
+                  return;
+                }
+                if(failures>3)throw (error as Error).message?.startsWith(where)?Error((error as Error).message+(hint?': '+hint:'')):Error(where+': '+text);
+                if(miss)unmet.push({...miss,text});
+                const kept=done.slice(began).filter(action=>acting.some(kind=>kind in action));
+                if(kept.length)ran=kept;
+                note=(kept.length?'Your answer was done up to '+JSON.stringify(kept.at(-1))+', also when the page does not show it. Do not repeat that. The next action':'The last action')+
+                  ' was not done, nothing was sent to the page: '+(hint??text)+(!claimsSomething(instruction)&&/assertion did not match/.test(text)?'. The line asks for no check, so do its action without one':'');
+              };
+              const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
+              for(let round=1;!judged;){
+                const view=await looking.looks.view(look?8192:16384);
+                for(const year of datedYears((view as {elements:string[]}).elements.join('\n')))years.add(year);
+                if(sameDay.test(instruction))for(const day of datedDays((view as {elements:string[]}).elements.join('\n')))days.add(day);
+                if(!done.length)first=(view as {elements:string[]}).elements.join('\n');
+                let reply:unknown[];
+                try{
+                  reply=await ask({v:2,view,done:done.map(action=>'type' in action&&local.includes(action.type.value)
+                    ?{type:{...action.type,value:localInputMarker}}:action),...(note&&{note}),
+                    ...(used.length&&{looksUsed:used}),...(look!==undefined&&{look}),...(image&&{image}),...(noImages&&{noImages})},false);
+                }catch(error){
+                  if((error as Error).message.endsWith('(invalid_response)')&&++malformed<3){note=unreadable;continue;}
+                  if(!image||!(error as Error).message.endsWith('(unsupported_operation)'))throw error;
+                  noImages=true;
+                  image=undefined;
+                  note='Screenshots are not available.';
+                  continue;
+                }
+                malformed=0;
+                note=image=look=undefined;
+                if(isMap(reply[0])&&reply[0].line==='check'){
+                  reply=reply.slice(1);
+                  // An order that is taken for a check would never be carried out. The AI has to say so twice.
+                  if(!checking&&!insisted&&orders(instruction)){
+                    insisted=true;
+                    failed(Error('the line orders an action'),undefined,'you called this a line that only checks, but it begins with an action. '+
+                      'When it asks for that action, answer "line":"do" and do it. Else give the same answer again');
+                    continue;
+                  }
+                  if(!checking&&reply.some(raw=>isMap(raw)&&acting.some(kind=>kind in raw))){
+                    doubt=true;
+                    failed(Error('a check line may only assert or wait'),undefined,'you called this a line that only checks, but you act. '+
+                      'When the instruction itself asks for the action, answer "line":"do". Else only check: a check line may only assert or wait');
+                    continue;
+                  }
+                  checking=true;
+                }
+                if(await refuse(reply))continue;
+                const only=single(reply);
+                if(only&&'look' in only){
+                  const {look:kind,css,part,full}=only;
+                  if(kind!=='dom'&&kind!=='screenshot'){failed(invalid(),undefined,'look is "dom" or "screenshot"');continue;}
+                  if(++looks>8)throw Error(where+': the line needs more than 8 looks');
+                  used.push(kind+(typeof css==='string'?' '+clean(css):'')+(typeof part==='number'?' part '+part:'')+(full===true?' full':''));
+                  if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
+                  show(kind==='screenshot'?'Taking a screenshot':'Looking at the page');
+                  try{
+                    if(kind==='screenshot')image=await looking.looks.image(full===true);
+                    else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
+                  }catch(error){
+                    signal.throwIfAborted();
+                    note='The look failed: '+clean((error as Error).message);
+                  }
+                  continue;
+                }
+                const last=reply.at(-1);
+                const more=isDeepStrictEqual(last,{continue:true});
+                const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?last.left:undefined;
+                let fresh=reply.slice(0,-1);
+                if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
+                // AI judges the whole line at the end, so waits and checks beside that add nothing.
+                if(!more&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
+                let broken=false;
+                began=done.length;
+                // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
+                if(!more&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
+                  if(refuted)options.onWarning?.((options.locate?.(pathId)??where)+': a fixed check of this line ran and was false. AI checks the line on every run instead');
+                  done.splice(0,Infinity,...validateResult(fresh) as typeof done);
+                  explored.length=0;
+                }else for(const given of fresh){
+                  signal.throwIfAborted();
+                  session.checkSource();
+                  if(!isMap(given)||'continue' in given||'done' in given||'runtime' in given){
+                    failed(invalid(),undefined,isMap(given)&&'runtime' in given?'{"runtime":"assert"} can only be the whole answer of a line that only checks. '+
+                      'Here, end with an assertText, or with a wait for the element that shows the result':shape);
+                    broken=true;break;
+                  }
+                  let raw:Fields=given;
+                  if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
+                  let action:Entry['actions'][number],missed=false;
+                  if('shown' in raw){
+                    // The message was on the page and is gone, so it is not looked for again. A run waits for it right after the action.
+                    let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
+                    if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
+                    const text=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',low=text.toLowerCase();
+                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>saysMessage(row,text))){
+                      failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
+                    }
+                    action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true).at(-1)!;
+                    done.splice(at,0,action);
+                    names.set(action,text);
+                    continue;
+                  }
+                  // "Expect an error": the alert that the action brought up is the error, in whatever words. The lock holds them.
+                  const alert=/^\[\d+\] alert "([^"]*[^"\u2026])"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String((Object.values(raw as Fields)[0] as Fields|undefined)?.ref)+']'))??'')?.[1];
+                  const told=!!alert&&!checking&&('assertText' in raw||['visible','present',undefined].includes((raw.wait as Fields|undefined)?.condition as string|undefined)&&'wait' in raw)&&
+                    expectsRefusal(instruction)&&!first.includes(alert)&&done.some(item=>acting.some(kind=>kind in item));
+                  if(told)raw={assertText:{ref:(Object.values(raw as Fields)[0] as Fields).ref,expected:alert}};
+                  try{
+                    if(checking&&(acting.some(kind=>kind in raw)||'dialog' in raw))throw Error('a check line may only assert or wait');
+                    if('switchFrame' in raw)throw Error('name the element of a frame by its ref');
+                    if('dialog' in raw&&answers.length>=questions)throw Error(questions?'the browser asked '+questions+' time(s), so give no more answers':'the browser asked nothing yet. Do the action first. When the page asks, a note tells you');
+                    if('dialog' in raw&&(raw.dialog as Fields|undefined)?.mode==='accept'&&/\bshould\b/i.test(instruction)&&!orders(instruction))
+                      throw Error('the line says what should be possible, so MiniPerf does not say yes for it. When it is meant, write - dialog: accept as a step before it');
+                    if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
+                    const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
+                    chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
+                    if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
+                      item.startsWith('['+String((raw.type as Fields).ref)+']')&&quoted(item,word)))throw Error('the page does not ask for this word on the field: '+word);
+                    missed=true;
+                    const found=await looking.looks.target(raw,guidance,checking);
+                    missed=false;
+                    const [bound]=bindLocalInputs([found],form,input);
+                    action=validate([...done,bound],dated(),where,form,input,true).at(-1)!;
+                    checkSecretTyping(guidance,[...done,action],where);
+                    const expected=expects(action) as string|undefined;
+                    if(told)alerts.add(action);
+                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
+                      throw Error('the expected text must be written in the instruction: '+expected);
+                  }catch(error){
+                    if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);
+                    // What the wait was for is gone already, and the line does not speak of it.
+                    if(missed&&paces(raw.wait,instruction))continue;
+                    // A wait only paces a line that claims nothing, so nothing has to take its place.
+                    failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  if(ran.some(earlier=>isDeepStrictEqual(earlier,action))){
+                    ran=[];
+                    failed(Error('this action was already done, see "done". Go on with what is missing. Give it again only when the line asks for it twice'));broken=true;break;
+                  }
+                  if('dialog' in action){answers.push(action);continue;}
+                  if(answers.length&&!isDeepStrictEqual(action,asker)){
+                    answers=[];
+                    failed(Error('an answer to a question belongs directly before the action that asked it: '+JSON.stringify(asker)),{raw});broken=true;break;
+                  }
+                  const [kind,target]=Object.entries(action)[0];
+                  if(more&&(kind==='click'||kind==='hover')){
+                    const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
+                    const line=(view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'));
+                    show('Opening "'+clean(/"([^"]*)"/.exec(line??'')?.[1]??(target as {name?:string;css?:string}).name??(target as {css?:string}).css)+'"');
+                  }
+                  const frame=looking.looks.frame;
+                  if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
+                  try{
+                    // An answer is for the question that was shown, not for another one.
+                    if(answers.length)await looking.looks.onlyKnown(isDeepStrictEqual(action,asker));
+                    for(const answer of answers)await looking.execute({...metadata,...answer},pathId,true,true,true);
+                    if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
+                    try{await looking.execute({...metadata,...action},pathId,true,true,true);}
+                    finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
+                  }
+                  catch(error){
+                    // Reading sends nothing, and the browser says when it gave up before sending.
+                    if(expects(action)===undefined&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
+                    failed(error,{raw,ran:action});broken=true;break;
+                  }
+                  unmet=unmet.filter(miss=>!replaces(raw,action,miss));
+                  // An answer that no question took must not wait for a later, different one.
+                  const taken=answers.slice(0,answers.length-(answers.length?await looking.looks.disarm():0));
+                  answers=[];
+                  // The browser asked something and was told no, so nothing happened yet.
+                  const asked=(await looking.looks.asked()).map(clean);
+                  if(asked.length){
+                    // The action ran each time, so it is not repeated without end.
+                    if(++failures>3)throw Error(where+': the page asked "'+asked[0]+'" and got no answer');
+                    if(!isDeepStrictEqual(action,asker))questions=0;
+                    asker=action;
+                    questions=Math.max(questions,taken.length)+1;
+                    note='The page asked "'+asked.join('" and "')+'" in a dialog of the browser. MiniPerf answered no, so your last action did nothing. When the line wants it done, answer '+
+                      '{"dialog":{"mode":"accept"}} directly before the same action'+(questions>1?', one for each of its '+questions+' questions':'')+'. When the line wants a no, answer {"dialog":{"mode":"dismiss"}} before it';
+                    broken=true;break;
+                  }
+                  if(frame){
+                    // Stay in the frame for the steps that follow in it.
+                    const open=done.findLast(framed)&&done.findLast(item=>'switchFrame' in item&&item.switchFrame!=='default');
+                    if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(open,{switchFrame:{css:frame}}))done.pop();
+                    else done.push({switchFrame:{css:frame}});
+                  }
+                  if(taken.length){done.push(...taken);questions=0;asker=undefined;}
+                  if(more)explored.push(done.length);
+                  done.push(action);
+                  names.set(action,chosen);
+                  if(frame)done.push({switchFrame:'default'});
+                  executed=true;
+                }
+                if(broken){
+                  answers=[];
+                  if(++round>20)throw Error(where+': the line is not finished after 20 answers');
+                  continue;
+                }
+                if(!more){
+                  if(left!.length)throw notDone(left!);
+                  const last=done.findLast(action=>!framed(action));
+                  if(!last&&checking){failed(invalid(),undefined,shape);continue;}
+                  if(last&&!('runtime' in last)&&(checking||expects(last)!==undefined&&done.every(action=>'wait' in action||expects(action)!==undefined)||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&
+                    !provesClaims(done.filter(action=>'wait' in action||expects(action)!==undefined).map(action=>({action,name:names.get(action)??''})),instruction)){
+                    failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
+                      'a wait for a state that the line names, or a wait for :has-text("words of the line"). When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]');
+                    if(!judged)done.length=explored.length=0;
+                    continue;
+                  }
+                  if(unmet.length&&!done.some(action=>'runtime' in action))throw Error(where+': '+unmet[0].text);
+                  if(!checking&&!unsure&&mayClaim(instruction)&&!done.some(action=>'runtime' in action||tells(action,instruction))){
+                    unsure=true;
+                    note='The steps so far were done. "check" in this line can mean to look at something or to tick a box. When it means to look, only add an assertText with words of the line. '+
+                      'When it means to tick and that is done, answer {"steps":[{"done":true,"left":[]}]}';
+                    continue;
+                  }
+                  if(!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||tells(action,instruction)||
+                    showsEntered(action,instruction,done.flatMap(row=>[(row as {type?:{value?:string}}).type?.value??[],(row as {select?:{option:string|string[]}}).select?.option??[]].flat()).filter(Boolean),first,datedDays,names.get(action)))){
+                    failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
+                    continue;
+                  }
+                  break;
+                }
+                if(++round>10)throw Error(where+': the line is not finished after 10 rounds');
+              }
+              const late=(await looking.looks.asked()).map(clean);
+              if(late.length)throw Error((options.locate?.(pathId)??where)+': the page asked "'+late[0]+'" some time after this step and MiniPerf answered no. Write - dialog: accept or - dialog: dismiss before it');
+              await looking.forget?.();
+              if(!done.length)throw empty();
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input);
+              checkSecretTyping(guidance,resolved,where,instruction);
+              checkIntent(resolved);
+              verify(resolved);
+            }else if(withPage&&!sequence&&!clickLine){
+              const done:Entry['actions'][number][]=[];
               for(let round=1;;round++){
                 const page=await withPage.evidence(structuredClone(done));
                 const reply=await ask(page);
@@ -1428,12 +2202,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(more&&round===10)throw Error(where+': the line is not finished after 10 rounds');
                 if(done.length+fresh.length>maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                 if(round===1&&!more&&deferredAssertion.safeParse(fresh).success){
-                  done.push(...validateResult(fresh) as typeof done);
+                  const deferred=validateResult(fresh) as typeof done;
+                  checkSecretTyping(guidance,deferred,where,instruction);
+                  done.push(...deferred);
                   break;
                 }
                 // The whole list so far is validated before any of this reply runs.
                 const next=validate([...done,...fresh],instruction,where,form,undefined,true).slice(done.length);
                 checkReply(next,page,guidance,checkLine,where);
+                checkSecretTyping(guidance,[...done,...next],where);
                 for(const action of next){
                   signal.throwIfAborted();
                   session.checkSource();
@@ -1445,13 +2222,79 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
               await withPage.forget?.();
               resolved='runtime' in done[0]?done as Entry['actions']:validate(done,instruction,where,form);
+              checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);
             }else{
               const page=await withPage?.evidence();
-              output=await ask(page);
-              if(!allow&&!script&&Array.isArray(output)&&!output.length)throw empty();
+              // A browser line can still be compiled with its page, unless that is turned off.
+              const pageLater=!allow&&!options.api&&options.sharePage!==false;
+              const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
+              const looked:string[]=[],answers:unknown[]=[];
+              // The first answers first: the API description is read before the rest.
+              const seen=()=>answers.reduce<unknown[]>((list,item)=>JSON.stringify([...list,item,look]).length<48000?[...list,item]:list,[]);
+              let look:unknown,note:string|undefined,again=0;
+              for(;;){
+                try{
+                  output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,...(answers.length&&{seen:seen()}),look,previous,...(note&&{note}),
+                    earlier:sent.map(r=>clean(r.method+' '+r.url)+(r.saves.length?' saves '+r.saves.join(', '):''))})}:undefined));
+                }catch(error){
+                  if(!looks||again++===2||!(error as Error).message.endsWith('(invalid_response)'))throw error;
+                  note=unreadable;
+                  continue;
+                }
+                if(!ending)break;
+                // Without a page the page question comes first, so nobody is asked here yet.
+                if(!pageLater&&await refuse(output))continue;
+                const wanted=looks?single(output)?.look:undefined;
+                if(!isMap(wanted)){
+                  // Nothing was sent yet, so a wrong answer can be corrected.
+                  const end=looks&&Array.isArray(output)?output.at(-1):undefined;
+                  if(!isMap(end)||(output as unknown[]).length<2||again++===2)break;
+                  try{validateResult((output as unknown[]).slice(0,-1));break;}
+                  catch(error){
+                    const said=(error as Error).message.replace(where+': ','');
+                    note='The last answer was not taken: '+(/preceding request/.test(said)?'no request comes before this line, so the answer needs the request first, then the expect':clean(said));
+                  }
+                  continue;
+                }
+                const method=typeof wanted.head==='string'?'HEAD':'GET',path=wanted.head??wanted.get;
+                if(typeof path!=='string')throw invalid();
+                if(looked.length===4)throw Error(where+': the line needs more than 4 reads');
+                looked.push(method+' '+clean(path));
+                show('Reading '+method+' '+clean(path));
+                if(look!==undefined)answers.push({read:looked.at(-2),answer:look});
+                try{
+                  look=await options.httpLook!.get(method,path,step);
+                  if(![404,410].includes((look as {status?:number}).status??0))readTexts.push(path,JSON.stringify(look));
+                }
+                catch(error){signal.throwIfAborted();look={failed:clean((error as Error).message)};}
+              }
+              if(ending&&Array.isArray(output)){
+                const only=single(output);
+                if(only&&['ask','cannot','look'].some(key=>key in only)){
+                  // The page question comes first: what looks impossible in words may be there.
+                  if(pageLater)output=[];
+                  else throw invalid();
+                }else if(output.length){
+                  const last:unknown=output.at(-1);
+                  if(!isMap(last)||last.done!==true||!Array.isArray(last.left))throw invalid();
+                  output=output.slice(0,-1);
+                  kind=last.line;
+                  if(last.left.length&&((output as unknown[]).length||!pageLater))throw notDone(last.left);
+                }
+              }
+              if(!allow&&!script&&Array.isArray(output)&&!output.length){
+                if(!options.needsPage||options.api||browser||names.length||lookups.length)throw empty();
+                // Listed with the other such lines, then asked for once.
+                options.needsPage({scenario:name,path:pathId,instruction});
+                pageLines.push({scenario:name,path:pathId,instruction});
+                return false;
+              }
               resolved=validateResult(output);
+              if(derived&&kind==='check'&&resolved.some(action=>unnamedWrite(action,instruction)))
+                throw Error(where+': this line only checks, so it may not change anything. Name the method in the sentence if you mean it');
+              if(!options.api&&!allow&&!script)checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               if(browser){
                 if('runtime' in resolved[0])await withPage?.forget?.();
@@ -1467,7 +2310,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           resolved ??= scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
           checkIntent(resolved);
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
-          compiled = {id,sourceHash:inputHash??'',outputHash:outputDigest(resolved,answer),provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          const output_={id,sourceHash:inputHash??'',provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          compiled = {id,sourceHash:output_.sourceHash,outputHash:actionDigest(output_),provider:provenance,actions:resolved,...(answer?{answer}:{})};
+          if(!carried&&!scheduledActions&&!options.live)options.kept?.set(key,{actions:resolved,provider:provenance});
         }
         const generated=compiled.provider!=='native'&&compiled.provider!=='live';
         if(compiled.provider==='live'){
@@ -1479,6 +2324,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
+        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
+          ...(explored.length&&{explored}),
+          ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
+          ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
           runtimeSteps.set(active,{path:pathId,mode:'assert'});
@@ -1500,8 +2349,17 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         // Masked like this step's own prompt: a later prompt must not learn a local value repeated in prose.
         trail.push({path:pathId,id,instruction:localInputGuidance(instruction,form,typeof localInput==='string'?localInput:undefined),provider:compiled.provider,actions:compiled.actions});
         const reviewed=pins?[] as Record<string,unknown>[]:undefined;
+        if(pins&&derived&&compiled.actions.some(action=>'httpAssert' in action))
+          throw Error(where+': project freeze cannot pin a compiled check of an HTTP answer yet. Keep the project and its lock.');
         for (const [i,action] of compiled.actions.entries()) {
           const identity=compiled.actions.length>1?{...(allow&&metadata),id:id+'.'+(i+1)}:metadata;
+          if('httpAssert' in action){
+            const row={...identity,ai:{instruction:ai.instruction,action:'assert',mode:'compiled'}};
+            bindHttpAssertion(row,{path:pathId,predicate:action.httpAssert});
+            if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
+            activeSteps.push(row);
+            continue;
+          }
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
@@ -1531,11 +2389,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
       };
       jobs.set(pathId,dispatch);
-      if(options.live||options.precheck)known.push(async()=>{
+      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction},async()=>{
         advance();
-        if(inputHash!==undefined&&((reusable()&&!(options.step&&selected))||native))await dispatch(false);
+        if(inputHash!==undefined&&reusable()&&!(options.step&&selected)||scheduledActions||carriable())await dispatch(false);
         return resolvedEntry!==undefined;
-      });
+      }));
       // Requests stay in the step list so a following runtime step can read the last response.
       materialize.push(()=>allow?result.push(...activeSteps):result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]));
     }
@@ -1555,7 +2413,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   async function primeAvailable(){
     while(next<known.length){
       signal.throwIfAborted();
-      if(!await known[next]())break;
+      if(!await known[next]()&&!options.precheck)break;
       next++;
     }
   }
@@ -1565,13 +2423,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     // Prepare eligible controls before live effects. Action jobs only prime local or cached outputs.
     // Never ask a provider or dispatch a browser action during this pass.
     await primeAvailable();
-    if(live)for(const admit of liveAdmission)admit();
+    // The open pass has no provider, so only the real pass can require what a provider compiles.
+    if(live&&!options.precheck)for(const admit of liveAdmission)admit();
   }
-  const open=unresolved.filter(line=>!line.done());
-  if(live)for(const line of open)line.consent();
-  if(options.precheck)return open.map(line=>line.where);
+  const unmet=unresolved.filter(line=>!line.done());
+  if(live)for(const line of unmet)line.consent();
+  if(options.precheck)return open;
   // Without --live the browser runs only for a line that still needs it.
-  if(live&&(live.forced||open.length)){
+  if(live&&(live.forced||unmet.length)){
     await live.traverse(async(path,step)=>{
       if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
       session.checkSource();
@@ -1581,13 +2440,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         await primeAvailable();
       }
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
-      else await live.execute(step,path);
+      else try{await live.execute(step,path);}catch(error){throw locateFailure(error,options.locate?.(path),step);}
     },target?.path,target?selectedPaths:undefined);
   }
   for(const [path,job] of jobs){
     signal.throwIfAborted();
-    await line(path,()=>job(false));
+    // After a line that needs the page, later controls have no prefix. The next pass reports their errors.
+    try{await line(path,()=>job(false));}
+    catch(error){if(!pageLines.length)throw error;}
   }
+  if(pageLines.length)throw new NeedsPage(pageLines);
   advance();
   if(cursor!==chain.length)throw Error('Incomplete compilation prefix');
   for(const emit of materialize)emit();

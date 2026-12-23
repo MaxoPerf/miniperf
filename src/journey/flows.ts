@@ -1,8 +1,8 @@
 import {runtimeSequence} from './runtime-sequence.js';
-import {normalizePromptStep,runtimeVerb} from './prompt-source.js';
+import {certainFlowCall,normalizePromptStep,runtimeVerb} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
-import {normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
+import {expandShortForms,normalizeFlowKeys,YamlKeyConflict} from './yaml-keys.js';
 import {InvalidGuidance,ActionConflict,checkSourceActions} from './source-actions.js';
 import {actionSequence,compiledTwin,twinTarget,runtimeAction,InvalidRuntimeAction,InvalidActionSequence} from './twin.js';
 import { createHash } from 'node:crypto';
@@ -259,7 +259,11 @@ function checkDirectivePaths(authored:unknown,bound:unknown){
   for(const [i,step] of bound.entries()){
     const source=Array.isArray(authored)?authored[i]:undefined;
     const call=(value:unknown)=>typeof value==='string'?splitUse(value)?.use:undefined;
-    if(typeof step==='string'&&call(step)!==call(source))throw Error('Flow paths must be literal');
+    if(typeof step==='string'&&call(step)!==call(source)){
+      if(certainFlowCall(step)||certainFlowCall(String(source)))throw Error('Flow paths must be literal');
+      // A sentence that a parameter completed stays text. As a mapping it never becomes a call.
+      bound[i]={ai:{instruction:step}};
+    }
     if(!record(step))continue;
     if(step.decide!==undefined&&typeof step.save==='string'&&/^flow\._\d+(?:\.|$)/.test(step.save)&&step.save!==source?.save)
       throw Error('Generated flow destinations cannot be supplied as parameters');
@@ -433,6 +437,7 @@ function dependencyReader(root:string,options:FlowOptions){
     }});
     if(kind==='flow')checkSourceActions(doc,key,lines);
     const data:unknown = normalizeFlowKeys(doc.toJS({maxAliasCount:0}));
+    expandShortForms(data);
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
     if(options.nativeApi&&kind==='flow'){
       const supported=['steps','parameters','outputs','mode','directives','instructions'];
@@ -616,13 +621,15 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         if (!step) { result.push(raw); continue; }
         if (typeof step.ai==='string' && /^\s*use\s+/i.test(step.ai)) {
           const name = splitUse(step.ai)?.use??'';
-          const ref=/^[\w -]+$/.test(name)?reference(name,file,'flow'):undefined;
+          // A sentence may not be a possible path at all. Then it is no flow.
+          let ref:ReturnType<typeof reference>|undefined;
+          try{if(!name.includes('$'))ref=reference(name,file,'flow');}catch{}
           if (ref && (Object.hasOwn(options.pins??{},ref.key) || options.read?.(ref.key)!==undefined ||
             (!ref.external && !options.frozen && existsSync(resolve(base,ref.key))))) {
             const parsed=readUse(step.ai);
             delete step.ai;
             Object.assign(step,parsed);
-          }else if(options.nativeApi)throw Error('Missing native API flow. For literal text use ai.instruction.');
+          }else if(options.nativeApi&&certainFlowCall(step.ai))throw Error('Missing native API flow. For literal text use ai.instruction.');
         }
         if ('use' in step) {
           for (const key of Object.keys(step)) {

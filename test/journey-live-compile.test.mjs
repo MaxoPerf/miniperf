@@ -8,12 +8,16 @@ import {promisify} from 'node:util';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {stringify,parse} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {reader,readerEnv} from './helpers-reader.mjs';
 
 const chrome=process.env.MINIPERF_TEST_CHROME;
 // The first Chrome launch on a cold CI runner can take longer than the 4 s browser.timeout these tests use
 // (the first live test failed that way on two runs of an unrelated PR). Launch it once, outside any test budget.
 if(chrome)await promisify(execFile)(chrome,['--headless=new','--no-sandbox','--disable-gpu','--dump-dom','about:blank'],{timeout:60000}).catch(()=>{});
 const live=(name,fn)=>test(name,{skip:!chrome,timeout:60000},fn);
+// An exact click resolves on the live page only with --ask (SDK onQuestion) and a configured provider.
+const unasked=async()=>assert.fail('unexpected question');
+const exact={provider:reader,onQuestion:unasked};
 async function fixture(t,...steps){
   const root=await mkdtemp(join(process.cwd(),'.live-'));
   const traffic=[];
@@ -48,13 +52,14 @@ async function fixture(t,...steps){
     browser:{executablePath:chrome,timeout:'4s'},steps:[{go:url},...steps]
   }}}));
   const options={signal:AbortSignal.timeout(45000),live:true,trustTools:true};
-  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','--live','--trust-tools',...args],{cwd:root,timeout:30000});
-  return {file,lock,root,options,traffic,cli,replace:()=>{replace=true;return replaced.promise;}};
+  const {env}=await readerEnv(t);
+  const cli=(...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','--live','--trust-tools',...args],{cwd:root,env,timeout:30000});
+  return {file,lock,root,env,options,traffic,cli,replace:()=>{replace=true;return replaced.promise;}};
 }
 
 live('live CLI resolves one accessible target, checks the next page and replays frozen without a provider',async t=>{
   const {file,lock,root,options,traffic,cli}=await fixture(t,{ai:'Click Reserve'},{assertText:{css:'h1',expected:'Cart'}});
-  await cli('--json');
+  await cli('--ask','--json');
   const entries=parse(await readFile(lock,'utf8')).scenarios.shop.steps;
   assert.deepEqual(entries[0].actions,[{click:{role:'button',name:'Reserve'}}]);
   assert.deepEqual(traffic.filter(([p])=>p==='/cart'),[['/cart','ok']]);
@@ -63,11 +68,14 @@ live('live CLI resolves one accessible target, checks the next page and replays 
 });
 live('ambiguous and unsupported steps never become guesses or partial locks',async t=>{
   const {file,lock,options,traffic}=await fixture(t,{ai:'Click Duplicate'});
-  await assert.rejects(compileJourney(file,options),/ambiguous/i);
+  // Without --ask the provider answers, and a name that two controls share is never clicked.
+  const guess={compile:async()=>[{click:{role:'button',name:'Duplicate'}}]};
+  await assert.rejects(compileJourney(file,{...options,provider:guess}),/needs to see the page/);
+  await assert.rejects(compileJourney(file,{...options,provider:guess,allowGenerated:true}),/target/i);
   await assert.rejects(readFile(lock),{code:'ENOENT'});
   assert.equal(traffic.filter(([p])=>p==='/cart').length,0);
   const unsupported=await fixture(t,{repeat:2,steps:[{scriptEval:'throw Error()'}]});
-  await assert.rejects(compileJourney(unsupported.file,options),/live compilation/i);
+  await assert.rejects(compileJourney(unsupported.file,{...options,provider:reader}),/live compilation/i);
   assert.deepEqual(unsupported.traffic,[]);
 });
 live('page sharing is explicit and provider replies must match a unique current candidate',async t=>{
@@ -77,7 +85,7 @@ live('page sharing is explicit and provider replies must match a unique current 
     calls.push(page);
     return [{click:{role:'button',name:calls.length===1?'Missing':'Reserve'}}];
   }};
-  await assert.rejects(compileJourney(file,{...options,provider}),/share-page/);
+  await assert.rejects(compileJourney(file,{...options,provider}),/needs to see the page/);
   assert.equal(calls.length,0);
   const settings={...options,provider,sharePage:true,allowGenerated:true};
   await assert.rejects(compileJourney(file,settings),/target/i);
@@ -120,18 +128,18 @@ live('live compilation executes a flow request and tool once before a browser in
     {use:'./lookup.yaml'},{go:'${url}'},{ai:'Click Reserve'},{assertText:{css:'h1',expected:'Cart'}}
   ]}];
   await writeFile(file,stringify(doc));
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,...exact});
   assert.deepEqual(traffic.filter(([p])=>p==='/lookup'||p==='/cart'),[['/lookup','ok'],['/cart','ok']]);
 });
 
 live('a failed live assertion preserves the reviewed lock and never retries the click',async t=>{
   const {file,lock,options,traffic}=await fixture(t,{ai:'Click Reserve'});
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,...exact});
   const reviewed=await readFile(lock,'utf8');
   const doc=parse(await readFile(file,'utf8'));
   doc.scenarios.shop.steps.push({assertText:{css:'h1',expected:'Not a cart'}});
   await writeFile(file,stringify(doc));
-  await assert.rejects(compileJourney(file,options),/assert|expected|timed out/i);
+  await assert.rejects(compileJourney(file,{...options,...exact}),/assert|expected|timed out/i);
   assert.equal(traffic.filter(([p])=>p==='/cart').length,2);
   assert.equal(await readFile(lock,'utf8'),reviewed);
 });
@@ -139,7 +147,7 @@ live('a failed live assertion preserves the reviewed lock and never retries the 
 test('preview, frozen and multi-browser selections refuse live traffic',async t=>{
   const {file,options,traffic}=await fixture(t,{ai:'Click Reserve'});
   for(const settings of [{preview:true},{frozen:true},{browsers:['chrome','webkit']}]){
-    await assert.rejects(compileJourney(file,{...options,...settings}),/Live compilation/);
+    await assert.rejects(compileJourney(file,{...options,provider:reader,...settings}),/Live compilation/);
   }
   assert.deepEqual(traffic,[]);
 });
@@ -164,7 +172,7 @@ live('an SDK answer is tied to one question and the resulting click replays froz
     assert.doesNotMatch(JSON.stringify(q),/private|external|https?:/i);
     return {questionId:q.id,optionId:'second'};
   };
-  await compileJourney(file,{...options,onQuestion});
+  await compileJourney(file,{...options,provider:reader,onQuestion});
   const entry=parse(await readFile(lock,'utf8')).scenarios.shop.steps[0];
   assert.equal(entry.answer.optionId,'second');
   assert.equal(questions,1);
@@ -177,8 +185,8 @@ live('an SDK answer is tied to one question and the resulting click replays froz
 
 live('a stale question or a replaced DOM control blocks dispatch and publication',async t=>{
   const {file,lock,options,traffic,replace}=await fixture(t,{ai:'Click Duplicate'});
-  await assert.rejects(compileJourney(file,{...options,onQuestion:async()=>({questionId:'old',optionId:'second'})}),/stale/);
-  await assert.rejects(compileJourney(file,{...options,onQuestion:async q=>{
+  await assert.rejects(compileJourney(file,{...options,provider:reader,onQuestion:async()=>({questionId:'old',optionId:'second'})}),/stale/);
+  await assert.rejects(compileJourney(file,{...options,provider:reader,onQuestion:async q=>{
     await replace();
     return {questionId:q.id,optionId:'second'};
   }}),/changed live target/);
@@ -188,8 +196,8 @@ live('a stale question or a replaced DOM control blocks dispatch and publication
 
 // feature: cliFlags/json
 live('CLI answers through JSON stdin without restarting the live session',async t=>{
-  const {root,traffic}=await fixture(t,{ai:'Click Duplicate'},{assertText:{css:'h1',expected:'Cart'}});
-  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,timeout:25000});
+  const {root,env,traffic}=await fixture(t,{ai:'Click Duplicate'},{assertText:{css:'h1',expected:'Cart'}});
+  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,env,timeout:25000});
   t.after(()=>child.kill());
   let error='',output='',sent=false;
   child.stdout.on('data',data=>output+=data);
@@ -213,8 +221,8 @@ live('CLI answers through JSON stdin without restarting the live session',async 
 
 // feature: cliFlags/ask cliFlags/trust-tools
 live('closing the answer channel aborts compilation without an action or a lock',async t=>{
-  const {root,lock,traffic}=await fixture(t,{ai:'Click Duplicate'});
-  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,timeout:25000});
+  const {root,env,lock,traffic}=await fixture(t,{ai:'Click Duplicate'});
+  const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,env,timeout:25000});
   t.after(()=>child.kill());
   let error='';
   child.stderr.on('data',data=>{
@@ -236,16 +244,17 @@ live('reviewable page suggestions round-trip into native actions without modifyi
   scenario.steps[0].go=origin+'/items/123?token=PRIVATE#fragment';
   const original=stringify(doc);
   await writeFile(file,original);
-  await assert.rejects(cli('--suggest-pages'),/--json/);
+  await assert.rejects(cli('--ask','--suggest-pages'),/--json/);
   assert.equal(traffic.length,0);
-  const preview=JSON.parse((await cli('--suggest-pages','--json')).stdout);
-  assert.deepEqual(validate('journey-compile','1.0.0',preview),[]);
+  const preview=JSON.parse((await cli('--ask','--suggest-pages','--json')).stdout);
+  assert.deepEqual(validate('journey-compile',preview.schemaVersion,preview),[]);
+  assert.equal(preview.schemaVersion,'1.2.0');
   const page={match:{url:origin+'/items/*',title:'Book \\* club'},elements:{reserve:{role:'button',name:'Reserve'}}};
   assert.deepEqual(preview.suggestions,[{scenario:'shop',path:'steps[1]',page}]);
   assert.equal(await readFile(file,'utf8'),original);
   const before=await readFile(lock,'utf8');
   assert.ok(!before.includes(origin)&&!before.includes('PRIVATE'));
-  const normal=await compileJourney(file,options);
+  const normal=await compileJourney(file,{...options,...exact});
   assert.ok(!Object.hasOwn(normal,'suggestions'));
   assert.equal(await readFile(lock,'utf8'),before);
   await writeFile(join(root,'library.yaml'),stringify({...preview.suggestions[0].page,elements:{
@@ -265,11 +274,11 @@ live('manual, pinned, masked and sensitive clicks are excluded from suggestions'
     {ai:{action:'act',instruction:'Click Duplicate',compiled:{click:{css:'#first'}}}},
     {ai:'Click Private'},
     {ai:'Click Reserve'});
-  await assert.rejects(compileJourney(file,{...options,live:false,suggestPages:true}),/require live/);
+  await assert.rejects(compileJourney(file,{...options,provider:reader,live:false,suggestPages:true}),/require live/);
   const doc=parse(await readFile(file,'utf8'));
   doc.scenarios.shop.steps.splice(-1,0,{go:doc.scenarios.shop.steps[0].go+'/SENSITIVE'});
   await writeFile(file,stringify(doc));
-  const result=await compileJourney(file,{...options,secrets:{VALUE:'SENSITIVE'},suggestPages:true});
+  const result=await compileJourney(file,{...options,...exact,secrets:{VALUE:'SENSITIVE'},suggestPages:true});
   assert.deepEqual(result.suggestions,[]);
 });
 
@@ -278,7 +287,7 @@ live('activate and roll back a compiler answer offline, then replay each choice 
   const {file,lock,root,options,traffic}=await fixture(t,{id:'book',ai:'Click Duplicate'});
   const first=join(root,'a.json'),backup=join(root,'b.json');
   const answers=[];
-  const answer=optionId=>compileJourney(file,{...options,onQuestion:async q=>{
+  const answer=optionId=>compileJourney(file,{...options,provider:reader,onQuestion:async q=>{
     answers.push(optionId);
     return {questionId:q.id,optionId};
   }});
@@ -321,9 +330,9 @@ live('live review matches declared page maps by URL, literal title and selector 
   await writeFile(join(root,'deep.yaml'),stringify({...map,match:{...map.match,url:origin+'/*'}}));
   const source=stringify(doc);
   await writeFile(file,source);
-  await compileJourney(file,options);
+  await compileJourney(file,{...options,...exact});
   const baseline=await readFile(lock,'utf8');
-  const {suggestions}=JSON.parse((await cli('--suggest-pages','--json')).stdout);
+  const {suggestions}=JSON.parse((await cli('--ask','--suggest-pages','--json')).stdout);
   const [hit]=suggestions[0].matches;
   assert.deepEqual(suggestions[0].matches,[{target:'books.buy',by:'selector',stamp:hit.stamp}]);
   assert.match(hit.stamp,/^[a-f0-9]{64}$/);
@@ -332,7 +341,7 @@ live('live review matches declared page maps by URL, literal title and selector 
   assert.ok(!JSON.stringify(suggestions).includes('/items/432'));
   delete map.elements.buy;
   await writeFile(join(root,'books.yaml'),stringify(map));
-  const result=await compileJourney(file,{...options,suggestPages:true});
+  const result=await compileJourney(file,{...options,...exact,suggestPages:true});
   assert.deepEqual(result.suggestions[0].matches,[{target:'books.old',by:'label'}]);
   assert.equal(await readFile(lock,'utf8'),baseline);
 });
@@ -375,7 +384,7 @@ live('ordered text checks keep page evidence private and two live clicks fail be
   const settings={...options,allowGenerated:true,compileProvider:provider};
   const source=await readFile(file,'utf8');
   await writeFile(file,source.replace('assertText','click').replace('assert-text','click'));
-  await assert.rejects(compileJourney(file,settings),/share-page/);
+  await assert.rejects(compileJourney(file,{...settings,sharePage:false}),/needs to see the page\. Run again without --no-share-page/);
   assert.equal(traffic.length,0);
   assert.equal(calls,0);
   await writeFile(file,source);
@@ -396,7 +405,7 @@ live('one observed click can precede repeated checks without sharing the destina
     calls.push(page);
     return actions;
   }}};
-  await assert.rejects(compileJourney(file,settings),/share-page/);
+  await assert.rejects(compileJourney(file,{...settings,sharePage:false}),/needs to see the page\. Run again without --no-share-page/);
   assert.equal(calls.length,0);
   settings.sharePage=true;
   await assert.rejects(compileJourney(file,settings),/expected action sequence/);
@@ -425,7 +434,7 @@ live('CLI compiles a fresh click and two checks with one local provider request'
     let body='';
     for await(const chunk of req)body+=chunk;
     requests.push(JSON.parse(body));
-    const content=JSON.stringify({steps:[{click:{role:'button',name:'Reserve'}},...checks]});
+    const content=JSON.stringify({steps:[{click:{role:'button',name:'Reserve'}},...checks,{done:true,left:[]}]});
     res.setHeader('content-type','application/json');
     res.end(JSON.stringify({choices:[{message:{content}}]}));
   });
@@ -434,7 +443,8 @@ live('CLI compiles a fresh click and two checks with one local provider request'
   await cli('--provider','local','--model','test','--endpoint','http://127.0.0.1:'+server.address().port+'/v1',
     '--share-page','--allow-generated','--json');
   assert.equal(requests.length,1);
-  assert.doesNotMatch(JSON.stringify(requests),/private-body|private-field|Duplicate/);
+  // The view holds the page's text. Field values never leave.
+  assert.doesNotMatch(JSON.stringify(requests),/private-field/);
   assert.deepEqual(parse(await readFile(lock,'utf8')).scenarios.shop.steps[0].actions,
     [{click:{role:'button',name:'Reserve'}},...checks]);
   assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
@@ -507,10 +517,11 @@ live('nothing launches for resolved lines, or without consent',async t=>{
   await compileJourney(file,{...options,live:false,provider:never});
   await compileJourney(file,{...options,preview:true,sharePage:false,provider:never});
   await compileJourney(file,{...options,frozen:true,sharePage:false});
+  // An explicit sharePage is accepted everywhere and sends nothing here.
   for(const offline of [{preview:true},{frozen:true}])
-    await assert.rejects(compileJourney(file,{...options,...offline}),/--share-page requires --live/);
+    await compileJourney(file,{...options,...offline});
+  await compileJourney(file,{...options,allowGenerated:false,provider:never});
   assert.deepEqual(traffic,[]);
-  await assert.rejects(compileJourney(file,{...options,allowGenerated:false,provider}),/--share-page requires --allow-generated or --live/);
 });
 
 live('page evidence never carries secrets, values or heading text and is bounded',async t=>{
@@ -545,10 +556,11 @@ live('an action that leaves the named origins stops the whole compile',async t=>
   assert.equal(provider.calls.length,1);
   await noLock(lock);
   await save([{ai:'Click Leave'}]);
-  await assert.rejects(compileJourney(file,{...options,live:true}),/left the origins/);
+  const leave={compile:async()=>[role('Leave')]};
+  await assert.rejects(compileJourney(file,{...options,live:true,provider:leave}),/left the origins/);
   await noLock(lock);
   await save([{go:other.url},{go:url},{ai:'Click Leave'}]);
-  await compileJourney(file,{...options,live:true});
+  await compileJourney(file,{...options,live:true,provider:leave});
 });
 
 live('a page that changes while the provider answers gets no action',async t=>{
@@ -594,11 +606,11 @@ live('scenarios compile in turn and every pre-check runs before the first reques
     a:{browser,steps:[{go:url},{ai:'Click Open cart'}]},b:{browser,steps:[{go:url},...second]}}}));
   const provider={compile:async()=>[role('Open cart')]};
   await write([{upload:{css:'#x',file:'x'}},{ai:'Choose the cart'}]);
-  await assert.rejects(compileJourney(file,{...options,live:true,provider}),/live compilation|upload/i);
+  await assert.rejects(compileJourney(file,{...options,trustTools:false,live:true,provider}),/--trust-tools/);
   await write([{call:'shop.find'},{ai:'Choose the cart'}]);
   await assert.rejects(compileJourney(file,{...options,trustTools:false,provider}),/trust-tools/);
   await write([{ai:'Choose the cart'}]);
-  await assert.rejects(compileJourney(file,{...options,live:true,sharePage:false,provider}),/b\.steps\[1\].*--share-page/);
+  await assert.rejects(compileJourney(file,{...options,live:true,sharePage:false,provider,onQuestion:unasked}),/"Choose the cart" needs to see the page\. Run again without --no-share-page/);
   assert.deepEqual(traffic,[]);
   await noLock(lock);
   for(const live of [true,undefined]){
@@ -732,7 +744,7 @@ live('a hash rewritten between the live read and the dispatch check still compil
 live('a hash rewritten between the question and the dispatch check still compiles an answered choice',async t=>{
   const two=await shop(t,{'/':'<h1>Shop</h1>'+hashOnDemand+'<button id="first">Pick</button><button id="second">Pick</button>'});
   await two.save([{ai:'Click Pick'}]);
-  await compileJourney(two.file,{...two.options,onQuestion:async q=>{await two.flip();return {questionId:q.id,optionId:'second'};}});
+  await compileJourney(two.file,{...two.options,provider:reader,onQuestion:async q=>{await two.flip();return {questionId:q.id,optionId:'second'};}});
 });
 
 const tall=script=>'<h1>Shop</h1><script>addEventListener("scroll",()=>{if(!window.f){f=1;'+script+'}},{capture:true})</script>'+

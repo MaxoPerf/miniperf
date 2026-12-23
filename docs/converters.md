@@ -36,6 +36,21 @@ Review generated requests before running them. Complex security schemes, scripti
 
 ### Run a converted HTTP thread group
 
+<!-- file: visits.yml -->
+```yaml
+# Example of converter output. Yours follows your JMX file.
+scenarios:
+  Visitor:
+    requests:
+      - url: http://127.0.0.1:8787/
+        method: GET
+        label: Visit
+execution:
+  - scenario: Visitor
+    concurrency: 1
+    iterations: 2
+```
+
 ```sh
 jmx2yaml visits.jmx -o visits.yml
 # Review the target URLs, generated requests, and any conversion warnings first.

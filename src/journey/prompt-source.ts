@@ -23,6 +23,22 @@ export function hasInstructionExpression(text:string) {
   const withoutBindings=text.replace(/\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}/g,'');
   return /\$\{|\$\}/.test(withoutBindings) || hasExpressionSyntax(withoutBindings);
 }
+// Imported editor lines carry their mode as a prefix. A journey has no such step, so it is not a sentence.
+const modePrefix=/^\s*@(?:auto|compiled|runtime|compile-on-run|onrun)(?:\s|$)/i;
+
+/** A flow call whatever is on disk. Any other `use` line is a call only when that flow exists. */
+export function certainFlowCall(text:string) {
+  const body=/^\s*use\s+(.+?)\s*$/i.exec(text)?.[1];
+  return body!==undefined && (/\swith\s+(?=[A-Za-z_]\w*\s*=)/i.test(body) || /^[^\s$]+$/.test(body));
+}
+
+/** The lines that were steps before every sentence was one. A file with only these keeps its schema version. */
+export function formerSentence(text:string) {
+  return !/^\s*(?:@|(?:use|if|else|otherwise|repeat|switch|decide|wait-?for|while|until)\b)/i.test(text) &&
+    (action.test(text) || isPromptQuestion(text)) &&
+    !hasInstructionExpression(text) && !/^\s*\S+(?:\s+(?:for|in))?\s+[#.\[]/i.test(text);
+}
+
 function validate(text:string,path:string) {
   if(!text.trim() || text.length>2000) throw Error(path+': expected prompt text of at most 2000 characters');
   if(credentialLiteral.test(text)||literalCredential(text)) throw Error(path+': expected public prompt text');
@@ -32,13 +48,10 @@ function validate(text:string,path:string) {
 
 /** Normalize only owned step/control slots; never interpret arbitrary data. */
 export function normalizePromptStep(raw:unknown,path:string):unknown {
+  // Every other line is a step in the author's words. No list of verbs decides.
   if(typeof raw==='string') {
-    // A trailing question mark does not make a command an implicit AI step.
-    if (/^\s*(?:@|(?:use|if|else|otherwise|repeat|switch|decide|wait-?for|while|until)\b)/i.test(raw)) return raw;
-    if(!action.test(raw) && !isPromptQuestion(raw)) return raw;
+    if(modePrefix.test(raw) || certainFlowCall(raw)) return raw;
     validate(raw,path);
-    // Native use calls and malformed operators are handled by existing parsers.
-    if(hasInstructionExpression(raw) || /^\s*\S+(?:\s+(?:for|in))?\s+[#.\[]/i.test(raw)) return raw;
     return {ai:raw};
   }
   if(!mapping(raw)) return raw;

@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {stringify} from 'yaml';
 import {compileJourney,inspectFrozenJourneyBundle,packJourney,previewJourneyBundle,runJourney} from '@maxoperf/miniperf';
+import {reader} from './helpers-reader.mjs';
 
 const secrets={PASS:'sensitive-value+/=42'};
 const encoded=Buffer.from('visitor:'+secrets.PASS).toString('base64');
@@ -111,8 +112,10 @@ test('native AI compilation locks the secret reference and keeps its value out o
   await writeFile(file,stringify({scenarios:{shop:{steps:[
     {ai:'Type "${secret.PASS}" into #password'}
   ]}}}));
-  const receipt=await compileJourney(file,{signal,secrets});
+  const receipt=await compileJourney(file,{signal,secrets,provider:reader});
   safe(JSON.stringify(receipt));
+  assert.ok(reader.calls.length);
+  safe(JSON.stringify(reader.calls));
   const lock=await readFile(join(root,'shop.lock.yaml'),'utf8');
   assert.ok(lock.includes('${secret.PASS}'));
   safe(lock);

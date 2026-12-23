@@ -1,0 +1,38 @@
+{
+ "id": "notes-shared-orders",
+ "prompt": "write Seen as a new note",
+ "result": "right",
+ "rounds": [
+  {
+   "ask": "compile",
+   "view": "043a7bd293d0",
+   "refs": {
+    "3": [
+     "textbox \"New note\"",
+     0
+    ],
+    "4": [
+     "button \"Add note\"",
+     0
+    ]
+   },
+   "value": [
+    {
+     "type": {
+      "ref": 3,
+      "value": "Seen"
+     }
+    },
+    {
+     "click": {
+      "ref": 4
+     }
+    },
+    {
+     "done": true,
+     "left": []
+    }
+   ]
+  }
+ ]
+}

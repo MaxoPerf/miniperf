@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {stringify} from 'yaml';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 import {playwrightExecutable} from '../dist/journey/browser.js';
+import {reader} from './helpers-reader.mjs';
 
 // One compiled lock must have the same observed effects in every engine, including explicit indicator waits.
 const chrome=process.env.MINIPERF_TEST_CHROME;
@@ -50,10 +51,14 @@ for(const [engine,launch] of Object.entries(engines)){
       {assertText:{css:'h1',expected:'Paid'}}
     ]}}}));
     let asked=0;
-    const provider={async compile(){asked++;return [{click:{css:'#buy'}}];}};
+    // The wait and CSS click lines get the reader's answers.
+    const provider={async compile(...request){
+      asked++;
+      return request[0].split('\n').at(-1)==='Press the purchase button'?[{click:{css:'#buy'}}]:reader.compile(...request);
+    }};
     const signal=AbortSignal.timeout(110000);
     await compileJourney(file,{signal,provider,trustTools:true});
-    assert.equal(asked,1);
+    assert.equal(asked,4);
     assert.deepEqual(traffic,[],'offline compile must not open the site');
     const reviewed=await readFile(lock,'utf8');
     const run=name=>runJourney(file,{frozen:true,allowGenerated:true,trustTools:true,signal,directory:join(root,name)});
@@ -70,6 +75,6 @@ for(const [engine,launch] of Object.entries(engines)){
       assert.deepEqual(traffic,['/','/bought'],stall);
     }
     assert.equal(await readFile(lock,'utf8'),reviewed);
-    assert.equal(asked,1,'replay must not call the provider');
+    assert.equal(asked,4,'replay must not call the provider');
   });
 }

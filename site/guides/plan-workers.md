@@ -29,6 +29,33 @@ scenarios:
 
 Preview the files and revision without starting a load test.
 
+The file [`load.yaml`](../../examples/performance/mixed-load/load.yaml):
+
+<!-- file: examples/performance/mixed-load/load.yaml -->
+```yaml
+# Package a request list beside an authored k6 script
+# The catalog scenario sends a Browse request using JMeter. The purchase scenario
+# uses k6 to run purchase.js with TARGET set to the same loopback server. Each
+# scenario has one user and two iterations.
+execution:
+  - scenario: catalog
+    concurrency: 1
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 1
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+```
+
 ```bash
 miniperf project pack examples/performance/mixed-load/load.yaml --json
 ```
@@ -57,6 +84,37 @@ For a managed run, replace both loopback URLs with a target you control that the
 ### Preview a distributed load before launch
 
 The [two-worker example](../../examples/performance/mixed-load/group.yaml) assigns three users to JMeter and two to k6. Each scenario requests two iterations. From the repository root, preview the revision and substitute its hash for `REVISION`.
+
+The file [`group.yaml`](../../examples/performance/mixed-load/group.yaml):
+
+<!-- file: examples/performance/mixed-load/group.yaml -->
+```yaml
+# Split a mixed workload across two workers
+# The catalog request uses three JMeter users. The purchase script uses two k6
+# users. Both executions specify two iterations. The script reads TARGET from its
+# environment.
+execution:
+  - scenario: catalog
+    concurrency: 3
+    iterations: 2
+  - scenario: purchase
+    executor: k6
+    concurrency: 2
+    iterations: 2
+    env:
+      TARGET: http://127.0.0.1:41417
+scenarios:
+  catalog:
+    requests:
+      - url: http://127.0.0.1:41417/record
+        label: Browse
+  purchase:
+    script: purchase.js
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
 
 ```bash
 miniperf project pack examples/performance/mixed-load/group.yaml --json
@@ -88,6 +146,22 @@ To run in a development MaxoPerf installation with distributed load support, rep
 ### Preview weighted worker groups
 
 To compare two ways to divide the same load, copy [k6.yaml](../../examples/engines/load-lab/k6.yaml) to `examples/engines/load-lab/weighted.yaml`. Set `concurrency: 11` and `iterations: 3`. Keep the script and CSV beside the YAML. Run the first command and replace `REVISION` with the resulting hash.
+
+Your `weighted.yaml` looks like this:
+
+<!-- file: weighted.yaml -->
+```yaml
+execution:
+  - executor: k6
+    scenario: books
+    loadSource: yaml  # MiniPerf passes the load settings to the script.
+    concurrency: 11 # Total readers across all workers.
+    iterations: 3   # Budget 33 lookups across the three workers.
+    files: [items.csv]  # Include the CSV when packaging this script.
+scenarios:
+  books:
+    script: k6.js     # The script reads items.csv beside it.
+```
 
 ```sh
 miniperf project pack examples/engines/load-lab/weighted.yaml --json

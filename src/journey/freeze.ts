@@ -70,7 +70,7 @@ function pinSteps(steps:unknown[],pins:Map<object,Row[]>,compilerGrants:Map<Row,
         continue;
       }
       const first=compiled[0];
-      const action=compiled.every(item=>'assertText' in item)?'assert':
+      const action=compiled.every(item=>'assertText' in item||'assertValue' in item)?'assert':
         compiled.length===1&&'type' in first?'type':
         compiled.length===1&&('storeText' in first||'storeValue' in first)?'read':'act';
       // A frozen copy replays its pins and never spends AI, so a broken pin fails instead of healing.

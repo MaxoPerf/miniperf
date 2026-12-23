@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {createServer} from 'node:http';
-import {appendFile,mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {appendFile,cp,mkdir,mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -71,7 +71,7 @@ async function fixture(t){
       const {instruction}=JSON.parse(JSON.parse(body).messages[1].content);
       asked.push(instruction);
       res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({steps:[...replies[instruction]??[],{done:true}]})}}]}));
+      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify({steps:[...replies[instruction]??[],{done:true,left:[]}]})}}]}));
     });
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -104,6 +104,24 @@ test('prove names a check that always passes and a wrong expectation',{skip:!chr
   assert.match(run.stdout,/FAIL heading: the check also passes on variant short/);
   // Its solve starts with a path, so reaching the check needs the site address in front.
   assert.match(run.stdout,/FAIL later: the check also passes on variant short/);
+});
+
+test('a stored element number is found again in another numbering, over any port',{skip:!chrome,timeout:110000},async t=>{
+  const {root}=await fixture(t);
+  const folder=join(root,'replies');
+  await cp(resolve('prompts/replies'),folder,{recursive:true});
+  const name=(await readdir(folder)).find(n=>n.startsWith('notes-add-and-delete.'));
+  const stored=JSON.parse(await readFile(join(folder,name),'utf8'));
+  // The same answers as if the page had been numbered from 100.
+  for(const round of stored.rounds){
+    round.refs=Object.fromEntries(Object.entries(round.refs).map(([ref,line])=>[Number(ref)+100,line]));
+    for(const step of round.value)for(const action of Object.values(step))if(action?.ref)action.ref+=100;
+  }
+  await writeFile(join(folder,name),JSON.stringify(stored));
+  const run=await new Promise(done=>execFile(process.execPath,[script,'run','--only','notes-add-and-delete','--replies',folder],
+    {env:{...process.env,HOME:root,XDG_CONFIG_HOME:root},timeout:100000},(error,stdout,stderr)=>done({code:error?.code??0,stdout,stderr})));
+  assert.equal(run.code,0,run.stdout+run.stderr);
+  assert.match(run.stdout,/1\/1 right notes-add-and-delete/);
 });
 
 test('run sends nothing without --send, judges each prompt and continues a stopped run',{skip:!chrome,timeout:110000},async t=>{
@@ -140,4 +158,18 @@ test('stored replies run again without a provider',{skip:!chrome,timeout:110000}
   assert.equal(asked.length,0);
   assert.deepEqual(results(await rows(again)),results(await rows(saved)));
   assert.equal((await rows(again)).find(row=>row.result==='right').actions.length,2);
+  // Another view makes the stored answer stale. The answer that was never right does not count.
+  const folder=join(saved,'replies');
+  for(const name of await readdir(folder)){
+    const file=join(folder,name),stored=JSON.parse(await readFile(file,'utf8'));
+    stored.rounds[0].view='other';
+    await writeFile(file,JSON.stringify(stored));
+  }
+  await writeFile(join(folder,'gone.json'),'{}');
+  const third=await call('run','--replies',folder);
+  assert.equal(third.code,1,third.stdout+third.stderr);
+  assert.match(third.stderr,/stale add \[Add a note that says Eggs\] the view changed/);
+  assert.doesNotMatch(third.stderr,/put Eggs/);
+  assert.match(third.stderr,/stale gone\.json no record has this prompt/);
+  assert.match(third.stdout,/2 stored answers no longer work/);
 });

@@ -9,6 +9,38 @@ The [handoff journey](../../examples/api/journey/shared-workers.yaml) needs no b
 
 From a built checkout, run both users on one worker first.
 
+The file [`shared-workers.yaml`](../../examples/api/journey/shared-workers.yaml):
+
+<!-- file: examples/api/journey/shared-workers.yaml -->
+```yaml
+# Hand an order from one virtual user to another
+# User 1 pushes order 17. The other user waits up to five seconds to pop it. Both
+# increment the shared finished counter before joining the delivered barrier.
+version: 1
+variables:
+  shared:
+    finished: 0
+execution:
+  - scenario: handoff
+    concurrency: 2
+    iterations: 1
+scenarios:
+  handoff:
+    steps:
+      - if: 'user.id == 1'
+        then:
+          - push:
+              queue: orders
+              value: {id: 17}
+        else:
+          - pop: {queue: orders, timeout: 5s}
+            save: order
+          - assert: 'order.id == 17'
+      - increment: {name: finished}
+      - barrier: {name: delivered, count: 2, timeout: 5s}
+      - assert: 'shared.finished == 2'
+```
+
 ```sh
 miniperf run examples/api/journey/shared-workers.yaml --frozen --json
 ```
@@ -36,7 +68,7 @@ A supervisor can also spawn CLI processes. Give each child its own `MAXOPERF_RUN
 
 The coordinator waits up to 30 seconds for the roster. A worker failure interrupts active peers, including blocked readers. Each step reads the latest shared values at its start. Use `await` or a barrier to order dependent operations.
 
-When you [resize a journey](../../docs/journey-internals.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching development builds, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
+When you [resize a journey](../../docs/journey-internals.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching versions, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
 
 ## Share state across hosts with mutual TLS
 

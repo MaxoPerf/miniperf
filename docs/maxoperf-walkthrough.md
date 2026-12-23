@@ -10,6 +10,27 @@ target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_
 
 ## 1. Check and review it locally (offline)
 
+<!-- file: examples/integrations/maxoperf-walkthrough/miniperf.yaml -->
+```yaml
+# Run one project locally and in the cloud
+# The same file runs on your machine and on MaxoPerf managed workers.
+# The API key is a secret reference: pass it with --secret SHOP_API_KEY, never as a value in this file.
+version: 1
+scenarios:
+  browse:
+    steps:
+      - request:
+          url: https://example.com/
+          method: GET
+          status: 200
+          headers:
+            X-Api-Key: ${secret.SHOP_API_KEY}
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
 ```bash
 miniperf check examples/integrations/maxoperf-walkthrough/miniperf.yaml
 miniperf plan examples/integrations/maxoperf-walkthrough/miniperf.yaml

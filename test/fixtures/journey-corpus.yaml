@@ -22,9 +22,9 @@
 - { id: AST-019, lines: [ Ensure Thank you for your order is shown ], hosted: [ assert_text ], actions: [], steps: [ provider ] }
 - { id: AST-020, lines: [ Ensure the status of the first order is Shipped ], hosted: [ needs_page ], actions: [ assertText ], steps: [ provider ] }
 - { id: CLK-001, lines: [ Click the Sign in button ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
-- { id: CLK-002, lines: [ Click Forgot password ], hosted: [ needs_page ], actions: [ click ], rejected: use a secret reference for sensitive instructions }
+- { id: CLK-002, lines: [ Click Forgot password ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-003, lines: [ Tick the Remember me checkbox ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
-- { id: CLK-004, lines: [ Press the Show password button ], hosted: [ needs_page ], actions: [ click ], rejected: use a secret reference for sensitive instructions }
+- { id: CLK-004, lines: [ Press the Show password button ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-005, lines: [ Click on Sign in with GitHub ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-006, lines: [ Click the Create an account link ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-007, lines: [ Add the second product to the basket ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
@@ -32,16 +32,16 @@
 - { id: CLK-009, lines: [ Click the Next page link ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-010, lines: [ Open the Insulated Bottle product page ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-011, lines: [ Click Apply filters ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
-- { id: CLK-012, lines: [ Click Accept all cookies ], hosted: [ needs_page ], actions: [ click ], rejected: use a secret reference for sensitive instructions }
+- { id: CLK-012, lines: [ Click Accept all cookies ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-013, lines: [ Click Manage preferences ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-014, lines: [ Click the Reviews tab ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-015, lines: [ Select the blue colour ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-016, lines: [ Choose express shipping ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-017, lines: [ Click Place order ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
 - { id: CLK-018, lines: [ Click Download receipt ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
-- { id: FLW-001, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], rejected: use a secret reference for sensitive instructions }
-- { id: FLW-002, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise:", "  Scroll to the bottom of the screen" ], hosted: [ block, needs_page, block, native ], actions: [ if, click, scriptEval ], rejected: use a secret reference for sensitive instructions }
-- { id: FLW-003, lines: [ "If the cookie banner is visible: click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], rejected: use a secret reference for sensitive instructions }
+- { id: FLW-001, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ] } ] }
+- { id: FLW-002, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise:", "  Scroll to the bottom of the screen" ], hosted: [ block, needs_page, block, native ], actions: [ if, click, scriptEval ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ], else: [ provider ] } ], unsupported: [ scriptEval ] }
+- { id: FLW-003, lines: [ "If the cookie banner is visible: click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ] } ] }
 - { id: FLW-004, lines: [ "Repeat 3 times: scroll down one page" ], hosted: [ block, native ], actions: [ scriptEval ], steps: [ { repeat: 3, steps: [ provider ] } ], unsupported: [ scriptEval ] }
 - { id: FLW-005, lines: [ "Repeat 5 times:", "  Scroll down one page" ], hosted: [ block, native ], actions: [ scriptEval ], steps: [ { repeat: 5, steps: [ provider ] } ], unsupported: [ scriptEval ] }
 - { id: FLW-006, lines: [ "Repeat 20 times:", "  Scroll down one page" ], hosted: [ block, native ], actions: [ scriptEval ], steps: [ { repeat: 20, steps: [ provider ] } ], unsupported: [ scriptEval ] }
@@ -57,12 +57,12 @@
 - { id: FLW-016, lines: [ Repeat until the cart is empty ], hosted: [ unresolvable ], actions: [], rejected: End the block header with a colon. }
 - { id: FLW-017, lines: [ Keep scrolling while there is a Load more button ], hosted: [ unresolvable ], actions: [], steps: [ provider ] }
 - { id: FLW-018, lines: [ "While the spinner is visible, wait" ], hosted: [ unresolvable ], actions: [], steps: [ provider ] }
-- { id: FLW-019, lines: [ "If the cookie banner is visible:", "  If the Reject non-essential button is shown:", "    Click Reject non-essential", "  Otherwise:", "    Click Accept all cookies" ], hosted: [ block, block, needs_page, block, needs_page ], actions: [ if, if, click, click ], rejected: use a secret reference for sensitive instructions }
-- { id: FLW-020, lines: [ Go to https://shop.example.com, "If the cookie banner is visible:", "  Click Accept all cookies", Click Sign in ], hosted: [ native, block, needs_page, needs_page ], actions: [ go, if, click, click ], rejected: use a secret reference for sensitive instructions }
+- { id: FLW-019, lines: [ "If the cookie banner is visible:", "  If the Reject non-essential button is shown:", "    Click Reject non-essential", "  Otherwise:", "    Click Accept all cookies" ], hosted: [ block, block, needs_page, block, needs_page ], actions: [ if, if, click, click ], steps: [ { if: { ai: the cookie banner is visible }, then: [ { if: { ai: the Reject non-essential button is shown }, then: [ provider ], else: [ provider ] } ] } ] }
+- { id: FLW-020, lines: [ Go to https://shop.example.com, "If the cookie banner is visible:", "  Click Accept all cookies", Click Sign in ], hosted: [ native, block, needs_page, needs_page ], actions: [ go, if, click, click ], steps: [ { native: [ { go: https://shop.example.com } ] }, { if: { ai: the cookie banner is visible }, then: [ provider ] }, provider ] }
 - { id: FLW-021, lines: [ "Repeat 2 times:", "  Scroll down one page", "  Click Load more comments" ], hosted: [ block, native, needs_page ], actions: [ scriptEval, click ], steps: [ { repeat: 2, steps: [ provider, provider ] } ], unsupported: [ scriptEval ] }
-- { id: FLW-022, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise: Click Contact us" ], hosted: [ block, needs_page, block, needs_page ], actions: [ if, click, click ], rejected: use a secret reference for sensitive instructions }
+- { id: FLW-022, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise: Click Contact us" ], hosted: [ block, needs_page, block, needs_page ], actions: [ if, click, click ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ], else: [ provider ] } ] }
 - { id: FLW-023, lines: [ "If the page shows Load more comments: click Load more comments" ], hosted: [ block, needs_page ], actions: [ if, click ], steps: [ { if: { ai: 'the page shows Load more comments' }, then: [ provider ] } ] }
-- { id: FLW-024, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise:", "  Repeat 2 times:", "    Scroll down one page" ], hosted: [ block, needs_page, block, block, native ], actions: [ if, click, scriptEval ], rejected: use a secret reference for sensitive instructions }
+- { id: FLW-024, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise:", "  Repeat 2 times:", "    Scroll down one page" ], hosted: [ block, needs_page, block, block, native ], actions: [ if, click, scriptEval ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ], else: [ { repeat: 2, steps: [ provider ] } ] } ], unsupported: [ scriptEval ] }
 - { id: FLW-025, lines: [ "For each order in the table, check that its row contains a View link" ], hosted: [ needs_page ], actions: [ assertEval ], steps: [ provider ], unsupported: [ assertEval ] }
 - { id: FLW-026, lines: [ Keep clicking Next page until there are no more pages ], hosted: [ unresolvable ], actions: [], steps: [ provider ] }
 - { id: FLW-027, lines: [ "If Accept all cookies is shown:", "  Click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], rejected: expected static public control text within 2000 characters including guidance }
@@ -94,13 +94,13 @@
 - { id: MUL-003, lines: [ Go to https://shop.example.com/products, Type running shoes into the search box, Click Search, Add the first product to the cart, Ensure the page says Cart (3) ], hosted: [ native, needs_page, needs_page, needs_page, assert_text ], actions: [ go, type, click, click ], steps: [ { native: [ { go: https://shop.example.com/products } ] }, provider, provider, provider, provider ] }
 - { id: MUL-004, lines: [ Type Sam into the first name field, Type Rivera into the last name field, Select Norway as the country, Choose express shipping, Click Place order ], hosted: [ needs_page, needs_page, needs_page, needs_page, needs_page ], actions: [ type, type, select, click, click ], steps: [ provider, provider, provider, provider, provider ], unsupported: [ select ] }
 - { id: MUL-005, lines: [ Go to https://blog.example.com/performance-testing-guide, Scroll to the bottom of the screen, Wait 2 seconds, Click Load more comments, Ensure the page says Comments ], hosted: [ native, native, native, needs_page, assert_text ], actions: [ go, scriptEval, pauseFor, click ], steps: [ { native: [ { go: https://blog.example.com/performance-testing-guide } ] }, provider, { native: [ { pauseFor: 2s } ] }, provider, provider ], unsupported: [ scriptEval ] }
-- { id: MUL-006, lines: [ Click Accept all cookies, Type running shoes into the search products box, Press Enter in the search products box ], hosted: [ needs_page, needs_page, needs_page ], actions: [ click, type, keys ], rejected: use a secret reference for sensitive instructions }
+- { id: MUL-006, lines: [ Click Accept all cookies, Type running shoes into the search products box, Press Enter in the search products box ], hosted: [ needs_page, needs_page, needs_page ], actions: [ click, type, keys ], steps: [ provider, provider, provider ] }
 - { id: MUL-007, lines: [ Hover over the Products menu, Click Reports, Check the page title is Reports - Acme Analytics ], hosted: [ needs_page, needs_page, native ], actions: [ mouseOver, click, assertTitle ], steps: [ provider, provider, provider ], unsupported: [ assertTitle, mouseOver ] }
 - { id: MUL-008, lines: [ Click the Open the help center link, Switch to the second window, Ensure the page says Help center, Close the current window, Switch to the first window ], hosted: [ needs_page, native, assert_text, native, native ], actions: [ click, switchWindow, closeWindow, switchWindow ], steps: [ provider, provider, provider, provider, provider ], unsupported: [ closeWindow, switchWindow ] }
 - { id: MUL-009, lines: [ Remember the first order number as FIRST, Type the remembered FIRST into the filter orders box, Press Enter in the filter orders box ], hosted: [ needs_page, needs_page, needs_page ], actions: [ storeText, type, keys ], steps: [ provider, provider, provider ], unsupported: [ storeText ] }
 - { id: MUL-010, lines: [ Type demo_user into the username field, Type the password using the secret LOGIN_PASSWORD, Tick the Remember me checkbox, Click Sign in, Ensure the page says Welcome back ], hosted: [ needs_page, needs_page, needs_page, needs_page, assert_text ], actions: [ type, typeSecret, click, click ], rejected: use a secret reference for sensitive instructions }
 - { id: MUL-011, lines: [ Click the General tab, Turn off Email notifications, Pick 12 March 2026 as the delivery date, Click Save changes, Wait for the Settings saved message to show ], hosted: [ needs_page, needs_page, needs_page, needs_page, needs_page ], actions: [ click, click, type, click, waitFor ], steps: [ provider, provider, provider, provider, provider ] }
-- { id: MUL-012, lines: [ Go to https://shop.example.com, Maximize the window, Take a screenshot, Clear the cookies, Pause for 1 second ], hosted: [ native, native, native, native, native ], actions: [ go, maximizeWindow, screenshot, clearCookies, pauseFor ], rejected: use a secret reference for sensitive instructions }
+- { id: MUL-012, lines: [ Go to https://shop.example.com, Maximize the window, Take a screenshot, Clear the cookies, Pause for 1 second ], hosted: [ native, native, native, native, native ], actions: [ go, maximizeWindow, screenshot, clearCookies, pauseFor ], rejected: a sentence cannot clear cookies }
 - { id: MUL-901, lines: [ Sign in as jane and keep me signed in ], hosted: [ needs_page ], actions: [ type, click, click ], steps: [ provider ] }
 - { id: MUL-902, lines: [ Create an account for me ], hosted: [ needs_page ], actions: [], steps: [ provider ] }
 - { id: MUL-903, lines: [ "Press the button that signs me in, whatever it is called today" ], hosted: [ needs_page ], actions: [ click ], steps: [ provider ] }
@@ -126,7 +126,7 @@
 - { id: OUT-002, lines: [ Echo done ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-003, lines: [ Take a screenshot ], hosted: [ native ], actions: [ screenshot ], steps: [ provider ], unsupported: [ screenshot ] }
 - { id: OUT-004, lines: [ Take a screenshot of the checkout ], hosted: [ native ], actions: [ screenshot ], steps: [ provider ], unsupported: [ screenshot ] }
-- { id: OUT-005, lines: [ Clear the cookies ], hosted: [ native ], actions: [ clearCookies ], rejected: use a secret reference for sensitive instructions }
+- { id: OUT-005, lines: [ Clear the cookies ], hosted: [ native ], actions: [ clearCookies ], rejected: a sentence cannot clear cookies }
 - { id: OUT-006, lines: [ Log "starting checkout" ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-007, lines: [ Echo the remembered ORDER ], hosted: [ native ], actions: [ echoString ], steps: [ provider ], unsupported: [ echoString ] }
 - { id: OUT-008, lines: [ Maximize the window and take a screenshot ], hosted: [ native ], actions: [ maximizeWindow, screenshot ], steps: [ provider ], unsupported: [ maximizeWindow, screenshot ] }
@@ -236,7 +236,7 @@
 - { id: WAI-008, lines: [ Wait for the Settings saved message to show ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
 - { id: WAI-009, lines: [ Wait for the Place order button to be visible ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
 - { id: WAI-010, lines: [ Wait 1 minute ], hosted: [ native ], actions: [ pauseFor ], steps: [ { native: [ { pauseFor: 60s } ] } ] }
-- { id: WAI-011, lines: [ Wait for the cookie banner to go away ], hosted: [ needs_page ], actions: [ waitFor ], rejected: use a secret reference for sensitive instructions }
+- { id: WAI-011, lines: [ Wait for the cookie banner to go away ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
 - { id: WAI-012, lines: [ Wait for the confirm dialog to close ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
 - { id: WAI-013, lines: [ Wait for the Download receipt link ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
 - { id: WAI-014, lines: [ Wait for the order number to be present ], hosted: [ needs_page ], actions: [ waitFor ], steps: [ provider ] }
