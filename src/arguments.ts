@@ -36,7 +36,7 @@ export const shortHelp = `Usage: miniperf COMMAND [options]
   cloud            Run reviewed projects on MaxoPerf
                    miniperf cloud run FILE   Run a file on MaxoPerf after one approval
 
-Example: miniperf run http://localhost:3000 --users 10 --duration 30s
+Example: miniperf run https://demo.maxoperf.com --users 10 --duration 30s
 In CI: miniperf ci
 English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use
 More: miniperf --help --all

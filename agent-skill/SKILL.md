@@ -118,7 +118,7 @@ Start here for a new test. Replace the address with your own target, and test on
 1. Run a URL. This needs no file and no AI provider.
 
    ```sh
-   npx @maxoperf/miniperf run http://localhost:3000/ --users 10 --duration 30s
+   npx @maxoperf/miniperf run https://demo.maxoperf.com --users 10 --duration 30s
    ```
 
 2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`. On a terminal without `--url` it asks for one. Ctrl+C there writes nothing.

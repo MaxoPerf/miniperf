@@ -52,7 +52,7 @@ test('alone and with --help: six commands, and nothing is created',t=>{
   assert.ok(short.includes('  cloud            Run reviewed projects on MaxoPerf\n'),short);
   assert.ok(short.includes('miniperf cloud run FILE   Run a file on MaxoPerf after one approval\n'),short);
   assert.match(help('cloud','--help'),/^miniperf cloud run FILE [\s\S]*MAXOPERF_REGION/);
-  assert.ok(short.endsWith('Example: miniperf run http://localhost:3000 --users 10 --duration 30s\nIn CI: miniperf ci\n'+
+  assert.ok(short.endsWith('Example: miniperf run https://demo.maxoperf.com --users 10 --duration 30s\nIn CI: miniperf ci\n'+
     'English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use\nMore: miniperf --help --all\n'),short);
   assert.deepEqual(readdirSync(dir),[]);
 });
