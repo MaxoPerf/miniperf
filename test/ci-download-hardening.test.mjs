@@ -27,7 +27,7 @@ test('every curl command retries every error', () => {
   for (const {where, text} of steps) {
     for (const line of text.split('\n')) {
       for (const part of line.split(/&&|\|\||;|\|/)) {
-        if (/(^|[\s(`])curl\s+(-|"?https?:|"?\$)/.test(part) && !part.includes('--retry-all-errors')) bad.push(`${where}: ${part.trim().slice(0, 90)}`);
+        if (/(^|[\s(`])curl\s+(-|"?https?:|"?\$)/.test(part) && !(part.includes('--retry-all-errors')&&/--retry\s+\d/.test(part))) bad.push(`${where}: ${part.trim().slice(0, 90)}`);
       }
     }
   }
@@ -39,7 +39,7 @@ test('every apt call retries, and Playwright --with-deps cannot reach the Micros
   for (const {where, text} of steps) {
     const apt = /apt-get\s+(-\S+\s+)*(update|install|download|satisfy)|\$\{apt\[@\]\}|--with-deps/.test(text);
     if (apt && !/Acquire::Retries|for i in/.test(text)) bad.push(`${where}: no apt retries`);
-    if (/--with-deps/.test(text) && !/packages\.microsoft\.com \/etc\/apt\/sources\.list\.d \|\| true; } \| xargs -r sudo rm/.test(text)) bad.push(`${where}: Microsoft apt source stays`);
+    if (/--with-deps/.test(text) && !/packages\\\.microsoft\\\.com' \/etc\/apt\/sources\.list\.d \|\| true; } \| xargs -r sudo rm/.test(text)) bad.push(`${where}: Microsoft apt source stays`);
   }
   assert.deepEqual(bad, []);
 });

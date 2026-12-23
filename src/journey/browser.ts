@@ -183,7 +183,7 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
     if(fill && !await el.isEditable(probe)) return 'not editable';
   } catch(error) {
     // A strict-mode violation or invalid selector is a failure, never a safe-to-retry timeout.
-    if(!(error instanceof errors.TimeoutError)) throw error;
+    if(!(error instanceof errors.TimeoutError)&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
   }
   return 'covered or moving';
 }

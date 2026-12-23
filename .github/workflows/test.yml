@@ -54,7 +54,7 @@ jobs:
           set -euo pipefail
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
           # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
-          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           node_modules/.bin/playwright-core install --with-deps ffmpeg firefox
       - name: Point the dialog journey tests at the runner's Chrome
         run: echo "MINIPERF_TEST_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
@@ -183,7 +183,7 @@ jobs:
           set -euo pipefail
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
           # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
-          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps ffmpeg firefox webkit
           chrome="$(command -v google-chrome)"
@@ -259,7 +259,7 @@ jobs:
           set -euo pipefail
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
           # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
-          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           sudo apt-get update
           node_modules/.bin/playwright-core install --with-deps firefox
       - name: Check that waits and fallback selection never dispatch a second click

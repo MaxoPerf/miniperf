@@ -154,7 +154,7 @@ jobs:
           npm install --prefix "$GITHUB_WORKSPACE/.native-js" --no-save --ignore-scripts --no-audit --no-fund '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
           echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
           # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
-          { grep -rl packages.microsoft.com /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
+          { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
           "$GITHUB_WORKSPACE/.native-js/node_modules/.bin/playwright" install --with-deps chromium
           mkdir -p "$HOME/.nuget/packages"
           {

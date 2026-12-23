@@ -328,6 +328,8 @@ jobs:
         shell: bash
         env:
           TAG: ${{ steps.registry.outputs.tag }}
+          # A PUT that succeeded server-side must not be retried into a 403 on an existing version.
+          NPM_CONFIG_FETCH_RETRIES: 2
         run: |
           set -euo pipefail
           archive="maxoperf-miniperf-$APPROVED_VERSION.tgz"

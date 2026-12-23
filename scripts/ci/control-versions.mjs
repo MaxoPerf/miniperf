@@ -29,7 +29,7 @@ const fetchFile = async (dir, url, sha256) => {
     ? [url, url.replace('https://repo.maven.apache.org/maven2/','https://maven-central.storage-download.googleapis.com/maven2/')] : [url];
   for (let attempt = 1;; attempt++) {
     try { return await cachedPackageFile(join(dir, sha256), {urls, sha256, signal:AbortSignal.timeout(240000)}); }
-    catch (error) { if (attempt === 3) throw error; }
+    catch (error) { if (attempt === 3 || /SHA-256 mismatch/.test(String(error?.cause?.message ?? error?.message))) throw error; }
   }
 };
 
