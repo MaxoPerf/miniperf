@@ -1,7 +1,7 @@
 # Engine plugins
 <!-- navigation {"group":"extending","short":"Engine plugins"} -->
 
-Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file runs only after you allow it with `--trust-tools`.
+Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file or a package that the journey names runs only after you allow it with `--trust-tools`.
 
 You need Node.js 22.18 or later. Older versions load compiled JavaScript files only.
 
@@ -174,7 +174,9 @@ transport: {plugin: "shop:node"}
 
 ### Request hook
 
-`beforeRequest` changes the request it receives before every dispatch, including retries. A returned value is ignored. The origin and method cannot change, and a request without a body cannot gain one. `afterResponse` can change the headers and body of the final response.
+`transport` and `requestHooks` apply to HTTP `request` steps only. `websocket` and `grpc` steps bypass them, and `run` warns when a scenario has both.
+
+`beforeRequest` changes the request it receives before every dispatch, including retries. A returned value is ignored. The origin and method cannot change, and a request without a body cannot gain one. `afterResponse` can change the headers and body of the final response. Plugins see repeated `set-cookie` headers as one value with a newline between the cookies.
 
 <!-- excerpt: plugins/shop.ts -->
 ```ts
@@ -392,7 +394,7 @@ A plugin that throws fails the run with its name, the call and the same location
 
 ## Share it as a signed package
 
-An installed package needs no `--trust-tools`. MiniPerf checks its signature instead. The same `contributions` move into the default export beside a manifest. This script compiles your file with Node.js, writes the package and signs it with a new key. Keep the private key out of source control.
+MiniPerf checks the signature of an installed package. A package that the journey names under `plugins` also needs `--trust-tools`, because the signature does not cover what the package imports. A package that you name yourself with `--plugin` needs only its signature. The same `contributions` move into the default export beside a manifest. This script compiles your file with Node.js, writes the package and signs it with a new key. Keep the private key out of source control.
 
 <!-- file: pack.mjs -->
 ```js
@@ -447,7 +449,7 @@ scenarios:
 node pack.mjs
 npm pack ./burst-pack
 npm install ./burst-pack-1.0.0.tgz
-MINIPERF_PLUGIN_TRUSTED_KEYS=burst.pub.pem miniperf run packaged.yaml
+MINIPERF_PLUGIN_TRUSTED_KEYS=burst.pub.pem miniperf run packaged.yaml --trust-tools
 ```
 
 <!-- output -->
@@ -466,7 +468,7 @@ Sign again after every change. [Plugin trust](https://miniperf.io/library/ref-op
 - A `driver` such as k6 or JMeter refuses every engine part and a non-empty `plugins` list.
 - A browser scenario refuses `transport` and `requestHooks`, which page traffic would bypass. The other parts work there.
 - Live compilation refuses scenarios with request plugins or plugin steps.
-- `miniperf ci` has no `--trust-tools`, so it runs only installed packages.
+- `miniperf ci` has no `--trust-tools` and no `--plugin`, so it refuses a journey that names plugins.
 - `close` must release every timer and connection that a part opened. MiniPerf reports a failed `close` as a warning.
 - `create`, output calls and `close` have 60 seconds each. A transport, request hook or step stops with the timeout of its request or step, 30 seconds by default. `admit` can wait until the run ends. `extract`, `check` and `row` are synchronous, so no time limit can stop them.
 - A project that uses a transport, request hooks, plugin steps, extractors or checks saves no failed request and response bodies.

@@ -446,7 +446,7 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 
 ## Replace parts of the HTTP engine
 
-List a project file or installed package under `plugins`, then name a part as `{plugin: "id:name", with: {...}}` in `execution[].scheduler`, `transport`, `requestHooks`, a `plugin` step, `datasets`, `extract`, `assert` or `outputs`. The contracts are in preview, run locally only and need `--trust-tools` for project files. Follow [Engine plugins](../site/guides/engine-plugins.md).
+List a project file or installed package under `plugins`, then name a part as `{plugin: "id:name", with: {...}}` in `execution[].scheduler`, `transport`, `requestHooks`, a `plugin` step, `datasets`, `extract`, `assert` or `outputs`. The contracts are in preview, run locally only and need `--trust-tools` for project files and for packages that the journey names. Follow [Engine plugins](../site/guides/engine-plugins.md).
 
 ## Move a project between local workspaces
 

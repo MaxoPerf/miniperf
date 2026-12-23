@@ -115,8 +115,8 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `ai`, `directives`, `instructions` | Project or scenario | Set `ai.mode` here. Place shared guidance alongside `ai`. |
 | `plugins` | Project | Installed packages or project files such as `./plugins/burst.ts`, whose parts the journey can name. Preview. See [Engine plugins](../guides/engine-plugins.md). |
 | `outputs` | Project | List of `{plugin, with}` entries that receive every sample. MiniPerf still writes its own result files. |
-| `transport` | Scenario | `{plugin, with}` that sends this scenario's HTTP requests. |
-| `requestHooks` | Scenario | List of `{plugin, with}` entries that change each request and response. |
+| `transport` | Scenario | `{plugin, with}` that sends this scenario's HTTP `request` steps. `websocket` and `grpc` steps bypass it. |
+| `requestHooks` | Scenario | List of `{plugin, with}` entries that change each request and response of HTTP `request` steps. `websocket` and `grpc` steps bypass them. |
 | `flowSnapshot` | Scenario | Digest of a reviewed dependency snapshot written by `project pin-flows`. |
 
 ## Execution and pacing
@@ -204,7 +204,7 @@ Fixed schedules reserve blocks in execution order, then assign each round in glo
 
 ## Engine plugin parts
 
-These keys are in preview. They run in local MiniPerf only, and a project file needs `--trust-tools`. Every part is written `{plugin: "id:name", with: {...}}`. [Engine plugins](../guides/engine-plugins.md) shows each one.
+These keys are in preview. They run in local MiniPerf only, and a project file or a package named under `plugins` needs `--trust-tools`. Every part is written `{plugin: "id:name", with: {...}}`. [Engine plugins](../guides/engine-plugins.md) shows each one.
 
 | Place | Syntax |
 | --- | --- |

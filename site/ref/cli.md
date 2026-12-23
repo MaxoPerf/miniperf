@@ -191,7 +191,7 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | --- | --- |
 | `--kind KIND` | With `sdk scaffold`, write one project file with an engine part. Choose `scheduler`, `transport`, `request-hook`, `step`, `extractor`, `check`, `data-source` or `output`. Never overwrites a file. |
 | `--plugin NAME` | With `run`, add an installed package or a project file for this run. Repeat for more. |
-| `--trust-tools` | With `run`, allow project plugin files, tools and hooks to execute. |
+| `--trust-tools` | With `run`, allow the project's plugin files and packages, tools and hooks to execute. |
 
 ## Logging
 

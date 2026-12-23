@@ -100,7 +100,7 @@ miniperf sdk scaffold ./plugins/burst.ts --kind scheduler
 miniperf sdk check ./plugins/burst.ts
 ```
 
-`scaffold --kind` never overwrites a file. The file exports `contributions`, and its name without the extension is the plugin ID. A journey lists the file under `plugins` and names a part as `{plugin: "burst:waves", with: {...}}`. A run imports a project file only with `--trust-tools`, so review it first. An installed package keeps its signature check.
+`scaffold --kind` never overwrites a file. The file exports `contributions`, and its name without the extension is the plugin ID. A journey lists the file under `plugins` and names a part as `{plugin: "burst:waves", with: {...}}`. A run imports a project file, or a package that the journey names, only with `--trust-tools`, so review it first. An installed package also keeps its signature check. A package that you name with `--plugin` needs only the signature.
 
 | `--kind` | Contribution | Part it writes | Journey key | What `sdk check` proves |
 | --- | --- | --- | --- | --- |
@@ -115,7 +115,7 @@ miniperf sdk check ./plugins/burst.ts
 
 `sdk check` runs the plugin code, so check only code you trust. Sample options come from the first entry of a part's `schema.examples`, or `{}`. Outputs receive the plugin options, from `--valid` or `configSchema.examples`. A packaged plugin without either skips its outputs when it has something else to check. Each asynchronous call has 2 seconds. Extractors, checks and `row` are synchronous, so no time limit can stop them. A passing check cannot prove that a plugin is correct under load.
 
-`close` must release every timer and connection. `miniperf ci` has no `--trust-tools`, so it runs only installed packages. A CLI older than these contracts answers `Invalid contribution kind`.
+`close` must release every timer and connection. `miniperf ci` has no `--trust-tools` and no `--plugin`, so it refuses a journey that names plugins. A CLI older than these contracts answers `Invalid contribution kind`.
 
 The [engine plugin guide](https://github.com/MaxoPerf/miniperf/blob/main/site/guides/engine-plugins.md) starts with one file. The [engine plugin example](https://github.com/MaxoPerf/miniperf/tree/main/examples/extensions/engine-plugin) has one part of every kind.
 
