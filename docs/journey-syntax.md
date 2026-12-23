@@ -187,7 +187,8 @@ scenarios:
 | `extract`, `extractJsonpath` | Save values from the answer as variables. | `extract: {token: $.token}` |
 | `extractRegexp`, `extractXpath`, `extractCssJquery` | Save values from text, XML or HTML. | [API assertions and extraction](https://miniperf.io/library/ref-journey.html#api-assertions-extraction-and-saved-responses) |
 | `judge` | Ask a model to judge the response. | [Judge assertions](judge-assertions.md) |
-| `label` | Name of the request in results and criteria. | `label: Books` |
+
+Write `label` beside `request`, not inside it, to use it in a criterion.
 
 ## Browser steps
 
@@ -204,6 +205,82 @@ Name a target as CSS text or as `{css: …}`, `{xpath: …}`, `{role: button, na
 | `assertText`, `assertValue`, `assertTitle`, `assertPageContains`, `assertEval` | Check the page. | `- assertTitle: Library` |
 | `storeText`, `storeValue`, `storeAttribute`, `storeCookie`, `storeStorage`, `storeTitle`, `storeUrl`, `storeString`, `storeEval`, `read` | Save a value as a variable. | `- {storeText: {css: "#status"}, save: state}` |
 | `setCookie`, `clearCookies`, `dialog`, `download`, `screenshot`, `scriptEval`, `echoString` | Cookies, dialogs, files and scripts. | `- screenshot: true` |
+
+## Recipes
+
+Both recipes expect an app where `POST /login` answers `{"token": "…"}` and the other addresses want `Authorization: Bearer TOKEN`. Change `baseURL` and the addresses to yours.
+
+### A token from a login on all later requests
+
+`extract` saves the token, and a project header sends it. `token: none` is its value before the login.
+
+<!-- file: token.yaml -->
+```yaml
+# Log in, keep the token from the answer, send it on every later request.
+version: 1
+baseURL: http://127.0.0.1:41427
+variables:
+  token: none
+headers:
+  Authorization: "Bearer ${token}"
+scenarios:
+  shop:
+    steps:
+      - request:
+          method: POST
+          url: /login
+          json: {user: reader}
+          status: 200
+          extract: {token: $.token}
+      - request: /orders
+      - request: /me
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+```sh
+miniperf run token.yaml
+```
+
+### Log in once per user
+
+`variablesLifetime: virtualUser` keeps the token between visits, so each user logs in on the first visit only.
+
+<!-- file: login-once.yaml -->
+```yaml
+# Each user logs in on the first visit and keeps the token for the next ones.
+version: 1
+baseURL: http://127.0.0.1:41427
+variablesLifetime: virtualUser
+variables:
+  token: none
+headers:
+  Authorization: "Bearer ${token}"
+execution:
+  - {scenario: shop, concurrency: 2, iterations: 3}
+scenarios:
+  shop:
+    steps:
+      - if: '${token} == "none"'
+        then:
+          - request:
+              method: POST
+              url: /login
+              json: {user: reader}
+              status: 200
+              extract: {token: $.token}
+      - request: /orders
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+```
+
+```sh
+miniperf run login-once.yaml
+```
 
 ## Other accepted spellings
 
