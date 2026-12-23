@@ -14,7 +14,8 @@ import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {redactor} from './page-look.js';
 import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,scheduled} from './artifacts.js';
-import {apiDestinations,sentenceAllow,sentenceStatus} from './api-destinations.js';
+import {apiDestinations,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
+import {askAnswer,type QuestionHandler} from './questions.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
 import type {SelectionAnswer} from './questions.js';
@@ -42,14 +43,24 @@ export interface CompileProgress {
   path:string;
   mode:typeof modes[number];
   decision:'answered'|'pinned'|'live'|'native'|'cached'|'inferring'|'generated'|'runtime';
+  /** What MiniPerf does for the provider right now, such as "Taking a screenshot". */
+  activity?:string;
 }
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
 /** One English line as this compilation resolved it. */
 export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
-  provider:string;actions?:Entry['actions'];predicate?:Predicate};
+  provider:string;actions?:Entry['actions'];predicate?:Predicate;
+  /** Positions of actions that were used to find the target. */
+  explored?:number[]};
 export interface CompileOptions {
   onLine?:(line:CompiledLine)=>void;
+  /** Asks the user what an unclear sentence means. */
+  askUser?:QuestionHandler;
+  /** "file:line" of a step, for messages. */
+  locate?:(path:string)=>string|undefined;
+  /** GET and HEAD reads for an HTTP sentence that names no URL. */
+  httpLook?:{origins:string[];allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
@@ -349,6 +360,7 @@ export function assertSafePrompt(input:string, where:string) {
       'sentences such as: Fill #password with ${secret.NAME}. Type ${secret.NAME} into the password field. '+
       'Log in as ${secret.USER} with password ${secret.PASS}. Use ${secret.PIN} as the PIN. Click #id. '+
       'Click button "Label", Click link "Label", Click "Label", Click the "Label" button. Assert text "Saved". Wait for #id. Open https://example.test/page. '+
+      'To check a message about a password, write its text as the page shows it: Assert text "Wrong password". '+
       'Rewrite the step and its directives in these forms. See "Instructions that mention sensitive fields" in docs/journeys.md.');
   }
 }
@@ -1179,8 +1191,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(keys.some(key=>Object.hasOwn(Object.prototype,key))||params&&(params.length!==keys.length||params.some(key=>!keys.includes(key))))
           throw Error(where+': invalid required lookup arguments');
       }
-      const assertion=options.api&&mode!=='runtime'&&isHttpAssertion(ai);
-      const allow=mode==='runtime'||assertion?undefined:compiledDestinations(ai,step,!!options.api,where);
+      // A plain HTTP sentence without a URL: the provider may read the project's addresses to find the path.
+      // Replay needs no look: the lock holds the request.
+      const authored=mode==='runtime'?undefined:compiledDestinations(ai,step,!!options.api,where);
+      const checks=!!options.api&&mode!=='runtime'&&isHttpAssertion(ai);
+      let derived:ApiDestinations|undefined,looks=false;
+      if(options.api&&mode!=='runtime'&&!authored&&options.httpLook?.origins.length&&!deterministic(instruction)&&
+          (!checks||/^(?:get|fetch|request|call)\s/i.test(instruction))&&
+          [ai.allow,ai.action,ai.tools,ai.compiled,step.save,step.hooks].every(value=>value===undefined)){
+        const replayed=!!prior.get(id)&&'request' in prior.get(id)!.actions[0];
+        looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&await options.httpLook.allowed();
+        if(looks||replayed)derived={origins:options.httpLook.origins,methods:sentenceMethods(instruction)};
+      }
+      const assertion=checks&&!derived;
+      const allow=assertion?undefined:authored??derived;
       const form=authorizedForm(ai,mode,!!options.live,where,!!allow);
       const sequence=actionSequence(ai,mode,where);
       const script=sequence?.[0]==='scriptEval';
@@ -1410,6 +1434,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!native&&!lookups.length&&!(options.step&&selected)&&
         !!carry(spare,cached,sameActions,false);
       // True when this visit already executed the line's actions, round by round.
+      const explored:number[]=[];
       const prepare=async(execute:boolean)=>{
         let executed=false;
         let compiled:Entry;
@@ -1490,17 +1515,20 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
             }
             const assertOnly=ai.action==='assert'||!!sequence?.every(kind=>kind==='assertText');
-            const checkLine=assertOnly||runtimeVerb(instruction)==='assert';
+            // "... should say: TEXT" asks to change a text, it does not check one.
+            const checkLine=assertOnly||runtimeVerb(instruction)==='assert'&&!/\bshould\s+(?:say|read)\s*:/i.test(instruction);
             const clickLine=options.replies!==2&&!sequence&&clickVerb.test(instruction);
             // Tool results and page content never meet, and declared checks need no page.
             const withPage=browser&&!assertOnly&&!names.length&&!lookups.length?browser:undefined;
             // An image is sent beside the request, so it does not count against its size.
+            const said:string[]=[];
             const ask=async(page?:LiveEvidence|Record<string,unknown>,bind=true)=>{
-              if(page&&Buffer.byteLength(JSON.stringify({instruction:prompt,page:{...page,image:undefined}}))>65536)
+              const told=[...said,prompt].join('\n');
+              if(page&&Buffer.byteLength(JSON.stringify({instruction:told,page:{...page,image:undefined}}))>65536)
                 throw Error(where+': page evidence exceeds 65536 bytes. Supply explicit actions.');
               session.checkSource();
               const reply=await infer(async()=>{
-                const args=[prompt,access,page as LiveEvidence|undefined,expected,allow,requiredResults.length?requiredResults:undefined] as const;
+                const args=[told,access,page as LiveEvidence|undefined,expected,allow,requiredResults.length?requiredResults:undefined] as const;
                 const out=options.includeOwner?await provider(...args,{scenario:name,path:pathId}):await provider(...args);
                 return bind?bindLocalInputs(out,form,typeof localInput==='string'?localInput:undefined):out;
               },signal,where);
@@ -1525,17 +1553,30 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const invalid=()=>Error(where+': compile provider failed (invalid_response)');
             const single=(reply:unknown)=>Array.isArray(reply)&&reply.length===1&&isMap(reply[0])?reply[0]:undefined;
             const notDone=(left:unknown[])=>Error(where+': not done: '+left.slice(0,8).map(clean).join('; ')+'. Answer of the AI.');
-            // An answer that is no action fails the line with its own words.
-            const refuse=(reply:unknown)=>{
+            const show=(activity:string)=>{
+              options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision:'inferring',activity});
+              signal.throwIfAborted();
+            };
+            // An answer that is no action fails the line with its own words. A user who is there is asked first.
+            const refuse=async(reply:unknown)=>{
               const {ask:question,cannot}=single(reply)??{};
-              if(options.replies!==2||question===undefined&&cannot===undefined)return;
+              if(options.replies!==2||question===undefined&&cannot===undefined)return false;
+              const at=options.locate?.(pathId);
               if(isMap(question)){
-                const choices=(Array.isArray(question.choices)?question.choices:[]).slice(0,4).map(clean);
-                throw Error(where+': "'+instruction+'" can mean '+(choices.join(' or ')||'more than one thing')+
-                  '. Say which one. Answer of the AI: '+clean(question.question));
+                const choices=(Array.isArray(question.choices)?question.choices:[]).slice(0,4).map(clean).filter(Boolean);
+                const words=clean(question.question);
+                if(options.askUser&&said.length<3){
+                  const answer=await askAnswer(pathId,'"'+instruction+'": '+words+' (question of the AI)',choices,options.askUser,signal);
+                  assertSafePrompt(answer,where);
+                  said.push('The user was asked "'+words+'" and answered: '+answer);
+                  options.onWarning?.((at??where)+': to be clear without a question, write in the file: '+JSON.stringify(instruction+': '+answer));
+                  return true;
+                }
+                throw Error((at?at+' ':where+': ')+'"'+instruction+'" can mean '+(choices.join(' or ')||'more than one thing')+
+                  '. Say which one. Answer of the AI: '+words);
               }
               if(!isMap(cannot))throw invalid();
-              throw Error(where+': this step cannot be done. Answer of the AI: '+clean(cannot.reason)+
+              throw Error((at??where)+': this step cannot be done. Answer of the AI: '+clean(cannot.reason)+
                 (cannot.instead?' Instead: '+clean(cannot.instead):''));
             };
             if(looking){
@@ -1568,7 +1609,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   continue;
                 }
                 note=image=look=undefined;
-                refuse(reply);
+                if(await refuse(reply))continue;
                 const only=single(reply);
                 if(only&&'look' in only){
                   const {look:kind,css,part,full}=only;
@@ -1576,6 +1617,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(++looks>8)throw Error(where+': the line needs more than 8 looks');
                   used.push(kind+(typeof css==='string'?' '+clean(css):'')+(typeof part==='number'?' part '+part:'')+(full===true?' full':''));
                   if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
+                  show(kind==='screenshot'?'Taking a screenshot':'Looking at the page');
                   try{
                     if(kind==='screenshot')image=await looking.looks.image(full===true);
                     else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
@@ -1608,12 +1650,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if('assertText' in action&&!quoted(guidance.toLowerCase(),action.assertText.expected.toLowerCase()))
                       throw Error('the expected text must be written in the instruction: '+action.assertText.expected);
                   }catch(error){failed(error);broken=true;break;}
+                  const [kind,target]=Object.entries(action)[0];
+                  if(more&&(kind==='click'||kind==='hover')){
+                    const ref=(raw[kind] as {ref?:unknown}|undefined)?.ref;
+                    const line=(view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'));
+                    show('Opening "'+clean(/"([^"]*)"/.exec(line??'')?.[1]??(target as {name?:string;css?:string}).name??(target as {css?:string}).css)+'"');
+                  }
                   try{await looking.execute({...metadata,...action},pathId,true,true,true);}
                   catch(error){
                     // Reading sends nothing, and the browser says when it gave up before sending.
                     if(!('assertText' in action)&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
                     failed(error);broken=true;break;
                   }
+                  if(more)explored.push(done.length);
                   done.push(action);
                   executed=true;
                 }
@@ -1677,13 +1726,29 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // A browser line can still be compiled with its page, unless that is turned off.
               const pageLater=!allow&&options.sharePage!==false;
               const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
-              output=await ask(page??(ending?{v:2,refuse:!pageLater}:undefined));
+              const looked:string[]=[];
+              let look:unknown;
+              for(;;){
+                output=await ask(page??(ending?{v:2,refuse:!pageLater,...(looks&&{get:true,looked,look})}:undefined));
+                if(!ending)break;
+                // Without a page the page question comes first, so nobody is asked here yet.
+                if(!pageLater&&await refuse(output))continue;
+                const wanted=looks?single(output)?.look:undefined;
+                if(!isMap(wanted))break;
+                const method=typeof wanted.head==='string'?'HEAD':'GET',path=wanted.head??wanted.get;
+                if(typeof path!=='string')throw invalid();
+                if(looked.length===4)throw Error(where+': the line needs more than 4 reads');
+                looked.push(method+' '+clean(path));
+                show('Reading '+method+' '+clean(path));
+                try{look=await options.httpLook!.get(method,path,step);}
+                catch(error){signal.throwIfAborted();look={failed:clean((error as Error).message)};}
+              }
               if(ending&&Array.isArray(output)){
                 const only=single(output);
                 if(only&&['ask','cannot','look'].some(key=>key in only)){
                   // The page question comes first: what looks impossible in words may be there.
                   if(pageLater)output=[];
-                  else{refuse(output);throw invalid();}
+                  else throw invalid();
                 }else if(output.length){
                   const last:unknown=output.at(-1);
                   if(!isMap(last)||last.done!==true||!Array.isArray(last.left))throw invalid();
@@ -1729,6 +1794,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
         if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
+          ...(explored.length&&{explored}),
           ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};

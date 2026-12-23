@@ -44,6 +44,8 @@ import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
 import {browserConfiguration,countSteps,checkControlBudget,coordination,fields,stepLocations,stepSources,type Fields,explainProject,InvalidJourney,readProject,summarizeProject,type Project} from './project.js';
 import {projectBaseURL,withBaseURL} from './yaml-keys.js';
+import {redactor} from './page-look.js';
+import {redactEvidenceText} from '../evidence.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
 
@@ -81,6 +83,10 @@ type CompileSettings=Settings & {
   /** Every English line of the written compilation. */
   onCompiledLines?:(lines:CompiledLine[])=>void;
   onPageShare?:()=>void;
+  /** Asks what an unclear sentence means. Without it such a line fails. */
+  askUser?:import('./questions.js').QuestionHandler;
+  /** Asked before an HTTP sentence is read for. Without it, allowGenerated decides. */
+  confirmHttpLook?:(origins:string[])=>Promise<boolean>;
   /** Internal: provider replies of the pass before the page question. */
   kept?:CompileOptions['kept'];
   /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
@@ -234,6 +240,39 @@ function gateRows(bundle:Project,lines:OpenLine[]):(OpenLine&GateRow)[]{
     return {...line,file:basename(at?.file||bundle.file),line:at?.line,text:line.instruction};
   });
 }
+/** The origins of baseURL and of the URLs the project writes. */
+function writtenOrigins(project:Project['project'],steps:unknown[],env:Record<string,string>){
+  const found=new Set<string>();
+  const add=(value:unknown)=>{
+    if(typeof value!=='string')return;
+    const url=URL.parse(value.replace(/\$\{env\.(\w+)\}/g,(all,name)=>env[name]??all));
+    if(url&&['http:','https:'].includes(url.protocol)&&!url.username&&!url.host.includes('$'))found.add(url.origin);
+  };
+  const walk=(node:unknown)=>{
+    if(!node||typeof node!=='object')return;
+    for(const [key,value] of Object.entries(node)){if(key==='url')add(value);walk(value);}
+  };
+  add(projectBaseURL(project.baseURL));
+  walk(steps);
+  return [...found].slice(0,16);
+}
+const privateHeader=/authorization|cookie|token|secret|key|pass|auth|session|credential|signature/i;
+/** One read for the compile provider: no credentials, no redirect, and only status and redacted body go back. */
+async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,headers:unknown[],hidden:string[],signal:AbortSignal){
+  const url=URL.parse(path,origins[0]);
+  if(!url||!origins.includes(url.origin)||url.username||url.password)throw Error('Only these origins may be read: '+origins.join(', '));
+  const sent:Record<string,string>={};
+  for(const set of headers)for(const [name,value] of Object.entries(set&&typeof set==='object'?set:{}))
+    if(typeof value==='string'&&!privateHeader.test(name)&&!value.includes('${')&&redactEvidenceText(value)===value&&
+        !hidden.some(secret=>secret&&value.includes(secret)))sent[name]=value;
+  const response=await fetch(url,{method,headers:sent,redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
+  const chunks:Uint8Array[]=[];
+  let size=0;
+  // Twice the limit is read, so a secret at the cut is still whole when it is redacted.
+  for await(const chunk of response.body??[]){chunks.push(chunk);if((size+=chunk.length)>65536)break;}
+  const text=redactor(hidden)(Buffer.concat(chunks).toString());
+  return {status:response.status,body:Buffer.from(text).subarray(0,32768).toString()};
+}
 const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
 
 async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
@@ -285,6 +324,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const compile=({plans,inputs}:NonNullable<ReturnType<typeof targets.get>>,precheck?:boolean,nodes=new Map<object,ReturnType<typeof runtimeNode>>())=>{
     const [plan]=plans;
     signal.throwIfAborted();
+    const origins=plan.executor==='http'?writtenOrigins(bundle.project,plan.steps,options.env??{}):[];
+    const source=readFileSync(bundle.file,'utf8');
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
       evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
@@ -298,6 +339,17 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,
       vision:(compiler as {supportsVision?:boolean}|undefined)?.supportsVision!==false,hide:sensitive,
+      askUser:options.askUser,
+      locate:path=>{
+        const at=stepSources(plan,bundle.file,source)(path);
+        return at?.line===undefined?undefined:basename(at.file||bundle.file)+':'+at.line;
+      },
+      httpLook:origins.length?{origins,
+        allowed:async()=>!precheck&&!!compiler?.compile&&options.sharePage!==false&&
+          (options.confirmHttpLook?options.confirmHttpLook(origins):!!options.allowGenerated),
+        get:(method,path,step)=>readForProvider(origins,method,path,
+          [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
+          [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal)}:undefined,
       compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),includeOwner:options.compileProvider?.includeOwner,providerId,
       authorizeRuntimeControl:options.authorizeRuntimeControl,
       toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
@@ -632,7 +684,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function'&&typeof options.runtimeProvider.decideControl!=='function')
     throw Error('Evaluator must implement decide or decideControl');
   if(options.plugins?.length) options={...options,pluginHooks:await pluginRunner(options)};
-  const {pluginHooks,onQuestion}=options;
+  const {pluginHooks,onQuestion,askUser}=options;
+  if(pluginHooks&&askUser) options={...options,askUser:(question,signal)=>
+    pluginHooks.around('Question',signal,()=>askUser(question,signal))};
   if(pluginHooks&&onQuestion) options={...options,onQuestion:(question,signal)=>
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives);
@@ -716,7 +770,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}
   & {/** After compilation, before anything runs. */ onPrepared?:()=>void}
-  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'>) {
+  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
   if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
@@ -871,7 +925,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // One read of the source, for a browser pass and for the run.
   let read:Promise<Record<string,string>>|undefined;
   const source=options.secretSource,secretSource=source&&(()=>read??=source());
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
   if(secretSource&&!options.secrets)options={...options,secrets:await secretSource()};
   options.onPrepared?.();
   if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
