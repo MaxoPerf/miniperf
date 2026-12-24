@@ -64,7 +64,8 @@ test('each machine gets the runtimes of its leg and the commit before the change
   assert.deepEqual([setup('actions/setup-python@').if, setup('actions/setup-python@').with['python-version']], ['matrix.python', '${{ matrix.python }}']);
   assert.equal(setup('./.github/actions/toolbox').if, 'matrix.toolbox');
   const prepare = jobs.test.steps.find(step => step.env?.PREPARE);
-  assert.deepEqual([prepare.if, prepare.env.PREPARE, prepare.run], ['matrix.prepare', '${{ matrix.prepare }}', 'bash "$PREPARE"']);
+  assert.deepEqual([prepare.if, prepare.env.PREPARE], ['matrix.prepare', '${{ matrix.prepare }}']);
+  assert.match(prepare.run, /limited\.sh[^]*bash "\$PREPARE"[^]*^limited prepare$/m);
   assert.deepEqual([jobs.test['runs-on'], jobs.test.container], ['${{ matrix.runner }}', '${{ matrix.container }}']);
   assert.equal(jobs.test.env.BEFORE, '${{ github.event.pull_request.base.sha || github.event.before }}');
 });
