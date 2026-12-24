@@ -47,8 +47,7 @@ for (const [name, options, skip] of [
   ['chrome', {executablePath: chrome}, !chrome && 'Set MINIPERF_TEST_CHROME'],
   ['firefox', {}, process.env.MINIPERF_TEST_FIREFOX === '0' && 'Firefox disabled'],
   ['webkit', {}, !process.env.MINIPERF_TEST_WEBKIT && 'Set MINIPERF_TEST_WEBKIT=1 where Playwright WebKit is installed'],
-  // Listed only where an Edge executable is given, so a run that requires every test does not need Edge.
-  ...edge ? [['edge', {executablePath: edge}, false]] : [],
+  ['edge', {executablePath: edge}, !edge && 'Set MINIPERF_TEST_EDGE'],
 ]) {
   test(`${name}: dialog, upload, download, screenshot, shadow root, settling, tabs`, {skip, timeout: 170000}, async t => {
     const {url, dir} = await fixture(t);
