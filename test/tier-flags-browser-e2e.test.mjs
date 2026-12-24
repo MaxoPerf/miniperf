@@ -95,13 +95,11 @@ test('record --frame-origin keeps what was typed in that frame',options,async t=
   const origin='http://localhost:'+child;
   const top=await serve(t,(req,res)=>res.setHeader('content-type','text/html').end('<iframe id=pay src="'+origin+'/"></iframe>'));
   const record=async(name,...flags)=>{
-    const spare=createServer().listen(0,'127.0.0.1');
-    await once(spare,'listening');
-    const {port}=spare.address();
-    spare.close();
-    const wrapper=join(dir,name+'.sh');
-    // Headless, with a port through which the test types.
-    await writeFile(wrapper,'#!/bin/sh\nexec "'+chrome+'" "$@" --headless=new --remote-debugging-port='+port+'\n',{mode:0o700});
+    const wrapper=join(dir,name+'.sh'),profile=join(dir,name+'.profile');
+    // Headless, with a port through which the test types. Chrome picks it and names it in its profile folder.
+    await writeFile(wrapper,`#!/bin/sh
+for arg; do case "$arg" in --user-data-dir=*) printf %s "\${arg#*=}" > '${profile}';; esac; done
+exec "${chrome}" "$@" --headless=new --remote-debugging-port=0\n`,{mode:0o700});
     const recorder=spawn(process.execPath,[cli,'record','http://127.0.0.1:'+top+'/','--output',name+'.yaml','--executable',wrapper,...flags],{cwd:dir,env});
     t.after(()=>recorder.kill('SIGKILL'));
     let stderr='';
@@ -111,6 +109,7 @@ test('record --frame-origin keeps what was typed in that frame',options,async t=
       assert.equal(recorder.exitCode,null,stderr);
       await delay(100);
     }
+    const [port]=(await readFile(join(await readFile(profile,'utf8'),'DevToolsActivePort'),'utf8')).split('\n');
     const driver=await chromium.connectOverCDP('http://127.0.0.1:'+port);
     const field=driver.contexts()[0].pages()[0].frameLocator('#pay').locator('#query');
     await field.fill('boots');

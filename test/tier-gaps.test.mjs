@@ -33,7 +33,7 @@ test('a missing or misplaced label is reported',()=>{
 
 test('a unit file that uses a process, a server, the network or a browser is reported',()=>{
   const unit='// tier: unit\n', says=what=>['test/b.test.mjs is labeled unit but uses '+what];
-  for(const name of ['node:child_process','child_process','node:net','node:http','node:https','playwright-core'])
+  for(const name of ['node:child_process','child_process','node:net','node:http','node:https','playwright-core','playwright'])
     assert.deepEqual(label(unit+"import {x} from '"+name+"';"),says(name));
   assert.deepEqual(label(unit+"const {x}=await import('node:http');"),says('node:http'));
   assert.deepEqual(label(unit+"await fetch(url);"),says('fetch('));
@@ -46,7 +46,8 @@ test('a unit file that uses a process, a server, the network or a browser is rep
 
 test('an e2e file must start the CLI in one of the known ways',()=>{
   const e2e='// tier: e2e\n';
-  for(const text of ["import {run} from '../dist/index.js';// see dist/cli.js","import {command} from '../dist/journey/cli.js';","await import('../dist/converters/core.js');"])
+  for(const text of ["import {run} from '../dist/index.js';// see dist/cli.js","import {command} from '../dist/journey/cli.js';","await import('../dist/converters/core.js');",
+    "// spawn 'dist/cli.js' is not used","/**\n * Not 'dist/cli.js'\n */"])
     assert.deepEqual(label(e2e+text),['test/b.test.mjs is labeled e2e but never starts the CLI'],text);
   for(const start of [
     "const cli=resolve('dist/cli.js');",
@@ -90,6 +91,7 @@ test('a test that never runs proves nothing',()=>{
   assert.equal(unit({...plan,...unrun}),'c');
   assert.equal(unit({'test/unrun-tests.json':'[{"file":"test/b.test.mjs","test":"one of many","runner":"arm"}]'}),'abc');
   assert.throws(()=>unit({'test/unrun-tests.json':'{'}),SyntaxError);
+  assert.deepEqual(proven({'test/a.mjs':files['test/a.test.mjs']}),{});
 });
 
 test('behavior needs three tiers, a flag needs unit and e2e',async()=>{

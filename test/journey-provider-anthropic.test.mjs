@@ -56,7 +56,7 @@ test('anthropic provider rejects truncation, refusal, tool blocks and HTTP failu
   ];
   const {options,calls}=await fixture(t,(n,res)=>{replies[n-1](res);});
   const provider=createProvider(options);
-  for(const expected of [/invalid_response/,/invalid_response/,/invalid_response/,/unauthorized/,/rate_limited/])
+  for(const expected of [/invalid_response/,/invalid_response/,/refused/,/unauthorized/,/rate_limited/])
     await assert.rejects(provider.compile('click'),expected);
   assert.equal(calls.length,5);
 });

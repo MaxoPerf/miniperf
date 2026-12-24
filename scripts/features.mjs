@@ -3,6 +3,7 @@ import {readFileSync,readdirSync} from 'node:fs';
 import {posix} from 'node:path';
 import ts from 'typescript';
 import {catalog} from './agent-tools.mjs';
+import {isTest} from './test-files.mjs';
 
 export const read=file=>readFileSync(new URL('../'+file,import.meta.url),'utf8');
 const list=(dir,suffix)=>readdirSync(new URL('../'+dir,import.meta.url)).filter(f=>f.endsWith(suffix)).sort().map(f=>dir+'/'+f);
@@ -158,7 +159,7 @@ const cliStarts=[
 ];
 // Importing a module of the CLI runs it in this process, which does not start the command.
 const startsCli=text=>{
-  const rest=text.replace(/\b(?:from|import)\s*\(?\s*(['"]).*?\1/g,'');
+  const rest=text.replace(/^\s*(?:\/\/|\*).*$/gm,'').replace(/\b(?:from|import)\s*\(?\s*(['"]).*?\1/g,'');
   return cliStarts.some(pattern=>pattern.test(rest));
 };
 
@@ -174,7 +175,7 @@ export function labelProblems(file,load=read){
   for(const [path,content] of seen){
     const imports=ts.preProcessFile(content,true,true).importedFiles.map(({fileName})=>fileName);
     if(label==='unit'){
-      const used=imports.find(name=>/^(?:node:)?(?:child_process|net|http|https|playwright-core)$/.test(name))??
+      const used=imports.find(name=>/^(?:node:)?(?:child_process|net|http|https|playwright(?:-core)?)$/.test(name))??
         (/(?<![\w$])fetch\(/.test(content)?'fetch(':null);
       if(used)return [...problems,file+' is labeled unit but uses '+used+(path===file?'':' in '+path)];
     }else if(startsCli(content))return problems;
@@ -196,7 +197,7 @@ export function proofs(files=tests,load=read){
   const unproven=new Set([...optional('scripts/ci/test-plan.json')?.commandOnly??[],
     ...(optional('test/unrun-tests.json')??[]).filter(({runner})=>!runner).map(({file})=>file)]); // With a runner, it runs on other machines
   const found=new Map();
-  for(const file of files.filter(file=>!unproven.has(file))){
+  for(const file of files.filter(file=>isTest(file)&&!unproven.has(file))){
     const text=load(file),label=tier(text);
     if(label)for(const {key,lowered} of marked(text)){
       if(lowered&&label!=='e2e')continue;

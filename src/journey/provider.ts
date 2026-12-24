@@ -392,6 +392,7 @@ export async function messagesText(url:URL,options:Pick<JourneyProviderOptions,'
   }
   const reply=json(Buffer.concat(chunks).toString());
   if(usage&&reply?.usage){usage.inputTokens=count(reply.usage.input_tokens);usage.outputTokens=count(reply.usage.output_tokens);}
+  if(reply?.stop_reason==='refusal') throw new InferenceFailure('refused');
   if(reply?.error!=null||reply?.stop_reason!=='end_turn'||!Array.isArray(reply.content)) throw invalid();
   const blocks=reply.content.filter((block:{type?:unknown})=>block?.type!=='thinking');
   if(blocks.length!==1||blocks[0]?.type!=='text'||typeof blocks[0].text!=='string') throw invalid();
