@@ -2,7 +2,7 @@
 
 Start with five virtual users. JMeter runs the catalog request six times and k6 runs the purchase request four times. Both send a GET to `/record`. You can check the ten requests locally, inspect the split across workers and review exactly which files will leave your machine.
 
-Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Java and Bash. Start from the MiniPerf checkout. The cloud steps require a compatible MaxoPerf deployment, project editor and test runner access, available quota and a worker image certified for distributed JMeter and k6 runs.
+Use the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), Java and Bash. Start from the MiniPerf checkout. The cloud steps require a compatible MaxoPerf deployment, project editor and test runner access, available quota and a worker image certified for distributed JMeter and k6 runs.
 
 ## Run the two executors together
 

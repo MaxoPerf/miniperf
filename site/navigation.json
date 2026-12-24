@@ -45,18 +45,18 @@
     "examples/result-aggregator.mjs": "examples/extensions/result-aggregator/result-aggregator.mjs"
   },
   "guides": {
-    "setup": "start install installation",
-    "ai": "checkout compilation ai runtime native-api",
+    "setup": "start installation",
+    "ai": "checkout compilation runtime native-api",
     "browser": "forest selectors playwright selenium",
-    "agents": "local-agents mcp agents",
+    "agents": "local-agents mcp",
     "data": "api-data correlation flows",
-    "load": "performance resize",
+    "load": "performance",
     "engines": "controls k6 jmeter gatling locust",
     "monitoring": "monitoring monitor-extension cloud-monitoring",
     "results": "results import-results",
-    "cloud": "cloud-scale tunnels cloud",
+    "cloud": "cloud-scale tunnels",
     "extending": "extending extension services",
-    "tools": "sdk"
+    "tools": ""
   },
   "related": {
     "guide.selectors": [
@@ -133,7 +133,7 @@
       "native-journeys-and-adapters": "docs-journey-internals.html#native-journeys-and-adapters",
       "preserve-per-user-api-repetitions": "docs-k6-options.html#preserve-per-user-api-repetitions",
       "record-playwright-steps-alongside-miniperf-results": "docs-playwright-options.html#record-playwright-steps-alongside-miniperf-results",
-      "repeat-a-mocha-suite": "docs-mocha.html#repeat-a-mocha-suite_1",
+      "repeat-a-mocha-suite": "docs-mocha.html#repeat-a-mocha-suite",
       "replay-a-completed-native-report": "docs-native-reports.html#replay-a-completed-native-report",
       "replay-completed-master-deltas": "docs-native-reports.html#replay-completed-master-deltas",
       "replay-completed-remote-cases": "docs-native-reports.html#replay-completed-remote-cases",
@@ -145,7 +145,7 @@
       "run-a-generated-gatling-request-list": "docs-gatling-generated.html#run-a-generated-gatling-request-list",
       "run-a-locust-request-list": "docs-locust-options.html#run-a-locust-request-list",
       "run-a-plan-on-jmeter-servers": "docs-jmeter-options.html#run-a-plan-on-jmeter-servers",
-      "run-a-postman-collection": "docs-postman.html#run-a-postman-collection_1",
+      "run-a-postman-collection": "docs-postman.html#run-a-postman-collection",
       "run-pytest-with-multiple-workers": "docs-pytest.html#run-pytest-with-multiple-workers",
       "run-siege-and-apachebench-locally": "docs-siege-apachebench.html#run-siege-and-apachebench-locally",
       "selenium-csv-data-sources": "docs-selenium-options.html#selenium-csv-data-sources",
@@ -288,7 +288,7 @@
     },
     "guide-launch": {
       "launch-a-reviewed-test-from-mcp": "guide-agent-cloud.html#launch-a-reviewed-test-from-mcp",
-      "register-and-launch-from-typescript": "guide-launch-sdk.html#register-and-launch-from-typescript_1",
+      "register-and-launch-from-typescript": "guide-launch-sdk.html#register-and-launch-from-typescript",
       "review-public-values-and-runtime-ai-together-in-typescript": "guide-launch-sdk.html#review-public-values-and-runtime-ai-together-in-typescript",
       "share-projects-from-an-editor-agent": "guide-agent-cloud.html#share-projects-from-an-editor-agent"
     },
@@ -346,16 +346,17 @@
       "Lessons": "guide.installation guide.first-api guide.start guide.results guide.forest guide.checkout guide.mcp docs-maxoperf-walkthrough"
     },
     "Guides": {
-      "Requests and data": "guide.api-data guide.extract-values guide.correlation guide.login-session guide.user-data guide.loop-items guide.protocols",
-      "Reuse and tools": "guide.flows guide.pinned-flows guide.page-map guide.project-tools guide.request-hooks",
+      "Overview": "docs-journeys",
+      "Requests and data": "guide.api-data guide.extract-values guide.correlation guide.correlation-cases guide.correlation-sentences guide.login-session guide.user-data guide.loop-items guide.protocols guide.secrets",
+      "Reuse and tools": "guide.flows guide.pinned-flows guide.page-map guide.project-tools guide.mcp-resources guide.request-hooks",
       "Browser tests": "guide.record-browser guide.selectors guide.browser-sessions guide.playwright guide.selenium",
-      "AI steps": "guide.choose-provider guide.local-agents guide.compile-review guide.frozen-replay guide.http-decisions guide.draft-instructions docs-judge-assertions",
+      "AI steps": "guide.choose-provider guide.local-agents guide.free-runtime guide.check-model guide.compile-review guide.frozen-replay guide.switch-modes guide.http-decisions guide.ai-tools guide.draft-instructions docs-judge-assertions",
       "Load tests": "guide.performance guide.pace-users guide.coordinate-workers",
-      "Load engines": "guide.controls guide.k6 guide.jmeter guide.gatling guide.locust guide.native-api docs-jmeter-csv docs-url-shorthand docs-dotnet-load docs-testng-source docs-vegeta docs-services-proxy-recorder",
-      "Monitoring": "guide.monitoring docs-monitoring-sources guide.cloud-monitoring",
-      "Results and CI": "docs-ci docs-result-diagnosis guide.import-results docs-phantom-phout",
-      "Agents and editors": "docs-assistants guide.agent-edits docs-editor",
-      "Run on MaxoPerf": "docs-cli-boundaries docs-maxoperf guide.exchange guide.pack-requests guide.plan-workers guide.cloud-scale guide.bind-project guide.approve-runtime guide.launch guide.tunnels docs-connect",
+      "Load engines": "guide.controls guide.k6 guide.jmeter guide.gatling guide.locust guide.native-api guide.portable-export docs-jmeter-csv docs-url-shorthand docs-pytest docs-mocha docs-postman docs-siege-apachebench docs-dotnet-load docs-testng-source docs-vegeta docs-services-proxy-recorder",
+      "Monitoring": "guide.monitoring guide.monitor-criteria docs-monitoring-sources guide.cloud-monitoring docs-influxdb-reporter",
+      "Results and CI": "docs-ci docs-result-diagnosis guide.import-results guide.merge-results docs-phantom-phout",
+      "Agents and editors": "docs-assistants guide.agent-debugging guide.agent-load guide.agent-cloud guide.agent-edits docs-terminal-assistant docs-hosted-assistant docs-editor",
+      "Run on MaxoPerf": "docs-cli-boundaries docs-maxoperf guide.exchange guide.pack-requests guide.time-package guide.plan-workers guide.cloud-scale guide.bind-project guide.approve-runtime guide.launch guide.launch-sdk guide.tunnels docs-connect",
       "Offline install": "docs-distribution"
     },
     "Concepts": {
@@ -364,16 +365,16 @@
     "Reference": {
       "Commands": "ref.operator ref.utilities docs-terminal",
       "Journey YAML": "ref.journey docs-journey-syntax docs-sentences ref.browser ref.intent docs-failure-criteria",
-      "Workload YAML": "ref.workload ref.modules docs-services docs-services-pip-install docs-services-unpacker",
-      "Executors": "docs-executors docs-gatling-generated docs-apiritif-expressions docs-jmeter-grpc docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
-      "Results and errors": "ref.results docs-errors docs-import-formats docs-replay-jmeter-evidence docs-faq docs-compatibility",
+      "Workload YAML": "ref.workload ref.modules docs-services docs-services-pip-install docs-services-unpacker docs-connect-manifest",
+      "Executors": "docs-executors docs-jmeter-options docs-jmeter-protocols docs-jmeter-grpc docs-k6-options docs-locust-options docs-selenium-options docs-playwright-options docs-gatling-generated docs-apiritif-expressions docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
+      "Results and errors": "ref.results docs-errors docs-import-formats docs-native-reports docs-replay-jmeter-evidence docs-faq docs-compatibility",
       "Schemas and agent tools": "docs-schemas docs-schema-fields agent-skill-references-tools agent-skill-SKILL"
     },
     "Extend": {
-      "Plugins and hooks": "guide.extending guide.extension guide.monitor-extension guide.services guide.engine-plugins docs-inference-providers packages-sdk-README docs-reader-plugins docs-api-runtime"
+      "Plugins and hooks": "guide.extending guide.install-plugins guide.journey-hooks guide.extension guide.monitor-extension guide.services guide.read-your-format guide.engine-plugins docs-inference-providers packages-sdk-README docs-reader-plugins docs-api-runtime"
     },
     "Contributors": {
-      "Inside MiniPerf": "docs-internals docs-journey-internals docs-journeys docs-journey-benchmark docs-bench docs-flow-conformance docs-feature-reference docs-guided-projects docs-design-http-ai-parity"
+      "Inside MiniPerf": "docs-internals docs-journey-internals docs-managed-worker docs-contributor-testing docs-releasing docs-journey-benchmark docs-bench docs-flow-conformance docs-feature-reference docs-guided-projects docs-design-http-ai-parity"
     }
   },
   "moved": {
@@ -424,7 +425,11 @@
         "connect-your-cli": "guide-local-agents.html#choose-a-signed-in-cli-or-an-api-key",
         "replay-with-a-visual-evaluator": "guide-local-agents.html#replay-with-a-live-evaluator",
         "run-the-forest-example": "guide-local-agents.html#replay-with-a-live-evaluator",
-        "use-different-credentials-for-each-phase": "guide-local-agents.html#separate-credentials-and-providers"
+        "use-different-credentials-for-each-phase": "guide-local-agents.html#separate-credentials-and-providers",
+        "1-connect-your-cli": "guide-local-agents.html#choose-a-signed-in-cli-or-an-api-key",
+        "2-run-the-forest-example": "guide-local-agents.html#replay-with-a-live-evaluator",
+        "3-compile-once-and-review-the-lock": "guide-local-agents.html#compile-the-reservation",
+        "4-replay-with-a-visual-evaluator": "guide-local-agents.html#replay-with-a-live-evaluator"
       }
     },
     "docs-monitoring-graphite": {
@@ -438,6 +443,61 @@
     "docs-runtime-assertion": {
       "to": "docs-api-runtime.html#assert-over-a-private-socket",
       "anchors": {}
+    },
+    "guide-install": {
+      "to": "guide-installation.html",
+      "anchors": {
+        "section-1": "guide-installation.html#install-the-matching-cli-and-sdk",
+        "section-2": "guide-installation.html#install-the-matching-cli-and-sdk",
+        "section-3": "guide-installation.html#install-the-matching-cli-and-sdk"
+      }
+    },
+    "guide-agents": {
+      "to": "guide-mcp.html",
+      "anchors": {
+        "section-1": "guide-mcp.html#connect-a-workspace",
+        "section-2": "guide-mcp.html#give-your-agent-a-bounded-task"
+      }
+    },
+    "guide-sdk": {
+      "to": "guide-extending.html#scaffold-a-plugin",
+      "anchors": {
+        "section-1": "guide-extending.html#scaffold-a-plugin",
+        "section-2": "guide-journey-hooks.html#call-a-function-from-a-journey-hook"
+      }
+    },
+    "guide-cloud": {
+      "to": "guide-exchange.html",
+      "anchors": {
+        "section-1": "guide-exchange.html#exchange-projects-with-maxoperf",
+        "section-2": "guide-exchange.html#exchange-projects-with-maxoperf"
+      }
+    },
+    "guide-ai": {
+      "to": "guide-compilation.html",
+      "anchors": {
+        "section-1": "guide-compilation.html#resolve-a-button-from-the-page",
+        "section-2": "guide-compilation.html#read-a-lock-file",
+        "section-3": "guide-choose-provider.html#set-your-ai-provider-once"
+      }
+    },
+    "guide-resize": {
+      "to": "guide-performance.html#resize-without-restarting",
+      "anchors": {}
+    },
+    "integrations": {
+      "to": "guides.html",
+      "anchors": {
+        "section-1": "topic-ai.html",
+        "section-2": "topic-browser.html",
+        "section-3": "topic-agents.html",
+        "section-4": "topic-monitoring.html",
+        "section-5": "topic-cloud.html"
+      }
     }
+  },
+  "hubs": {
+    "guides": "setup ai browser data load engines monitoring results tools extending",
+    "reference": "setup ai browser agents data load engines monitoring results cloud tools"
   }
 }

@@ -1,4 +1,4 @@
-# Register and launch from TypeScript
+# Launch from your own program
 <!-- navigation {"group":"cloud"} -->
 
 Use the SDK to register a reviewed revision and start it from your own program. The checks are the same as for [the command line](launch.md).

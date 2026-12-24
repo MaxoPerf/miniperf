@@ -47,7 +47,7 @@
 {% macro contents() %}
 <nav aria-label="On this page">
 {% for h in outline %}<a href="#{{ h.anchor }}">{{ h.title }}</a>{% endfor %}
-{% for topic,label,items in listings %}<a href="#section-{{ outline|length + loop.index }}">{{ label }}</a>{% endfor %}
+{% for topic,label,items in listings %}<a href="#{{ label|lower|replace(' ','-') if by_section else 'section-' ~ (outline|length + loop.index) }}">{{ label }}</a>{% endfor %}
 </nav>
 {% endmacro %}
 <body data-root="{{ root }}">
@@ -137,7 +137,7 @@
 <button type="button" class="clear" hidden>Clear filters</button>
 </div>
 {% for topic,label,items in listings %}
-<section class="listing"><h2 tabindex="-1" id="section-{{ outline|length + loop.index }}">{% if kind=='Topic' or by_section %}{{ label }}{% else %}<a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a>{% endif %}</h2>
+<section class="listing"><h2 tabindex="-1" id="{{ label|lower|replace(' ','-') if by_section else 'section-' ~ (outline|length + loop.index) }}">{% if kind=='Topic' or by_section %}{{ label }}{% else %}<a href="{{ root }}library/topic-{{ topic }}.html">{{ label }}</a>{% endif %}</h2>
 {% for item in items %}
 <a class="item" href="{{ root }}{{ item.href }}" data-source="{{ item.source }}" data-terms="{{ item.terms|default('') }} {{ item.aliases|default([])|join(' ') }}{% if examples %} {{ item.format|join(' ') }}{% endif %}"{% if examples %} data-project="{{ item.project }}" data-facets='{{ item|tojson }}'{% endif %}>
 <span>{{ item.title }}<small>{{ item.project if examples else item.source }}</small></span>
@@ -145,6 +145,7 @@
 {% endfor %}
 </section>
 {% endfor %}
+{% if by_section and old_sections %}<ul hidden>{% for topic in old_sections %}<li id="section-{{ loop.index }}"><a data-moved href="topic-{{ topic }}.html">{{ groups[topic] }}</a></li>{% endfor %}</ul>{% endif %}
 {% endif %}
 {% if previous or next %}<nav class="pager" aria-label="More in {{ active }}">
 {% if previous %}<a rel="prev" href="{{ root }}{{ previous.href }}"><small>← Previous</small>{{ previous.short }}</a>{% endif %}

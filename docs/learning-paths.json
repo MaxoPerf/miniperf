@@ -86,7 +86,7 @@
   },
   "legacy-import": {
    "level": "advanced",
-   "doc": "docs/converters.md",
+   "doc": "site/ref/utilities.md",
    "text": "jmx2yaml"
   },
   "import-results": {
@@ -126,7 +126,7 @@
   },
   "ai-negative-journeys": {
    "level": "advanced",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Recover from a stale lock"
   },
   "schema-field-reference": {
@@ -144,7 +144,7 @@
   },
   "ai-source-and-locks": {
    "level": "beginner",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Source and lock"
   },
   "ai-incremental-compilation": {
@@ -174,27 +174,27 @@
   },
   "ai-page-maps": {
    "level": "advanced",
-   "doc": "site/guides/pinned-flows.md",
+   "doc": "site/guides/page-map.md",
    "heading": "Share and edit a page map"
   },
   "ai-nested-flows": {
    "level": "advanced",
-   "doc": "site/guides/pinned-flows.md",
+   "doc": "site/guides/flows.md",
    "heading": "Return API values from nested flows"
   },
   "ai-directives": {
    "level": "advanced",
-   "doc": "site/guides/pinned-flows.md",
+   "doc": "site/guides/flows.md",
    "heading": "Trace shared instructions and AI mode"
   },
   "ai-guest-limits": {
    "level": "intermediate",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Privacy and guest limits"
   },
   "ai-privacy": {
    "level": "intermediate",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Privacy and guest limits"
   },
   "ai-provider-selection": {
@@ -204,8 +204,8 @@
   },
   "ai-installed-agents": {
    "level": "beginner",
-   "doc": "docs/local-agents.md",
-   "heading": "1. Connect your CLI"
+   "doc": "site/guides/local-agents.md",
+   "heading": "Choose a signed-in CLI or an API key"
   },
   "ai-vision": {
    "level": "advanced",
@@ -214,27 +214,27 @@
   },
   "ai-tool-calling": {
    "level": "advanced",
-   "doc": "site/guides/project-tools.md",
+   "doc": "site/guides/ai-tools.md",
    "heading": "Let AI consult a tool"
   },
   "ai-recover-stale-lock": {
    "level": "advanced",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Recover from a stale lock"
   },
   "ai-recover-uncertain-action": {
    "level": "advanced",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Recover from an uncertain action"
   },
   "ai-recover-missing-capability": {
    "level": "advanced",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Missing capability"
   },
   "ai-recover-quota": {
    "level": "advanced",
-   "doc": "docs/ai-negative-journeys.md",
+   "doc": "docs/errors.md",
    "heading": "Recover from quota exhaustion"
   },
   "first-local-api-run": {

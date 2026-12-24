@@ -41,14 +41,14 @@
    "audience": "every user",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "bench": {
      "doc": "docs/bench.md",
      "test": "test/bench-run-cli.test.mjs"
     },
     "plugin": {
-     "doc": "site/guides/extending.md",
+     "doc": "site/guides/install-plugins.md",
      "test": "test/plugin-registry-cli.test.mjs"
     },
     "monitor": {
@@ -64,7 +64,7 @@
      "test": "test/connect.test.mjs"
     },
     "import": {
-     "doc": "docs/executors.md",
+     "doc": "docs/native-reports.md",
      "test": "test/import-version-capture.test.mjs"
     },
     "cloud": {
@@ -148,15 +148,15 @@
      "test": "test/journey-cli.test.mjs"
     },
     "jmx2yaml": {
-     "doc": "docs/converters.md",
+     "doc": "site/ref/utilities.md",
      "test": "test/converters.test.mjs"
     },
     "soapui2yaml": {
-     "doc": "docs/converters.md",
+     "doc": "site/ref/utilities.md",
      "test": "test/converters.test.mjs"
     },
     "swagger2yaml": {
-     "doc": "docs/converters.md",
+     "doc": "site/ref/utilities.md",
      "test": "test/converters.test.mjs"
     },
     "runtime": {
@@ -171,7 +171,7 @@
    "expected": "`miniperf check` on the fixture exits 0 and prints no diagnostics; `miniperf run` writes a results directory."
   },
   "mcpTools": {
-   "concepts": "docs/assistants.md#Local assistant and MCP",
+   "concepts": "docs/assistants.md#Set up the MCP server and assistant",
    "reference": [
     "agent-skill/references/tools.md"
    ],
@@ -179,7 +179,7 @@
    "audience": "agent authors",
    "fixture": "examples/integrations/mcp-result-tools",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "compilation_compare": {
      "doc": "agent-skill/SKILL.md",
@@ -378,11 +378,11 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "inspect_heal": {
-     "doc": "docs/ai-compiler.md",
+     "doc": "site/ref/intent.md",
      "test": "test/cli-inspect-policy.test.mjs"
     },
     "inspect_policy": {
-     "doc": "docs/ai-compiler.md",
+     "doc": "site/ref/intent.md",
      "test": "test/cli-inspect-policy.test.mjs"
     }
    },
@@ -399,14 +399,14 @@
    "audience": "test authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "driverVersion": {
      "doc": "site/guides/http-decisions.md",
      "test": "test/api-driver-pin.test.mjs"
     },
     "instructions": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -438,11 +438,11 @@
      "test": "test/journey-mcp-version.test.mjs"
     },
     "name": {
-     "doc": "site/guides/correlation.md",
+     "doc": "site/guides/correlation-cases.md",
      "test": "test/journey-live-compile.test.mjs"
     },
     "workspace": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "config": {
@@ -519,7 +519,7 @@
    "audience": "test authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "scenario": {
      "doc": "site/guides/pinned-flows.md",
@@ -587,10 +587,10 @@
    "audience": "test authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "instructions": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -642,11 +642,11 @@
      "test": "test/api-native-think-time.test.mjs"
     },
     "load": {
-     "doc": "docs/cli-reference.md",
+     "doc": "docs/bench.md",
      "test": "test/workload-fields.test.mjs"
     },
     "runtimeAi": {
-     "doc": "docs/cli-reference.md",
+     "doc": "docs/bench.md",
      "test": "test/mixed-load-qualification.test.mjs"
     },
     "recordedResponses": {
@@ -675,10 +675,10 @@
    "audience": "test authors and agent authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "instructions": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-flow-snapshots.test.mjs"
     },
     "directives": {
@@ -698,11 +698,11 @@
      "test": "test/journey-compile.test.mjs"
     },
     "compiled": {
-     "doc": "docs/journey-internals.md",
+     "doc": "site/ref/journey.md",
      "test": "test/journey-schema.test.mjs"
     },
     "input": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/journey-form-inputs.test.mjs"
     },
     "tools": {
@@ -722,11 +722,11 @@
      "test": "test/api-native-actions.test.mjs"
     },
     "ai_fallback": {
-     "doc": "docs/ai-compiler.md",
+     "doc": "site/ref/intent.md",
      "test": "test/journey-heal-policy.test.mjs"
     },
     "heal": {
-     "doc": "docs/ai-compiler.md",
+     "doc": "site/ref/intent.md",
      "test": "test/journey-heal-e2e.test.mjs"
     }
    },
@@ -744,7 +744,7 @@
    "audience": "test authors and extension authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "module": {
      "doc": "site/ref/modules.md",
@@ -775,7 +775,7 @@
      "test": "test/functional-prewarm.test.mjs"
     },
     "http": {
-     "doc": "site/guides/native-api.md",
+     "doc": "site/guides/portable-export.md",
      "test": "test/classic-http-options.test.mjs"
     },
     "headers": {
@@ -817,10 +817,10 @@
    "audience": "test authors",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "transaction": {
-     "doc": "docs/services.md",
+     "doc": "docs/influxdb-reporter.md",
      "test": "test/final-stats-tiers.test.mjs"
     },
     "if": {
@@ -860,7 +860,7 @@
      "test": "test/jmeter-grpc.test.mjs"
     },
     "assert": {
-     "doc": "docs/runtime-assertion.md",
+     "doc": "docs/api-runtime.md",
      "test": "test/runtime-assertion.test.mjs"
     },
     "resetVariables": {
@@ -868,15 +868,15 @@
      "test": "test/http-journey-runtime.test.mjs"
     },
     "go": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/api-native-actions.test.mjs"
     },
     "openWindow": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/journey-browser.test.mjs"
     },
     "switchWindow": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-flow-actions.test.mjs"
     },
     "closeWindow": {
@@ -884,15 +884,15 @@
      "test": "test/journey-browser.test.mjs"
     },
     "resizeWindow": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-flow-actions.test.mjs"
     },
     "maximizeWindow": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-flow-actions.test.mjs"
     },
     "switchFrame": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/journey-browser.test.mjs"
     },
     "click": {
@@ -900,27 +900,27 @@
      "test": "test/journey-live-compile.test.mjs"
     },
     "doubleClick": {
-     "doc": "docs/executors.md",
+     "doc": "docs/errors.md",
      "test": "test/yaml-alias-edits.test.mjs"
     },
     "contextClick": {
-     "doc": "docs/executors.md",
+     "doc": "docs/errors.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseDown": {
-     "doc": "docs/executors.md",
+     "doc": "docs/testng-source.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseUp": {
-     "doc": "docs/executors.md",
+     "doc": "docs/testng-source.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseOver": {
-     "doc": "docs/executors.md",
+     "doc": "docs/testng-source.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseOut": {
-     "doc": "docs/executors.md",
+     "doc": "docs/testng-source.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "submit": {
@@ -928,7 +928,7 @@
      "test": "test/api-portable-gatling.test.mjs"
     },
     "type": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/journey-provider.test.mjs"
     },
     "typeSecret": {
@@ -948,7 +948,7 @@
      "test": "test/journey-nested-map.test.mjs"
     },
     "editContent": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-patch-values.test.mjs"
     },
     "drag": {
@@ -960,11 +960,11 @@
      "test": "test/journey-schema.test.mjs"
     },
     "waitFor": {
-     "doc": "site/guides/pack-requests.md",
+     "doc": "docs/jmeter-protocols.md",
      "test": "test/journey-browser.test.mjs"
     },
     "pauseFor": {
-     "doc": "docs/executors.md",
+     "doc": "docs/testng-source.md",
      "test": "test/assistant-mcp.test.mjs"
     },
     "assertText": {
@@ -972,7 +972,7 @@
      "test": "test/agent-parity.test.mjs"
     },
     "assertValue": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/journey-browser.test.mjs"
     },
     "assertTitle": {
@@ -980,7 +980,7 @@
      "test": "test/functional-native.test.mjs"
     },
     "assertPageContains": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/connect.test.mjs"
     },
     "assertEval": {
@@ -992,11 +992,11 @@
      "test": "test/http-runtime-actions.test.mjs"
     },
     "storeText": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/journey-browser.test.mjs"
     },
     "storeValue": {
-     "doc": "site/guides/frozen-replay.md",
+     "doc": "site/guides/switch-modes.md",
      "test": "test/journey-browser.test.mjs"
     },
     "storeCookie": {
@@ -1004,19 +1004,19 @@
      "test": "test/journey-browser.test.mjs"
     },
     "setCookie": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/journey-browser.test.mjs"
     },
     "storeAttribute": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-variable-actions.test.mjs"
     },
     "storeUrl": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-patch-values.test.mjs"
     },
     "storeStorage": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-variable-actions.test.mjs"
     },
     "storeTitle": {
@@ -1032,11 +1032,11 @@
      "test": "test/journey-script-vars.test.mjs"
     },
     "clearCookies": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-flow-actions.test.mjs"
     },
     "screenshot": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-screenshot.test.mjs"
     },
     "scriptEval": {
@@ -1044,11 +1044,11 @@
      "test": "test/editor.test.mjs"
     },
     "echoString": {
-     "doc": "docs/executors.md",
+     "doc": "docs/selenium-options.md",
      "test": "test/selenium-action-gaps.test.mjs"
     },
     "upload": {
-     "doc": "docs/executors.md",
+     "doc": "docs/jmeter-options.md",
      "test": "test/journey-cli.test.mjs"
     },
     "download": {
@@ -1115,7 +1115,7 @@
    "audience": "extension authors",
    "fixture": "examples/extensions/extension",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "hooks": {
      "doc": "packages/sdk/README.md",
@@ -1185,7 +1185,7 @@
    "audience": "test authors",
    "fixture": "examples/performance/api-load",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "ab": {
      "doc": "docs/apiritif-expressions.md",
@@ -1252,11 +1252,11 @@
      "test": "test/pytest-options.test.mjs"
     },
     "remote-jmeter": {
-     "doc": "docs/executors.md",
+     "doc": "docs/native-reports.md",
      "test": "test/remote.test.mjs"
     },
     "remote-junit": {
-     "doc": "docs/executors.md",
+     "doc": "docs/native-reports.md",
      "test": "test/pytest-options.test.mjs"
     },
     "remote-playwright": {
@@ -1315,7 +1315,7 @@
    "audience": "extension authors",
    "fixture": "examples/extensions/reporter-panel-hook",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "expected": "A subscribed plugin hook runs at the named event, and each before event is closed by its after event.",
    "features": {
     "beforeLoad": {
@@ -1577,7 +1577,7 @@
    "audience": "Authors of classic `execution` workloads",
    "fixture": "test/workload-fields.test.mjs",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "expected": "Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.",
    "features": {
     "account-id": {
@@ -2401,7 +2401,7 @@
      "test": "test/session-providers-appium.test.mjs"
     },
     "provider": {
-     "doc": "docs/ai-compiler.md",
+     "doc": "site/ref/intent.md",
      "test": "test/journey-provider.test.mjs"
     },
     "remoteCapabilities": {
@@ -2426,10 +2426,10 @@
    "audience": "operators",
    "fixture": "examples/integrations/monitoring",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "monitoring": {
-     "doc": "docs/monitoring-server-agent.md",
+     "doc": "docs/native-reports.md",
      "test": "test/data-format-schemas.test.mjs"
     },
     "passfail": {
@@ -2441,7 +2441,7 @@
      "test": "test/install-preflight.test.mjs"
     },
     "junit-xml": {
-     "doc": "docs/executors.md",
+     "doc": "docs/native-reports.md",
      "test": "test/workload-spelling.test.mjs"
     },
     "unpacker": {
@@ -2497,7 +2497,7 @@
      "test": "test/service-influx.test.mjs"
     },
     "cloud": {
-     "doc": "docs/journey-internals.md",
+     "doc": "docs/managed-worker.md",
      "test": "test/cloud-cli-results.test.mjs"
     },
     "local": {
@@ -2509,7 +2509,7 @@
      "test": "test/consolidator-percentiles.test.mjs"
     },
     "functional-consolidator": {
-     "doc": "docs/results.md",
+     "doc": "docs/native-reports.md",
      "test": "test/final-stats-functional-cloud.test.mjs"
     },
     "maxoperf": {
@@ -2528,7 +2528,7 @@
    "audience": "every user",
    "fixture": "examples/performance/checkout",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "cores": {
      "doc": "site/guides/pace-users.md",
@@ -2587,7 +2587,7 @@
      "test": "test/journey-session-cli.test.mjs"
     },
     "accept-ambiguous": {
-     "doc": "site/guides/correlation.md",
+     "doc": "site/guides/correlation-cases.md",
      "test": "test/api-correlation-cli.test.mjs"
     },
     "accept-correlation": {
@@ -2595,7 +2595,7 @@
      "test": "test/assistant-mcp.test.mjs"
     },
     "account": {
-     "doc": "site/guides/launch.md",
+     "doc": "site/guides/agent-cloud.md",
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "allow": {
@@ -2603,15 +2603,15 @@
      "test": "test/connect.test.mjs"
     },
     "allow-browser-ai": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/mcp-local-operator.test.mjs"
     },
     "allow-browser-debug": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/mcp-local-operator.test.mjs"
     },
     "allow-browser-scripts": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/mcp-local-operator.test.mjs"
     },
     "allow-cloud": {
@@ -2619,11 +2619,11 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-cloud-cancel": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-cloud.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-cloud-run": {
-     "doc": "site/guides/launch.md",
+     "doc": "site/guides/agent-cloud.md",
      "test": "test/journey-cloud.test.mjs"
     },
     "allow-evidence-details": {
@@ -2639,7 +2639,7 @@
      "test": "test/journey-twins.test.mjs"
     },
     "allow-http-ai": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/mcp-http-ai-debug.test.mjs"
     },
     "allow-local-run": {
@@ -2663,7 +2663,7 @@
      "test": "test/journey-probe.test.mjs"
     },
     "api-key-header": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-provider-plugin.test.mjs"
     },
     "apply": {
@@ -2719,7 +2719,7 @@
      "test": "test/editor-debug.test.mjs"
     },
     "browser": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/journey-record.test.mjs"
     },
     "browser-cdp": {
@@ -2731,7 +2731,7 @@
      "test": "test/connect.test.mjs"
     },
     "browsers": {
-     "doc": "docs/journeys.md",
+     "doc": "site/guides/browser-sessions.md",
      "test": "test/journey-free-plan.test.mjs"
     },
     "cdp": {
@@ -2747,7 +2747,7 @@
      "test": "test/journey-input-drift.test.mjs"
     },
     "check": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-streaming.test.mjs"
     },
     "check-free": {
@@ -2771,7 +2771,7 @@
      "test": "test/journey-cli.test.mjs"
     },
     "compile-api-key-header": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-cli.test.mjs"
     },
     "compile-endpoint": {
@@ -2791,7 +2791,7 @@
      "test": "test/editor.test.mjs"
     },
     "compile-stream": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-cli.test.mjs"
     },
     "confirm": {
@@ -2811,7 +2811,7 @@
      "test": "test/api-correlation-drift.test.mjs"
     },
     "no-correlate": {
-     "doc": "site/guides/correlation.md",
+     "doc": "site/guides/correlation-sentences.md",
      "test": "test/api-autolink.test.mjs"
     },
     "no-share-page": {
@@ -2819,15 +2819,15 @@
      "test": "test/journey-ai-gate.test.mjs"
     },
     "save-recordings": {
-     "doc": "site/guides/correlation.md",
+     "doc": "site/guides/correlation-sentences.md",
      "test": "test/api-autolink.test.mjs"
     },
     "cost-per-request": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-doctor.test.mjs"
     },
     "debug-asset": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-debugging.md",
      "test": "test/mcp-local-operator.test.mjs"
     },
     "descriptions": {
@@ -2843,7 +2843,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "directive": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "element": {
@@ -2879,7 +2879,7 @@
      "test": "test/http-journey-compile.test.mjs"
     },
     "expose": {
-     "doc": "docs/assistants.md",
+     "doc": "site/guides/agent-cloud.md",
      "test": "test/journey-tunnels.test.mjs"
     },
     "frame-origin": {
@@ -2939,7 +2939,7 @@
      "test": "test/journey-import-mcp.test.mjs"
     },
     "mode": {
-     "doc": "docs/assistants.md",
+     "doc": "docs/terminal-assistant.md",
      "test": "test/assistant-local-model.test.mjs"
     },
     "model": {
@@ -2963,7 +2963,7 @@
      "test": "test/journey-freeze-cli.test.mjs"
     },
     "origin": {
-     "doc": "site/guides/launch.md",
+     "doc": "site/guides/agent-cloud.md",
      "test": "test/mcp-free-allowance.test.mjs"
     },
     "output": {
@@ -2987,7 +2987,7 @@
      "test": "test/mcp-plugins.test.mjs"
     },
     "portable": {
-     "doc": "docs/executors.md",
+     "doc": "docs/k6-options.md",
      "test": "test/api-intent-cli.test.mjs"
     },
     "preview": {
@@ -3015,7 +3015,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "provider": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-doctor.test.mjs"
     },
     "public-env": {
@@ -3043,7 +3043,7 @@
      "test": "test/journey-worker-groups-cli.test.mjs"
     },
     "register": {
-     "doc": "docs/connect.md",
+     "doc": "docs/connect-manifest.md",
      "test": "test/connect.test.mjs"
     },
     "reset": {
@@ -3051,7 +3051,7 @@
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "resource-sha256": {
-     "doc": "site/guides/bind-project.md",
+     "doc": "site/guides/secrets.md",
      "test": "test/journey-resource-cloud.test.mjs"
     },
     "restore": {
@@ -3063,7 +3063,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "run": {
-     "doc": "docs/connect.md",
+     "doc": "docs/connect-manifest.md",
      "test": "test/connect.test.mjs"
     },
     "runtime-api-key-env": {
@@ -3071,7 +3071,7 @@
      "test": "test/api-free-native.test.mjs"
     },
     "runtime-api-key-header": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-cli.test.mjs"
     },
     "runtime-budget": {
@@ -3103,7 +3103,7 @@
      "test": "test/journey-free-plan.test.mjs"
     },
     "runtime-stream": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/api-free-native.test.mjs"
     },
     "scenario": {
@@ -3115,7 +3115,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "secret": {
-     "doc": "site/guides/bind-project.md",
+     "doc": "site/guides/secrets.md",
      "test": "test/journey-secret-pipe.test.mjs"
     },
     "secret-refs": {
@@ -3123,7 +3123,7 @@
      "test": "test/journey-cloud.test.mjs"
     },
     "send": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-probe.test.mjs"
     },
     "server": {
@@ -3143,7 +3143,7 @@
      "test": "test/ai-provider-defaults.test.mjs"
     },
     "show-guidance": {
-     "doc": "site/guides/pinned-flows.md",
+     "doc": "site/guides/flows.md",
      "test": "test/journey-guidance.test.mjs"
     },
     "show-source": {
@@ -3159,7 +3159,7 @@
      "test": "test/editor.test.mjs"
     },
     "stream": {
-     "doc": "site/guides/compile-review.md",
+     "doc": "site/guides/check-model.md",
      "test": "test/journey-cli.test.mjs"
     },
     "suggest-pages": {
@@ -3223,7 +3223,7 @@
      "test": "test/journey-worker-groups-cli.test.mjs"
     },
     "worker-partition": {
-     "doc": "docs/journey-internals.md",
+     "doc": "site/guides/coordinate-workers.md",
      "test": "test/journey-managed.test.mjs"
     },
     "workers": {
@@ -3251,7 +3251,7 @@
      "test": "test/journey-deterministic-network.test.mjs"
     },
     "example": {
-     "doc": "docs/assistants.md",
+     "doc": "docs/terminal-assistant.md",
      "test": "test/journey-record-openapi.test.mjs"
     },
     "judge-api-key-env": {
@@ -3278,7 +3278,7 @@
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
   },
   "errorCodes": {
-   "concepts": "docs/errors.md#Error codes and safe retries",
+   "concepts": "docs/errors.md#Error codes",
    "reference": [
     "docs/errors.md"
    ],
@@ -3286,7 +3286,7 @@
    "audience": "every user",
    "fixture": "examples/api/journey",
    "recovery": "docs/errors.md",
-   "qualification": "docs/distribution.md",
+   "qualification": "docs/releasing.md",
    "features": {
     "tool_error": {
      "doc": "site/guides/project-tools.md",

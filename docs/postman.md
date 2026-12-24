@@ -1,4 +1,4 @@
-# Run a Postman collection
+# Run Postman collections
 
 Run an exported Postman collection with Newman and apply failure criteria to its requests.
 

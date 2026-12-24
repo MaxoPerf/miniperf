@@ -4,7 +4,7 @@ A local health check answers whether your machine could reach the service at one
 
 ## Start with one local check
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start the [library server](../../examples/api/journey/server.mjs) from the directory containing `examples`.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start the [library server](../../examples/api/journey/server.mjs) from the directory containing `examples`.
 
 ```sh
 node examples/api/journey/server.mjs
@@ -46,7 +46,7 @@ Expect `"users":1`, `"completed":1` and `"failed":0`. The request expects HTTP 2
 | Goal | Action | Where to look |
 | --- | --- | --- |
 | Share evidence from your machine | Preview `miniperf cloud upload-results` against the matching uploaded project revision. Review the report before applying the transfer. | **Local results** on the project shows the external summary. Uploading it starts no runners. |
-| Measure from a managed location | [Register and launch a reviewed revision](https://miniperf.io/library/guide-cloud.html) on a compatible MaxoPerf deployment. | Open the resulting run ID in MaxoPerf. |
+| Measure from a managed location | [Register and launch a reviewed revision](https://miniperf.io/library/guide-launch.html) on a compatible MaxoPerf deployment. | Open the resulting run ID in MaxoPerf. |
 | Check the service repeatedly | Create a schedule for the registered test after one successful managed run. | Check each scheduled run and its runner status. |
 
 Before registering, replace the loopback URL with an authorized target reachable from your chosen location. On a cloud worker, `127.0.0.1` refers to that worker. Review the target, traffic budget, bindings and cost again after the change.
@@ -123,7 +123,7 @@ failureCriteria:
     status: failed
 ```
 
-[Launch the reviewed MiniPerf test](https://miniperf.io/library/guide-cloud.html). Admission checks the saved binding again and freezes the resolved query and workspace secret references. A missing or ambiguous attachment, missing query or incompatible unit blocks launch. Subsequent edits cannot retarget this run. The backend resolves the credentials and checks the destination when it reads the provider.
+[Launch the reviewed MiniPerf test](https://miniperf.io/library/guide-launch.html). Admission checks the saved binding again and freezes the resolved query and workspace secret references. A missing or ambiguous attachment, missing query or incompatible unit blocks launch. Subsequent edits cannot retarget this run. The backend resolves the credentials and checks the destination when it reads the provider.
 
 Attach each provider at most once and keep each attachment to ten queries. New Relic needs an account ID and query key. Dynatrace uses the query token when configured and otherwise uses its ingest token. Legacy UUID signal bindings, warning-only rules, early stops, rolling checks and per-scenario filters are unsupported for these managed APM checks.
 

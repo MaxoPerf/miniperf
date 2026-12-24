@@ -1,11 +1,11 @@
 function redirectBookmark(){
   if(!location.pathname.endsWith('/docs.html')||!/^#[a-z-]+$/.test(location.hash))return;
   const key=location.hash.slice(1);
-  const alias={preview:'install','local-agent':'local-agents',internals:'topic-data'};
+  const alias={preview:'installation','local-agent':'local-agents',install:'installation',ai:'compilation',agents:'mcp',sdk:'extending',cloud:'exchange',internals:'topic-data'};
   const page=alias[key]||key;
   if(['examples','topic-data'].includes(page))location.replace('library/'+page+'.html');
-  else if(['start','install','installation','ai','runtime','checkout','forest','selectors','performance',
-    'local-agents','agents','sdk','cloud','extension','services','monitoring'].includes(page)){
+  else if(['start','installation','compilation','runtime','checkout','forest','selectors','performance',
+    'local-agents','mcp','extending','exchange','extension','services','monitoring'].includes(page)){
     location.replace('library/guide-'+page+'.html');
   }
 }

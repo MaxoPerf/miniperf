@@ -17,7 +17,7 @@ def prose(text):
 
 class CorrelationGuide(unittest.TestCase):
     def test_orders_separate_the_offline_plan_and_the_live_trial(self):
-        guide = (root / 'site/guides/correlation.md').read_text()
+        guide = (root / 'site/guides/correlation-sentences.md').read_text()
         section = prose(guide.split('## Write sentences and let compile link the responses')[1])
         example = (root / project).read_text()
         for source in (section, example):
@@ -31,7 +31,7 @@ class CorrelationGuide(unittest.TestCase):
         self.assertIn('miniperf run '+project+' --frozen', section)
 
     def test_recording_privacy_is_visible_before_probing(self):
-        guide = (root / 'site/guides/correlation.md').read_text()
+        guide = (root / 'site/guides/correlation-sentences.md').read_text()
         before = guide.split('node record.mjs')[0]
         self.assertIn('without redaction', before)
         self.assertIn('configured provider', before)

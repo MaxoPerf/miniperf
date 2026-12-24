@@ -169,7 +169,7 @@ nav [aria-current]{color:var(--acid)}
 <a href="library/guides.html">Guides</a>
 <a href="library/reference.html">Reference</a>
 <a href="library/examples.html">Examples</a>
-<a href="library/integrations.html">Integrations</a>
+<a href="library/guide-extending.html">Extend</a>
 <a href="https://maxoperf.com/">MaxoPerf<span aria-hidden="true"> ↗</span></a>
 </nav>
 <span data-build></span>
@@ -212,18 +212,18 @@ nav [aria-current]{color:var(--acid)}
 <div>
 <a class="row" href="library/guide-first-api.html"><span><strong>Run your first API test</strong><small>Load a URL, edit the saved file, add a criterion and put it in CI.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/guide-start.html"><span><strong>Advanced browser journey</strong><small>Combine an API lookup, a reusable flow and a browser assertion.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
-<a class="row" href="docs.html?theme=signal#ai"><span><strong>Compile a browser journey</strong><small>Review the steps and keep the lockfile with your YAML for frozen replay.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="library/guide-compilation.html"><span><strong>Compile a browser journey</strong><small>Review the steps and keep the lockfile with your YAML for frozen replay.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
 <a class="row" href="docs.html?theme=signal#runtime"><span><strong>Check the page with AI</strong><small>Use a runtime assertion when a screenshot needs a visual judgment.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
 <a class="row" href="docs.html?theme=signal#local-agent"><span><strong>Compile and evaluate with your agent</strong><small>Connect Codex, Claude Code, Cursor or agy.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
-<a class="row" href="docs.html?theme=signal#agents"><span><strong>Connect your coding agent</strong><small>Use local MCP tools to author tests and inspect results.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="library/guide-mcp.html"><span><strong>Connect your coding agent</strong><small>Use local MCP tools to author tests and inspect results.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
 <a class="row" href="library/guide-extending.html"><span><strong>Extending MiniPerf</strong><small>Call your code from a Journey hook or build a Workload plugin.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/"><span><strong>Browse the developer library</strong><small>Search the SDK, engine internals, agent tools and example files.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
-<a class="row" href="docs.html?theme=signal#cloud"><span><strong>Run with MaxoPerf</strong><small>Upload a project and review the revision before a managed run.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
+<a class="row" href="library/guide-exchange.html"><span><strong>Run with MaxoPerf</strong><small>Upload a project and review the revision before a managed run.</small></span><svg aria-hidden="true"><use href="#out"/></svg></a>
 </div></section>
 <section class="index faq" id="faq" aria-labelledby="faq-title">
 <div><span class="label">FAQ</span><h2 id="faq-title">Common<br>questions.</h2></div>
 <div>
-<a class="row" href="library/docs-local-agents.html"><span><strong>Can I use my own AI for compilation and runtime evaluation?</strong><small>Yes. Use <code>codex</code>, <code>claude</code>, <code>cursor</code>, <code>agy</code>, a local model server or your own plugin, one per phase.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
+<a class="row" href="library/guide-local-agents.html"><span><strong>Can I use my own AI for compilation and runtime evaluation?</strong><small>Yes. Use <code>codex</code>, <code>claude</code>, <code>cursor</code>, <code>agy</code>, a local model server or your own plugin, one per phase.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/docs-assistants.html#connect-a-client"><span><strong>Can I use my agent to author tests?</strong><small>Yes. Start <code>miniperf mcp</code> and connect Codex, Claude Code, Cursor or Antigravity. You approve every write and run.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/docs-executors.html"><span><strong>Which engines can I use?</strong><small>29 executors: JMeter, k6, Gatling, Locust and more for load; Playwright, Selenium, pytest and more for functional tests.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>
 <a class="row" href="library/docs-journeys.html#call-websocket-and-grpc-services"><span><strong>Which protocols are supported?</strong><small>HTTP, HTTPS, WebSocket, gRPC and browser journeys in Chrome. Anything else needs a plugin.</small></span><svg aria-hidden="true"><use href="#arrow"/></svg></a>

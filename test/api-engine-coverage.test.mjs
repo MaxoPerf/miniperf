@@ -15,7 +15,7 @@ const slo=JSON.parse(read('docs/api-engine-slo.json'));
 const benchmark=read('scripts/benchmark-api-engines.mjs')+read('scripts/api-engine-bench-lib.mjs'); // the engine registry (configured) lives in the shared lib
 const groupsTest=read('test/api-native-groups.test.mjs');
 const parity=read('docs/native-api-parity.md');
-const examples=read('docs/executors.md');
+const examples=read('site/guides/portable-export.md');
 const realTest=read('test/api-intent-engines.test.mjs');
 const strict=readdirSync('.github/workflows').flatMap(name=>read('.github/workflows/'+name).split('\n'))
   .filter(line=>line.includes('require-all-tests.mjs')&&line.includes('test/api-intent-engines.test.mjs'));

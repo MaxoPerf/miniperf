@@ -18,11 +18,14 @@ class Page(HTMLParser):
         self.links = set()
         self.images = []
         self.capture = ''
+        self.moved = False
         self.feed(path.read_text())
         self.close()
 
     def handle_starttag(self, tag, attrs):
         a = dict(attrs)
+        if tag == 'html':
+            self.moved = 'data-moved' in a
         if tag in ('title', 'h1') or (tag == 'script' and a.get('type') == 'application/ld+json'):
             self.capture = tag
             self.fields[tag].append('')
@@ -59,10 +62,15 @@ def audit(root):
     check(len(listed) == len(urls) > 0, 'Empty or duplicate sitemap entries')
     pages = {}
     seen = {}
+    forwards = {}
     for path in root.rglob('*.html'):
         relative = path.relative_to(root).as_posix()
         url = ORIGIN + relative.removesuffix('index.html') if path.name == 'index.html' else ORIGIN + relative
         page = Page(path)
+        if page.moved:
+            forwards[relative] = page
+            check(url not in listed, f'Forwarding page in sitemap: {url}')
+            continue
         fields = page.fields
         # The alternate homepage is a copy of /, the embedded Lab has no standalone article.
         canonical = ORIGIN if relative == 'signal/index.html' else url
@@ -94,6 +102,12 @@ def audit(root):
             check(image.startswith(ORIGIN) and (root/image[len(ORIGIN):]).is_file(), f'Bad social image on {relative}')
         for image in page.images:
             check('alt' in image and image.get('width') and image.get('height'), f'{relative} lacks image alt or dimensions for {image.get("src")}')
+    for relative, page in forwards.items():
+        check(len(page.fields['canonical']) == 1 and page.fields['canonical'][0] in pages, f'{relative} needs the canonical of the page it leads to')
+        check(page.links and all(urljoin(ORIGIN + relative, link).split('#')[0] in pages for link in page.links), f'{relative} must link straight to live pages')
+    moved = {ORIGIN + relative for relative in forwards}
+    for url, links in pages.items():
+        check(not links & moved, f'{url} links to a page that moved: {sorted(links & moved)}')
     for path in root.rglob('*'):
         if path.is_file():
             url = ORIGIN + path.relative_to(root).as_posix()

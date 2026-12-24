@@ -4,7 +4,7 @@ Generate a JMeter test from YAML, compare it with a native JMX plan and change c
 
 ## Start the Books server
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Node.js 22.12 or later and Java. This lab works with JDK 21. Set `JAVA_HOME` to the JDK directory if needed. MiniPerf can download JMeter on supported platforms. To use your own JMeter (5.6.3 or later), put it on your PATH or set `MINIPERF_JMETER_PATH` to its absolute executable path.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), Node.js 22.12 or later and Java. This lab works with JDK 21. Set `JAVA_HOME` to the JDK directory if needed. MiniPerf can download JMeter on supported platforms. To use your own JMeter (5.6.3 or later), put it on your PATH or set `MINIPERF_JMETER_PATH` to its absolute executable path.
 
 Start two terminals at the repository root. In the first, run [server.mjs](../../examples/engines/load-lab/server.mjs) and leave it running. Reuse it if you already started another load lab.
 

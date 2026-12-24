@@ -74,7 +74,7 @@ The path after `@` resolves from the working directory. Use a regular UTF-8 file
 
 Supply 2–100 unique AWS region entries. Each count is a positive integer and the total is at most 10,000. Each weight is a positive number up to 1,000,000. Decimal weights work. Omit `--region` and `--workers`. The CLI derives the first region and total worker count and requests a 30-second synchronized start window.
 
-In the SDK, supply the matching first region and total explicitly. This alternative registers the same placement with a trusted [SDK scope](launch-sdk.md#register-and-launch-from-typescript_1).
+In the SDK, supply the matching first region and total explicitly. This alternative registers the same placement with a trusted [SDK scope](launch-sdk.md#register-and-launch-from-typescript).
 
 ```js
 import { managedJourneys } from '@maxoperf/miniperf';

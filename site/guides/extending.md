@@ -17,6 +17,20 @@ Use a Journey tool to call your code from a step or hook. Use an SDK plugin to c
 | Find and install a published plugin | [Use the plugin registry](install-plugins.md#find-and-install-a-published-plugin) |
 | Connect a model, browser or agent | [Inference providers](../../docs/inference-providers.md#connect-an-inference-provider), [browser sessions](#supply-a-browser-session) or [read-only MCP tools](#give-an-mcp-client-a-read-only-result-tool) |
 
+## Scaffold a plugin
+
+The SDK creates a small TypeScript project that already works. Build it and check it before you change the code. The check runs the plugin on your computer, so use it only with code that you trust.
+
+```sh
+miniperf sdk scaffold my-probe --typescript
+cd my-probe
+npm install
+npm run build
+miniperf sdk check dist/index.js
+```
+
+Expect `Conformance passed`. To run this plugin in a test, [measure a file read](extension.md#measure-a-file-read).
+
 ## Supply a browser session
 
 The [browser probe](../../examples/extensions/browser-provider/index.mjs) is a Workload executor. Load `local-browser-provider` in `settings.plugins` and set `executor: example-browser:probe` with a reviewed `url` on the execution. It emits a raw `page` event. A live probe requires `playwright-core` and its Chromium build. Its [launcher tests](../../examples/extensions/browser-provider/README.md) use a fake browser and check cleanup even when navigation fails.

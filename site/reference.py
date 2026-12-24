@@ -150,7 +150,7 @@ def document_entries(name,text):
             anchor='sdk-'+key
             field='`hooks` contributions' if key=='hooks' else '`contributions.'+key+'`'
             text=text.replace(field,f'<a id="{anchor}"></a>'+field,1)
-            items.append(entry('sdk',anchor,key,'SDK','Plugin contributions',['contributions.'+key],['guide.sdk']))
+            items.append(entry('sdk',anchor,key,'SDK','Plugin contributions',['contributions.'+key],['guide.extending']))
     return text,items
 
 

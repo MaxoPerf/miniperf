@@ -1,4 +1,4 @@
-# Repeat a Mocha suite
+# Run Mocha tests
 
 Run a Mocha suite several times and keep one result per test.
 

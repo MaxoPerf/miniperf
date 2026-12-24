@@ -9,7 +9,7 @@ import {readerEnv} from './helpers-reader.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
 const cli=join(root,'dist/cli.js');
-const doc=readFileSync(join(root,'docs/ai-negative-journeys.md'),'utf8');
+const doc=readFileSync(join(root,'docs/errors.md'),'utf8');
 
 test('a stale lock stops a frozen run offline and recompiling fixes it',async t=>{
   const {env}=await readerEnv(t);

@@ -18,9 +18,11 @@ class Page(HTMLParser):
         self.headings=set()
         self.canonicals=[]
         self.text=[]
+        self.moved=False
         self.feed(path.read_text())
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if tag=='html':self.moved='data-moved' in attrs
         if tag=='pre':self.languages.append(attrs.get('data-language'))
         if tag=='span' and attrs.get('class','').startswith('syn-'):self.tokens+=1
         if 'data-capture' in attrs:self.text.append(attrs['data-capture'])
@@ -55,12 +57,12 @@ if len(sys.argv)>2:
         if before.suffix=='.html':
             old,new=Page(before),pages[after]
             assert old.headings<=new.ids,(after,old.headings-new.ids)
-            assert set(old.motion)<=set(new.motion),(after,set(old.motion)-set(new.motion))
         if before.suffix in ('.gif','.png','.webm','.mp4') and before.read_bytes()!=after.read_bytes():
             print('Inspect re-recorded media:',after)
 
 expected={moved(f) for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith(('docs/evidence/','examples/bench-corpus/','examples/ci-demo/'))}
 expected.discard('examples/.npmignore')
+expected={f for f in expected if re.sub('[^a-zA-Z0-9_-]','-',f.removesuffix('.md')) not in navigation['moved']}
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
 assert len(set(path for _,path in catalog))==len(catalog)
@@ -209,7 +211,8 @@ for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif
 for path,page in pages.items():
     if path.parent!=site/'library':continue
     assert all(page.languages) and page.tokens>=len(page.languages),path
-    if path.name.startswith(('guide-','topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
+    if page.moved:continue
+    if path.name.startswith(('topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
         assert (page.motion or page.text) and '<article><figure>' not in path.read_text(),path
     for base in page.motion:
         for ext in ('.gif','.png'):

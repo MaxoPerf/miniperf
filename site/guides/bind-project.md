@@ -66,7 +66,7 @@ The launch uses the values in `site.review.json`. Pass `--public-env` only durin
 
 #### Register the same values with the SDK
 
-Pass `publicEnv` as a map on `ManagedRegistration`. Use a trusted [SDK scope](launch-sdk.md#register-and-launch-from-typescript_1) and the uploaded revision. This example saves a test, so choose either this registration or the CLI registration above.
+Pass `publicEnv` as a map on `ManagedRegistration`. Use a trusted [SDK scope](launch-sdk.md#register-and-launch-from-typescript) and the uploaded revision. This example saves a test, so choose either this registration or the CLI registration above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -143,7 +143,7 @@ The launch preview reads the saved references. Check `test.secretRefs` and `test
 
 #### Register workspace secrets with the SDK
 
-The optional `secretRefs` field on `ManagedRegistration` accepts a `Record<string, string>` of names to IDs. Use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript_1) and revision. Choose this registration or the CLI example above.
+The optional `secretRefs` field on `ManagedRegistration` accepts a `Record<string, string>` of names to IDs. Use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript) and revision. Choose this registration or the CLI example above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -221,7 +221,7 @@ Check `test.tunnelRefs` before [authorizing load](launch.md#register-and-launch-
 
 #### Register a tunnel with the SDK
 
-The optional `tunnelRefs` field on `ManagedRegistration` accepts a `Record<string, { id: string, origin: string }>`. Use your [trusted SDK scope](launch-sdk.md#register-and-launch-from-typescript_1) and uploaded revision. Choose this registration or the CLI registration above.
+The optional `tunnelRefs` field on `ManagedRegistration` accepts a `Record<string, { id: string, origin: string }>`. Use your [trusted SDK scope](launch-sdk.md#register-and-launch-from-typescript) and uploaded revision. Choose this registration or the CLI registration above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';

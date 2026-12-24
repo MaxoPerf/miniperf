@@ -178,7 +178,7 @@ Before release, verify the existing [plugin public key](keys/README.md) is commi
 
 1. **Publish MiniPerf to npm** waits up to 180 minutes for all six main push workflows and their retries. All 26 required jobs must succeed on the same commit in the latest attempts. Re-run the entire affected suite if it fails.
 2. Two independent clean builds use Node 22.22.0 and npm 10.9.4. Each computes the version from the full first-parent history. The first commit after the anchor uses the checked-in version. Each further first-parent commit adds one patch. Skipped pushes leave gaps. Keep the base version stable within a release line. The second archive must match the first by SHA-256.
-3. The publish job checks the release attempt, archive and latest suite results before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/distribution.md#inspect-the-release-inventory) before publishing. A read-only job then downloads the public package, checks its SHA-256, installs it and checks the CLI version.
+3. The publish job checks the release attempt, archive and latest suite results before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/releasing.md#inspect-the-release-inventory) before publishing. A read-only job then downloads the public package, checks its SHA-256, installs it and checks the CLI version.
 4. After the public install passes, the workflow creates a GitHub Release at the exact commit, attaches the verified npm archive and deploys [release notes](https://miniperf.io/releases/) with the site. If GitHub or Pages fails, re-run the failed jobs. A retry checks the existing tag, notes and archive before continuing.
 
 ### Write release notes
@@ -203,7 +203,7 @@ Package verification alone cannot establish managed support. Before claiming clo
 
 ### Reproduce a release locally
 
-Use a fresh full checkout of the exact reviewed commit and the build versions above. For an automatic release, fetch tags and run the [version and README preparation commands](docs/distribution.md#inspect-the-release-inventory) once before the commands below. Skip preparation for a manual candidate.
+Use a fresh full checkout of the exact reviewed commit and the build versions above. For an automatic release, fetch tags and run the [version and README preparation commands](docs/releasing.md#inspect-the-release-inventory) once before the commands below. Skip preparation for a manual candidate.
 
 ```sh
 npm ci --ignore-scripts --no-audit --no-fund

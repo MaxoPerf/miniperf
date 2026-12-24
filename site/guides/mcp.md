@@ -6,7 +6,7 @@ The MCP client starts `miniperf mcp` over standard input and output. You don’t
 
 ## Connect a workspace
 
-Install Node.js 22.12 or later and the [MiniPerf CLI](https://miniperf.io/library/guide-install.html). On macOS or Linux, unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
+Install Node.js 22.12 or later and the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html). On macOS or Linux, unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) into a fresh directory. From the directory containing `examples`, run the following commands. Copy the absolute path that `pwd` prints.
 
 ```sh
 cd examples/api/journey
@@ -49,6 +49,16 @@ Ask your agent to verify the connection.
 > Use only MiniPerf MCP tools. Read miniperf://capabilities and list the available tools. Validate debug.yaml with project_validate. Report any diagnostics. Do not edit files or send requests.
 
 Expect `writesEnabled` and `trafficControl` to be false and the project to validate. If your client doesn’t expose resources, use its tool list and validation result. The server also offers `miniperf://skill` and `miniperf://tools` for operating guidance. The live tool list reflects the startup flags. Some listed tools still enforce permissions at call time.
+
+### Give your agent a bounded task
+
+Download the [agent skill](https://miniperf.io/assets/miniperf-skill.zip) to teach your agent the MiniPerf workflow. Start with a task that changes nothing.
+
+```text
+Validate miniperf.yaml with project_validate. Explain the planned browser and API steps. Show the proposed changes before editing. Do not start a run or upload anything.
+```
+
+Never put tokens in a project file.
 
 ## Allow writes and one local destination
 

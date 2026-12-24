@@ -32,11 +32,11 @@ origin='https://miniperf.io/'
 short={}
 refs={
  'setup':'faq distribution native-tools schemas services-pip-install services-unpacker',
- 'agents':'assistants local-agents SKILL tools errors','ai':'ai-compiler ai-negative-journeys inference-providers runtime-assertion judge-assertions api-runtime',
- 'browser':'functional-capabilities services-proxy-recorder editor','data':'schema-fields journeys journey-internals apiritif-expressions',
- 'load':'live-control terminal journey-benchmark','engines':'reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand converters',
- 'monitoring':'monitoring-sources monitoring-graphite monitoring-server-agent command datadog dynatrace elasticsearch influxdb loki mimir new-relic prometheus ssh','results':'result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',
- 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect','tools':'internals services README feature-matrix feature-reference http-ai-parity guided-projects compatibility'
+ 'agents':'assistants terminal-assistant hosted-assistant SKILL tools','ai':'inference-providers judge-assertions api-runtime sentences',
+ 'browser':'functional-capabilities services-proxy-recorder editor cloud-providers selenium-options playwright-options','data':'schema-fields journeys journey-syntax journey-internals apiritif-expressions',
+ 'load':'live-control terminal journey-benchmark bench failure-criteria','engines':'jmeter-options jmeter-protocols k6-options locust-options pytest mocha postman siege-apachebench reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand',
+ 'monitoring':'monitoring-sources influxdb-reporter command datadog dynatrace elasticsearch influxdb loki mimir new-relic prometheus ssh','results':'errors ci native-reports result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',
+ 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect connect-manifest managed-worker','tools':'internals releasing contributor-testing services README feature-matrix feature-reference http-ai-parity guided-projects compatibility'
 }
 example_groups={
  'ai':'checkout browse sign-in compile-on-run live live-loop free-runtime providers mixed reviewed-form choose',
@@ -144,6 +144,7 @@ def group_for(src):
                 'checkout':'results','functional-replay':'results','mcp-result-tools':'agents','connect':'cloud','http-runtime':'ai','api-load':'load','inference-provider':'ai','hero':'load','apachebench':'engines',
                 'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}.get(area,'data')
     topic=next((g for g,names in refs.items() if path.stem in names.split()),None)
+    if not topic and path.suffix=='.json':return 'tools'
     if not topic:raise ValueError(f'Give {src} a topic in refs')
     return topic
 
@@ -241,7 +242,7 @@ def render(out,mp,tracked,pages,revision,latest):
         if src.startswith('examples/'):place=('Examples','',0)
         elif kind=='CLI' and key not in menu:place=('Reference','Commands',-1)
         elif kind=='Executor':place=('Reference','Executors',9999)
-        elif kind=='Source':place=('Reference','',0)
+        elif kind=='Source' or src.endswith('.json'):place=('Contributors','Inside MiniPerf',9999)
         elif key in menu:place=menu[key]
         else:raise ValueError(f'Give {key} ({src}) a place in the menu of navigation.json')
         entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title,
@@ -313,13 +314,13 @@ def render(out,mp,tracked,pages,revision,latest):
                 if key=='checkout':
                     recorded=json.loads(Path('assets/checkout.json').read_text())['compiled']
                     caption='# Inspect each action in order. Only the visual check stays live.'
-                    body+='<h2>Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
+                    body+='<h2 id="section-6">Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
                     source+='\n## Recorded checkout actions\n\n```yaml\n'+caption+'\n'+recorded.rstrip()+'\n```\n'
                     body='<p><a href="../#lab">Replay the checkout Lab ↗</a> · <a href="../assets/maxomart-checkout.zip">Download the recorded checkout ↓</a></p>'+body
                 if key in ['k6','jmeter','gatling','locust','selenium','playwright']:
                     body+='<h2>Continue to MaxoPerf</h2><p>Check which scripts and data sources you can transfer in '+guide_link('cloud-scale')+'.</p>'
                 if key in ['monitoring','cloud-monitoring']:
-                    body+='<h2>Explore monitoring</h2><p><a href="docs-monitoring-graphite.html">Graphite</a> · <a href="docs-monitoring-server-agent.html">ServerAgent</a> · '+guide_link('cloud-monitoring' if key=='monitoring' else 'monitoring')+'</p>'
+                    body+=f'<h2 id="section-{9 if key=="monitoring" else 8}">Explore monitoring</h2><p><a href="ref-modules.html#graphite-series">Graphite</a> · <a href="ref-modules.html#serveragent-peers">ServerAgent</a> · '+guide_link('cloud-monitoring' if key=='monitoring' else 'monitoring')+'</p>'
                 plain=plain_links(source,src)
             else:
                 p=pages[key]
@@ -347,7 +348,7 @@ def render(out,mp,tracked,pages,revision,latest):
             guide='first-api' if name=='examples/api/first-run/books.yaml' else routes[group].split()[0]
             if '/load-lab/' in name:guide=stem.split('-')[0]
             if '/extension/' in name:guide='extension' if stem=='run' else 'services'
-            if stem in ['checkout','forest','resize','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
+            if stem in ['checkout','forest','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
                 guide={'tunnel':'tunnels','guidance':'flows','outputs':'flows','providers':'local-agents','compile-on-run':'compilation','debug':'mcp','live':'compilation'}.get(stem,stem)
             if '/mixed-load/' in name:guide='cloud-scale'
             if '/ai/flow-control/' in name:guide='http-decisions'
@@ -505,7 +506,7 @@ def render(out,mp,tracked,pages,revision,latest):
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
             versions=version_targets(latest,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
-            section=row.get('section') or reference_pages.get(path),sections=sections,by_section=path==navigation['destinations'].get(active) and active!='Examples',
+            section=row.get('section') or reference_pages.get(path),sections=sections,old_sections=navigation['hubs'].get(Path(path).stem,'').split(),by_section=path==navigation['destinations'].get(active) and active!='Examples',
             title=title,group=group,kind=kind,body=highlight(show_commands(body)),desc=desc,lead=lead,
             markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
@@ -514,7 +515,7 @@ def render(out,mp,tracked,pages,revision,latest):
             article[field]=article[field].replace('{{miniperf-version}}',version)
     for row in catalog:
         publish(row['href'],row['title'],row['group'],row['kind'],**{k:v for k,v in content[Path(row['href']).name].items() if k!='title'})
-    titles={**{file:dict(title=a['title'],body=a['body']) for file,a in content.items()},'guides.html':dict(title='Guides',body='')}
+    titles={**{file:dict(title=a['title'],body=a['body']) for file,a in content.items()},'guides.html':dict(title='Guides',body=''),**{f'topic-{g}.html':dict(title=label,body='') for g,label in groups.items()}}
     for name,row in moved.items():
         page,text=moved_page(name,row['to'],row.get('anchors',{}),titles)
         (library/(name+'.html')).write_text(page)
@@ -567,7 +568,7 @@ def render(out,mp,tracked,pages,revision,latest):
         ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
         ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
         ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),
-        ('library/guide-agents.html','Agents','Connect a coding assistant over MCP.')])
+        ('library/guide-mcp.html','Agents','Connect a coding assistant over MCP.')])
     publish('docs.html','Get started','home','Documentation',
         body=f'<p><a href="{first}">Run your first API test →</a> · <a href="assets/miniperf-examples.zip">Download the examples</a></p>'
              +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/executors.html">Compare executors</a>.</p>'

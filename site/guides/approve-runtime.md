@@ -119,7 +119,7 @@ miniperf "${review[@]}" --apply --json
 miniperf cloud run library-ai.review.json "${target[@]}" --key run-library-ai-001 --json
 ```
 
-For an SDK registration instead, use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript_1) and replace both example origins after checking them independently.
+For an SDK registration instead, use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript) and replace both example origins after checking them independently.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';

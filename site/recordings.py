@@ -4,6 +4,8 @@ import html
 import hashlib,json
 import re
 
+captures=json.loads(Path('captures.json').read_text())
+
 # Search the rendered command blocks first. Some guides contain only prose.
 guides = {
     'engine-plugins': ('example-extensions-engine-plugin-journey-yaml', 'engine plugin example', 'The engine plugin example runs one part of every kind against its local shop, with no failed iteration.'),
@@ -38,33 +40,36 @@ guides = {
     'monitor-extension': ('monitor-extension', 'Verify the grant and the limit', 'Test a custom queue reader on both sides of the limit'),
     'import-results': ('import-results', 'miniperf -n -q import.yaml', 'Replay two saved JMeter samples offline'),
     'native-api': ('native-api', 'miniperf plan api.yaml', 'Export a single plan to all four native engines'),
-    'install': ('version', '--version', 'Verify the installed version'),
     'installation': ('install-tools', '-install-tools', 'Check the configured k6 binary'),
     'start': ('replay-project', 'miniperf compile examples/', 'Replay the compiled library journey'),
     'checkout': ('example-journey-checkout-yaml', 'plan examples', 'Run the checkout from its lock'),
     'compilation': ('compile-native', 'compile examples', 'Compile the reservation flow'),
-    'ai': ('compile-project', 'compile', 'Compile five library steps'),
     'runtime': ('example-journey-free-runtime-yaml', 'free-runtime', 'Locate the runtime decision in the plan'),
     'forest': ('runtime-eval', 'forest.yaml', 'Run the visual check with a local pixel-checking fixture'),
     'selectors': ('example-journey-twins-yaml', 'locators', 'Run repeated checks with fallback selectors'),
     'local-agents': ('cmd-ai-discover', 'ai discover', 'Discover installed agent commands'),
     'mcp': ('mcp-session', 'command -v miniperf', 'List project tools through MCP'),
-    'agents': ('mcp-session', 'mcp', 'List project tools through MCP'),
     'api-data': ('run-state', 'state.yaml', 'Run four visits with two users'),
     'flows': ('guidance', '--show-guidance', 'Inspect inherited directives'),
     'performance': ('run-datasets', 'datasets.yaml', 'Run six visits with three readers'),
-    'resize': ('example-journey-resize-yaml', 'resize.yaml', 'Run the resize example'),
     'controls': ('terminal-control', 'Observe the change', 'Raise k6 from one to two users'),
     'monitoring': ('example-monitoring-books-yaml', 'books.yaml', 'Run the monitored bookstore'),
     'cloud-monitoring': ('run-retry', 'retry.yaml', 'Run the local readiness check'),
     'results': ('example-checkout-run-yml', 'run.yml', 'See a failing checkout verdict'),
     'cloud-scale': ('example-mixed-load-group-yaml', 'project pack', 'Review the files before upload'),
-    'cloud': ('upload-review', 'cloud', 'Review the local project files before upload'),
     'tunnels': ('example-journey-tunnel-yaml', 'tunnel.yaml', 'Run the request through the tunnel'),
     'extension': ('sdk-check', 'sdk check', 'Check the stock plugin'),
     'services': ('example-extension-guard-yaml', 'guard.yaml', 'Run the stock service and executor'),
-    'sdk': ('sdk-scaffold', 'sdk scaffold', 'Scaffold a TypeScript plugin, build it and run it'),
 }
+# Pages that show more than one recording, or a recording that follows its section.
+guides.update({
+    'free-runtime': ('example-journey-free-runtime-yaml', 'miniperf plan examples/api/journey/free-runtime.yaml', 'Run free-runtime.yaml'),
+    'agent-debugging': ('mcp-session', 'miniperf mcp', 'List project tools through MCP'),
+    'agent-load': ('mcp-api', 'rpc.jsonl | jq', captures['mcp-api']['caption']),
+    'monitor-criteria': ('monitor-lag', 'QUEUE_LAG_MS=1001', captures['monitor-lag']['caption']),
+    'install-plugins': ('cmd-plugin-search', 'miniperf plugin search', captures['cmd-plugin-search']['caption']),
+    'switch-modes': ('example-journey-twins-yaml', 'miniperf run examples/api/journey/twins.yaml', 'Run twins.yaml'),
+})
 for engine in ('k6','jmeter','gatling','locust','playwright','selenium'):
     guides[engine] = ('example-load-lab-'+engine+'-yaml', engine+'.yaml', 'Run the local CSV test')
 
@@ -72,7 +77,6 @@ topics = dict(setup='first-api',ai='compilation',browser='playwright',agents='pr
               data='api-data',load='performance',engines='controls',monitoring='monitoring',
               results='results',cloud='cloud-scale',tools='extension',extending='extending')
 
-captures=json.loads(Path('captures.json').read_text())
 old_paths=json.loads(Path('navigation.json').read_text())['moves']
 
 # Every GIF shows the live dashboard of a real run; a command with nothing to run is a text row.
@@ -184,16 +188,12 @@ def inline(body,key):
         body=insert(body,'run-cores','--cores 2',captures['run-cores']['caption'])
     if key=='correlation':
         body=insert(body,'correlation-run','miniperf run reviewed/api.yaml',captures['correlation-run']['caption'])
-    if key=='mcp':
-        body=insert(body,'mcp-api','rpc.jsonl | jq',captures['mcp-api']['caption'])
-    if key=='monitoring':
-        body=insert(body,'monitor-lag','QUEUE_LAG_MS=1001',captures['monitor-lag']['caption'])
     if key=='native-api':
         body=insert(body,'native-verdict','STOCK=late node',captures['native-verdict']['caption'])
-    if key=='extending':
-        for capture,needle in (('cmd-plugin-search','miniperf plugin search'),('cmd-plugin-install','miniperf plugin install'),('cmd-plugin-list','miniperf plugin list')):
+    if key=='install-plugins':
+        for capture,needle in (('cmd-plugin-install','miniperf plugin install'),('cmd-plugin-list','miniperf plugin list')):
             body=insert(body,capture,needle,captures[capture]['caption'])
-    return insert(body,*guides[key],key)
+    return insert(body,*guides[key],key) if key in guides else body
 
 def insert(body,recording,needle,caption,key=''):
     blocks=list(re.finditer(r'<pre\b.*?</pre>',body,re.S))

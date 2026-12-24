@@ -2,7 +2,7 @@
 
 A local binding can point straight at a service on your laptop. A workspace tunnel gives managed workers an HTTPS route to that service. The journey keeps the same alias, `library`, in both cases.
 
-Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Chrome and Bash. The cloud steps require a compatible MaxoPerf deployment, editor access to the project and permission to run the test. For a service that must stay off the public internet, run locally or use an approved private network. A reverse tunnel creates a public HTTPS endpoint. Configure access controls before connecting it.
+Use the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), Chrome and Bash. The cloud steps require a compatible MaxoPerf deployment, editor access to the project and permission to run the test. For a service that must stay off the public internet, run locally or use an approved private network. A reverse tunnel creates a public HTTPS endpoint. Configure access controls before connecting it.
 
 ## Run locally with no public endpoint
 

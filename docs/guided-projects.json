@@ -111,7 +111,7 @@
    ]
   },
   "secrets": {
-   "guide": "site/guides/bind-project.md#Store local secrets",
+   "guide": "site/guides/secrets.md#Store local secrets",
    "projects": [
     "examples/browser/guided/secrets.yaml",
     "examples/api/journey/sign-in.yaml"

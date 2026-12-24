@@ -16,7 +16,7 @@ Commit `shop.yaml` and run it in your pipeline:
 npx @maxoperf/miniperf ci --tests shop.yaml
 ```
 
-The app must be reachable from the CI job. See [MiniPerf in CI](ci.md) for GitHub Actions, GitLab and reports.
+The app must be reachable from the CI job. The [GitHub Actions](#github-actions) and [GitLab CI](#gitlab-ci) sections show complete jobs.
 
 ## Flags
 
@@ -68,7 +68,7 @@ A test refused before any traffic has no results folder, so it has no page. The 
 
 ## Separate test cases from CI criteria
 
-Add this reporting section to a functional workload, such as the [repeated Mocha suite](mocha.md#repeat-a-mocha-suite_1). The two XML files answer different questions. Open `cases.xml` to see which tests failed or skipped. Open `gates.xml` to see which criteria failed CI.
+Add this reporting section to a functional workload, such as the [repeated Mocha suite](mocha.md#repeat-a-mocha-suite). The two XML files answer different questions. Open `cases.xml` to see which tests failed or skipped. Open `gates.xml` to see which criteria failed CI.
 
 ```yaml
 reporting:

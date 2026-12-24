@@ -21,6 +21,8 @@ npm ci
 npx miniperf --version
 ```
 
+Check `miniperf --version` against the features you need. The bundled SDK and both long flag spellings require 0.1.1 or later.
+
 The optional platform CLI installs with `npm install -g @maxoperf/cli`. Check `maxoperf miniperf review --help` for saved-test commands. The separate `@maxoperf/tunnel` client connects a port to a workspace tunnel.
 
 ## Verify the CLI without generating traffic

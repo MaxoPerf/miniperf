@@ -27,7 +27,7 @@ class Discovery(unittest.TestCase):
                        active=active, destinations=destinations, menus={active:[]},
                        versions=version_targets('1.0', path, archives),
                        group='home', kind='Guide', catalog=[], entries=[], projects=[],
-                       previous=None, next=None, markdown='', raw='', reference_section=None)
+                       previous=None, next=None, markdown='', raw='', section='', sections={}, old_sections=[])
         return self.template.render(context | options)
 
     def test_static_menu_outline_and_build(self):
