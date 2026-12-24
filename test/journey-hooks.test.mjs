@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
@@ -129,7 +130,6 @@ test('loop item cleanup drains after a nested failure and restores the outer loo
   ]);
 });
 
-// feature: projectKeys/hooks scenarioKeys/hooks
 test('misplaced per-item hooks fail before the first step',async t=>{
   const {run,result}=await fixture(t,[{assert:true,hooks:events('before')},
     {if:true,hooks:events('beforeEach'),then:[]}],{});
@@ -178,7 +178,6 @@ test('worker, scenario, inference-free skip and retry events run in order',async
   ]);
 });
 
-// feature: stepActions/reload
 test('navigation events wrap page loads only',{
   skip:!process.env.MINIPERF_TEST_CHROME&&'Set MINIPERF_TEST_CHROME',timeout:30000,
 },async t=>{

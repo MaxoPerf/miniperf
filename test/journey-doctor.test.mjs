@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile, readdir} from 'node:fs/promises';
@@ -64,7 +65,7 @@ test('API-only project checks neither contact endpoints nor import project code'
   assert.match((await run('doctor','--secret','PRIVATE_TOKEN')).stdout,/trust-tools/);
 });
 
-// feature: commands/doctor cliFlags/provider
+// feature: commands/doctor
 test('doctor catches nested browser, provider and credential requirements before traffic',async t=>{
   const {put,run}=await fixture(t);
   await put('shop.yaml',{browser:{name:'chromium',executablePath:'missing-executable'},scenarios:{
@@ -174,6 +175,7 @@ test('doctor checks total fixed iteration demand before workers start',async t=>
 });
 
 // feature: cliFlags/model
+// feature: cliFlags/provider
 test('HTTP runtime checks require a model without requiring any browser installation',async t=>{
   const {put,run}=await fixture(t);
   await put('api.yaml',{

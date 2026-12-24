@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -251,6 +252,7 @@ test('a slow final poll of one source does not age the others, live or replayed'
   }
 });
 
+// feature: workloadKeys/max-gap
 test('a reading already stale when the work ended still fails', () => {
   const c = check({ 'max-gap': '1s' });
   point(c, 1, 0);

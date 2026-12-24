@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -7,6 +8,7 @@ import {promisify} from 'node:util';
 import {exchangeCommand,previewJourneyBundle} from '../dist/journey/exchange.js';
 import {readerEnv} from './helpers-reader.mjs';
 
+// feature: commands/compile commands/project
 test('project freeze previews the locked input and writes only the reviewed frozen copy',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.freeze-cli-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -49,7 +51,6 @@ test('project freeze previews the locked input and writes only the reviewed froz
   assert.equal(await readFile(lock,'utf8'),before);
 });
 
-// feature: commands/project cliFlags/only cliFlags/show-source
 test('project freeze rejects unrelated, incomplete or ambiguous options before reading the project',async()=>{
   const revision='a'.repeat(64);
   for(const flags of [

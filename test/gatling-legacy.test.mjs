@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGatling395 } from '../dist/executors/classic/gatling-legacy.js';

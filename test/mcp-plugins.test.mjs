@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -17,7 +18,7 @@ async function connect(t, workspace, flags) {
   await client.connect(transport);
   return client;
 }
-// feature: cliFlags/plugin
+// feature: cliFlags/plugin pluginContributions/mcpTools
 test('installed developer package is opt-in and its stdio tool receives the selected result cohort',async t=>{
   const dir = await mkdtemp(join(tmpdir(),'miniperf-mcp-package-'));
   t.after(() => rm(dir,{recursive:true,force:true}));

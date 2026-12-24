@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -340,7 +341,6 @@ test('braced flow variables in conditions keep the scope of their call', async t
   assert.deepEqual(samples.filter(s=>s.stepLabel?.startsWith('braced')).map(s=>s.outcome),['passed','passed']);
 });
 
-// feature: stepActions/call
 test('hook saves inside a flow use the scope of their call', t => {
   const hook=event=>[{call:'a.b',save:'flow.'+event}];
   const events=['before','after','onFailure','onCancel','teardown'];

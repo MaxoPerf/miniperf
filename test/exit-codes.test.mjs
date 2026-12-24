@@ -1,3 +1,4 @@
+// tier: e2e
 // Walks the CI JSON and exit code guide in docs/terminal.md against the built CLI.
 import test from 'node:test';
 import assert from 'node:assert/strict';

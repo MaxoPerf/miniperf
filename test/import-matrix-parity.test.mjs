@@ -1,3 +1,4 @@
+// tier: unit
 // Every saved-file reader either names its live-versus-import test or is listed as still lacking one (TASK-1956 AC7).
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';

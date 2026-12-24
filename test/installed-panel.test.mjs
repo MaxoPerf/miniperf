@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -89,6 +90,7 @@ finally:
     os.close(master)
 `;
 
+// feature: pluginContributions/panels
 test('installed views use the terminal selection, isolate blocking work and leave legacy context available',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'miniperf-installed-panel-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

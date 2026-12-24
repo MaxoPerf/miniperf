@@ -28,7 +28,7 @@
 
 ## Test ownership
 
-<!-- Use changed, verified unchanged or out of scope, with proof or a specific reason. Cover every MiniPerf capability touched here. For shared behavior link the MaxoPerf consumer tests or tracked gaps. Identify qualified skips by case, revision, target, version and host. -->
+<!-- Use changed, verified unchanged or out of scope, with proof or a specific reason. Cover every MiniPerf capability touched here, on each of its test tiers (CONTRIBUTING.md#test-tiers). `node scripts/tier-gaps.mjs` lists the proofs that are missing. For shared behavior link the MaxoPerf consumer tests or tracked gaps. Identify qualified skips by case, revision, target, version and host. -->
 
 | Test boundary | Status | Cases and evidence or reason |
 | --- | --- | --- |

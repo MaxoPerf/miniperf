@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -53,7 +54,6 @@ test('pbench is not a built-in executor: it fails before any request', async t =
   assert.deepEqual(result.requests, []);
 });
 
-// feature: toolKeys/class
 for (const handlers of [undefined, { http: 'custom.Handler' }]) {
   test('an inline JMeter class alias rejects ' + (handlers ? 'an unknown handler' : 'a missing HTTP handler'), async t => {
     const result = await run(t, { modules: { scalable: { class: jmeter, 'protocol-handlers': handlers } } });
@@ -63,6 +63,7 @@ for (const handlers of [undefined, { http: 'custom.Handler' }]) {
   });
 }
 
+// feature: workloadKeys/protocol-handlers
 for (const status of [200, 503]) {
   test('an explicitly registered JMeter HTTP alias measures ' + status, {
     skip: !process.env.MINIPERF_JMETER_PATH, timeout: 40000,

@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -56,7 +57,6 @@ async function connect(t,workspace,origin,decide,tmp,flags=[]) {
     async denied(name,args){const reply=await call(name,args);assert.equal(reply.isError,true,JSON.stringify(reply));return reply.content[0].text;}};
 }
 
-// feature: mcpTools/run_cancel mcpTools/run_control mcpTools/run_review mcpTools/run_status
 // feature: cliFlags/allow-local-run
 test('operator tools require explicit stdio opt-in and publish versioned tool inputs and outputs',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mcp-opt-in-'));t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -159,6 +159,7 @@ test('stdio EOF stops a held native run, removes IPC state and leaves reconnect 
   assert.equal(hits,1);
 });
 
+// feature: mcpTools/journey_debug
 test('journey debug runs only the approved GET projection and reports failed steps without bodies', {skip:!posixGroup},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-debug-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -387,7 +388,7 @@ test('browser debug binds consent and revisions, pauses in a mixed native journe
   assert.deepEqual((await readdir(dir)).filter(n=>n.startsWith('mp-step-')),[]);
 });
 
-// feature: mcpTools/journey_debug_snapshot
+// feature: mcpTools/journey_debug_control mcpTools/journey_debug_snapshot mcpTools/journey_debug_start mcpTools/journey_debug_status
 // feature: cliFlags/allow-browser-scripts cliFlags/debug-asset
 test('scripted browser debug executes reviewed assets offline and blocks unlisted traffic',
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000},async t=>{
@@ -495,7 +496,6 @@ test('scripted browser example reads cached data and fails without its reviewed 
   ]);
 });
 
-// feature: mcpTools/journey_debug_control mcpTools/journey_debug_start mcpTools/journey_debug_status
 test('scripted browser navigation timeout releases an unfinished asset fetch and prevents later GETs',
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:30000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mp-slow-script-'));
@@ -520,7 +520,7 @@ test('scripted browser navigation timeout releases an unfinished asset fetch and
   assert.deepEqual(seen,['/slow.js']);
 });
 
-// feature: mcpTools/journey_ai_debug_control mcpTools/journey_ai_debug_status errorCodes/RUNTIME_AI_DECISION_LIMIT
+// feature: mcpTools/journey_ai_debug_control mcpTools/journey_ai_debug_start mcpTools/journey_ai_debug_status errorCodes/RUNTIME_AI_DECISION_LIMIT
 // feature: cliFlags/allow-browser-ai
 test('AI browser debug binds approval to the local vision model, isolates controls and limits decisions',
   {skip:!process.env.MINIPERF_TEST_CHROME,timeout:90000},async t=>{
@@ -653,6 +653,7 @@ test('journey operator refuses projects outside the reviewed step policy without
   assert.deepEqual(seen,[]);
 });
 
+// feature: mcpTools/run_cancel mcpTools/run_control mcpTools/run_review mcpTools/run_start mcpTools/run_status
 test('operator drives a reviewed API journey through approved resize and cancel',{skip:!posixGroup,timeout:60000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'mcp-journey-api-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const held=[];

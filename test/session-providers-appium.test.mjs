@@ -1,3 +1,4 @@
+// tier: unit
 import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {appiumProvider} from '../dist/journey/session-providers-appium.js';
@@ -14,7 +15,6 @@ const json=(status,body={})=>new Response(JSON.stringify(body),{status,headers:{
 const server=()=>mock((url,init)=>init?.method==='DELETE'?json(200,{value:null}):json(200,{value:{sessionId:'appium-session-789',capabilities:{}}}));
 const p=appiumProvider(env);
 
-// feature: workloadKeys/credentialsRef
 test('U1 native-app capability keys are refused naming the boundary, with no HTTP call',async()=>{
   for(const key of ['app','bundleId','appPackage','appium:app','appium:bundleId','appium:appPackage']){
     const calls=server();
@@ -52,6 +52,7 @@ test('U3 iOS Safari allocates the same shape',async()=>{
   await assert.rejects(p.launch({browser:'firefox',credentialsRef:'env:APPIUM_SERVER_URL'},signal()),e=>e.code==='capability-unsupported');
 });
 
+// feature: workloadKeys/credentialsRef
 test('U4 missing server URL names the variable and never a value',async()=>{
   const calls=server();
   await assert.rejects(appiumProvider({}).launch({browser:'chrome',credentialsRef:'env:APPIUM_SERVER_URL'},signal()),

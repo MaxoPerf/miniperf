@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -50,6 +51,7 @@ async function server(t,respond) {
 const all={operations:['compile','runtime'],maxInputBytes:65536,toolProposals:false,vision:true};
 const base={provider:'plugin:journey-probe#probe:chat',model:'m',apiKey:key,signal:new AbortController().signal};
 
+// integration feature: pluginContributions/inferenceProviders
 test('SDK plugin provider compiles, decides on pixels and uses host tools',async t=>{
   const pluginDir=await plugin(t,all);
   const steps=[{click:{css:'#order'}}];
@@ -110,7 +112,7 @@ test('a gateway header replaces bearer authorization',async t=>{
   assert.throws(()=>createProvider({...base,provider:'codex',apiKeyHeader:'api-key'}),/unsupported_operation/);
 });
 
-// feature: cliFlags/api-key-header
+// feature: cliFlags/api-key-header pluginContributions/inferenceProviders
 test('CLI compiles a journey lock through an installed plugin with a gateway header',async t=>{
   const pluginDir=await plugin(t,all);
   const {calls,endpoint}=await server(t,()=>({reply:JSON.stringify({steps:[{click:{css:'#order'}}]})}));

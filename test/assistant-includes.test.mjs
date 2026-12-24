@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -17,7 +18,7 @@ const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const run = promisify(execFile);
 const toolValue = reply => JSON.parse(reply.content[0].text);
 
-// feature: mcpTools/project_apply mcpTools/project_preview
+// feature: mcpTools/project_apply mcpTools/project_preview mcpTools/project_validate
 // feature: cliFlags/allow-writes
 test('CLI author and external stdio MCP compile nested workspace inputs and bind approval to their contents', async t => {
   const parent = await mkdtemp(join(tmpdir(), 'assistant-project-'));

@@ -8,7 +8,7 @@ import {read} from './features.mjs';
 export function assertedResult(text,key){
   const lines=text.split('\n');
   for(let i=0;i<lines.length;i++){
-    const marker=/^\s*\/\/ feature: (.+)$/.exec(lines[i]);
+    const marker=/^\s*\/\/ (?:integration )?feature: (.+)$/.exec(lines[i]);
     if(!marker||!marker[1].split(/[ ,]+/).includes(key))continue;
     // Joined, because a long title sits on the line after `test(`; a loop may prefix it with its variable.
     const title=/(?:test|live)\(\s*(?:(\w+)\s*\+\s*)?(['"`])((?:\\.|(?!\2).)*)\2/.exec(lines.slice(i+1,i+60).join('\n'));

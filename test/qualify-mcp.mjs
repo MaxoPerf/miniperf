@@ -1,3 +1,4 @@
+// tier: e2e
 import {after} from 'node:test';
 import assert from 'node:assert/strict';
 import {catalog} from '../scripts/agent-tools.mjs';

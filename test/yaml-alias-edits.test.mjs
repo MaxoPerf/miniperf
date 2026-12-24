@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -8,7 +9,6 @@ import {checkSourceActions} from '../dist/journey/source-actions.js';
 import {readSnapshot} from '../dist/journey/flow-storage.js';
 import {pinJourneyFlows,previewFlowSnapshot,previewPageElement,pinPageElement} from '../dist/journey/pin-flows.js';
 
-// feature: stepActions/doubleClick
 test('alias steps remain editable at their authored paths without rewriting data keys',()=>{
   const text=[
     'scenarios:',

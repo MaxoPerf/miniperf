@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -7,7 +8,6 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createTools } from '../dist/journey/tools.js';
 import { toolCatalog } from '../dist/journey/tool-catalog.js';
 
-// feature: projectKeys/version
 test('require an exact MCP version before a direct call, AI consultation or discovery', async () => {
   for (const expected of ['1.0.0', '2.0.0']) {
     const server = new McpServer({ name: 'inventory', version: '2.0.0' });

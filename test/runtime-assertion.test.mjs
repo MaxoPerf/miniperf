@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
@@ -7,7 +8,6 @@ import { join } from 'node:path';
 import { evaluateRuntimeAssertion } from '../dist/assistant/runtime-assertion.js';
 
 const obs={schemaVersion:1,observationId:'obs-1',pngBase64:'iVBORw0KGgo=',viewport:{width:1,height:1},elements:[]};
-// feature: stepActions/assert
 test('requires a scoped assert decision and emits the canonical completion receipt',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'assert-ipc-')); const path=join(dir,'s'); const frames=[];
  const server=createServer(socket=>{ let data='';socket.on('data',chunk=>{data+=chunk; let i; while((i=data.indexOf('\n'))>=0){const value=JSON.parse(data.slice(0,i));data=data.slice(i+1);frames.push(value);

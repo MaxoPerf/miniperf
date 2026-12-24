@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { lintConfig } from '../dist/lint.js';
@@ -44,7 +45,6 @@ test('scenario checks, selected typo checks, and permissive extension keys', () 
   assert.deepEqual(config.scenarios.empty, {});
 });
 
-// feature: projectKeys/execution
 test('named scenario typo diagnostics repeat for each relevant execution', () => {
   const config = {execution: [{scenario: 'main'}, {scenario: 'main'}, {executor: 'other', scenario: 'main'}], scenarios: {main: {requests: [], timeuot: 1}}};
   assert.deepEqual(ids(lintConfig(config)), [['possible-typo', ['scenarios', 'main', 'timeuot']], ['possible-typo', ['scenarios', 'main', 'timeuot']]]);
@@ -59,7 +59,6 @@ test('file-backed replay can name an empty scenario without hiding other errors'
     [['undefined-scenario',['execution',1,'scenario']],['no-script-or-requests',['scenarios','x']]]);
 });
 
-// feature: executors/external
 test('external validates its command without requiring a scenario',()=>{
   const lint=row=>lintConfig({cli:{linter:{'lint-and-exit':true}},execution:[{executor:'external',...row}]});
   assert.equal(lint({cmdline:'node --version'}).exitCode,0);

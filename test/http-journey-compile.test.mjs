@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -96,7 +97,6 @@ test('generated HTTP requests outside the reviewed destinations are never locked
   assert.equal(f.hits.length,0);
 });
 
-// feature: aiKeys/formInputs
 test('HTTP formInputs must each be sent exactly once and synthetic data stays fictional',async t=>{
   const f=await fixture(t);
   await f.write([f.ai({formInputs:{'#name':'Ada','#city':'Paris'}})]);
@@ -115,7 +115,6 @@ test('HTTP formInputs must each be sent exactly once and synthetic data stays fi
   assert.match(f.prompts.at(-1).instruction,/synthetic/);
 });
 
-// feature: projectKeys/scenarios
 test('HTTP allow is rejected with pins, tools, browser scenarios and runtime fields',async t=>{
   const f=await fixture(t);
   for(const extra of [{compiled:{go:f.base}},{tools:['shop.lookup']},{input:'x'},{action:['click']},{allow:{origins:['*']}}]){
@@ -178,7 +177,6 @@ test('the built-in provider asks for HTTP requests with the reviewed destination
   assert.equal(f.hits.length,2);
 });
 
-// feature: cliFlags/explain
 test('plan --explain lists the allowed destinations offline',async t=>{
   const f=await fixture(t);
   const runtime={ai:{mode:'runtime',action:'act',instruction:'Open it',allow:{origins:[f.base],calls:2}}};

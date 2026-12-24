@@ -14,7 +14,7 @@ Update guides, internal design notes, examples and tests in the same change. Run
 
 Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) before changing commands, cloud exchange, SDKs, MCP tools, schemas or execution behavior.
 
-Apply [test ownership](CONTRIBUTING.md#miniperf-and-maxoperf-test-ownership). Prove every supported capability here. MaxoPerf separately verifies every integration and use point it supports. Record both sets of evidence for shared behavior.
+Apply [test ownership](CONTRIBUTING.md#miniperf-and-maxoperf-test-ownership). Prove every supported capability here. MaxoPerf separately verifies every integration and use point it supports. Record both sets of evidence for shared behavior. Label every test file and prove every feature on its [test tiers](CONTRIBUTING.md#test-tiers).
 
 ## THE BIG 6
 

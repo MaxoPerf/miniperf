@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -102,6 +103,7 @@ test('absent Molotov and an invalid explicit Locust path fail before acquiring p
   assert.deepEqual(f.hits, []);
 });
 
+// feature: workloadKeys/locust workloadKeys/molotov workloadKeys/auto-install workloadKeys/cache-dir workloadKeys/downloads-disabled
 for (const name of ['locust','molotov']) {
   test('normal CLI installs verified '+name+' from a loopback mirror and reuses only checked files offline',
     {skip:(!wheelhouse || !python) && 'requires the locked Python distribution files and CPython 3.11', timeout:200_000}, async t => {

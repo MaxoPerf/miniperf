@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { dotnetCase, readDotnetCase } from '../dist/executors/functional/dotnet-results.js';

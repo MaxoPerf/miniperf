@@ -1,3 +1,4 @@
+// tier: e2e
 // Block-read parity, concurrent writers, mixed-format stress and empty reports (TASK-1956 AC3, AC5, V2).
 import assert from 'node:assert/strict';
 import {execFile,spawnSync} from 'node:child_process';

@@ -6,12 +6,13 @@ import {execFileSync, spawnSync} from 'node:child_process';
 import {appendFileSync, existsSync, readFileSync, realpathSync} from 'node:fs';
 import {dirname, join, posix, resolve as absolute} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {isTest} from './test-files.mjs';
 
 export const FULL_MARKER = '[ci full-tests]';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/[^/]+\/[^/]+\/verify\.test\.mjs)$/.test(file);
+export {isTest};
 // Inputs every suite depends on, and test helpers.
-const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-affected\.mjs|scripts\/ci\/(?:(?:require-all-tests|plan-tests|collect-results)\.mjs|test-plan\.json|install-[^/]+|legs\/.+)|\.github\/(?:workflows|actions)\/.*)$/.test(file)
+const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-(?:affected|files)\.mjs|scripts\/ci\/(?:(?:require-all-tests|plan-tests|collect-results)\.mjs|test-plan\.json|install-[^/]+|legs\/.+)|\.github\/(?:workflows|actions)\/.*)$/.test(file)
   || (/^test\/[^/]+\.[cm]?js$/.test(file) && !isTest(file));
 
 const git = (root, ...args) => execFileSync('git', ['-c', `safe.directory=${root}`, '-C', root, ...args],

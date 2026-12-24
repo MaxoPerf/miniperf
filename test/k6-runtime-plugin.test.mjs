@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {startApiRuntimeBridge} from '../dist/journey/api-runtime-bridge.js';
 import assert from 'node:assert/strict';

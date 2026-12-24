@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import {execFileSync} from 'node:child_process';
 import {resolve} from 'node:path';

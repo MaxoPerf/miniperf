@@ -1,3 +1,4 @@
+// tier: integration
 import {createReplayReader} from '../dist/executors/replay.js';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';

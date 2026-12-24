@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -9,7 +10,6 @@ import { robotLoad } from '../dist/executors/functional/robot-iterations.js';
 
 const exec = promisify(execFile), cli = resolve('dist/cli.js');
 const native = {skip:!process.env.MINIPERF_TEST_ROBOT && 'Set MINIPERF_TEST_ROBOT to the native Robot executable',timeout:240000};
-// feature: executionKeys/iterations
 test('Robot load accepts complete iterations and positive hold durations',()=>{
   assert.deepEqual(robotLoad({iterations:'3'}),{iterations:3,holdSeconds:0});
   assert.deepEqual(robotLoad({iterations:0}),{iterations:1,holdSeconds:0});

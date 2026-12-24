@@ -98,7 +98,7 @@ def verify_reference(site, search, api, schema):
         ('cloud', 'mode', 'journey/cloud-run'), ('cloud', 'expiry', 'services/maxoperf-reports')
     ]:
         source = Path('src', file+'.ts').read_text()
-        match = re.search(rf"""(?:(?:values|v|request)\.{flag}\s*\?\?\s*|localURL=)['"]([^'"]+)['"]""", source)
+        match = re.search(rf"""(?:(?:values|v|request|options)\.{flag}\s*\?\?\s*|localURL=)['"]([^'"]+)['"]""", source)
         assert match, (command, flag)
         defaults[command,flag] = {'default':match[1]}
     for command, flags in api['registry'].items():

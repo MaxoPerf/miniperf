@@ -1,3 +1,4 @@
+// tier: e2e
 import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -56,6 +57,7 @@ async function fixture(t){
 }
 
 // feature: commands/plan
+// feature: cliFlags/check-free
 test('plan stays offline by default and --check-free sends one anonymous GET while summing local demand',async t=>{
   const {calls,cli,check,receipt}=await fixture(t);
   const offline=JSON.parse(await cli('plan','--json'));
@@ -71,7 +73,6 @@ test('plan stays offline by default and --check-free sends one anonymous GET whi
   assert.doesNotMatch(JSON.stringify(headers),/private-|authorization|cookie|x-account|x-api-key|x-maxoperf/i);
 });
 
-// feature: cliFlags/browsers
 test('free estimates respect selected scenarios and distinguish open duration from zero demand',async t=>{
   const {check,write,receipt}=await fixture(t);
   await write({duration:'1m'});
@@ -93,7 +94,6 @@ test('exhausted allowance is advisory, with provider and retry guidance even whe
   assert.deepEqual(JSON.parse(await check('--json')).freeRuntime,{...receipt,initialDecisions:10,peakDemand:30});
 });
 
-// feature: cliFlags/runtime-provider
 test('invalid free planning flags, endpoints and selections fail before allowance lookup',async t=>{
   const {cli,check,calls,origin}=await fixture(t);
   const endpoint=['--runtime-endpoint',origin];

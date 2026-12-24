@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -16,7 +17,6 @@ async function workspace(t) {
   return dir;
 }
 
-// feature: toolKeys/interpreter
 test('Robot prewarm cannot silently substitute another tool or accept conflicting launch settings', async t => {
   const dir = await workspace(t);
   const missing = join(dir, 'missing-python');

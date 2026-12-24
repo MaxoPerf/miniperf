@@ -1,3 +1,4 @@
+// tier: integration
 // A provider-proposed correlation rule, approved or wrongly matched, replayed on every installed engine.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

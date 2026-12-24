@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, writeFileSync, appendFileSync, renameSync, rmSync } from 'node:fs';
@@ -44,6 +45,7 @@ test('missing historical success marker stays unknown',async t=>{
  const dir=temp(t),events=[];writeFileSync(join(dir,'x.csv'),'timeStamp,elapsed,label\n1000,2,old\n');await createReplayReader(config(dir,'x.csv')).poll(ctx(events),true);assert.equal(events[0].kind,'replay-unclassified');assert.equal(events[0].outcomeAvailability,'unavailable');
 });
 
+// feature: executors/external-results-loader workloadKeys/data-file-pattern
 test('execution pattern supersedes scenario file and waits for the lexical last match',async t=>{
   const dir=temp(t),events=[];
   const csv=label=>'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,3,'+label+',200,OK,true\n';
@@ -60,6 +62,7 @@ test('execution pattern supersedes scenario file and waits for the lexical last 
   assert.deepEqual(events.map(x=>x.label),['latest']);
 });
 
+// feature: workloadKeys/data-file workloadKeys/wait-for-file
 test('missing file and unmatched glob have bounded waits independent of results timeout',async t=>{
   t.mock.timers.enable({apis:['Date'],now:1000});
   const dir=temp(t);
@@ -75,6 +78,7 @@ test('missing file and unmatched glob have bounded waits independent of results 
   }
 });
 
+// feature: workloadKeys/errors-file
 test('a glob cannot select the errors sidecar as the main replay source',async t=>{
   const dir=temp(t);
   writeFileSync(join(dir,'side.xml'),'<testResults/>');

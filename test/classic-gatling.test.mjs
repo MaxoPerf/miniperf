@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseGatlingBinary } from '../dist/executors/classic/gatling-log.js';
@@ -24,6 +25,7 @@ test('binary Gatling log retains labels, timings and failure messages', () => {
   assert.throws(()=>parseGatlingBinary(fixture().subarray(0,-2)),/truncated/i);
 });
 
+// feature: executors/gatling
 for (const groups of [false,true]) test('native Gatling Maven project executes and emits actual pass and failure records'+(groups?' in transaction mode':''), {skip:!process.env.MINIPERF_GATLING_PROJECT,timeout:120000}, async t => {
   const source=process.env.MINIPERF_GATLING_PROJECT; const root=await mkdtemp(join(process.env.MINIPERF_QUAL_TMP ?? tmpdir(),'gatling-fixture-')); t.after(()=>process.env.MINIPERF_KEEP_FIXTURE ? undefined : rm(root,{recursive:true,force:true}));
   await mkdir(join(root,'src/test/java'),{recursive:true});

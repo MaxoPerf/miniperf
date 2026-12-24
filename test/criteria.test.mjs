@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ResultAggregator } from '../dist/results.js';

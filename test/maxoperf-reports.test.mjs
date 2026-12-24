@@ -1,3 +1,4 @@
+// tier: e2e
 import {createEvidenceStore} from '../dist/evidence.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

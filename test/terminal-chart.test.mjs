@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Canvas,chart,detectLook,fit,fitColumns,hbar,keyRows,percent,resample,scaleTop,spark,stackedColumns,wrapWords,width,clock} from '../dist/terminal/chart.js';

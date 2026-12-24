@@ -1,3 +1,4 @@
+// tier: unit
 import assert from 'node:assert/strict';
 import {existsSync,mkdirSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';

@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
@@ -63,7 +64,7 @@ test('rejects invalid dimensions before starting any process', () => {
   assert.throws(() => createVirtualDisplay({ width: -1 }, {}), /width/i);
 });
 
-// feature: pluginContributions/services modules/virtual-display modules/screenshoter modules/capturehar
+// feature: modules/virtual-display modules/screenshoter modules/capturehar
 test(
   'registered local service aliases start real display and cloud-only services warn',
   requiresDisplay,

@@ -1,3 +1,4 @@
+// tier: e2e
 // Executes the guided projects that have no other test. Each one runs against a local server.
 import test from 'node:test';
 import assert from 'node:assert/strict';

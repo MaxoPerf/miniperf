@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -179,6 +180,7 @@ for (const mode of ['no-sdk', 'bad-list', 'no-avd', 'exit-early', 'silent-consol
     events.forEach((e) => dead(e.pid));
   });
 
+// integration feature: modules/android-emulator
 test(
   'a post-readiness crash reports failure and teardown restores inherited SDK and serial',
   { skip, timeout: 10000 },

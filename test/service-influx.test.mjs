@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -30,6 +31,7 @@ const sample=(second,fields={})=>({timestampMs:second*1000,scenarioId:'cart',exe
   sampleKind:'transaction',outcome:'passed',elapsedMs:100,bytes:12,concurrency:1,partitionId:'runner-1',...fields});
 const settings=f=>({host:'127.0.0.1',port:f.port,database:'results',measurement:'perf',application:'default'});
 
+// integration feature: modules/influxdb-reporter
 test('Influx pings before execution, drains closed seconds, corrects late arrivals and flushes once',async t=>{
   const f=await fixture(t), results=new ResultAggregator();
   let now=3000;
@@ -74,7 +76,6 @@ test('Influx omits zero cumulative gauges, disabled percentiles and empty writes
   assert.match(f.calls[1].body,/application=default/);
 });
 
-// feature: modules/influxdb-reporter
 test('both spellings of disabled Influx reporting prevent all network activity',async t=>{
   const {compileConfig}=await import('../dist/config.js');
   const f=await fixture(t), results=new ResultAggregator();results.add(sample(1));
@@ -96,6 +97,7 @@ test('a failed live write is surfaced once and never retried during cleanup',asy
   assert.equal(f.calls.length,2);
 });
 
+// feature: modules/influxdb-reporter
 test('documented YAML runs via the CLI and a rejected ping prevents startup',async t=>{
   const {mkdtemp,readFile,writeFile,rm,access}=await import('node:fs/promises');
   const {tmpdir}=await import('node:os');

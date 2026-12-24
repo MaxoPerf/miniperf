@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -74,6 +75,7 @@ async function run(dir,modules,execution,artifacts,signal) {
 }
 
 const pytest=process.env.MINIPERF_TEST_PYTEST;
+// feature: workloadKeys/additional-args workloadKeys/pytest
 test('CLI runs a Python directory and explicitly selects pytest over Java with delegate settings', {
   timeout:90000,skip:!pytest && 'Set MINIPERF_TEST_PYTEST',
 },async t=>{

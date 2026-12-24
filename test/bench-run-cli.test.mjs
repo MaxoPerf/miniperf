@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -15,7 +16,6 @@ const all=['browser','api','load','runtime-ai'];
 const cli=(args,env={})=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{env:{...process.env,...env},timeout:100000});
 const scratch=async t=>{const dir=await mkdtemp(join(tmpdir(),'bench-test-'));t.after(()=>rm(dir,{recursive:true,force:true}));return dir;};
 
-// feature: commands/bench
 test('H1 corpusHash is stable and tracks file contents only for the selected suites',async t=>{
   const root=await scratch(t);
   await cp('examples/bench-corpus',join(root,'examples','bench-corpus'),{recursive:true});
@@ -80,6 +80,7 @@ async function scriptedProvider(t){
   return {provider:'local',model:'m1',endpoint:'http://127.0.0.1:'+server.address().port+'/v1'};
 }
 
+// integration feature: commands/bench
 test('H4 runtime-ai with a scripted provider reports matched decisions and cost from usage',async t=>{
   const dir=await scratch(t);
   const pricing=join(dir,'pricing.json');
@@ -104,6 +105,7 @@ test('H6 load rateRatio comes from the bench lib; no engine means untested',asyn
   for(const r of none.rows){assert.equal(r.rateRatio,null);assert.equal(r.untested,true);assert.equal(r.pass,null);}
 });
 
+// feature: commands/bench
 test('bench run writes summary.json and summary.md with every field for every case',async t=>{
   const out=join(await scratch(t),'results');
   const env={MINIPERF_AI_PROVIDER:'',MINIPERF_COMPILE_PROVIDER:'',MINIPERF_RUNTIME_PROVIDER:'',XDG_CONFIG_HOME:await scratch(t)};
@@ -114,6 +116,10 @@ test('bench run writes summary.json and summary.md with every field for every ca
   const fields=['aiDecisions','caseId','compileSuccess','corpusHash','costUsd','deterministicReplay','falsePass','notes','p95OverheadMs','pass','rateRatio','suite','untested','versions'];
   for(const row of summary.rows)assert.deepEqual(Object.keys(row).sort(),fields);
   assert.equal(summary.rows.filter(r=>r.suite==='runtime-ai'&&r.untested).length,2);
+  // The cases ran: every plan was measured, and only the planted flaky case gets another answer on its replay.
+  const ran=summary.rows.filter(r=>['browser','api'].includes(r.suite)),flaky='falsepass-flaky-button';
+  assert.ok(ran.length>1&&ran.every(r=>r.compileSuccess&&r.p95OverheadMs>0),JSON.stringify(ran));
+  assert.deepEqual(ran.map(r=>[r.caseId,r.pass,r.deterministicReplay,r.falsePass]),ran.map(({caseId:id})=>[id,id!==flaky,id!==flaky,id===flaky]));
   const md=await readFile(join(out,'summary.md'),'utf8');
   for(const suite of all)assert.match(md,new RegExp('## '+suite));
 });

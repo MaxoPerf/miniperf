@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash,randomUUID} from 'node:crypto';
@@ -71,7 +72,6 @@ test('reject invalid plans and budgets before creating a free session',async t=>
   assert.deepEqual(calls,[]);
 });
 
-// feature: errorCodes/free_exhausted
 test('cancel insufficient admissions before returning a provider and offer reset and alternate provider',async t=>{
   for(const patch of [{freeRemaining:1},{remaining:1}]){
     const {open,calls,resetAt}=await fixture(t,patch);

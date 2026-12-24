@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
@@ -15,7 +16,6 @@ const miniperf=(...args)=>promisify(execFile)(process.execPath,[cli,...args],{ti
 const chrome=!process.env.MINIPERF_TEST_CHROME&&'Set MINIPERF_TEST_CHROME';
 const never=new AbortController().signal;
 
-// feature: commands/browser cliFlags/headed
 test('browser list reports each local browser and bad usage exits 2',async()=>{
   const rows=(await miniperf('browser','list')).stdout.trim().split('\n').map(line=>JSON.parse(line));
   assert.deepEqual(rows.map(r=>r.provider+':'+r.browser),['installed:chrome','installed:edge','downloaded:chromium','downloaded:firefox','downloaded:webkit']);

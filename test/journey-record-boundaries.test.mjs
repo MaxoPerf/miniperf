@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
@@ -38,7 +39,6 @@ async function setup(t,name,options,artifacts) {
   return {dir,launch};
 }
 
-// feature: commands/record cliFlags/frame-origin
 test('record rejects a frame origin that is not a bare HTTP(S) origin',async()=>{
   for(const origin of ['*','file:///x','https://example.test/','https://user@example.test'])
     await assert.rejects(recordCommand(['https://example.org','--output','unused.yaml','--frame-origin',origin]),/origin/);
@@ -215,7 +215,6 @@ for(const [name,options,skip] of browsers) {
   });
 }
 
-// feature: stepActions/download
 test('download is a 1.20 journey action with either spelling of the step',()=>{
   const project={version:1,scenarios:{demo:{steps:[{action:'download',css:'#a',file:'a.txt'}]}}};
   const short={version:1,scenarios:{demo:{steps:[{download:{css:'#a',file:'a.txt'}}]}}};
@@ -381,9 +380,6 @@ test('chrome: --private keeps editable text out of the recording',{skip:!chrome&
   assert.doesNotMatch(await readFile(file,'utf8'),/private words/);
 });
 
-// feature: stepActions/contextClick stepActions/drag stepActions/editContent
-
-// feature: stepActions/upload stepActions/select stepActions/dialog stepActions/drag
 const widgets=`<input type=file id=file multiple><select multiple size=3 id=many><option>A</option><option>B</option><option>C</option></select>
   <button id=confirm onclick="this.textContent='confirm '+confirm('sure?')">Confirm</button>
   <button id=deny onclick="this.textContent='deny '+confirm('really?')">Deny</button>
@@ -402,6 +398,7 @@ const widgets=`<input type=file id=file multiple><select multiple size=3 id=many
     slider.onpointerup=e=>slider.dataset.at=Math.round(e.offsetX);
   </script>`;
 const answer=dialog=>dialog.message()==='really?' ? dialog.dismiss() : dialog.accept(dialog.type()==='prompt'?'Ada':undefined);
+// feature: stepActions/upload stepActions/select stepActions/dialog stepActions/drag
 for(const [name,options,skip] of browsers) {
   test(name+': file picks, multiple selects, dialog answers and pointer drags are recorded and replay',{skip:!options&&skip,timeout:100000},async t=>{
     const port=await serve(t,(req,res)=>res.end(widgets));
@@ -493,7 +490,6 @@ for(const [name,options,skip] of browsers) {
   });
 }
 
-// feature: stepActions/upload stepActions/drag stepActions/editContent stepActions/press
 const late=`<div id=note contenteditable style="line-height:20px">old</div>
   <div id=chat contenteditable></div><output id=sent></output>
   <button id=pick>Pick</button><output id=picked></output>

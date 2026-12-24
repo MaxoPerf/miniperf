@@ -1,3 +1,4 @@
+// tier: e2e
 // What a provider that looks at the page may answer instead of actions: a question, a no, or a part left out.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -110,7 +111,6 @@ test('managed tunnels require a broker for runtime steps and forbid secrets befo
   assert.deepEqual(traffic,[]);
 });
 
-// feature: cliFlags/tunnel
 test('only frozen managed journey CLI accepts tunnel origins',async t=>{
   const {root,file,traffic,assignment,env}=await fixture(t);
   const cli=(args,extra={})=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),...args],{

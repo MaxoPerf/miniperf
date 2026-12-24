@@ -1,3 +1,4 @@
+// tier: integration
 // A reader that tries to set identity fields must not change what the host writes.
 import {cp,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';

@@ -1,3 +1,4 @@
+// tier: e2e
 // A live native JMeter run and the offline import of the JTL it wrote report the same requests (TASK-1956 AC7).
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';

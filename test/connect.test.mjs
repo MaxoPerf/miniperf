@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer,request as httpRequest} from 'node:http';
@@ -80,7 +81,6 @@ async function mcp(capability,token){
   return client;
 }
 
-// feature: cliFlags/publish
 test('preview exposes nothing and consent must name declared capabilities',async t=>{
   const {dir,file,seen,start}=await setup(t);
   const {stdout}=await promisify(execFile)(process.execPath,[cliFile,'connect',file,'--json'],{cwd:dir,timeout:20000});
@@ -294,7 +294,7 @@ test('publishing dials the tunnel gateway named by MAXOPERF_TUNNEL_SERVER, else 
   assert.deepEqual(fake.calls.map(c=>c.server),['app.maxoperf.com:443','pr-1.example.test:443']);
 });
 
-// feature: commands/connect cliFlags/ttl cliFlags/tunnel-token
+// feature: commands/connect cliFlags/tunnel-token
 test('a journey runs through connect with scoped credentials and fails closed without them',async t=>{
   const dir=await mkdtemp(resolve('.connect-'));
   const children=[];
@@ -543,7 +543,6 @@ async function freePort(){
 
 // Both endpoint kinds a browser capability can forward, each started locally.
 const executablePath=process.env.MINIPERF_TEST_CHROME;
-// feature: stepActions/assertPageContains
 for(const [flag,launch] of [
   ['--browser-endpoint',async t=>{
     const server=await chromium.launchServer({executablePath,headless:true});
@@ -574,7 +573,6 @@ for(const [flag,launch] of [
   }
 });
 
-// feature: cliFlags/browser-cdp cliFlags/browser-endpoint
 test('browser endpoint bindings fail closed',async t=>{
   const {dir}=await setup(t);
   await writeFile(join(dir,'miniperf.yaml'),JSON.stringify({scenarios:{shop:{steps:[{go:'http://127.0.0.1:1'}]}}}));
@@ -638,7 +636,6 @@ test('a registered session binds to its run and closes when MaxoPerf revokes or 
   }
 });
 
-// feature: cliFlags/allow cliFlags/register cliFlags/run
 test('registration failure exposes nothing and CLI run binding requires registration',async t=>{
   const {dir,file,start}=await setup(t);
   const service=await sessions(t);
@@ -865,7 +862,6 @@ test('the public manifest schema accepts exactly what the CLI accepts',async t=>
   }
 });
 
-// feature: cliFlags/publish-token
 test('connect --publish-token needs a set environment variable and a published capability',async t=>{
   const {dir,file}=await setup(t);
   const connect=(entry,env={})=>promisify(execFile)(process.execPath,[cliFile,'connect',file,'--allow','shop','--publish-token',entry],

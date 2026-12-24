@@ -1,3 +1,4 @@
+// tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {compileConfig} from '../dist/config.js';
@@ -173,7 +174,6 @@ test('nested transaction override changes one controller without recasing user p
     'force-parent-sample':true,do:[{url:'/order',body}]});
 });
 
-// feature: executors/junit
 test('JVM selectors normalize both spellings without renaming Java properties',async()=>{
   const properties={'run-items':'one',runItems:'two'};
   const selectors={runItems:['Books#checkout'],includeCategories:['smoke'],excludeCategories:['slow']};
@@ -188,7 +188,6 @@ test('JVM selectors normalize both spellings without renaming Java properties',a
   await assert.rejects(config({execution:[{executor:'junit',runItems:[],'run-items':[]}]}),/run-items.*runItems/);
 });
 
-// feature: modules/junit-xml
 test('JUnit and both final summary names resolve camelCase options without changing plugin data',async()=>{
   const {workloadReporter}=await import('../dist/workload-keys.js');
   const spec={dataSource:'pass-fail'};

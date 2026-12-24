@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises';
@@ -24,7 +25,6 @@ async function fixture(t, manifest, body = '') {
 }
 const manifest = {id:'fixture', packageVersion:'1.2.3', sdkVersion:'^0.1.0', configSchema:{type:'object'}, hooks:['check'], sampleKinds:['request'], controls:[], capabilities:[]};
 
-// feature: pluginContributions/reporters pluginContributions/panels
 test('loads an independently packed project plugin with version and namespaced contributions', async t => {
   const project = await fixture(t, {...manifest, sdkVersion:'0.1.x'});
   const loaded = await loadPlugins({projectDir:project, packages:['fixture-plugin'], capabilities:[]});

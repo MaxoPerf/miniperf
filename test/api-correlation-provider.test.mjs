@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -111,7 +112,6 @@ console.log(JSON.stringify({ids:[candidates[0].id]}));
   assert.deepEqual(await provider.selectCorrelation(candidates,signal),[order.id]);
 });
 
-// feature: cliFlags/runtime-budget
 test('native API CLI rejects agent streaming before launching k6',{skip:process.platform==='win32'},async t=>{
   const cwd=await mkdtemp(join(tmpdir(),'native-agent-stream-'));
   t.after(()=>rm(cwd,{recursive:true,force:true}));

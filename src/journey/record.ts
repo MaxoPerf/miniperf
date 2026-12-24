@@ -586,17 +586,25 @@ export async function recordPage(page:Page,url:string,privateValues=false,browse
   };
 }
 
-export async function recordCommand(args:string[]):Promise<number> {
+/** The checked command line. Undefined asks for the help, and `from` is an import. */
+export function parseRecordOptions(args:string[]) {
   const {values,positionals}=parseArgs({args,allowPositionals:true,options:{
     output:{type:'string',short:'o'},browser:{type:'string'},executable:{type:'string'},
     help:{type:'boolean',short:'h'},private:{type:'boolean'},'frame-origin':{type:'string'},from:{type:'string'},example:{type:'string'}
   }});
-  if (values.help) {console.log(help);return 0;}
-  if (values.from!==undefined) return importCommand(values.from,positionals,values.output,values.example);
+  if (values.help) return;
+  if (values.from!==undefined) return {from:values.from,positionals,output:values.output,example:values.example};
   if (positionals.length!==1 || !values.output) throw Error(help);
   const url=startURL(positionals[0]);
   const trusted=values['frame-origin']===undefined ? undefined : childOrigin(values['frame-origin']);
-  const output=resolve(values.output);
+  return {url,trusted,output:resolve(values.output),browser:values.browser,executable:values.executable,private:values.private};
+}
+
+export async function recordCommand(args:string[]):Promise<number> {
+  const options=parseRecordOptions(args);
+  if (!options) {console.log(help);return 0;}
+  if (options.from!==undefined) return importCommand(options.from,options.positionals,options.output,options.example);
+  const {url,trusted,output}=options;
   const existing=await lstat(output).catch(error=>{if(error.code!=='ENOENT') throw error;});
   if (existing) throw outputExists();
   const controller=new AbortController();
@@ -607,12 +615,12 @@ export async function recordCommand(args:string[]):Promise<number> {
   process.on('SIGINT',interrupt);
   process.on('SIGTERM',interrupt);
   try {
-    session=await launchBrowser(values.browser??'chrome',{
-      headless:false,executablePath:values.executable
+    session=await launchBrowser(options.browser??'chrome',{
+      headless:false,executablePath:options.executable
     },controller.signal);
     session.page.on('close',stop);
-    console.error(values.private?'All typed values become secret references.':'Ordinary typed values will be saved. Use --private to hide all input.');
-    const recording=await recordPage(session.page,url,values.private,values.browser,trusted);
+    console.error(options.private?'All typed values become secret references.':'Ordinary typed values will be saved. Use --private to hide all input.');
+    const recording=await recordPage(session.page,url,options.private,options.browser,trusted);
     if (process.stdin.isTTY) process.stdin.once('data',stop);
     console.error('Recording. Press Enter or Ctrl+C here, or close the tab to save.');
     await completion;

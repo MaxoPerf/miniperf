@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -156,4 +157,18 @@ test('identical failures keep their original tier and step through saved and man
     await appendFile(replay.writer.errorPath,JSON.stringify({...named[0],sample_kind:'transaction',step_label:''})+'\n');
     await assert.rejects(loadInspection(replayDir),/Duplicate retained error population/);
   }
+});
+
+test('a sample without its scenario, executor or label is refused by name', async t => {
+  const {createRunOutput} = await import('../dist/run-output.js');
+  const directory = await mkdtemp(join(tmpdir(), 'miniperf-incomplete-'));
+  t.after(() => rm(directory, {recursive:true, force:true}));
+  const output = await createRunOutput(directory, {});
+  for (const missing of ['scenarioId', 'executor', 'label']) {
+    const {[missing]:_, ...rest} = {...sample(10), kind:'observation'};
+    await assert.rejects(output.accept(rest), /^TypeError: scenarioId, executor and label are required$/);
+  }
+  await output.accept({...sample(10), kind:'observation'});
+  await output.finish();
+  assert.equal((await readRows(output.writer.kpiPath)).filter(row => row.label === sample(10).label).length > 0, true);
 });

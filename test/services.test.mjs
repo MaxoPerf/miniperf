@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs, { mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -16,6 +17,7 @@ async function setup(t, overrides={}) {
 const ctx={signal:new AbortController().signal, emit:async()=>{}, reportFailure:()=>{}};
 const poll=async fn=>{for(const end=Date.now()+30000;Date.now()<end;){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
 
+// feature: modules/shellexec
 test('shell stages preserve env and execute check once, with shutdown state', async t=>{
   const {dir,options}=await setup(t);
   const svc=createBuiltinService('shellexec',{
@@ -157,6 +159,7 @@ test('JUnit pass-fail mode reflects triggered, nonfailed and unavailable states'
   assert.match(xml,/name="missing"><error message="Criterion data unavailable"/);
 });
 
+// feature: modules/monitoring
 test('local monitoring emits measured data and CSV without inventing unsupported metrics',async t=>{
   const received=[]; const {dir,options}=await setup(t,{onMonitoring:sample=>received.push(sample)});
   const service=createBuiltinService('monitoring',{local:[{label:'worker',metrics:['mem','disk-space'],interval:'1ms',logging:true}]},options);
@@ -168,6 +171,7 @@ test('local monitoring emits measured data and CSV without inventing unsupported
   assert.throws(()=>createBuiltinService('monitoring',{local:[{metrics:['unrecognized']}]},options),/Unsupported/);
 });
 
+// feature: modules/install-checker
 test('install-checker discovers and probes configured native executable, rejecting unavailable tools',async t=>{
   const {chmod,writeFile}=await import('node:fs/promises');
   const {dir,options}=await setup(t,{moduleSettings:{include:['k6'],offline:true}});

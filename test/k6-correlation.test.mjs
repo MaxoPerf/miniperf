@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {runInNewContext} from 'node:vm';
 import assert from 'node:assert/strict';

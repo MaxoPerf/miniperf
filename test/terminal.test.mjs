@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ResultAggregator } from '../dist/results.js';
@@ -7,6 +8,7 @@ import { EventEmitter } from 'node:events';
 const sample = (ms, outcome, label = 'checkout') => ({timestampMs:1000,scenarioId:'cart',scenarioRef:'cart',executor:'jmeter',label,sampleKind:'transaction',outcome,elapsedMs:ms,...(outcome==='failed_error_code'?{error:{code:'503',message:'unavailable'}}:{})});
 const aggregate = () => { const a = new ResultAggregator(); for(let i=0;i<19;i++)a.add(sample(10,'passed')); a.add(sample(1000,'failed_error_code')); return a; };
 
+// feature: modules/console
 test('canonical summary, outcome filters and distinct empty states', () => {
   const a=aggregate(); const s={aggregator:a,status:'running',filter:'all',selectedId:'cart'};
   const wide=renderTerminal(s,160,48); assert.match(wide,/20/); assert.match(wide,/p95\s+10 ms/i); assert.match(wide,/p99\s+1000 ms/i); assert.match(wide,/503/);

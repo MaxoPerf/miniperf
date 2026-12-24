@@ -1,3 +1,4 @@
+// tier: e2e
 import {libraryRequest} from '../examples/api/journey/server.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

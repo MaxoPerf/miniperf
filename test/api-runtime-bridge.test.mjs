@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -98,7 +99,6 @@ test('scope failures cannot forge a verdict, retry a dispatch or leak internal e
   assert.deepEqual([count,calls.length],[1,0]);
 });
 
-// feature: errorCodes/RUNTIME_AI_CANCELLED errorCodes/RUNTIME_AI_TIMEOUT
 test('pending scopes are bounded, cancel before dispatch and cannot spend after expiry',{timeout:3000},async t=>{
   for(const cancel of [false,true]){
     const started=Promise.withResolvers();

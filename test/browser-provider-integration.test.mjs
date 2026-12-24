@@ -1,3 +1,4 @@
+// tier: integration
 import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {launchBrowser,cloudSessionProviders} from '../dist/journey/browser.js';

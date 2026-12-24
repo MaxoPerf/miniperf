@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync, writeFileSync, rmSync, symlinkSync} from 'node:fs';
@@ -91,7 +92,6 @@ test('shared values, FIFO, barriers, timeouts and cancellation are isolated per 
   assert.equal(await shared.pop('jobs',1000),3);
 });
 
-// feature: projectKeys/profiles
 test('configuration sets can be layered, profiled, overridden and explained', () => {
   const project={config:{region:'default',url:'https://${config.region}'},
     profiles:{local:{region:'west',port:80},proxy:{port:443},qa:{extends:['local','proxy'],secure:true}}};
@@ -134,7 +134,6 @@ test('rejects invalid scope declarations and bulk credential references', () => 
   assert.throws(()=>createVariables({variables:{user:{id:3}}},'.').user(1)(1),/Read-only/);
 });
 
-// feature: projectKeys/variables scenarioKeys/variables
 test('user-specific variables support dependencies in either declaration order', () => {
   const project={variables:{host:'${config.host}',greeting:'Hi ${user.name}',user:{name:'${user.first} ${user.last}',first:'Ann',last:'Lee'}},config:{host:'local'}};
   const scope=createVariables(project,'.').user(1)(1);
@@ -196,6 +195,7 @@ test('page script deletion persists for one user until reset and write grants do
  assert.equal(alice(3).cart,'initial');
 });
 
+// feature: cliFlags/explain cliFlags/profile
 test('plan --explain names the layer that set each config key and prints no value',async t=>{
   const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
   const {execFile}=await import('node:child_process');

@@ -64,6 +64,33 @@ Complete each target row in the pull request. Link to success and failure eviden
 
 For example, MiniPerf proves that a CSV drives the expected iterations. MaxoPerf proves the upload, permissions, binding to the correct revision, delivery to a managed runner and resulting report. A simulated cloud response proves only the client contract. A successful cloud run cannot replace the local suite. Keep internal engine permutations in MiniPerf. In MaxoPerf test each supported integration, including adverse paths and interactions that can change the outcome.
 
+### Test tiers
+
+Every test file names its tier in one of its first five lines, for example `// tier: unit`.
+
+| Tier | What a test of this tier does |
+| --- | --- |
+| `unit` | Calls the code in its own process. It starts no command, server or browser |
+| `integration` | Runs real MiniPerf parts together, against local peers that the test controls |
+| `e2e` | Starts the real `miniperf` command, with a real engine or browser where the feature needs one |
+
+A comment directly above a test says which features the test proves on the tier of its file: `// feature: cliFlags/output cliFlags/json`. In an `e2e` file, `// integration feature: area/name` marks a test that does not start the command. Several features can share one test when each one has an assertion that fails without it. A test that only shows that a name is accepted proves nothing. One exception is the `unit` test of a feature whose whole job is to start a program, such as `watch`. It checks the options, defaults and refusals, and the other tiers check the program. The `unit` test of a hook event checks that the event reaches the plugin, and the other tiers check when a run sends it.
+
+| Features | Tiers they need |
+| --- | --- |
+| Commands, MCP tools, step actions, executors, modules, plugin contributions, hook events | `unit`, `integration` and `e2e` |
+| Keys in YAML, command flags, error codes | `unit` and `e2e` |
+
+- An `e2e` test covers success and failure. It checks what the target received or what the user gets, not only that MiniPerf reports success.
+- A claim about JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium or Playwright needs that real engine.
+- A bug fix adds a test that failed before the fix, on the lowest tier that catches the bug.
+- When a MaxoPerf test finds a MiniPerf bug, the MiniPerf test comes first, then the fix.
+- A MaxoPerf test never counts as proof here. Both repositories may test the same behavior.
+- [test/tier-gaps.json](test/tier-gaps.json) lists the known gaps. The list can only get shorter, so a new feature is complete when it merges.
+- A file with a test in [unrun-tests.json](test/unrun-tests.json) that runs on no machine proves nothing, also with its other tests. Put such a test in a file of its own.
+
+`node scripts/tier-gaps.mjs` counts the gaps, and `--area cliFlags` lists those of one area. After you close one, run it with `--write`. CI runs `node scripts/tier-gaps.mjs --check --base COMMIT` with the commit that your change started from.
+
 ### Evidence and rollout
 
 1. List the changed capabilities and every consuming surface. For each, record the owning repo, test tier, case ID, revision, version, environment, command, expected and actual effects, and sanitized evidence. State why an absent platform surface is inapplicable. It stays a gap if the feature is promised.
@@ -332,7 +359,7 @@ Compare the concise form to the explicit form on the same fixture. Verify equiva
 
 ## Feature matrix
 
-`docs/feature-matrix.json` lists every command, flag, tool, key, action, module and code a user can reach. `test/feature-matrix.test.mjs` fails until a new one has a document that names it in a heading or code span and a test with a `// feature: area/name` comment directly above it. Put the comment on a test that exercises the behavior.
+`docs/feature-matrix.json` lists every command, flag, tool, key, action, module and code a user can reach. `test/feature-matrix.test.mjs` fails until a new one has a document that names it in a heading or code span and a test with a `// feature: area/name` comment above it. [Test tiers](#test-tiers) says which tests a feature needs.
 
 ## AI execution modes and prompt shorthand
 

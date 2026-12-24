@@ -1,3 +1,4 @@
+// tier: unit
 import { endianness } from 'node:os';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

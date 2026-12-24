@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -56,6 +57,7 @@ test('malformed grouped requests cannot vanish during completed replay', async t
   }
 });
 
+// feature: workloadKeys/gatling-groups
 test('transaction mode uses outer cumulative time, deduplicates child failures and preserves direct requests', async t => {
   const events = [];
   const reader = createReplayReader({

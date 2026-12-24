@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -50,7 +51,6 @@ async function setup(t) {
   return { root, file: join(root, 'load.yaml'), archive: join(root, 'project.json') };
 }
 
-// feature: scenarioKeys/steps
 for (const [executor, compile] of [
   ['jmeter', compilePortableJmeter],
   ['locust', compilePortableLocust],

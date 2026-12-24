@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -34,7 +35,6 @@ test('Tsung rejects invalid session inputs before running',async t=>{
     await assert.rejects(prepare({requests:[url]},load),/tsung/i);
 });
 
-// feature: executors/tsung
 test('Tsung YAML accepts either think-time spelling and rejects duplicate settings',async t=>{
   const {prepare}=await fixture(t);
   const load=async (defaults,local)=>{
@@ -123,6 +123,7 @@ writeFileSync('logs/session/tsung-123456.dump','1797258305.444039;<0.175.0>;1;ge
   }finally{await task.shutdown(ctx);}
 });
 
+// feature: executors/tsung
 test('actual Tsung emits HTTP protocol observations from generated session',{skip:!process.env.MINIPERF_TSUNG_PATH,timeout:60000},async t=>{
   const requests=[];
   const server=createServer(async (req,res)=>{

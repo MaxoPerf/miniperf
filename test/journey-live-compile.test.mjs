@@ -1,3 +1,4 @@
+// tier: e2e
 import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -97,7 +98,6 @@ live('page sharing is explicit and provider replies must match a unique current 
   assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
 });
 
-// feature: projectKeys/name
 live('a replacement with the same accessible name invalidates the provider reply',async t=>{
   const {file,lock,options,traffic,replace}=await fixture(t,{ai:'Select a reservation'});
   let replaced=false;
@@ -152,7 +152,6 @@ test('preview, frozen and multi-browser selections refuse live traffic',async t=
   assert.deepEqual(traffic,[]);
 });
 
-// feature: stepActions/click
 live('a read-only instruction cannot be converted into a provider click',async t=>{
   const {file,options,traffic}=await fixture(t,{ai:'Verify the reservation succeeded'});
   let calls=0;
@@ -219,7 +218,7 @@ live('CLI answers through JSON stdin without restarting the live session',async 
   assert.equal(traffic.filter(([p])=>p==='/cart').length,1);
 });
 
-// feature: cliFlags/ask cliFlags/trust-tools
+// feature: cliFlags/ask
 live('closing the answer channel aborts compilation without an action or a lock',async t=>{
   const {root,env,lock,traffic}=await fixture(t,{ai:'Click Duplicate'});
   const child=spawn(process.execPath,[resolve('dist/cli.js'),'compile','--live','--ask','--json','--trust-tools'],{cwd:root,env,timeout:25000});
@@ -370,7 +369,6 @@ live('text-only compilation can return repeated checks without observing or clic
   assert.ok(!traffic.some(([p])=>p==='/cart'));
 });
 
-// feature: cliFlags/live
 live('ordered text checks keep page evidence private and two live clicks fail before traffic',async t=>{
   const {file,options,traffic}=await fixture(t,{id:'confirmed',ai:{
     action:['assertText','assert-text'],instruction:'Check the two Duplicate labels in #first and #second'

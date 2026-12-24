@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -92,12 +93,21 @@ test('incomplete, refused, malformed or oversized streams never dispatch a tool 
   });
   const provider=createJourneyProvider({...options,stream:true});
   let invoked=0;
-  for(const _ of cases){
+  for(const reply of cases){
     await assert.rejects(provider.compile('test',{names:['probe.button'],call:async()=>++invoked}),
-      error=>/invalid_response|limit_exceeded/.test(error.message)&&!error.message.includes('private'));
+      error=>(reply.includes('refusal')?/refused/:/invalid_response|limit_exceeded/).test(error.message)&&!error.message.includes('private'));
   }
   assert.equal(calls.length,cases.length);
   assert.equal(invoked,0);
+});
+
+test('a refusal in a complete reply is not reported as an outage',async t=>{
+  const {options,calls}=await fixture(t,(_,res)=>{
+    res.setHeader('content-type','application/json');
+    res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{role:'assistant',content:null,refusal:'private'}}]}));
+  });
+  await assert.rejects(createJourneyProvider(options).compile('test'),error=>/refused/.test(error.message)&&!error.message.includes('private'));
+  assert.equal(calls.length,1);
 });
 
 test('probe cancellation closes the in-flight response and reports no partial result',async t=>{

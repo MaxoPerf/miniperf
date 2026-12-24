@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
@@ -30,6 +31,7 @@ contributions:{monitorSources:{depth:{create(){return async()=>({value:values[Ma
 // The fixture plugin is unsigned, so every run opts in explicitly.
 const run=(cwd,...args)=>promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','--allow-unsigned-plugin',...args,'run.yaml'],{cwd,timeout:20000}).catch(error=>error);
 
+// feature: pluginContributions/monitorSources
 test('a packed plugin custom metric with its value, unit and labels reaches the monitoring report',{timeout:60000},async t=>{
   const project=await packed(t,[42,43]);
   const result=await run(project,'--allow-monitor','depth-plugin:depth');

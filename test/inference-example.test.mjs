@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { validateInferenceProvider } from '@maxoperf/miniperf/sdk';
@@ -10,7 +11,6 @@ async function run(reply) {
   return events;
 }
 
-// feature: pluginContributions/inferenceProviders
 test('the provider meets the contract and completes once', async () => {
   validateInferenceProvider(plugin.contributions.inferenceProviders.chat);
   assert.deepEqual(await run({ choices: [{ message: { content: 'One iteration' } }] }),

@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -97,7 +98,6 @@ test('frozen HTTP assertions bind to API identities and reuse only the latest ma
   }
 });
 
-// feature: stepActions/resetVariables
 test('HTTP runtime requires adjacent response evidence and rejects browser actions before dispatch',async t=>{
   const {write,request,run,hits,calls}=await fixture(t);
   for(const [steps,diagnostic] of [
@@ -113,7 +113,6 @@ test('HTTP runtime requires adjacent response evidence and rejects browser actio
   }
 });
 
-// feature: errorCodes/RUNTIME_AI_TARGET_CHANGED
 test('a later HTTP assertion rejects an earlier response decision and records the failed check',async t=>{
   const {write,request,run,calls,receipts}=await fixture(t);
   await write([request(),check(),request('/second'),check()]);
@@ -124,8 +123,6 @@ test('a later HTTP assertion rejects an earlier response decision and records th
   assert.equal(receipts[1].reasonCode,'RUNTIME_AI_TARGET_CHANGED');
 });
 
-// feature: errorCodes/RUNTIME_AI_ASSERTION_UNCERTAIN errorCodes/RUNTIME_AI_EVIDENCE_UNAVAILABLE
-// feature: errorCodes/RUNTIME_AI_PROVIDER_UNAVAILABLE
 for(const [reason,choose,path,decisions] of [
   ['RUNTIME_AI_ASSERTION_FALSE',e=>verdict(e,'fail'),'/first',1],
   ['RUNTIME_AI_ASSERTION_UNCERTAIN',e=>verdict(e,'uncertain'),'/first',1],
@@ -230,7 +227,6 @@ test('slow Inference hooks stay out of inference time and count toward response 
   assert.ok(step.elapsedMs>=590,'elapsed '+step.elapsedMs);
 });
 
-// feature: errorCodes/RUNTIME_AI_HOOK_FAILED
 for(const [event,calls] of [['beforeInference',0],['afterInference',1]])
   test('a throwing '+event+' hook fails as a hook error, not a provider failure',async t=>{
     const built=await inferenceHooks(t,[event],"throw Error('hook-broke');");

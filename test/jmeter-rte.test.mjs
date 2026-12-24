@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, mkdir, writeFile, readFile, readdir, rm, cp} from 'node:fs/promises';
@@ -42,6 +43,7 @@ test('RTE attention keys do not require an empty list and the transport must be 
   assert.throws(generate,/ssl/);
 });
 
+// feature: workloadKeys/rte-config workloadKeys/rte-protocol workloadKeys/rte-server workloadKeys/protocol-handlers
 for (const [protocol,file] of [['VT420','jmeter-rte'],['TN3270','tn3270'],['TN5250','tn5250']])
 test('native JMeter RTE performs a '+protocol+' loopback session and reports a failed text wait', {
   timeout:60000,skip:!process.env.MINIPERF_JMETER_PATH || (!jarDir && !protocolCache),

@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
@@ -32,6 +33,7 @@ async function temporary(t) {
   t.after(()=>rm(dir,{recursive:true,force:true}));
   return dir;
 }
+// feature: workloadKeys/mocha workloadKeys/caseIsolation
 test('real Mocha controls drain 2 to 1 to 0 and resume, while hooks and pending cases retain their native verdicts',native,async t=>{
   const dir=await temporary(t);
   const hits=[], held=new Map();
@@ -128,7 +130,6 @@ test('native Mocha isolation rejects shared setup and duplicate identities at di
   await assert.rejects(discoverMocha(command,dir,script,new AbortController().signal),/config files require whole-suite/);
 });
 
-// feature: executors/mocha
 test('ordinary Mocha still executes shared suite hooks once around both cases',native,async t=>{
   const dir=await temporary(t),script=join(dir,'shared.cjs'),witness=join(dir,'order');
   await writeFile(script,`const fs=require('node:fs');const step=s=>fs.appendFileSync(${JSON.stringify(witness)},s+' ');

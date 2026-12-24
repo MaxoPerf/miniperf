@@ -767,6 +767,13 @@ export async function planJourneyPreparation(path:string,options:{signal:AbortSi
   return result;
 }
 
+/** Hook plugins see every compile question that a person is asked. */
+function questionHooks<T extends Pick<CompileSettings,'askUser'|'pluginHooks'>>(options:T):T {
+  const {pluginHooks,askUser}=options;
+  return pluginHooks&&askUser?{...options,askUser:(question,signal)=>
+    pluginHooks.around('Question',signal,()=>askUser(question,signal))}:options;
+}
+
 export async function compileJourney(path:string,options:CompileSettings) {
   if(options.evaluateRuntime!==undefined&&typeof options.evaluateRuntime!=='boolean')throw Error('evaluateRuntime must be a boolean');
   if(options.evaluateRuntime&&!browserPass(options))throw Error('Use --evaluate-runtime with compile --live, or with --allow-generated --share-page');
@@ -780,9 +787,8 @@ export async function compileJourney(path:string,options:CompileSettings) {
   if(options.runtimeProvider&&typeof options.runtimeProvider.decide!=='function'&&typeof options.runtimeProvider.decideControl!=='function')
     throw Error('Evaluator must implement decide or decideControl');
   if(options.plugins?.length) options={...options,pluginHooks:await pluginRunner(options)};
-  const {pluginHooks,onQuestion,askUser}=options;
-  if(pluginHooks&&askUser) options={...options,askUser:(question,signal)=>
-    pluginHooks.around('Question',signal,()=>askUser(question,signal))};
+  options=questionHooks(options);
+  const {pluginHooks,onQuestion}=options;
   if(pluginHooks&&onQuestion) options={...options,onQuestion:(question,signal)=>
     pluginHooks.around('Question',signal,()=>onQuestion(question,signal))};
   const load=()=>readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
@@ -923,6 +929,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     return read!;
   });
   if(invalid)throw invalid;
+  options=questionHooks(options);
   if(options.assignment)for(const problem of bundle.problems)options.onWarning?.(problemPosition(problem));
   for(const line of lines)options.onWarning?.(line);
   // Warn before any provider or compile check can stop the run. A later compile can add runtime steps, so check again then.

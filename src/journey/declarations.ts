@@ -232,4 +232,4 @@ export const controlActions = [...Object.keys(controlHandlers), ...Object.keys(s
 export const browserStepKeys=['action','id','label','headers','hooks','save','sensitive','mode','ai_fallback','heal','intent','visualIgnore'];
 export const browserSpecKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
   'ignoreCase','key','locators','match','message','mode','name','negate','option','path','prompt','queryParam','selector','source','target','sourcePosition','targetPosition','points','chooser',
-  'text','timeout','url','value','vars','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
+  'text','timeout','url','value','vars','width','height','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];

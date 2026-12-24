@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,execFileSync} from 'node:child_process';
@@ -35,6 +36,7 @@ async function demoEnv(t){
 }
 
 // feature: commands/ci
+// feature: cliFlags/format cliFlags/tests
 test('1 healthy control: full run exits 0 with well-formed reports',async t=>{
   const d=await demoEnv(t);
   const r=await d.ci(['--format','junit,sarif','--output','out']);
@@ -77,6 +79,7 @@ test('3 frozen drift exits 4, distinct from the failure code of scenario 2',asyn
   assert.match(r.out,/fail\(4\) green\.yaml/);
 });
 
+// feature: cliFlags/since
 test('4 + 5 selection: attributable change runs one file, unattributable change forces a full run with its reason',async t=>{
   const d=await demoEnv(t);
   d.git('init','-q','-b','main');d.git('add','.');d.git('commit','-qm','base');
@@ -96,6 +99,7 @@ test('4 + 5 selection: attributable change runs one file, unattributable change 
   assert.match(xml2,/green\.yaml/);assert.match(xml2,/seeded\.yaml/);
 });
 
+// feature: cliFlags/evidence cliFlags/quarantine cliFlags/unquarantine
 test('6 + 7 quarantine: failure reported but exit 0; unquarantine refused below evidence, allowed at threshold',async t=>{
   const d=await demoEnv(t);
   assert.equal((await d.ci()).code,0);

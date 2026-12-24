@@ -1,3 +1,4 @@
+// tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -39,6 +40,7 @@ test('plugin sources are discovered by manifest, and an SDK version mismatch is 
   await assert.rejects(monitorSourceRegistry(await plugin(t, '^99.0.0'), ['lag-plugin']), /requires SDK \^99\.0\.0; host SDK is/);
 });
 
+// feature: workloadKeys/criteria workloadKeys/at-least workloadKeys/at-most
 test('inclusive thresholds, mean windows and end checks', () => {
   const verdict = (rule, values) => {
     const criteria = new MonitorCriteria([{ module: 'monitoring', criteria: [{ source: 'q', metric: 'm', ...rule }] }], 0, () => {});

@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -20,7 +21,6 @@ async function fixture(t,steps,chrome=false){
   return run;
 }
 
-// feature: stepActions/assertEval
 test('page scripts require trust and validate variable access before launch',async t=>{
   const run=await fixture(t,[{scriptEval:{code:'vars.name="x"',vars:{write:['name']}}}]);
   await assert.rejects(run(false),/trust-tools/);
@@ -32,7 +32,7 @@ test('page scripts require trust and validate variable access before launch',asy
 });
 
 const live={skip:!process.env.MINIPERF_TEST_CHROME,timeout:30000};
-// feature: stepActions/storeEval
+// feature: stepActions/scriptEval stepActions/storeEval
 test('page script reads, changes, stores and resets named values with literal JavaScript',live,async t=>{
   const run=await fixture(t,[
     {'script-eval':{vars:{read:['name','note'],write:['name','cart']},

@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -22,7 +23,6 @@ async function fixture(t,overrides){
 }
 async function until(check){while(!check())await delay(5);}
 
-// feature: errorCodes/RUNTIME_AI_OVERLOADED
 test('a concurrency cap queues decisions and rejects overflow without calling the model',async t=>{
   const held=[];
   const {send,receipts}=await fixture(t,{concurrency:1,queueLimit:1,
@@ -41,7 +41,6 @@ test('a concurrency cap queues decisions and rejects overflow without calling th
   for(const r of receipts)assert.ok(r.totalMs>=r.queueMs+r.aiMs-2&&r.decisions<=1,JSON.stringify(r));
 });
 
-// feature: errorCodes/RUNTIME_AI_QUEUE_TIMEOUT
 test('queue wait spends the decision deadline and never passes late work',async t=>{
   let calls=0;
   const {send,receipts}=await fixture(t,{concurrency:1,timeoutMs:300,
@@ -98,7 +97,6 @@ const post=(port,token,body,headers={})=>fetch('http://127.0.0.1:'+port+'/evalua
   .then(async r=>[r.status,await r.json().catch(()=>({}))]);
 const probe=(vu,body='yes',iteration=0)=>({scenario:'default',stepId:'ok',vu,iteration,status:200,body});
 
-// feature: errorCodes/RUNTIME_AI_SAMPLED_OUT
 test('sampling skips deterministically, only for a client that can be skipped, and never passes',async t=>{
   let calls=0;
   const receipts=[];

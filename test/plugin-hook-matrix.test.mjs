@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,mkdir,readdir,readFile,writeFile,rm} from 'node:fs/promises';
@@ -187,8 +188,7 @@ test('a packed plugin sees the compile question, the browser session, navigation
   const {run,compile,events}=await fixture(t,[{go:url},{ai:'Click Duplicate'},{openWindow:url}],{browser:{executablePath:chrome}});
   await compile({compileProvider:reader,live:true,trustTools:true,onQuestion:async q=>({questionId:q.id,optionId:'second'})});
   const compiled=await events();
-  assert.ok(compiled.indexOf('beforeQuestion')>compiled.indexOf('beforeLine'),compiled.join(' '));
-  assert.ok(compiled.indexOf('afterQuestion')<compiled.indexOf('afterLine'),compiled.join(' '));
+  assert.deepEqual(compiled.filter(e=>/(?:Line|Question)$/.test(e)),['beforeLine','beforeQuestion','afterQuestion','afterLine']);
   await run({frozen:true});
   const seen=(await events()).slice(compiled.length);
   const count=event=>seen.filter(e=>e===event).length;
@@ -197,7 +197,7 @@ test('a packed plugin sees the compile question, the browser session, navigation
   assert.equal(count('beforePage'),2,'the first page and the opened window');
   assert.equal(count('afterPage'),2);
   assert.ok(seen.indexOf('beforeSession')<seen.indexOf('beforeBrowser'));
-  assert.ok(seen.indexOf('afterSession')>seen.indexOf('afterUser'),'the session closes with its user');
+  assert.deepEqual(seen.filter(e=>/^after(?:User|Session)$/.test(e)),['afterUser','afterSession'],'the session closes with its user');
   balanced(seen.filter(e=>!e.endsWith('Session')));
   assert.equal(count('beforeBrowser'),1);
   assert.equal(count('afterBrowser'),1);

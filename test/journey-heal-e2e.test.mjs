@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -33,13 +34,13 @@ async function run(file,renamed,extra=[]){
 }
 const opts={skip:!executablePath&&'Set MINIPERF_TEST_CHROME to a Chrome executable',timeout:150000};
 
-// feature: aiKeys/heal
 test('healthy app: no heal event and the assert step never carries heal',opts,async()=>{
   const r=await run('project.yaml',false);
   assert.equal(r.code,0,r.text);
   assert.deepEqual(r.rows.filter(row=>row.heal),[]);
 });
 
+// feature: aiKeys/heal
 test('renamed element: the second locator heals, receipt and inspect heal agree, assert has no heal',opts,async()=>{
   const r=await run('project.yaml',true);
   assert.equal(r.code,0,r.text);

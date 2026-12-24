@@ -1,3 +1,4 @@
+// tier: e2e
 // These tests launch native tools. The files they come from run all engine-independent assertions.
 import assert from 'node:assert/strict';
 import {qualifyFrozenDriver} from './journey-native-driver.test.mjs';
