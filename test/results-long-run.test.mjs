@@ -80,6 +80,7 @@ test('criterion populations hold totals instead of one bucket per closed second'
   assert.throws(()=>criteria.finish(),error=>error.exitCode===3&&/p95/.test(error.message));
 });
 
+// feature: workloadKeys/dump-xml
 test('final stats of a folded run keep the whole duration and the transaction tier',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'long-report-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

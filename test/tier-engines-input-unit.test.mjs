@@ -211,7 +211,7 @@ const rows={
   },
 };
 
-// feature: executors/ab executors/siege executors/tsung executors/grinder executors/vegeta executors/k6 executors/molotov executors/pytest executors/apiritif executors/robot executors/selenium executors/mocha executors/newman executors/junit executors/testng executors/nunit executors/xunit executors/wdio executors/external
+// feature: executors/ab executors/siege executors/tsung executors/grinder executors/vegeta executors/k6 executors/molotov executors/pytest executors/apiritif executors/robot executors/selenium executors/mocha executors/newman executors/junit executors/testng executors/nunit executors/xunit executors/wdio executors/external workloadKeys/hold-for workloadKeys/ramp-up workloadKeys/consoleJar workloadKeys/testClass workloadKeys/testngClasspath workloadKeys/requests
 for(const [name,{value,equal,refuse,reason}] of Object.entries(rows)) test(name+' turns its workload into native input and refuses a wrong one',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'engine-input-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -233,7 +233,7 @@ const remote={
     command:/^setsid env PLAYWRIGHT_JSON_OUTPUT_NAME='\S+\/report\.json' npx --no-install playwright test '\S+\/shop\\\.spec\\\.js\$\/' --reporter='\S+\/miniperf_cases\.cjs,json' .*'--project=chrome' '--grep=cart' /m,
     refuse:{load:{throughput:5}},reason:/does not yet support execution throughput/},
 };
-// feature: executors/remote-jmeter executors/remote-pytest executors/remote-selenium executors/remote-junit executors/remote-playwright
+// feature: executors/remote-jmeter executors/remote-pytest executors/remote-selenium executors/remote-junit executors/remote-playwright workloadKeys/additional-args workloadKeys/console-jar
 for(const [id,{script,scenario,command,refuse,reason}] of Object.entries(remote)) test(id+' uploads its files with the native worker command and refuses a wrong workload',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'engine-remote-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

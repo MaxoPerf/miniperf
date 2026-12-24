@@ -466,7 +466,7 @@ Failure recovery: `docs/errors.md`.
 
 ## workloadKeys
 
-Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.
+Each classic workload field has its effect at its grammar position under both spellings, and setting both is rejected before traffic.
 
 Concepts: `site/ref/workload.md#Module and setting fields`. Reference: `site/ref/workload.md`, `site/ref/modules.md`, `site/ref/utilities.md`, `site/ref/results.md`, `site/ref/browser.md`.
 
@@ -474,214 +474,214 @@ Failure recovery: `docs/errors.md`.
 
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
-| `account-id` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `additional-args` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `additional-classpath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `api-key-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `apiritif` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `artifacts-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `at-least` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `at-most` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `auto-assert-ok` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `auto-install` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `autodetect-xml` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `body-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `bridge-token` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `bridge-url` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cache-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `calibration-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `calibration-step-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `captureErrorBodies` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `caseIsolation` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `check-interval` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `chromeBinary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cli` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cli-aliases` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cloud` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cloud-mode` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `cohort-control` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `compile-target-java` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `concurrent-pool-size` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `console-jar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `consoleJar` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `content-encoding` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `account-id` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `additional-args` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <id> uploads its files with the native worker command and refuses a wrong workload |
+| `additional-classpath` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `api-key-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `apiritif` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `artifacts-dir` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | aliases, included files and the output folder apply when a file is loaded |
+| `at-least` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
+| `at-most` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
+| `auto-assert-ok` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | auto-assert-ok removes the status check from the Apiritif script |
+| `auto-install` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `autodetect-xml` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | autodetect-xml decides whether the testng.xml next to the script is used |
+| `body-file` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `bridge-token` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | bridge settings choose the worker and how long it waits |
+| `bridge-url` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a run waits, gives up and finds its bridge by its settings |
+| `cache-dir` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | cache-dir is searched for a tool and downloads-disabled forbids to fetch it |
+| `calibration-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `calibration-step-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `captureErrorBodies` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | captureErrorBodies decides whether failed exchanges are kept |
+| `caseIsolation` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | caseIsolation dispatches single cases and needs the identity of the run |
+| `check-interval` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a run waits, gives up and finds its bridge by its settings |
+| `chromeBinary` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `cli` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
+| `cli-aliases` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | aliases, included files and the output folder apply when a file is loaded |
+| `cloud` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `cloud-mode` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `cohort-control` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | cohort-control limits its users and disable-native-api takes a boolean |
+| `compile-target-java` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `concurrent-pool-size` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `console-jar` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <id> uploads its files with the native worker command and refuses a wrong workload |
+| `consoleJar` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `content-encoding` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `credentialsRef` | `docs/cloud-providers.md` | `test/session-providers-appium.test.mjs` | U4 missing server URL names the variable and never a value |
-| `criteria` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-address` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-file-pattern` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-format` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-format-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-offset` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-source` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `data-sources` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `datadog` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `dedicated-ips` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `default-address` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `default-empty` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `default-executor` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `default-location` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `delete-test-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `disable-native-api` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `downloads-disabled` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `driverPath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `dump-csv` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `dump-locations` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `dump-xml` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `duplicates` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `dynatrace` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `elasticsearch` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `entity-selector` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `errors-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `exclude-categories` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `execution` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `exposure` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `extract-boundary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `fail-on-error` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `failed-labels` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `firefoxBinary` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `follow-redirects` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `force-parent-sample` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `from-variable` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `gatling` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `gatling-groups` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `geckodriverPath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `generate-flow-markers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `group-by` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `hold-for` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `http-defaults` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `ignored-warnings` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `include-categories` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `include-timers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `included-configs` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `influxdb` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `install-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `jar-name` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `java-home` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `java-path` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `jmeter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `junit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `junit-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `k6` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `k6-version` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `known-hosts` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `launch-existing-test` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `lint-and-exit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `linter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `live-control` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `load-segment` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `load-source` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `locations-weighted` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `locust` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `loki` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `master-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `match-no` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maven-repository` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `max-age` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `max-gap` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `max-vus` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maxoperf` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maxoperf-auto-wait` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maxoperf-sensitive-variables` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maxoperf-start-variable-names` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `maxoperf-variables-lifetime` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `mime-type` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `mimir` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `miniperf-read-body-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `mocha` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `modules` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `molotov` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `new-relic` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `newman` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `noSandbox` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `nunit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `orphan-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `password-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `phantom-full-log` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `playwright` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `plugin-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `plugins-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `prepare-only` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `print-stacktrace` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `private-datacenter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `prometheus` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `protocol-handlers` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `provider` | `docs/ai-compiler.md` | `test/tier-workload-keys-browser-e2e.test.mjs` | Selenium sends its journey to the configured WebDriver server |
-| `proxy2jmx` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `public-report` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `python-path` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `query-key-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `ramp-up` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `ramp-up-exclude` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `random-order` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `rc-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `recorder` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-jmeter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-junit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-os` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-playwright` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-pytest` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remote-selenium` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `remoteCapabilities` | `site/ref/workload.md` | `test/tier-workload-keys-browser-e2e.test.mjs` | Selenium sends its journey to the configured WebDriver server |
-| `remoteUrl` | `docs/cloud-providers.md` | `test/tier-workload-keys-browser-e2e.test.mjs` | Selenium sends its journey to the configured WebDriver server |
-| `report-exclude-prefix` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `report-granularity` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `report-tests` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `reporting` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `requests` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `results-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `retrieve-resources` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `retrieve-resources-regex` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `reveal` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `robot` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `rte-config` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `rte-protocol` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `rte-server` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `run-at` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `run-items` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `sample-listeners` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `scenario` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `scenario-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `scenario-ref` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `scenarios` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `selenium` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `send-data` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `send-report-email` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `server-agent` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `services` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `session-id` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `settings` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `simple-output` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `skip-on-failure` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `smart-output` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `ssh` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `start-at` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `start-timeout` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `store-cache` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `store-cookie` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `summary-labels` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `test-case` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `test-duration` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `test-id` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `test-type` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `testClass` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `testFilter` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `testng` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `testng-xml` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `testngClasspath` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `think-time` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `time-field` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `token-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `upload-artifacts` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `upload-files` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `use-dns-cache-mgr` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `username-env` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `variable-names` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `vegeta` | `site/ref/modules.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `wait-for-file` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `working-dir` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
-| `xunit` | `site/ref/workload.md` | `test/workload-fields.test.mjs` | every classic workload field accepts both spellings at every grammar position and refuses both at once |
+| `criteria` | `site/ref/workload.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
+| `data-address` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `data-file` | `site/ref/workload.md` | `test/replay.test.mjs` | missing file and unmatched glob have bounded waits independent of results timeout |
+| `data-file-pattern` | `site/ref/workload.md` | `test/replay.test.mjs` | execution pattern supersedes scenario file and waits for the lexical last match |
+| `data-format` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | data-format and data-format-version must match the saved results |
+| `data-format-version` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | data-format and data-format-version must match the saved results |
+| `data-offset` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | data-offset selects the first CSV row that generated k6 sends |
+| `data-source` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | junit-xml writes labels, functional cases or rules as test cases |
+| `data-sources` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `datadog` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `dedicated-ips` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `default-address` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `default-empty` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `default-executor` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `default-location` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `delete-test-files` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `disable-native-api` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | cohort-control limits its users and disable-native-api takes a boolean |
+| `downloads-disabled` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | cache-dir is searched for a tool and downloads-disabled forbids to fetch it |
+| `driverPath` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `dump-csv` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | final-stats options list failed labels, write totals and hide traces |
+| `dump-locations` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `dump-xml` | `site/ref/modules.md` | `test/results-long-run.test.mjs` | final stats of a folded run keep the whole duration and the transaction tier |
+| `duplicates` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | duplicates decides whether an equal report counts twice |
+| `dynatrace` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `elasticsearch` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `entity-selector` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `errors-file` | `site/ref/workload.md` | `test/replay.test.mjs` | a glob cannot select the errors sidecar as the main replay source |
+| `exclude-categories` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `execution` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `exposure` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `extract-boundary` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `fail-on-error` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | fail-on-error makes Molotov stop at the first failure |
+| `failed-labels` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | final-stats options list failed labels, write totals and hide traces |
+| `firefoxBinary` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `follow-redirects` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `force-parent-sample` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `from-variable` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `gatling` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `gatling-groups` | `site/ref/workload.md` | `test/gatling-text-replay.test.mjs` | transaction mode uses outer cumulative time, deduplicates child failures and preserves direct requests |
+| `geckodriverPath` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `generate-flow-markers` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `group-by` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `hold-for` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `http-defaults` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `ignored-warnings` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
+| `include-categories` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `include-timers` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `included-configs` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | aliases, included files and the output folder apply when a file is loaded |
+| `influxdb` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `install-id` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
+| `jar-name` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | working-dir places the compiled Java suite and jar-name must name a JAR |
+| `java-home` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | java-home, maven-repository and miniperf-read-body-files shape the Gatling project |
+| `java-path` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | protocol-handlers and java-path configure the JMeter module |
+| `jmeter` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `junit` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `junit-version` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `k6` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `k6-version` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | k6-version selects the binary of that major version |
+| `known-hosts` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | ssh needs a permission, a host and a file of known host keys |
+| `launch-existing-test` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `lint-and-exit` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
+| `linter` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
+| `live-control` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | live-control and max-vus reserve users in the generated k6 script |
+| `load-segment` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | load-segment runs one share of the k6 script schedule |
+| `load-source` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | load-source chooses whether the script or the workload owns the k6 schedule |
+| `locations-weighted` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | locations-weighted: false reads the location values as engine counts |
+| `locust` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `loki` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `master-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `match-no` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `maven-repository` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | java-home, maven-repository and miniperf-read-body-files shape the Gatling project |
+| `max-age` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | max-age decides how old a measurement may be |
+| `max-gap` | `site/ref/modules.md` | `test/monitor-verdict.test.mjs` | a reading already stale when the work ended still fails |
+| `max-vus` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | live-control and max-vus reserve users in the generated k6 script |
+| `maxoperf` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `maxoperf-auto-wait` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
+| `maxoperf-sensitive-variables` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
+| `maxoperf-start-variable-names` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
+| `maxoperf-variables-lifetime` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
+| `mime-type` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `mimir` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `miniperf-read-body-files` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | java-home, maven-repository and miniperf-read-body-files shape the Gatling project |
+| `mocha` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `modules` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `molotov` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `new-relic` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `newman` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `noSandbox` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `nunit` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `orphan-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | bridge settings choose the worker and how long it waits |
+| `password-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `phantom-full-log` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | phantom-full-log supplies the exchanges of a Phantom report |
+| `playwright` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `plugin-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a run waits, gives up and finds its bridge by its settings |
+| `plugins-dir` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | plugins-dir supplies the JMeter control plugins |
+| `prepare-only` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `print-stacktrace` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | final-stats options list failed labels, write totals and hide traces |
+| `private-datacenter` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `prometheus` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `protocol-handlers` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | protocol-handlers and java-path configure the JMeter module |
+| `provider` | `docs/ai-compiler.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `proxy2jmx` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `public-report` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `pytest` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `query-key-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `ramp-up` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `ramp-up-exclude` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `random-order` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `rc-file` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | rc-file replaces the generated Siege settings |
+| `recorder` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `remote-jmeter` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `remote-junit` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `remote-os` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | bridge settings choose the worker and how long it waits |
+| `remote-playwright` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `remote-pytest` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `remote-selenium` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `remoteCapabilities` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `remoteUrl` | `docs/cloud-providers.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `report-exclude-prefix` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | report-granularity and report-exclude-prefix choose the Playwright steps that count |
+| `report-granularity` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | report-granularity and report-exclude-prefix choose the Playwright steps that count |
+| `report-tests` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
+| `reporting` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `requests` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `results-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | results-timeout ends a followed report after its idle time |
+| `retrieve-resources` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `retrieve-resources-regex` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `reveal` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `robot` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `rte-config` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `rte-protocol` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `rte-server` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `run-at` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | unpacker replaces whole archive names, and only where it runs |
+| `run-items` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
+| `sample-listeners` | `site/ref/workload.md` | `test/tier-modules-and-plugins-contributions-unit.test.mjs` | the run sends samples to  |
+| `scenario` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | scenario, scenario-id and start-at decide what the plan runs, under which ID and when |
+| `scenario-id` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | scenario, scenario-id and start-at decide what the plan runs, under which ID and when |
+| `scenario-ref` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | scenario-ref names the workload in the generated JMeter plan |
+| `scenarios` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `selenium` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `send-data` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | influxdb-reporter turns seconds into points for the configured server |
+| `send-report-email` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `server-agent` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | server-agent takes an agent with its metrics and refuses an incomplete one |
+| `services` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `session-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
+| `settings` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `simple-output` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `skip-on-failure` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | skip-on-failure ends a Selenium journey after its first failure |
+| `smart-output` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `ssh` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | ssh needs a permission, a host and a file of known host keys |
+| `start-at` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | scenario, scenario-id and start-at decide what the plan runs, under which ID and when |
+| `start-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `store-cache` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `store-cookie` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `summary-labels` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
+| `test-case` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | test-case must match exactly one case of a SoapUI project |
+| `test-duration` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
+| `test-id` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `test-type` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
+| `testClass` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `testFilter` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | testFilter refuses anything but one filter expression |
+| `testng` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `testng-xml` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | testng-xml selects TestNG for a Java Selenium suite |
+| `testngClasspath` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
+| `think-time` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `time-field` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `token-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `upload-artifacts` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | upload-artifacts says that only results are uploaded |
+| `upload-files` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `use-dns-cache-mgr` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `username-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
+| `variable-names` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `vegeta` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
+| `wait-for-file` | `site/ref/workload.md` | `test/replay.test.mjs` | missing file and unmatched glob have bounded waits independent of results timeout |
+| `working-dir` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | working-dir places the compiled Java suite and jar-name must name a JAR |
+| `xunit` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
 
 ## modules
 

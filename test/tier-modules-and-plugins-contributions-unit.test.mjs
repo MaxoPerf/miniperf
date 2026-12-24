@@ -43,7 +43,7 @@ test('only an executor learns whether the host lets it keep error bodies',()=>{
   assert.throws(()=>register('executors',{create(){}},['capture:error-bodies'],[]),/requires unavailable capabilities: capture:error-bodies/);
 });
 
-// feature: pluginContributions/listeners pluginContributions/aggregators
+// feature: pluginContributions/listeners pluginContributions/aggregators workloadKeys/sample-listeners
 for(const [kind,setting] of [['listeners',{'sample-listeners':['tap']}],['aggregators',{aggregator:'tap'}]])
   test('the run sends samples to '+kind+' that its settings select',async()=>{
     const seen=[],guarded=[];

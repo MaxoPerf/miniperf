@@ -1578,823 +1578,823 @@
    "fixture": "test/workload-fields.test.mjs",
    "recovery": "docs/errors.md",
    "qualification": "docs/distribution.md",
-   "expected": "Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.",
+   "expected": "Each classic workload field has its effect at its grammar position under both spellings, and setting both is rejected before traffic.",
    "features": {
     "account-id": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "additional-args": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "additional-classpath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "api-key-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "apiritif": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "artifacts-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "at-least": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "at-most": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "auto-assert-ok": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "auto-install": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "autodetect-xml": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "body-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "bridge-token": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "bridge-url": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cache-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "calibration-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "calibration-step-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "captureErrorBodies": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "caseIsolation": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "check-interval": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "chromeBinary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cli": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cli-aliases": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cloud": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cloud-mode": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "cohort-control": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "compile-target-java": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "concurrent-pool-size": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "console-jar": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "consoleJar": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "content-encoding": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "criteria": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "data-address": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "data-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "data-file-pattern": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "data-format": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "data-format-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "data-offset": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "data-source": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "data-sources": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "datadog": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dedicated-ips": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "default-address": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "default-empty": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "default-executor": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "default-location": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "delete-test-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "disable-native-api": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "downloads-disabled": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "driverPath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "dump-csv": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dump-locations": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dump-xml": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/results-long-run.test.mjs"
     },
     "duplicates": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "dynatrace": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "elasticsearch": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "entity-selector": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "errors-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "exclude-categories": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "execution": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "exposure": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "extract-boundary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "fail-on-error": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "failed-labels": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "firefoxBinary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "follow-redirects": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "force-parent-sample": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "from-variable": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "gatling": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "gatling-groups": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/gatling-text-replay.test.mjs"
     },
     "geckodriverPath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "generate-flow-markers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "group-by": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "hold-for": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "http-defaults": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "ignored-warnings": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "include-categories": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "include-timers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "included-configs": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "influxdb": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "install-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "jar-name": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "java-home": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "java-path": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "jmeter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "junit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "junit-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "k6": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "k6-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "known-hosts": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "launch-existing-test": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "lint-and-exit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "linter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "live-control": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "load-segment": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "load-source": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "locations-weighted": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "locust": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "loki": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "master-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "match-no": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maven-repository": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "max-age": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "max-gap": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-verdict.test.mjs"
     },
     "max-vus": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "maxoperf": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "maxoperf-auto-wait": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-sensitive-variables": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-start-variable-names": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-variables-lifetime": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "mime-type": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "mimir": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "miniperf-read-body-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "mocha": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "modules": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "molotov": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "new-relic": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "newman": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "noSandbox": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "nunit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "orphan-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "password-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "phantom-full-log": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "playwright": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "plugin-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "plugins-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "prepare-only": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "print-stacktrace": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "private-datacenter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "prometheus": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "protocol-handlers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "proxy2jmx": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "public-report": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "pytest": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "python-path": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "query-key-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "ramp-up": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "ramp-up-exclude": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "random-order": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rc-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "recorder": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-jmeter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-junit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-os": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-playwright": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-pytest": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-selenium": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "report-exclude-prefix": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "report-granularity": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "report-tests": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "reporting": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "requests": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "results-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "retrieve-resources": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "retrieve-resources-regex": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "reveal": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "robot": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "rte-config": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rte-protocol": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rte-server": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "run-at": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "run-items": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "sample-listeners": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-contributions-unit.test.mjs"
     },
     "scenario": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenario-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenario-ref": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenarios": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "selenium": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "send-data": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "send-report-email": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "server-agent": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "services": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "session-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "settings": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "simple-output": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "skip-on-failure": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "smart-output": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "ssh": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "start-at": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "start-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "store-cache": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "store-cookie": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "summary-labels": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "test-case": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "test-duration": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "test-id": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "test-type": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "testClass": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "testFilter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "testng": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "testng-xml": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "testngClasspath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "think-time": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "time-field": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "token-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "upload-artifacts": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "upload-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "use-dns-cache-mgr": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "username-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "variable-names": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "vegeta": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "wait-for-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "working-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "xunit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "credentialsRef": {
      "doc": "docs/cloud-providers.md",
@@ -2402,15 +2402,15 @@
     },
     "provider": {
      "doc": "docs/ai-compiler.md",
-     "test": "test/tier-workload-keys-browser-e2e.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remoteCapabilities": {
      "doc": "site/ref/workload.md",
-     "test": "test/tier-workload-keys-browser-e2e.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remoteUrl": {
      "doc": "docs/cloud-providers.md",
-     "test": "test/tier-workload-keys-browser-e2e.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     }
    }
   },

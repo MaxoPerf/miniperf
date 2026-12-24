@@ -148,7 +148,7 @@ test('monitoring polls its sources and refuses unclear entries',async()=>{
     assert.throws(()=>service('monitoring',spec,{},plugin),message);
 });
 
-// feature: modules/unpacker
+// feature: modules/unpacker workloadKeys/run-at
 test('unpacker replaces whole archive names, and only where it runs',async()=>{
   const config={execution:[{scenario:{script:'tests.zip'},files:['tests.zip','my tests.zip']}]};
   replaceArchiveReferences([config],new Map([['tests.zip','tests']]));
@@ -220,7 +220,7 @@ test('functional-consolidator is built in and keeps each case under its own name
   assert.deepEqual([keeps('functional-consolidator'),keeps('consolidator')],['ignored case',undefined]);
 });
 
-// feature: modules/junit-xml
+// feature: modules/junit-xml workloadKeys/data-source
 test('junit-xml writes labels, functional cases or rules as test cases',async t=>{
   const projectDir=await folder(t),results=new ResultAggregator();
   results.add(sample(1,{label:'cart'}));
@@ -249,7 +249,7 @@ async function report(spec,options={},cases=[]) {
   await reporter.flush();
   return lines;
 }
-// feature: modules/final-stats
+// feature: modules/final-stats workloadKeys/summary-labels workloadKeys/test-duration workloadKeys/report-tests
 test('final-stats prints the sections that its options leave on',async()=>{
   const all=await report({},{percentiles:[50]});
   assert.deepEqual(all.slice(0,5),['Test duration: 1:01:01','Samples count: 2, 50.00% failures','Average response time: 0.200s','Percentile 50%: 0.100s',
@@ -263,7 +263,7 @@ test('final-stats prints the sections that its options leave on',async()=>{
   await assert.rejects(report({},{functionalMode:true},[{kind:'functional-case',label:'opens',status:'maybe'}]),/Invalid functional case/);
 });
 
-// feature: modules/influxdb-reporter
+// feature: modules/influxdb-reporter workloadKeys/send-data
 test('influxdb-reporter turns seconds into points for the configured server',async()=>{
   const settings={host:'db.test',port:8087,https:true,database:'perf',measurement:'run'};
   const send=async(spec={},change={},status=204)=>{
