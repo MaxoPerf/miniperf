@@ -22,14 +22,14 @@ test('declared xk6 extensions match what the code and images use',()=>{
   assert.equal(used.length>0,pins.xk6Extensions.length>0,'xk6 or k6/x/ referenced in '+used+' but declared '+JSON.stringify(pins.xk6Extensions));
 });
 
-test('resolver, workflows and install scripts use the pinned versions',()=>{
+test('resolver and install scripts use the pinned versions',()=>{
   const tools=read('src/native-tools.ts');
   assert.match(tools,new RegExp(`version:'${pins.k6.replaceAll('.','\\.')}'`));
   assert.match(tools,new RegExp(`version:'${pins.jmeter.replaceAll('.','\\.')}'`));
   assert.match(read('src/executors/classic/gatling.ts'),new RegExp(`!=='${pins.gatling.replaceAll('.','\\.')}'`));
   assert.match(read('scripts/ci/load-python.txt'),new RegExp(`^locust==${pins.locust.replaceAll('.','\\.')} `,'m'));
   assert.match(read('scripts/ci/install-jvm-load.sh'),new RegExp(`gatling-charts-highcharts-bundle-${pins.gatling.replaceAll('.','\\.')}`));
-  const native=read('.github/workflows/native.yml');
-  assert.ok(native.includes(`k6-v${pins.k6}-`),'native.yml k6');
-  assert.ok(native.includes(`apache-jmeter-${pins.jmeter}`),'native.yml jmeter');
+  const toolbox=read('scripts/ci/install-toolbox.sh');
+  assert.ok(toolbox.includes(`k6-v${pins.k6}-`),'toolbox k6');
+  assert.ok(toolbox.includes(`apache-jmeter-${pins.jmeter}`),'toolbox jmeter');
 });

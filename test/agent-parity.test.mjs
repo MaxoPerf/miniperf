@@ -24,9 +24,7 @@ test('discovery, packaged reference, operator instructions and client tests cove
   for(const name of names)assert.ok(skill.includes('`'+name+'`'),'Add operator guidance for '+name);
 });
 
-test('CI requires the real client suites and includes docs and tests in parity review',async()=>{
-  const workflow=parse(await read('.github/workflows/native.yml'));
-  assert.ok(workflow.jobs['selected-native'].steps.some(step=>step.run==='npm run test:mcp'));
+test('test:mcp requires the real client suites, and parity review includes docs and tests',async()=>{
   const scripts=JSON.parse(await read('package.json')).scripts;
   assert.match(scripts['test:mcp'],/require-all-tests.mjs test\/qualify-mcp.mjs/);
   const review=parse(await read('.github/workflows/feature-parity.yml')).on.pull_request;
@@ -290,12 +288,11 @@ test('CLI examples use the installed command and CI qualifies the public package
     assert.match(guide,/npx @maxoperf\/miniperf /);
     assert.match(guide,/^miniperf /m);
   }
-  for(const path of ['test.yml','cli-publish.yml']){
-    const workflow=parse(await read('.github/workflows/'+path));
-    const steps=Object.values(workflow.jobs).flatMap(job=>(job.steps??[]).map(step=>step.run));
-    assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs'),path);
-    assert.ok(steps.includes('node scripts/ci/qualify-npm.mjs --scoped'),path);
-  }
+  const publish=parse(await read('.github/workflows/cli-publish.yml'));
+  const released=Object.values(publish.jobs).flatMap(job=>(job.steps??[]).map(step=>step.run));
+  for(const commands of [(await read('scripts/ci/legs/package.sh')).split('\n'),released])
+    for(const command of ['node scripts/ci/qualify-npm.mjs','node scripts/ci/qualify-npm.mjs --scoped'])
+      assert.ok(commands.includes(command),command);
 });
 
 test('trusted publishing stages only the reviewed scoped tarball and keeps the SDK bundled',async()=>{
@@ -318,31 +315,8 @@ test('trusted publishing stages only the reviewed scoped tarball and keeps the S
 });
 
 test('each native HTTP driver runs frozen CLI and MCP checks under strict qualification',async()=>{
-  const workflow=parse(await read('.github/workflows/native.yml'));
-  const load=parse(await read('.github/workflows/native-load.yml'));
-  const groups=[[workflow.jobs['selected-native'],'k6,jmeter'],[load.jobs.python,'locust'],[load.jobs.jvm,'gatling']];
-  for(const [job,drivers] of groups){
-    const command='MINIPERF_TEST_HTTP_DRIVERS='+drivers+' node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs';
-    assert.ok(job.steps.some(step=>step.run?.includes(command)),drivers);
-  }
+  // A driver missing from this list defines no test, so the joined CI result could not name it.
+  assert.match(await read('scripts/ci/install-toolbox.sh'),/^MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling$/m);
   const full=JSON.parse(await read('package.json')).scripts['test:qualification'];
   assert.match(full,/MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling .*require-all-tests\.mjs .*test\/qualify-http-drivers\.mjs/);
-});
-
-test('installed control qualification covers every native HTTP and browser driver without skips',async()=>{
-  const selected=new Set();
-  for(const name of ['native','native-load']){
-    const workflow=parse(await read('.github/workflows/'+name+'.yml'));
-    for(const job of Object.values(workflow.jobs)){
-      for(const {run,env} of job.steps??[]){
-        if(run?.includes('node scripts/ci/qualify-controls.mjs')){
-          for(const driver of env.MINIPERF_CONTROL_DRIVERS.split(','))selected.add(driver);
-        }
-      }
-    }
-  }
-  assert.deepEqual(selected,new Set(['k6','jmeter','gatling','locust','playwright','selenium','k6-browser']));
-  const check=await read('scripts/ci/qualify-controls.mjs');
-  for(const item of ['packCli','require-all-tests.mjs','qualify-control-effects.mjs','control-parity.test.mjs'])
-    assert.ok(check.includes(item),item);
 });

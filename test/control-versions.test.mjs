@@ -2,32 +2,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {parse} from 'yaml';
 import {candidates, verifyResults} from '../scripts/ci/control-versions.mjs';
 
-test('native control workflow covers two distinct pins per target, including both k6 paths', () => {
+test('CI covers two distinct pins per control target, including both k6 paths, through the installed package', () => {
   const read = path => readFileSync(path,'utf8');
-  const {jobs} = parse(read('.github/workflows/native-control-versions.yml'));
-  const {driver} = jobs.controls.strategy.matrix;
-  assert.deepEqual(driver.toSorted(), ['gatling','jmeter','k6','k6-browser','locust','playwright','selenium']);
+  const {groups} = JSON.parse(read('scripts/ci/test-plan.json'));
+  const drivers = ['gatling','jmeter','k6','k6-browser','locust','playwright','selenium'];
+  const second = groups.filter(group => group.name.startsWith('control-version-'));
+  assert.deepEqual(second.map(group => group.command).toSorted(), drivers.map(name => 'bash scripts/ci/legs/control-version.sh '+name));
+  for (const {name,files} of second) assert.ok(files.includes('test/control-native-extensions.test.mjs'),name);
+  const first = groups.filter(group => group.env?.MINIPERF_CONTROL_DRIVERS);
+  const on = runner => first.filter(group => group.runner === runner).flatMap(group => group.env.MINIPERF_CONTROL_DRIVERS.split(',')).toSorted();
+  assert.deepEqual(on('ubuntu-24.04'),drivers);
+  assert.deepEqual(on('ubuntu-24.04-arm'),['gatling','jmeter','k6','locust']);
+  for (const {name,command} of first)
+    assert.match(command.startsWith('bash ') ? read(command.slice(5)) : command,/^node scripts\/ci\/qualify-controls\.mjs$/m,name);
   const qualification=read('scripts/ci/qualify-controls.mjs');
-  for(const name of ['qualify-control-effects.mjs','qualify-control-shop.mjs','control-parity.test.mjs','control-native-extensions.test.mjs'])
+  for(const name of ['qualify-control-effects.mjs','qualify-control-shop.mjs','qualify-mode-parity-standalone.mjs','control-parity.test.mjs','control-native-extensions.test.mjs'])
     assert.ok(qualification.includes("'test/"+name+"'"),name);
-  const native = read('.github/workflows/native.yml');
-  const jobsWithPrimary = [native,read('.github/workflows/native-load.yml')].flatMap(source =>
-    Object.values(parse(source).jobs).flatMap(job => job.steps.filter(step =>
-      step.run?.includes('node scripts/ci/qualify-controls.mjs')).flatMap(step => step.env.MINIPERF_CONTROL_DRIVERS.split(','))));
-  assert.deepEqual(jobsWithPrimary.toSorted(),driver.toSorted());
+  for(const part of ['await packCli(','--test-reporter=./scripts/ci/require-all-tests.mjs']) assert.ok(qualification.includes(part),part);
+  const toolbox = read('scripts/ci/install-toolbox.sh');
   const primary = {
-    k6: /k6-v([0-9.]+)-linux/.exec(native)[1],
-    jmeter: /apache-jmeter-([0-9.]+)\.tgz/.exec(native)[1],
-    selenium: /chrome-for-testing-public\/([0-9.]+)\/linux64\/chromedriver/.exec(native)[1],
+    k6: /k6-v([0-9.]+)-linux/.exec(toolbox)[1],
+    jmeter: /apache-jmeter-([0-9.]+)\.tgz/.exec(toolbox)[1],
+    selenium: /chrome-for-testing-public\/([0-9.]+)\/linux64/.exec(toolbox)[1],
     gatling: /gatling-charts-highcharts-bundle-([0-9.]+)\.zip/.exec(read('scripts/ci/install-jvm-load.sh'))[1],
     locust: /^locust==([0-9.]+)/m.exec(read('scripts/ci/load-python.txt'))[1],
     playwright: JSON.parse(read('package.json')).dependencies['playwright-core'],
   };
   primary['k6-browser'] = primary.k6;
-  for (const name of driver) {
+  for (const name of drivers) {
     for (const value of [primary[name],candidates[name]]) assert.match(value, /^\d+\.\d+\.\d+(?:\.\d+)?$/);
     assert.notEqual(candidates[name],primary[name]);
   }
@@ -51,24 +55,4 @@ test('passing a different driver, one proof, a skipped test or an empty selectio
       assert.throws(() => verifyResults(driver,output));
     }
   }
-});
-
-test('native regression suites use matching installed engines and reject skips', () => {
-  const commands = (file,job) => parse(readFileSync('.github/workflows/'+file+'.yml','utf8'))
-    .jobs[job].steps.flatMap(step => step.run?.split('\n') ?? []);
-  const primary = commands('native','selected-native');
-  const python = commands('native-load','python');
-  const jvm = commands('native-load','jvm');
-  const check = (lines,file,filter) => assert.ok(lines.some(line => line.includes('require-all-tests.mjs') &&
-    line.includes('test/control-'+file+'.test.mjs') && (filter ? line.includes(filter) : !line.includes('--test-name-pattern'))),file);
-  check(primary,'native-script',"'^k6 '");
-  check(primary,'native-run',"'^(k6|jmeter) '");
-  check(primary,'native-jmeter');
-  check(primary,'runtime-serve');
-  check(python,'native-script',"'^locust '");
-  check(python,'native-run',"'^locust '");
-  check(jvm,'native-gatling');
-  check(jvm,'native-run',"'^gatling '");
-  const compatibility = parse(readFileSync('.github/workflows/native-control-versions.yml','utf8'));
-  assert.ok(compatibility.on.pull_request.paths.includes('test/control-native-extensions.test.mjs'));
 });

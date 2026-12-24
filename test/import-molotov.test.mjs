@@ -195,83 +195,82 @@ test('malformed, incomplete and contradictory Molotov rows fail without reflecti
     );
 });
 
-if (process.env.MINIPERF_MOLOTOV_PATH)
-  test(
-    'real Molotov replay matches request and scenario results after the target stops',
-    { timeout: 30000 },
-    async (t) => {
-      const { loadExecutors } = await import('../dist/executors/load.js');
-      const { runSchedule } = await import('../dist/scheduler.js');
-      const dir = await mkdtemp(join(tmpdir(), 'molotov-import-'));
-      t.after(() => rm(dir, { recursive: true, force: true }));
-      const server = createServer((req, res) => {
-        res.writeHead(req.url === '/error' ? 503 : 200);
-        res.end('books');
-      });
-      server.listen(0, '127.0.0.1');
-      await once(server, 'listening');
-      const root = 'http://127.0.0.1:' + server.address().port;
-      const script = join(dir, 'scenario.py');
-      const live = [];
-      const controller = new AbortController();
-      const context = {
-        signal: AbortSignal.any([controller.signal, t.signal]),
-        reportFailure: (e) => controller.abort(e),
-        emit: async (event) => {
-          if (event.kind === 'observation') live.push(event);
-        },
-      };
-      try {
-        await writeFile(
-          script,
-          `from molotov import scenario
+test(
+  'real Molotov replay matches request and scenario results after the target stops',
+  { skip: !process.env.MINIPERF_MOLOTOV_PATH && 'Set MINIPERF_MOLOTOV_PATH', timeout: 30000 },
+  async (t) => {
+    const { loadExecutors } = await import('../dist/executors/load.js');
+    const { runSchedule } = await import('../dist/scheduler.js');
+    const dir = await mkdtemp(join(tmpdir(), 'molotov-import-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const server = createServer((req, res) => {
+      res.writeHead(req.url === '/error' ? 503 : 200);
+      res.end('books');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const root = 'http://127.0.0.1:' + server.address().port;
+    const script = join(dir, 'scenario.py');
+    const live = [];
+    const controller = new AbortController();
+    const context = {
+      signal: AbortSignal.any([controller.signal, t.signal]),
+      reportFailure: (e) => controller.abort(e),
+      emit: async (event) => {
+        if (event.kind === 'observation') live.push(event);
+      },
+    };
+    try {
+      await writeFile(
+        script,
+        `from molotov import scenario
 @scenario()
 async def journey(session):
-    async with session.get("${root}/ok") as result:
-        assert result.status == 200
-    async with session.get("${root}/error") as result:
-        assert result.status == 200, "missing"
+  async with session.get("${root}/ok") as result:
+      assert result.status == 200
+  async with session.get("${root}/error") as result:
+      assert result.status == 200, "missing"
 `,
-        );
-        const module = await loadExecutors.molotov.create(
-          {
-            scenarioId: 's',
-            scenarioName: 'shop',
-            artifactsDir: dir,
-            projectDir: dir,
-            iterations: 1,
-            concurrency: 1,
-            captureErrorBodies: true,
-            scenario: { script },
-          },
-          context,
-        );
-        await runSchedule([{ modules: [module] }], { context, signal: context.signal, checkIntervalMs: 25 });
-      } finally {
-        server.closeAllConnections();
-        server.close();
-        await once(server, 'close');
-      }
-      const out = (await readdir(dir)).find((name) => name.startsWith('molotov-'));
-      const saved = await readFile(join(dir, out, 'samples.jsonl'));
-      assert.match(saved.toString(), /"kind":\s*"exchange"/);
-      const replay = read(saved);
-      assert.deepEqual(
-        live.map((e) => e.outcome),
-        ['passed', 'failed_error_code', 'failed_assertion'],
       );
-      assert.deepEqual(live.map(e => e.responseCode), ['200', '503', undefined]);
-      // Each independent replay has its own gauge partition.
-      const withoutPartition = ({ partitionId, ...event }) => event;
-      assert.deepEqual(
-        replay.map(withoutPartition),
-        live.map(withoutPartition).map((e) => ({
-          ...e,
-          evidenceAvailability: 'unavailable',
-          ...(e.sampleKind === 'request' && {
-            label: root + '/********',
-          }),
-        })),
+      const module = await loadExecutors.molotov.create(
+        {
+          scenarioId: 's',
+          scenarioName: 'shop',
+          artifactsDir: dir,
+          projectDir: dir,
+          iterations: 1,
+          concurrency: 1,
+          captureErrorBodies: true,
+          scenario: { script },
+        },
+        context,
       );
-    },
-  );
+      await runSchedule([{ modules: [module] }], { context, signal: context.signal, checkIntervalMs: 25 });
+    } finally {
+      server.closeAllConnections();
+      server.close();
+      await once(server, 'close');
+    }
+    const out = (await readdir(dir)).find((name) => name.startsWith('molotov-'));
+    const saved = await readFile(join(dir, out, 'samples.jsonl'));
+    assert.match(saved.toString(), /"kind":\s*"exchange"/);
+    const replay = read(saved);
+    assert.deepEqual(
+      live.map((e) => e.outcome),
+      ['passed', 'failed_error_code', 'failed_assertion'],
+    );
+    assert.deepEqual(live.map(e => e.responseCode), ['200', '503', undefined]);
+    // Each independent replay has its own gauge partition.
+    const withoutPartition = ({ partitionId, ...event }) => event;
+    assert.deepEqual(
+      replay.map(withoutPartition),
+      live.map(withoutPartition).map((e) => ({
+        ...e,
+        evidenceAvailability: 'unavailable',
+        ...(e.sampleKind === 'request' && {
+          label: root + '/********',
+        }),
+      })),
+    );
+  },
+);

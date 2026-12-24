@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {compileJourney,runJourney} from '@maxoperf/miniperf';
 
 test('Chrome and Firefox execute the same scenario with distinct user budgets',{
-  timeout:180000,skip:process.env.MINIPERF_WAIT_BROWSER!=='firefox',
+  timeout:180000,skip:process.env.MINIPERF_WAIT_BROWSER!=='firefox'&&'Set MINIPERF_WAIT_BROWSER=firefox where Chrome and Playwright Firefox are installed',
 },async t=>{
   const root=await mkdtemp(join(tmpdir(),'browser-allocation-'));
   const traffic=[];

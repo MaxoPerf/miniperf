@@ -10,16 +10,16 @@ import {jmeterCommonPlugin as common} from '../dist/executors/load/jmeter-plugin
 import {prepareJmeterProtocolPlugins} from '../dist/executors/load/jmeter-protocol-plugins.js';
 
 const native=process.env.MINIPERF_JMETER_PATH;
-const jars=process.env.MINIPERF_TEST_JMETER_BASELINE_DIR;
+const jars=process.env.MINIPERF_JMETER_PLUGINS;
 const random=process.env.MINIPERF_JMETER_RANDOM_CSV_JAR;
 const csvJar='jmeter-plugins-random-csv-data-set-0.8.jar';
 
 // A non-baseline protocol plugin is selected by name, with no authored JMX naming its class.
 test('explicit plugin selection prewarms a non-baseline protocol plugin from a mirror, then serves it offline and rejects a tampered cache',
-  {timeout:60000,skip:!native||!jars||!random},async t=>{
+  {timeout:60000,skip:!(native&&jars&&random)&&'Set MINIPERF_JMETER_PATH, MINIPERF_JMETER_PLUGINS and MINIPERF_JMETER_RANDOM_CSV_JAR'},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'jmeter-explicit-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const files=new Map([[csvJar,await readFile(random)],['jmeter-plugins-cmn-jmeter-0.6.jar',await readFile(join(jars,'jmeter-plugins-cmn-jmeter-0.6.jar'))]]);
+  const files=new Map([[csvJar,await readFile(random)],['jmeter-plugins-cmn-jmeter-0.6.jar',await readFile(join(jars,common.file))]]);
   const fetched=[];
   const server=createServer((req,res)=>{const name=req.url.split('/').pop();fetched.push(name);res.writeHead(files.has(name)?200:404).end(files.get(name));});
   server.listen(0,'127.0.0.1');await once(server,'listening');

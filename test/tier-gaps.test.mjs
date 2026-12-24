@@ -88,6 +88,7 @@ test('a test that never runs proves nothing',()=>{
   assert.equal(unit(plan),'bc');
   assert.equal(unit(unrun),'ac');
   assert.equal(unit({...plan,...unrun}),'c');
+  assert.equal(unit({'test/unrun-tests.json':'[{"file":"test/b.test.mjs","test":"one of many","runner":"arm"}]'}),'abc');
   assert.throws(()=>unit({'test/unrun-tests.json':'{'}),SyntaxError);
 });
 

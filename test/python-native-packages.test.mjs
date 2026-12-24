@@ -11,11 +11,11 @@ import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
 const entries = [process.env.MINIPERF_TEST_SELENIUM_PYTEST, process.env.MINIPERF_TEST_APIRITIF_PYTEST];
-test('native Python deployments import their matching packages and preserve customer PYTHONPATH', {skip:!entries.every(Boolean)}, async t => {
+test('native Python deployments import their matching packages and preserve customer PYTHONPATH', {skip:!entries.every(Boolean)&&'Set MINIPERF_TEST_SELENIUM_PYTEST and MINIPERF_TEST_APIRITIF_PYTEST'}, async t => {
   const versions = await Promise.all(entries.map(async launcher => (await exec(join(dirname(launcher),'python'),
     ['-I','-c','import sys; print(sys.version.split()[0])'])).stdout.trim()));
   const host = (await exec('python3',['-I','-c','import sys; print(sys.version.split()[0])'])).stdout.trim();
-  if (new Set([host,...versions]).size !== 3) { t.skip('requires two native Python minor versions distinct from the host'); return; }
+  if (new Set([host,...versions]).size !== 3) { t.skip('Needs three Python versions: python3 on PATH and one beside each pytest'); return; }
   const cwd = await mkdtemp(join(tmpdir(),'miniperf-native-py-'));
   t.after(() => rm(cwd,{recursive:true,force:true}));
   const home=join(cwd,'home'), out=join(cwd,'out'), shared=join(home,'.miniperf','python-packages');
@@ -51,8 +51,9 @@ def test_child():
     assert roots == [str(pathlib.Path(${JSON.stringify(shared)}) / version)]
     urllib.request.urlopen('http://127.0.0.1:${server.address().port}/' + version).read()
 `);
+  // Without a runner, a Selenium suite in Python takes the command of modules.apiritif.
   const config={settings:{'artifacts-dir':out,'check-interval':'25ms'},execution:[
-    {executor:'selenium',scenario:'a'},{executor:'apiritif',scenario:'b'}],
+    {executor:'selenium',scenario:'a',runner:'pytest'},{executor:'apiritif',scenario:'b'}],
     modules:{selenium:{command:entries[0],caseIsolation:true},apiritif:{command:entries[1]}},
     scenarios:{a:{script:'test_lane.py'},b:{script:'test_lane.py'}}};
   await writeFile(join(cwd,'run.json'),JSON.stringify(config));

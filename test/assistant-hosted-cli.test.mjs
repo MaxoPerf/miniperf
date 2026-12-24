@@ -175,7 +175,7 @@ test('hosted CLI uses the reviewed v1 operation over verified loopback TLS', {ti
   });
 });
 
-// feature: cliFlags/endpoint
+// feature: cliFlags/endpoint cliFlags/mode
 test('BYO CLI sends a pinned preview only to the reviewed TLS endpoint',{timeout:45000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'byo-assistant-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -192,8 +192,8 @@ test('BYO CLI sends a pinned preview only to the reviewed TLS endpoint',{timeout
   server.listen(0,'127.0.0.1');await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
   const base='https://127.0.0.1:'+server.address().port;
-  const invoke=async(path,digest)=>{
-    const child=spawn(process.execPath,[bin,'assistant','author','--mode','byo','--endpoint',base+path,
+  const invoke=async(path,digest,from=base)=>{
+    const child=spawn(process.execPath,[bin,'assistant','author','--mode','byo','--endpoint',from+path,
       '--api-key-env','FIXTURE_KEY','--model','fixture','--prompt',authorPrompt,
       ...(digest?['--send','--approve-digest',digest]:[])],{cwd:dir,env:{
         PATH:process.env.PATH,SystemRoot:process.env.SystemRoot,TMPDIR:dir,HOME:dir,
@@ -207,6 +207,8 @@ test('BYO CLI sends a pinned preview only to the reviewed TLS endpoint',{timeout
     return {code,stdout};
   };
   const {preview}=JSON.parse((await invoke('/v1')).stdout);
+  assert.equal(preview.request.mode,'byo');
+  assert.equal((await invoke('/v1',undefined,'http://127.0.0.1:1')).code,1,'only a local model may use plain HTTP');
   assert.equal((await invoke('/other',preview.digest)).code,1);
   assert.deepEqual(calls,[]);
   const result=await invoke('/v1',preview.digest);

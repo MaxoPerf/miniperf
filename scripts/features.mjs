@@ -194,7 +194,7 @@ export function proofs(files=tests,load=read){
     catch(error){if(error.code==='ENOENT')return null;throw error;}
   };
   const unproven=new Set([...optional('scripts/ci/test-plan.json')?.commandOnly??[],
-    ...(optional('test/unrun-tests.json')??[]).map(({file})=>file)]);
+    ...(optional('test/unrun-tests.json')??[]).filter(({runner})=>!runner).map(({file})=>file)]); // With a runner, it runs on other machines
   const found=new Map();
   for(const file of files.filter(file=>!unproven.has(file))){
     const text=load(file),label=tier(text);

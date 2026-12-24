@@ -372,7 +372,7 @@ Failure recovery: `docs/errors.md`.
 | `junit` | `docs/executors.md` | `test/functional-outcome-matrix.test.mjs` | functional ${name}: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `k6` | `site/guides/k6.md` | `test/tier-engines-run-e2e.test.mjs` | k6 browser: clicks through the shop and a failing criterion decides the exit code |
 | `locust` | `site/guides/locust.md` | `test/api-portable-locust.test.mjs` | portable Locust sends only resolved YAML and regenerates Python for the assigned users |
-| `mocha` | `docs/executors.md` | `test/mocha-case-cohort.test.mjs` | ordinary Mocha still executes shared suite hooks once around both cases |
+| `mocha` | `docs/executors.md` | `test/functional-outcome-matrix.test.mjs` | functional ${name}: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `molotov` | `docs/executors.md` | `test/adapter-outcome-matrix.test.mjs` | ${name}: passes, assertion and code failures survive into LDJSON, bins, merged percentiles and the passed view |
 | `newman` | `docs/executors.md` | `test/newman-evidence.test.mjs` | Newman CLI applies environment and global exports, lists and maps to every iteration |
 | `nunit` | `docs/dotnet-load.md` | `test/dotnet-control.test.mjs` | native  |
@@ -825,7 +825,7 @@ Failure recovery: `docs/errors.md`.
 | `max-calls` | `site/guides/exchange.md` | `test/journey-cloud-compile.test.mjs` | cloud compile creates a separate copy and checks its receipt using the original key |
 | `max-decisions` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `method` | `site/guides/project-tools.md` | `test/journey-import-mcp.test.mjs` | reject unsafe imports, credential forwarding, duplicate declarations and file aliases |
-| `mode` | `docs/assistants.md` | `test/assistant-local-model.test.mjs` | <mode> native model drafts a bounded edit and reports measured failures and p95 through the CLI |
+| `mode` | `docs/assistants.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `model` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | HTTP runtime checks require a model without requiring any browser installation |
 | `module` | `site/guides/project-tools.md` | `test/tool-workbench.test.mjs` | add previews, writes a restricted declaration and keeps comments |
 | `name` | `site/guides/exchange.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |

@@ -1229,7 +1229,7 @@
     },
     "mocha": {
      "doc": "docs/executors.md",
-     "test": "test/mocha-case-cohort.test.mjs"
+     "test": "test/functional-outcome-matrix.test.mjs"
     },
     "molotov": {
      "doc": "docs/executors.md",
@@ -2940,7 +2940,7 @@
     },
     "mode": {
      "doc": "docs/assistants.md",
-     "test": "test/assistant-local-model.test.mjs"
+     "test": "test/assistant-hosted-cli.test.mjs"
     },
     "model": {
      "doc": "site/guides/compile-review.md",

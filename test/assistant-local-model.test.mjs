@@ -18,7 +18,6 @@ const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const binary = process.env.MINIPERF_LLAMA_SERVER, model = process.env.MINIPERF_LLAMA_MODEL;
 
-// feature: cliFlags/mode
 for (const mode of ['local','byo']) test(mode+' native model drafts a bounded edit and reports measured failures and p95 through the CLI',
   {skip:!binary || !model, timeout:120000}, async t => {
   const dir = await mkdtemp(join(tmpdir(),'assistant-model-'));

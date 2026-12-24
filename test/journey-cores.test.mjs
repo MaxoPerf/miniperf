@@ -775,11 +775,17 @@ test('a sample callback that throws fails a run on several cores without ending 
 // Plugins on several cores. Threads share no memory with the test, so plugins report through a file.
 function plugged(t,contributions,yaml){
   const root=folder(t,yaml);
-  writeFileSync(join(root,'burst.mjs'),`import {appendFileSync} from 'node:fs';
+  writeFileSync(join(root,'burst.mjs'),`import {appendFileSync,readFileSync} from 'node:fs';
 import {threadId,isMainThread} from 'node:worker_threads';
 import {setTimeout as sleep} from 'node:timers/promises';
 const note=(kind,value={})=>appendFileSync(new URL('./notes.ldjson',import.meta.url),JSON.stringify({kind,thread:threadId,main:isMainThread,...value})+'\\n');
 const block=ms=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,ms);
+// The first refusal stops the other threads, so every thread gets here before one refuses.
+const refuse=async(options,{partition})=>{
+  note('create');
+  while(readFileSync(new URL('./notes.ldjson',import.meta.url),'utf8').split('"create"').length<=partition.count)await sleep(5);
+  throw Error('bad key '+options.key);
+};
 export const contributions=${contributions};
 `);
   return {root,directory:join(root,'out'),
@@ -833,11 +839,11 @@ datasets:
 });
 
 for(const [part,contributions,top,extra] of [
-  ['scheduler',"{schedulers:{s:{create(options){note('create');throw Error('bad key '+options.key);}}}}",'',
+  ['scheduler',"{schedulers:{s:{create:refuse}}}",'',
     {row:'concurrency: 4\n    duration: 30s\n    scheduler: {plugin: "burst:s", with: {key: "${secret.KEY}"}}'}],
-  ['data source',"{dataSources:{d:{create(options){note('create');throw Error('bad key '+options.key);}}}}",
+  ['data source',"{dataSources:{d:{create:refuse}}}",
     'datasets:\n  users: {plugin: "burst:d", with: {key: "${secret.KEY}"}}',{}],
-  ['request hook',"{requestHooks:{h:{create(options){note('create');throw Error('bad key '+options.key);}}}}",'',
+  ['request hook',"{requestHooks:{h:{create:refuse}}}",'',
     {scenario:'\n    requestHooks: [{plugin: "burst:h", with: {key: "${secret.KEY}"}}]'}],
 ])test('a '+part+' that cannot be created in a thread ends the run like on one core, masked and before traffic',{timeout:60000},async t=>{
   target(t);

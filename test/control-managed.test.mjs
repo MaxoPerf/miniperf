@@ -12,9 +12,10 @@ import {inspectFrozenPlan} from '../dist/journey/api.js';
 import {previewJourneyBundle} from '../dist/journey/exchange.js';
 import {startNativeControlBridge} from '../dist/journey/api-native-control.js';
 
-for(const driver of [undefined,...(process.env.MINIPERF_K6_PATH?['k6']:[]),...(process.env.MINIPERF_LOCUST_PATH?['locust']:[])])
+const drivers=[[undefined,false],['k6',!process.env.MINIPERF_K6_PATH&&'Set MINIPERF_K6_PATH'],['locust',!process.env.MINIPERF_LOCUST_PATH&&'Set MINIPERF_LOCUST_PATH']];
+for(const [driver,skip] of drivers)
 for(const fault of ['none','permission','origin','confirmation','mixed','wrongAssertion','unconfirmedAssertion','refresh','privateDestination',...(driver?[]:['compiledParent','lastBodyPassed','lastBodyFailed','lastBodyTimedOut','nestedExhaustion','inheritedTimeout'])]){
-  test('managed HTTP controls reconcile receipts before routing, '+(driver??'built-in')+' '+fault,async t=>{
+  test('managed HTTP controls reconcile receipts before routing, '+(driver??'built-in')+' '+fault,{skip},async t=>{
     const dir=await mkdtemp(join(tmpdir(),'managed-'));
     t.after(()=>rm(dir,{recursive:true,force:true}));
     const path=join(dir,'s'),manifestPath=join(dir,'manifest.json'),file=join(dir,'shop.yaml');

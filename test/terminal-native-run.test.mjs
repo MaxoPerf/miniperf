@@ -8,7 +8,7 @@ import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
-const skip=process.platform!=='linux'||!process.env.MINIPERF_K6_PATH;
+const skip=process.platform!=='linux'?'Needs script(1) from Linux':!process.env.MINIPERF_K6_PATH&&'Set MINIPERF_K6_PATH';
 
 test('run --executor keeps the live dashboard of a script run open until q',{skip,timeout:60000},async t=>{
   const server=createServer((req,res)=>res.end('ok'));
@@ -23,9 +23,9 @@ scenarios:
     steps:
       - request: {url: 'http://127.0.0.1:${server.address().port}/', status: 200}
 `);
-  // script gives the CLI a terminal on both ends.
+  // script gives the CLI a terminal on both ends. In CI the finished dashboard closes by itself, so this run is outside CI.
   const child=spawn('script',['-qfec',`stty cols 100 rows 30; exec '${process.execPath}' '${resolve('dist/cli.js')}' run api.yaml --executor k6 --allow-generated`,'/dev/null'],
-    {cwd:dir,env:{...process.env,TERM:'xterm-256color'}});
+    {cwd:dir,env:{...process.env,CI:'',TERM:'xterm-256color'}});
   t.after(()=>child.kill('SIGKILL'));
   let screen='';
   child.stdout.on('data',chunk=>{screen+=chunk;});

@@ -229,29 +229,28 @@ scenarios:
   });
 }
 
-// Registered once, and only where Chrome exists: a per-engine skip row fails the CI lane (require-all-tests).
-if(chrome) {
-  const slow=async(t,step)=>{
-    const {url,dir}=await fixture(t);
-    const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
-    t.after(()=>s.close());
-    await s.execute({go:url});
-    await s.page.evaluate('(function f(){const t=performance.now();while(performance.now()-t<80);requestAnimationFrame(f)})()');
-    const start=Date.now();
-    await s.execute(step);
-    assert.ok(Date.now()-start<5500,`took ${Date.now()-start}ms`);
-    assert.equal(await s.page.evaluate('window.clicked'),1);
-  };
-  test('P1 chrome: a page with slow animation frames does not starve the hover trial',{timeout:60000},t=>slow(t,{click:{target:'#b'}}));
-  test('P1 chrome: a covered first alternative fails over to the next one quickly',{timeout:60000},async t=>{
-    const {url,dir}=await fixture(t);
-    const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
-    t.after(()=>s.close());
-    await s.execute({go:url});
-    await s.page.evaluate("for(const id of ['cov','b'])document.getElementById(id).addEventListener('click',()=>{window.which=id})");
-    const start=Date.now();
-    await s.execute({click:{target:[{css:'#cov'},{css:'#b'}]}});
-    assert.ok(Date.now()-start<3000,`took ${Date.now()-start}ms`);
-    assert.equal(await s.page.evaluate('window.which'),'b');
-  });
-}
+// Chrome only.
+const chromeOnly={skip:!chrome&&'Set MINIPERF_TEST_CHROME',timeout:60000};
+const slow=async(t,step)=>{
+  const {url,dir}=await fixture(t);
+  const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
+  t.after(()=>s.close());
+  await s.execute({go:url});
+  await s.page.evaluate('(function f(){const t=performance.now();while(performance.now()-t<80);requestAnimationFrame(f)})()');
+  const start=Date.now();
+  await s.execute(step);
+  assert.ok(Date.now()-start<5500,`took ${Date.now()-start}ms`);
+  assert.equal(await s.page.evaluate('window.clicked'),1);
+};
+test('P1 chrome: a page with slow animation frames does not starve the hover trial',chromeOnly,t=>slow(t,{click:{target:'#b'}}));
+test('P1 chrome: a covered first alternative fails over to the next one quickly',chromeOnly,async t=>{
+  const {url,dir}=await fixture(t);
+  const s=await launchBrowser('chrome',{executablePath:chrome,timeout:'6s',viewport:{width:800,height:600}},new AbortController().signal,dir);
+  t.after(()=>s.close());
+  await s.execute({go:url});
+  await s.page.evaluate("for(const id of ['cov','b'])document.getElementById(id).addEventListener('click',()=>{window.which=id})");
+  const start=Date.now();
+  await s.execute({click:{target:[{css:'#cov'},{css:'#b'}]}});
+  assert.ok(Date.now()-start<3000,`took ${Date.now()-start}ms`);
+  assert.equal(await s.page.evaluate('window.which'),'b');
+});

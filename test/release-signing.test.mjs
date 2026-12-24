@@ -106,7 +106,7 @@ test('staging refuses a release without the built-in plugin root key',t=>{
   const dir=mkdtempSync(join(tmpdir(),'root-key-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
   mkdirSync(join(dir,'scripts','ci'),{recursive:true});
   const checker='scripts/ci/check-plugin-root.mjs';
-  assert.ok(load('test.yml').jobs.runner.steps.some(s=>s.run?.includes('node '+checker)));
+  assert.ok(readFileSync('scripts/ci/legs/package.sh','utf8').split('\n').includes('node '+checker));
   writeFileSync(join(dir,checker),readFileSync(checker));
   const run=()=>execFileSync('bash',['-e','-c',step.run],{cwd:dir,stdio:'pipe',encoding:'utf8'});
   assert.throws(run,error=>{
@@ -137,7 +137,8 @@ test('staging refuses a release without the built-in plugin root key',t=>{
 test('the registry install runs on every platform the installation suite advertises',()=>{
   const {verify,platforms}=load('cli-verify.yml').jobs;
   assert.equal(verify['runs-on'],'ubuntu-latest'); // Linux x64 runs the full check.
-  const advertised=load('install-qualification.yml').jobs['install-suite'].strategy.matrix.runner;
+  const {groups}=JSON.parse(readFileSync('scripts/ci/test-plan.json','utf8'));
+  const advertised=groups.filter(group=>group.name.startsWith('install-')).map(group=>group.runner);
   assert.deepEqual(platforms.strategy.matrix.os,advertised.filter(runner=>runner!=='ubuntu-24.04'));
 });
 

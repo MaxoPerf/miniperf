@@ -65,7 +65,7 @@ Every test file names its tier in one of its first five lines, for example `// t
 | `integration` | Runs real MiniPerf parts together, against local peers that the test controls |
 | `e2e` | Starts the real `miniperf` command, with a real engine or browser where the feature needs one |
 
-A comment directly above a test says which features the test proves on the tier of its file: `// feature: cliFlags/output cliFlags/json`. In an `e2e` file, `// integration feature: area/name` marks a test that does not start the command. Several features can share one test when each one has an assertion that fails without it. A test that only shows that a name is accepted proves nothing. One exception is the `unit` test of a feature whose whole job is to start a program, such as `watch`. It checks the options, defaults and refusals, and the other tiers check the program.
+A comment directly above a test says which features the test proves on the tier of its file: `// feature: cliFlags/output cliFlags/json`. In an `e2e` file, `// integration feature: area/name` marks a test that does not start the command. Several features can share one test when each one has an assertion that fails without it. A test that only shows that a name is accepted proves nothing. One exception is the `unit` test of a feature whose whole job is to start a program, such as `watch`. It checks the options, defaults and refusals, and the other tiers check the program. The `unit` test of a hook event checks that the event reaches the plugin, and the other tiers check when a run sends it.
 
 | Features | Tiers they need |
 | --- | --- |
@@ -169,22 +169,49 @@ npm run check:schemas -- --base origin/main
 npm run check:parity
 ```
 
-While working, `npm run test:affected -- --base main` runs only the test files your change can reach and prints why each was picked (`--list` only prints). It runs everything when a shared input or a file it cannot attribute changed. Pull request CI does the same, starting each job from the last commit that job passed. Put `[ci full-tests]` in a commit message or the pull request body to run everything. Pushes to main, release tags and the nightly run are always full.
+While working, `npm run test:affected -- --base main` runs only the test files your change can reach and prints why each was picked (`--list` only prints). It runs everything when a shared input or a file it cannot attribute changed. [CI](#how-ci-runs-the-tests) picks the tests of a pull request in the same way.
 
-`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. The Linux native job also runs `npm run test:mcp` with `MINIPERF_K6_PATH` and `MINIPERF_TEST_CHROME` pointing to k6 and Chrome. This runs the client suites in [the MCP qualification entry point](test/qualify-mcp.mjs) and fails on skips or any discovered tool without a successful client call. Add new suites there and use [the test client](test/mcp-client.mjs). Only tool names are counted. Assert the actual effects and error cases in each suite.
+`npm test` rebuilds the packages. When running either check separately, build first. After changing schema sources, run `npm run build` and `node scripts/generate-schemas.mjs`, inspect the generated diff and rerun the checks. Preserve published files under `schemas/history` and `schemas/fixtures`. If an MCP contract changes, run `npm run docs:tools` after building, review the permission and schema changes, update `agent-skill/SKILL.md` and add a real client test. The parity check compares the built-in MCP tool catalog with the agent skill. Also run `npm run test:mcp` with `MINIPERF_K6_PATH` and `MINIPERF_TEST_CHROME` pointing to k6 and Chrome. This runs the client suites in [the MCP qualification entry point](test/qualify-mcp.mjs) and fails on skips or any discovered tool without a successful client call. CI requires the same from these suites. Add new suites there and use [the test client](test/mcp-client.mjs). Only tool names are counted. Assert the actual effects and error cases in each suite.
 
-For native HTTP changes, run the [driver qualification suite](test/qualify-http-drivers.mjs) on Linux with the engines installed. Each selected engine must run both the frozen CLI test and the two-request MCP test. A missing executable, duplicate selection or skipped case fails qualification. Keep Chrome-only jobs independent of load tools. Add each new driver to its own toolchain job and to full qualification.
+For native HTTP changes, run the [driver qualification suite](test/qualify-http-drivers.mjs) on Linux with the engines installed. Each selected engine must run both the frozen CLI test and the two-request MCP test. A missing executable, duplicate selection or skipped case fails qualification. Add each new driver to `MINIPERF_TEST_HTTP_DRIVERS` in the [toolbox](scripts/ci/install-toolbox.sh) and in `npm run test:qualification`.
 
 ```sh
-# Example for the k6 and JMeter job after building MiniPerf
+# Example for k6 and JMeter after building MiniPerf
 export MINIPERF_K6_PATH="$(command -v k6)"
 export MINIPERF_JMETER_PATH="$(command -v jmeter)"
 MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs
 ```
 
-Follow the relevant [CI workflows](https://github.com/MaxoPerf/miniperf/actions) for browser, native executor, desktop and container changes. Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
+Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. On Linux without a display, start it with `xvfb-run -a`. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
 
 Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.
+
+### How CI runs the tests
+
+One workflow, [`ci.yml`](.github/workflows/ci.yml), tests pull requests, pushes to `main`, release tags and a nightly run. A pull request can merge when `ci-result` and `evidence`, the check of its description, are green.
+
+1. `plan` picks the affected test files and splits them over several machines, so that each has about the same work. A pull request compares with its last commit where `ci-result` passed, or with its base branch. All other runs are full.
+2. `test` runs on all these machines at the same time. Every Linux x64 test machine has the same tools, so any test file can run on any of them. [test-plan.json](scripts/ci/test-plan.json) also lists the machines for ARM, macOS, Windows, the packed CLI and other special checks.
+3. `ci-result` joins the reports. It fails when a test failed, and when a test passed on no machine.
+
+CI finds a new `test/NAME.test.mjs` by itself. Always define your test, and skip it with a reason when its tool is missing, for example `{skip:!process.env.MINIPERF_K6_PATH&&'Set MINIPERF_K6_PATH'}`. A test that is not defined cannot be reported.
+
+| You need | Do this |
+| --- | --- |
+| A new tool | Install it in [install-toolbox.sh](scripts/ci/install-toolbox.sh) with a fixed version, and a checksum for a downloaded archive. Write its path to `GITHUB_ENV` and add a `probe` line for its version. |
+| A variable for some test files | Add the files and the variable to `environments` in `test-plan.json`. A value such as `$SYSTEM_CHROME` copies a variable of the machine. With `"extra": true` the files run once more with it. |
+| A test file that runs alone | Add it to `serial` in `test-plan.json`. |
+| A test file on ARM as well | Add it to `files` of `linux-arm64` in `test-plan.json`. |
+| A full run of a pull request | Put `[ci full-tests]` in a commit message or the pull request body. |
+| An exception | Add the test to [unrun-tests.json](test/unrun-tests.json) with a reason, an owner and an expiry date. This is only for tests that need a live AI model, a signed-in agent, a paid account or a tool that has no build for one platform. For the last case, name its `runner`. A full run fails when an entry has expired or its test passes. |
+| A machine that must not skip | Set `MINIPERF_NO_SKIPS` in its `env` in `test-plan.json`. The machines that qualify one platform or engine do this. |
+
+When CI is red, open the summary of the run. `ci-result` lists the test problems there.
+
+- `failed: TEST (MACHINE)`: open the log of `test (MACHINE)`.
+- `ran nowhere: TEST: REASON`: the test was skipped on every machine. The reason names what is missing. With `on RUNNER`, it only passed on other kinds of machines.
+- `no report from MACHINE` or `no report: FILE`: the machine stopped early. Its log shows why, for example a tool that could not be installed.
+- No problem is listed, but `test (MACHINE)` is red: a command that is not a test failed. Its log shows which one.
 
 ## Review and support a change
 
@@ -202,9 +229,9 @@ A green push to `main` that changes CLI inputs automatically publishes `@maxoper
 
 Before release, verify the existing [plugin public key](keys/README.md) is committed. Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/) for GitHub Actions, repository `MaxoPerf/miniperf`, workflow `cli-publish.yml`, with the environment field empty. Grant direct publish permission and allow staging for manual candidates. A missing key or stage-only access blocks automatic publication.
 
-1. **Publish MiniPerf to npm** waits up to 180 minutes for all six main push workflows and their retries. All 26 required jobs must succeed on the same commit in the latest attempts. Re-run the entire affected suite if it fails.
+1. **Publish MiniPerf to npm** waits up to 180 minutes until the [CI](#how-ci-runs-the-tests) run of the same commit is green in its latest attempt, including its `ci-result` job. If CI fails, re-run its failed jobs. The release continues to wait.
 2. Two independent clean builds use Node 22.22.0 and npm 10.9.4. Each computes the version from the full first-parent history. The first commit after the anchor uses the checked-in version. Each further first-parent commit adds one patch. Skipped pushes leave gaps. Keep the base version stable within a release line. The second archive must match the first by SHA-256.
-3. The publish job checks the release attempt, archive and latest suite results before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/distribution.md#inspect-the-release-inventory) before publishing. A read-only job then downloads the public package, checks its SHA-256, installs it and checks the CLI version.
+3. The publish job checks the release attempt, archive and latest CI result before using GitHub OIDC to run `npm publish` with provenance. A newer version moves `latest` automatically. An older push finishing late uses `historical`. The workflow signs the archive and [runtime inventory](docs/distribution.md#inspect-the-release-inventory) before publishing. A read-only job then downloads the public package, checks its SHA-256, installs it and checks the CLI version.
 4. After the public install passes, the workflow creates a GitHub Release at the exact commit, attaches the verified npm archive and deploys [release notes](https://miniperf.io/releases/) with the site. If GitHub or Pages fails, re-run the failed jobs. A retry checks the existing tag, notes and archive before continuing.
 
 ### Write release notes

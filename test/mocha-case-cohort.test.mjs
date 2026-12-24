@@ -130,7 +130,6 @@ test('native Mocha isolation rejects shared setup and duplicate identities at di
   await assert.rejects(discoverMocha(command,dir,script,new AbortController().signal),/config files require whole-suite/);
 });
 
-// feature: executors/mocha
 test('ordinary Mocha still executes shared suite hooks once around both cases',native,async t=>{
   const dir=await temporary(t),script=join(dir,'shared.cjs'),witness=join(dir,'order');
   await writeFile(script,`const fs=require('node:fs');const step=s=>fs.appendFileSync(${JSON.stringify(witness)},s+' ');

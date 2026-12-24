@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AssertionError} from 'node:assert';
 import {inspect} from 'node:util';
-import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,noteFailure,shellQuote} from '../dist/journey/failures.js';
+import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,noteFailure,shellQuote} from '../dist/journey/failures.js';
 
 const where=()=>({path:'scenarios.a.steps[0]',file:'a.yaml',line:3});
 const step={request:{url:'http://x/${id}','assert-jsonpath':[{jsonpath:'$.state','expected-value':'ok'}]}};
@@ -77,4 +77,10 @@ test('actual values are kept only for the groups that are printed',()=>{
   assert.equal(list.length,12);
   assert.ok(list.slice(0,10).every(item=>item.actual));
   assert.ok(list.slice(10).every(item=>item.actual===undefined&&item.failure.count===1));
+});
+
+test('a step that times out while compiling names its place, although a DOMException has a read-only message',()=>{
+  const error=new DOMException('The operation was aborted due to timeout','TimeoutError');
+  assert.equal(locateFailure(error,'shop.yaml:8',{go:'https://shop.example/'}),error);
+  assert.match(error.message,/^shop\.yaml:8: go .*failed$/);
 });

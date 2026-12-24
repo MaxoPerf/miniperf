@@ -44,7 +44,8 @@ test('run-at selects shell, JUnit and pass/fail using the configured provisionin
                {module:'passfail','run-at':'local',criteria:['fail>0']}],
   });
   assert.equal((await readFile(join(root,'selected.txt'),'utf8')).trim(),'selected');
-  assert.match(await readFile(join(root,'selected.xml'),'utf8'),/name="cart"/);
+  const cases=(await readFile(join(root,'selected.xml'),'utf8')).split('<testcase ').slice(1).map(text=>[/ name="([^"]*)"/.exec(text)[1],text.includes('<error')]);
+  assert.deepEqual(cases.sort(),[['cart',true],['read',false]],'only the label with failed samples has an error');
   for (const name of ['wrong.txt','wrong.xml']) await assert.rejects(readFile(join(root,name)),{code:'ENOENT'});
 });
 

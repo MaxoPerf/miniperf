@@ -183,16 +183,17 @@ test('AC6 reasons',{timeout:90000},async t=>{
     /✗ Refused .*\n.*\n {2}connection refused/,
     /✗ Too slow .*\n.*\n {2}.*timed out/,
   ])assert.match(result.stdout,block);
-  if(!chrome)return t.diagnostic('browser part skipped: set MINIPERF_TEST_CHROME');
-  const page=step=>({browser:{name:'chrome',executablePath:chrome,headless:true,timeout:'2s'},steps:[{go:w.base+'/page'},step]});
-  w.write('web.yaml',journey({
-    text:page({label:'Total',assertText:{selector:'#total',expected:'confirmed'}}),
-    gone:page({label:'Missing',click:'#absent'}),
-  }));
-  const web=await w.run(['run','web.yaml','--trust-tools']);
-  assert.equal(web.status,1,web.all);
-  assert.match(web.stdout,/✗ Total .*\n {2}assertText #total.*\n {2}#total {2}expected "confirmed", got "pending"/);
-  assert.match(web.stdout,/✗ Missing .*\n {2}click #absent.*\n {2}.*not found/);
+  await t.test('in a browser',{skip:!chrome&&'Set MINIPERF_TEST_CHROME'},async t=>{
+    const page=step=>({browser:{name:'chrome',executablePath:chrome,headless:true,timeout:'2s'},steps:[{go:w.base+'/page'},step]});
+    w.write('web.yaml',journey({
+      text:page({label:'Total',assertText:{selector:'#total',expected:'confirmed'}}),
+      gone:page({label:'Missing',click:'#absent'}),
+    }));
+    const web=await w.run(['run','web.yaml','--trust-tools']);
+    assert.equal(web.status,1,web.all);
+    assert.match(web.stdout,/✗ Total .*\n {2}assertText #total.*\n {2}#total {2}expected "confirmed", got "pending"/);
+    assert.match(web.stdout,/✗ Missing .*\n {2}click #absent.*\n {2}.*not found/);
+  });
 });
 
 test('AC7 no secrets',{timeout:120000},async t=>{
@@ -326,17 +327,18 @@ test('AC11 report',{timeout:120000},async t=>{
   const again=await w.run(['inspect','--html','plain.html']);
   assert.notEqual(again.status,0,'an existing file needs --force');
   assert.equal((await w.run(['inspect','--html','plain.html','--force'])).status,0);
-  if(!chrome)return t.diagnostic('browser part skipped: set MINIPERF_TEST_CHROME');
-  const {chromium}=await import('playwright-core');
-  const browser=await chromium.launch({executablePath:chrome});
-  t.after(()=>browser.close());
-  const context=await browser.newContext({viewport:{width:390,height:800},colorScheme:'dark',offline:true});
-  const page=await context.newPage(),asked=[];
-  page.on('request',item=>asked.push(item.url()));
-  const url=pathToFileURL(join(w.dir,'failed.html')).href;
-  await page.goto(url);
-  assert.deepEqual(asked,[url]);
-  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll on a phone');
-  await page.keyboard.press('Tab');
-  assert.notEqual(await page.evaluate(()=>document.activeElement.tagName),'BODY');
+  await t.test('in a browser',{skip:!chrome&&'Set MINIPERF_TEST_CHROME'},async t=>{
+    const {chromium}=await import('playwright-core');
+    const browser=await chromium.launch({executablePath:chrome});
+    t.after(()=>browser.close());
+    const context=await browser.newContext({viewport:{width:390,height:800},colorScheme:'dark',offline:true});
+    const page=await context.newPage(),asked=[];
+    page.on('request',item=>asked.push(item.url()));
+    const url=pathToFileURL(join(w.dir,'failed.html')).href;
+    await page.goto(url);
+    assert.deepEqual(asked,[url]);
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'no sideways scroll on a phone');
+    await page.keyboard.press('Tab');
+    assert.notEqual(await page.evaluate(()=>document.activeElement.tagName),'BODY');
+  });
 });

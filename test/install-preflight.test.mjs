@@ -65,6 +65,7 @@ test('--install-tools runs only the installer even after shell and plugin servic
   await exercise(t, ['--install-tools'], {}, 0, ['installer-true']);
 });
 
+// feature: modules/install-checker
 test('install-checker class aliases run once per active alias and stop on failed checks', async t => {
   const alias = {class:'vendor.modules.services.InstallChecker', ...check};
   const logs = await exercise(t, ['-n'], {
