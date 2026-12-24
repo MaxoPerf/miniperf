@@ -1,4 +1,5 @@
 {
+  "cliFlags/planted-two": ["e2e", "unit"],
   "cliFlags/no-correlate": ["e2e", "unit"],
   "errorCodes/RUNTIME_AI_BROWSER_FAILED": ["e2e"],
   "errorCodes/RUNTIME_AI_INVALID_RESPONSE": ["e2e", "unit"],
