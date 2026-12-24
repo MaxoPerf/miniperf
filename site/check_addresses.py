@@ -1,6 +1,7 @@
 """Published addresses keep working: every page and anchor that was ever public, and every address the program prints.
 
 `check_addresses.py SITE --write` adds the pages and anchors of a new build to addresses.json. It never removes one.
+Without --write, a library page or anchor missing from the record fails.
 """
 from html.parser import HTMLParser
 from pathlib import Path
@@ -53,6 +54,10 @@ def check(site, write=False):
             missing += [page + '#' + anchor for anchor in anchors if anchor not in have]
     assert not missing, f'{len(missing)} published addresses are gone. Add them to "moved" or "splits" in site/navigation.json:\n' + '\n'.join(missing)
     assert (site / 'schemas/journey-v1.json').read_bytes() == (root / 'schemas/journey-v1.schema.json').read_bytes(), 'Stale journey schema'
+    # A page that nobody recorded could be removed later without a failure. Release pages are written by the release itself.
+    new = [page + '#' + anchor for file in sorted((site / 'library').glob('*.html')) for page in ['library/' + file.name]
+           for anchor in ['', *Anchors(file.read_text()).article] if page not in published or anchor and anchor not in published[page]]
+    assert write or not new, f'{len(new)} addresses are not recorded. Run site/check_addresses.py SITE --write and commit site/addresses.json:\n' + '\n'.join(new[:20])
     if write:
         for file in sorted(p for p in site.rglob('*') if p.is_file()):
             ids = Anchors(file.read_text()).article if file.suffix == '.html' else []

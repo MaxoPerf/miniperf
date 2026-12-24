@@ -492,7 +492,7 @@
       "anchors": {
         "section-1": "guide-compilation.html#resolve-a-button-from-the-page",
         "section-2": "guide-compilation.html#read-a-lock-file",
-        "section-3": "guide-choose-provider.html#set-your-ai-provider-once"
+        "section-3": "ref-provider-local.html"
       }
     },
     "guide-resize": {

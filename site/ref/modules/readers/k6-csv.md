@@ -37,7 +37,7 @@ http_reqs,1700000002,1,Pay,503,false,
 | --- | --- | --- |
 | `dataFile` | path, required | One finished file, relative to the project directory. |
 | `dataFormat` | `k6-csv`; detected from the content | Set it to reject a file of another kind. |
-| `dataFilePattern` | glob; unset | Use instead of `dataFile`. Each match, up to 64, is a separate worker, in name order. With `tail` or `errorsFile`, only the last match is read. |
+| `dataFilePattern` | glob; unset | Use instead of `dataFile`. With `dataFormat`, each match, up to 64, is a separate worker, in name order. Without it, only the last match is read. With `tail` or `errorsFile`, only the last match is read. |
 | `dataFormatVersion` | 1; unset | Reject a reader revision you did not expect. |
 | `errorsFile` | path; unset | A second file with the failures, such as a JTL error log. Its failures add error details, its passes are ignored. |
 | `tail` | boolean, default `false` | Follow a file that is still being written. With a pattern, follow the last match. |

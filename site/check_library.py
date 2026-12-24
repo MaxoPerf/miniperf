@@ -50,6 +50,8 @@ pages={f:Page(f) for f in site.rglob('*.html')}
 if len(sys.argv)>2:
     baseline=Path(sys.argv[2]).resolve()
     assert baseline!=site and (baseline/'library/index.html').is_file(),baseline
+    # A recording may move to another page, but not leave the site.
+    shown={clip for page in pages.values() for clip in page.motion}
     for before in baseline.rglob('*'):
         if not before.is_file():continue
         after=site/before.relative_to(baseline)
@@ -57,6 +59,7 @@ if len(sys.argv)>2:
         if before.suffix=='.html':
             old,new=Page(before),pages[after]
             assert old.headings<=new.ids,(after,old.headings-new.ids)
+            assert set(old.motion)<=shown,(before,set(old.motion)-shown)
         if before.suffix in ('.gif','.png','.webm','.mp4') and before.read_bytes()!=after.read_bytes():
             print('Inspect re-recorded media:',after)
 

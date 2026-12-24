@@ -93,7 +93,7 @@ execution:
 
 A JSON extractor with several semicolon-separated variable names and paths becomes one `extract-jsonpath` entry per variable. Check that the names and paths pair up. Missing trailing match numbers default to zero. Extra or invalid match numbers stop conversion. For boundary extractors, native `BoundaryExtractor` default and match properties take priority over legacy `RegexExtractor` properties. See the [JMeter workload examples](ref-workload.html#jmeter-forms-and-file-uploads).
 
-**Review every omitted group and controller.** Stepping and Ultimate thread groups lose their entire workload. Conversion fails if no supported groups remain. Duplicate group names leave two execution entries pointing to the last scenario with that name, and the warning identifies the name.
+**Review every omitted group and controller.** Stepping and Ultimate thread groups lose their entire workload, and a warning names each omitted group type. Conversion fails if no supported groups remain. Duplicate group names leave two execution entries pointing to the last scenario with that name, and the warning identifies the name.
 
 Critical Section, Include, Interleave, Module, Random, Random Order, Recording, Runtime, Switch and Throughput wrappers lose their control behavior. Their embedded children are visited in file order, and a warning says that the wrapper’s scheduling, selection or synchronization is omitted. This can turn a choice into several requests. Debug samplers and many listeners are omitted with warnings. Unsupported sampler properties, unknown sampler children and nested managers can fail conversion. Inspect stderr even with `-q`. To preserve plugin scheduling or controller behavior, run the original JMX with the required JMeter plugins.
 
@@ -212,7 +212,7 @@ A misspelled mode currently behaves like `none`. Check the spelling in automatio
 | Operations | GET, PUT, POST, DELETE, OPTIONS, HEAD and PATCH are processed in that order within a path. GET uses the implicit method. `operationId` becomes the label. Distinct paths that resolve to the same URL can replace earlier operations with a warning. |
 | Parameters | Path parameters affect interpolation. Only required query, header, form and body parameters are emitted. Method overrides match both location and name. Header names compare case-insensitively. Query, path and header parameters with the same name stay separate. |
 | References | Chained local parameter references are supported. Missing, malformed, cyclic and external references fail without fetching external files. |
-| Authentication | Only the first security requirement object is read. Basic authentication and supported API keys use placeholders. Global header keys become scenario headers. Query keys go into the request body mapping. Operation-level header keys and unsupported schemes such as OAuth2 can be omitted. Verify the effective authorization for each endpoint. |
+| Authentication | Only the first security requirement object is read. Basic authentication and supported API keys use placeholders. Global header keys become scenario headers. Query keys go into the request body mapping. Operation-level header keys and unsupported schemes such as OAuth2 can be omitted. A warning names each omitted security definition. Verify the effective authorization for each endpoint. |
 
 ## Review before execution
 
