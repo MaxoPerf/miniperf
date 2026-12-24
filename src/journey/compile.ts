@@ -370,7 +370,7 @@ function wordsAfterSecret(text:string){
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
   // Only a plain address right behind the verb that signs it up, and an arrow behind the button that opens the choices. Both can stand for a value elsewhere.
-  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)((?:sign up|signup|subscribe|register|melde|abonniere)(?: (?:with|then|danach|dann))? )[a-z]+(?:\.[a-z]+)*@[a-z-]+(?:\.[a-z]+)+(?=[.,;!?]?(?:\s|$))/g,'$1it').replace(/(?<=\b(?:manage|settings|preferences|options|customi[sz]e)) (?:->|→) (?=\p{L})/giu,', ');
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)((?:sign up|signup|subscribe|register|melde|abonniere)(?: (?:with|then|danach|dann))? )[a-z]+(?:\.[a-z]+)*@[a-z-]+(?:\.[a-z]+)+(?=[.,;!?]?(?:\s|$))/g,'$1it').replace(/(?<=\b(?:manage|settings|preferences|options|customi[sz]e)) (?:->|→) (?=(?:analytics|marketing|necessary|essential|only|all|none|accept|reject|allow|decline|save)(?!\p{L}|\S*\d)|statisti\p{L}+)/giu,', ');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
@@ -631,11 +631,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   return parsed.data;
 }
 
-/** "Delete my account and confirm it", or "for good", may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
-const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&
-  (/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction)||deletesForGood(instruction));
-const deletesForGood=(line:string)=>/(?<!\p{L})(?:permanent|for good(?!\p{L})|endgültig|définitiv|definitiv)/iu.test(line)&&
-  /(?<!\p{L})(?:delete|remove|close|erase|wipe|lösch|supprim|elimin|borra|cancella)/iu.test(line)&&!negated.test(line)&&!claimsSomething(line);
+/** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
+const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
 
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
@@ -720,7 +717,7 @@ function checkVerification(actions:Entry['actions'],own:string[],inherited:strin
   const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
-    if(/^(?:verify|assert|check|confirm)(?: (?:it|this|that))?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
+    if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
     if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');

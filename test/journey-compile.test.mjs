@@ -409,6 +409,10 @@ test('generated selectors and expectations come from the evidence or are written
   await run('Show $73.42 in css output.',[check('output','$73.42'),end]);
   await run('Show Total in `[data-testid="x"]`',[check('[data-testid="x"]','Total'),end]);
   await assert.rejects(run('Verify the total in css h1',[press,end]),/only assert or wait/);
+  for(const ending of ['Verify that.','Verify please.','Please verify it.']){
+    await run('Show $73.42 in css output. '+ending,[check('output','$73.42'),end]);
+    await assert.rejects(run('Click the Continue button. '+ending,[press]),/no assertion checks/);
+  }
   await assert.rejects(run('Buy the book',[press,end],{directives:['Verify $73.42 in #total']}),/no assertion checks "Verify \$73\.42/);
   await assert.rejects(run('Buy the book',[press,end],{directives:['- Verify $73.42 in #total']}),/no assertion checks/);
   await assert.rejects(run('Buy the book',[press,end],{directives:['1. Assert $73.42 in #total']}),/no assertion checks/);
