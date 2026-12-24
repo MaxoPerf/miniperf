@@ -1,4 +1,4 @@
-# Choose when MiniPerf resolves an AI instruction
+# How plain sentences become steps
 
 When should MiniPerf decide which button to press? Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
 
@@ -171,7 +171,7 @@ miniperf compile examples/api/journey/guidance.yaml --progress
 miniperf compile examples/api/journey/guidance.yaml --frozen
 ```
 
-On a fresh copy, look for `compiled · native` in the progress output. MiniPerf resolves the click without a model or browser. The preview covers the opening navigation and click. The full compile adds the status assertion. The last command checks the saved lock without sending traffic.
+The flow contains a plain sentence, so the first compile needs an AI provider. Without one it stops with `needs an AI provider to compile` and names the ways to set one. The preview covers the opening navigation and click. The full compile adds the status assertion. The last command checks the saved lock without a provider and without sending traffic.
 
 If a provider is needed for an uncached instruction, offline preview stops. Use `--until first.submit` to rebuild a changed prerequisite and its click. Use `--changed` to finish affected steps, then check the complete lock with `--frozen` before replay.
 
@@ -207,7 +207,7 @@ miniperf compile examples/api/journey/live.yaml --live --progress
 miniperf run examples/api/journey/live.yaml --frozen --json
 ```
 
-Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The compiler can match this name without an AI provider. Expect one completed iteration with zero failures on replay.
+Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The first compile needs an AI provider to read the sentence. The replay needs none. Expect one completed iteration with zero failures on replay.
 
 For a deliberately ambiguous page, try the [two-edition example](../../examples/api/journey/choose.yaml). Use `miniperf compile examples/api/journey/choose.yaml --live --ask` in a terminal and select the hardcover edition. The final assertion checks that your choice produced **Hardcover**.
 

@@ -1,5 +1,5 @@
-# Coordinate a queue across workers
-<!-- navigation {"short":"Coordinate a queue across workers","group":"load"} -->
+# Share data across workers
+<!-- navigation {"group":"load"} -->
 
 Pass an order between two users. Check the handoff locally before configuring mutually authenticated connections across hosts.
 
@@ -68,7 +68,7 @@ A supervisor can also spawn CLI processes. Give each child its own `MAXOPERF_RUN
 
 The coordinator waits up to 30 seconds for the roster. A worker failure interrupts active peers, including blocked readers. Each step reads the latest shared values at its start. Use `await` or a barrier to order dependent operations.
 
-When you [resize a journey](../../docs/journey-internals.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching versions, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
+When you [resize a journey](pace-users.md#resize-a-journey-from-the-sdk), a retiring user can finish its current handoff during the drain grace. With matching versions, the worker then cancels any outstanding queue or variable wait for that user. A cancelled barrier fails the current generation. Other readers keep their place. Earlier versions wait for the operation timeout, so always set a finite timeout. Verify the managed worker release separately before relying on this behavior across hosts.
 
 ## Share state across hosts with mutual TLS
 
@@ -195,6 +195,26 @@ Pass the same callback as `authorize` in the options to `startJourneyTlsCoordina
 
 The coordinator does not poll idle workers. If a lease is revoked, have the supervisor call `await hub.close()` immediately to disconnect the group, including idle workers and blocked readers. A denied reply cannot undo an increment or dequeue that already happened. Reconcile the outcome before starting a new run.
 
+## Time a distributed run
+
+For a ramp, arrival rate or duration, supply the **same release timestamp** to every partition. Use Unix milliseconds in `MAXOPERF_RUN_START_RELEASED_AT` or `assignment.releasedAtUnixMs` in the SDK. Keep clocks synchronized. Set the timestamp once in the launcher before starting either process. A time up to 60 seconds ahead gives workers time to load their projects. The engine converts this timestamp to a monotonic clock once. Missing or invalid timestamps and expired duration windows fail before test traffic.
+
+```yaml
+execution:
+  - scenario: shop
+    concurrency: 4
+    rampUp: 2s
+    arrivalRate: 2
+    duration: 10s
+```
+
+With two workers and fast requests, the first worker takes slots at 0, 1, 2 seconds and so on. The second takes 0.5, 1.5, 2.5 seconds and so on. The target is 20 iterations total. Ramp positions use the user's index across all browsers in the execution. The rate applies per execution. An idle or late worker skips missed slots. Workers do not borrow unused slots, so a slow request, an uneven split or a late launch can reduce the achieved rate. Time spent launching after release counts against duration. When the window closes, active iterations finish.
+
+To reproduce the scheduling checks run `node --test test/journey-managed.test.mjs test/journey-pacing.test.mjs` after building. If requests start late, compare each worker's clock and launch time to the release timestamp before changing the requested rate.
+
+
+The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.
+
 ## Check the example
 
 Run [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
@@ -203,6 +223,4 @@ Run [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) from t
 miniperf run examples/api/journey/shared-workers.yaml --frozen
 ```
 
-Run shared-workers.yaml from the folder above.
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)

@@ -1,4 +1,4 @@
-# Terminal view
+# Live terminal
 
 A local run on a terminal opens a live dashboard. The header shows the run state, elapsed and planned time, virtual users and the selected time window. Below it are charts of throughput and latency (p50, p90, p95, p99), virtual users and failures per second, a table of scenarios and the error groups. Every point is measured. A second with no sample is a gap, and a figure that was not measured reads as unavailable or `-`.
 

@@ -1,11 +1,7 @@
-# Bring a tool into a project
-<!-- navigation {"short":"Bring a tool into a project","group":"tools"} -->
+# Call code and MCP tools from a journey
+<!-- navigation {"group":"tools"} -->
 
 Import only the methods you need. Inspect their permissions and the data they can receive before allowing calls.
-
-## Use the Node API
-
-Run `node sdk.mjs` from the example directory with the fixture running. The [complete example](../../examples/api/journey/sdk.mjs) imports the same planning, compilation and execution functions used by the CLI. Keep the abort signal alive for the entire run. The sample callback receives measurements as users execute. The returned report identifies the results directory. A failed operation can reject the promise, so collect results in a finally block when debugging failures.
 
 ## Extend the test
 
@@ -129,7 +125,7 @@ miniperf run my-stock.yaml --trust-tools --frozen --json
 
 Check that only `inventory.lookup` appears with AI disabled. The new server and method declarations go into your project YAML. Review the resulting diff before running. The import refuses to replace an existing namespace or server. If the project, JSON file, entry script or method selection changes, obtain a fresh preview. The review does not cover interpreter binaries, transitive imports or remote server changes.
 
-Supported automatic imports include a single project-local Node or Python script and HTTP MCP endpoints over HTTPS or loopback. Keep tokens out of URLs, names and paths. Files must be regular UTF-8 files up to 1 MiB without symlinks or hard links. Custom launchers, environment entries, headers, URL credentials, queries and fragments require manual configuration. Import grants direct access to only the selected methods. Subsequent execution still needs `--trust-tools`. [AI access](#let-ai-consult-a-tool) requires additional explicit grants.
+Supported automatic imports include a single project-local Node or Python script and HTTP MCP endpoints over HTTPS or loopback. Keep tokens out of URLs, names and paths. Files must be regular UTF-8 files up to 1 MiB without symlinks or hard links. Custom launchers, environment entries, headers, URL credentials, queries and fragments require manual configuration. Import grants direct access to only the selected methods. Subsequent execution still needs `--trust-tools`. [AI access](ai-tools.md#let-ai-consult-a-tool) requires additional explicit grants.
 
 ## Inspect project tools
 
@@ -188,7 +184,7 @@ Use `--json` to check `effects` and `permissions` on each namespace. For `invent
 | --- | --- |
 | `localExecution` | `trust-tools` requires `--trust-tools` in the CLI or `trustTools: true` in the SDK. Review the code or destination first. |
 | `connectedDiscovery` | `trust-tools` allows an explicitly trusted CLI connection to one MCP namespace. Other sources report `unsupported`. |
-| `managedExecution` | The stdio example reports `unsupported`. Only fixed resource methods on a versioned MCP tunnel can report `resource-review-required`. Follow the [frozen project review](bind-project.md#approve-fixed-mcp-resource-reads) before seeking approval. |
+| `managedExecution` | The stdio example reports `unsupported`. Only fixed resource methods on a versioned MCP tunnel can report `resource-review-required`. Follow the [frozen project review](mcp-resources.md#approve-fixed-mcp-resource-reads) before seeking approval. |
 
 The primary effect is `load-module` for JavaScript modules and packages, `start-process` for commands, Python and stdio MCP, or `http-request` for HTTP and tunneled MCP. Additional entries identify page injection (`page-access`), nonempty header or environment settings (`configured-headers`, `configured-env`) and a required tunnel (`tunnel-binding`). These describe how MiniPerf reaches the tool. A method can have other effects, including writes. The catalog cannot verify the method’s behavior.
 
@@ -201,7 +197,7 @@ miniperf project tools inventory.yaml --connect inventory --trust-tools --json
 This starts one server and lists methods without calling them. Add `--descriptions` to include the declared `description` values. Review them before you share the output. The SDK and the local agent omit them. For a server that advertises an output schema, the connected listing also shows its top-level output names and types. Check for `server.version` of `1.0.0`, a required string input named `sku` and an empty `server.missing` array. A missing declared method produces a report and exit code 1. Check spelling and server version before changing the grant. Discovery stops on repeated cursors, beyond 16 pages or 512 methods, or after the shorter of the configured timeout and 30 seconds.
 
 - A `functions` map restricts direct calls. Extra methods appear as blocked. Omitting the map permits dynamic direct calls and grants no AI access.
-- `ai: true` makes a method eligible. [Grant it to a specific step](#let-ai-consult-a-tool) and explicitly trust execution when running.
+- `ai: true` makes a method eligible. [Grant it to a specific step](ai-tools.md#let-ai-consult-a-tool) and explicitly trust execution when running.
 - Compare advertised inputs manually. Discovery checks method presence. It cannot verify parameter compatibility, effects or results. Treat names from the server as untrusted and keep secrets out of identifiers.
 
 To exercise the reviewed example, compile and run it. The server returns three copies of the book. The assertion fails if the saved quantity is zero.
@@ -236,171 +232,6 @@ scenarios:
 miniperf project tools add stock miniperf.yaml --module stock.mjs --function lookup:sku
 miniperf project tools add stock miniperf.yaml --module stock.mjs --function lookup:sku --write
 ```
-
-## Bind an MCP server through a tunnel
-
-A developer can use a loopback MCP server while a teammate uses a different HTTPS endpoint. Keep the alias and path in Git. Supply the origin at launch. This requires journey schema 1.13.0 or later.
-
-```yaml
-mcp:
-  servers:
-    warehouse:
-      tunnel: stock
-      path: /mcp
-      expectedVersion: "1.0.0"
-```
-
-Try the [inventory project](../../examples/api/journey/mcp-tunnel.yaml) from a built checkout. In one terminal run `node examples/api/journey/warehouse-http.mjs`. Leave the server running. In another terminal run the following commands.
-
-The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
-
-<!-- file: examples/api/journey/mcp-tunnel.yaml -->
-```yaml
-# Read an MCP resource through a named tunnel
-# The warehouse server expects version 1.0.0 at /mcp through the stock tunnel. The
-# policy function pins one resource URI. The scenario reads it directly and through
-# an AI instruction.
-version: 1
-mcp:
-  servers:
-    warehouse:
-      expectedVersion: "1.0.0"
-      tunnel: stock
-      path: /mcp
-tools:
-  inventory:
-    mcp: warehouse
-    timeoutMs: 10000
-    functions:
-      policy:
-        resource: warehouse://books/policy
-        ai: true
-scenarios:
-  policy:
-    steps:
-      - call: inventory.policy
-        save: policy
-      - assert: {expression: "policy === 'Reserve only books in stock.'"}
-      - ai:
-          instruction: Call inventory.policy
-          tools: [inventory.policy]
-        save: reviewed
-      - assert: {expression: "reviewed === policy"}
-```
-
-```sh
-cd examples/api/journey
-export STOCK=http://127.0.0.1:41419
-miniperf plan mcp-tunnel.yaml --explain
-miniperf project tools mcp-tunnel.yaml
-miniperf project tools mcp-tunnel.yaml --connect inventory --trust-tools --tunnel stock=STOCK
-miniperf compile mcp-tunnel.yaml
-miniperf run mcp-tunnel.yaml --frozen --trust-tools --tunnel stock=STOCK --json
-```
-
-The plan lists `stock`. Offline discovery reports `mcp-tunnel`. Connected discovery checks the version and lists `inventory.policy`. The test reads the warehouse policy directly, then checks that the scheduled AI call returns the same text. No model or MaxoPerf account is needed. Stop the fixture with Ctrl+C.
-
-From the same directory, the SDK equivalent for replay is
-
-```js
-import {runJourney} from '@maxoperf/miniperf';
-
-await runJourney('mcp-tunnel.yaml', {
-  signal: AbortSignal.timeout(30000),
-  directory: 'results/stock',
-  frozen: true,
-  trustTools: true,
-  tunnels: {stock: process.env.STOCK}
-});
-```
-
-To let a compiler consult the resource, declare `ai: true` on the method and include `tools: [inventory.policy]` on the AI step. Pass the same tunnel and trust options to `compileJourney` with your compiler, or use `--tunnel stock=STOCK --trust-tools` with a CLI compiler provider. For a required runtime lookup, use `tools: [{call: inventory.policy}]`. Review what the provider will receive. Frozen replay can still contact the server and read fresh data.
-
-Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Matching development releases allow [separately approved fixed resource reads](../../docs/journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. The [worker qualification path](../../docs/journey-internals.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
-
-To expose a local MCP server or app to another session with per-capability consent and credentials, use [`miniperf connect`](../../docs/connect.md).
-
-Keep the session token out of tool descriptions, arguments and results. MiniPerf rejects empty or malformed SDK tunnel tokens before contacting the MCP server. If you see `Invalid tunnel credential`, check for whitespace or a trailing newline in the supplied token. The [AI tool filter](../../docs/journey-internals.md#resolve-an-mcp-tunnel-locally) rejects arguments and results containing the exact bound token during compilation and runtime. If you see `Unsafe AI tool data`, check the MCP response for echoed credentials before starting another run. A rejected result can follow a completed action.
-
-## Read an MCP resource
-
-Use a resource when a server already publishes reference text, such as a warehouse policy. Give the URI a local name under a declared MCP namespace. This needs journey schema 1.12.0 or later.
-
-```yaml
-tools:
-  inventory:
-    mcp: warehouse
-    functions:
-      policy:
-        resource: warehouse://books/policy
-        ai: true
-```
-
-Read the [complete example](../../examples/api/journey/resource.yaml) and [server](../../examples/api/journey/warehouse.mjs). From a built checkout, run these commands.
-
-The file [`resource.yaml`](../../examples/api/journey/resource.yaml):
-
-<!-- file: examples/api/journey/resource.yaml -->
-```yaml
-# Read a fixed resource from a local MCP server
-# MiniPerf can launch warehouse.mjs over stdio. The inventory.policy function
-# points to warehouse://books/policy. The first read saves policy and the AI-
-# assisted read saves reviewed.
-version: 1
-mcp:
-  servers:
-    warehouse:
-      expectedVersion: "1.0.0"
-      command: node
-      args: [warehouse.mjs]
-tools:
-  inventory:
-    mcp: warehouse
-    timeoutMs: 10000
-    functions:
-      policy:
-        resource: warehouse://books/policy
-        ai: true
-scenarios:
-  policy:
-    steps:
-      - call: inventory.policy
-        save: policy
-      - assert: {expression: "policy === 'Reserve only books in stock.'"}
-      - ai:
-          instruction: Call inventory.policy
-          tools: [inventory.policy]
-        save: reviewed
-      - assert: {expression: "reviewed === policy"}
-```
-
-```sh
-cd examples/api/journey
-miniperf project tools resource.yaml
-miniperf project tools resource.yaml --connect inventory --trust-tools --json
-miniperf compile resource.yaml
-miniperf run resource.yaml --frozen --trust-tools
-```
-
-For an offline SDK review, pass the project YAML text to `inspectJourneyTools`. It returns the same catalog as `miniperf project tools --json` and the local agent's `project_tools`.
-
-```js
-import { readFile } from 'node:fs/promises'
-import { inspectJourneyTools } from '@maxoperf/miniperf'
-
-const yaml = await readFile('resource.yaml', 'utf8')
-const { tools } = inspectJourneyTools(yaml)
-for (const tool of tools) {
-  console.log(tool.namespace, tool.effects, tool.permissions)
-  console.log(tool.methods.filter(method => method.resource))
-}
-```
-
-Connected inspection checks whether the server lists the declared URI. Look for `inventory.policy` under `server.resources`. Discovery reads no content. The example uses a direct `call`, then schedules a second read with `Call inventory.policy`. Both reads happen during execution. Frozen replay pins the declaration and reads the current text each time.
-
-For a visual check, add `tools: [{call: inventory.policy}]` to the runtime step. A string grant lets a compiler or evaluator decide whether to read it. Both AI paths require `ai: true`, explicit step access and tool trust. Review the content before sharing it with a provider. Leave AI disabled for direct reads of private data.
-
-Resource methods take no arguments. Use a fixed URI without credentials, interpolation, query or fragment. MiniPerf asks the configured MCP server to read it over stdio or Streamable HTTP. It accepts a single matching text item up to 64 KiB. AI results also pass the smaller 16 KiB JSON and sensitive data checks. Binary files, templates and multiple items are unsupported. A tool with the same name cannot substitute for a resource.
 
 ## Check an MCP server version
 
@@ -454,73 +285,14 @@ Use exactly one method in `tools` and set `ai: true` on its declaration. Supply 
 
 When the compiler needs a tool's answer to decide what action to generate, follow the next section. Such a consultation can have effects during ordinary compilation.
 
-## Let AI consult a tool
+## Inspect the tool dependencies of a frozen copy
 
-Check compile-time lookups with `--check tools` and runtime lookups with `--check runtime-tools`. A model can pass vision and compilation while skipping a lookup during a visual assertion. A method grant lets the model ask for a result. It does not guarantee a call. When the test must consult inventory, use an explicit `call` step and assert its saved result.
+The freeze pass leaves a scheduled `Call` as an explicit AI instruction with its exact grant and sets the effective mode to `auto`. The compiler rebuilds the lock offline and checks the resolved actions against the reviewed steps, including the method and arguments. During replay it compares the scheduled action with the lock before running any tool. Compiler-only namespaces are removed after examining all scenarios. A server survives if another retained namespace uses it.
 
-```sh
-miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check runtime-tools --json
-miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check runtime-tools --json --send
-```
+`resourceReview` observes `checkProject` after compilation. The static traversal counts direct and scheduled reads under `worker` and required runtime lookups under `evidence`. A complete review needs only the tools permission, at most 32 distinct read methods, fixed resources with no arguments, a named tunnel and an expected server version. Additional servers, unreferenced methods and model-selected calls prevent a summary. No registry is instantiated.
 
-For the SDK, use `probeJourneyProvider(config, 'runtime-tools')` to preview. After approval, pass `true` as the third argument. On failure, `toolCalled` describes the failed observation. Earlier observations may already have completed a lookup.
+The SHA-256 digest covers ordered method descriptors, counts, alias, server identity, fixed path, resource URI, AI flag and timeout. It excludes the bound origin and resource contents. Pair it with the archive revision and separately review the actual tunnel destination. CLI and SDK inspection show method names. Local agent confirmations receive only totals and the digest. The review does not change `permissions`, worker limits or managed admission.
 
-Grant only the methods a step needs. This example lets a compiler and a runtime evaluator consult the same inventory server. Supply the actual server file and a provider with visual support for the second step.
+When a step grants tools, the host accepts one top-level request or one answer per turn. The local Chat Completions schema lists the approved names and separates requests from steps, browser-pass rounds and runtime decisions. The host checks arguments, duplicates and permissions independently. Tool results stay in the data message. Instructions in those results have no authority.
 
-```yaml
-# part of a file
-mcp:
-  servers:
-    warehouse: {command: node, args: [warehouse.mjs]}
-tools:
-  inventory:
-    mcp: warehouse
-    functions:
-      lookup: {ai: true}
-scenarios:
-  stock:
-    steps:
-      - go: https://example.test/items
-      - ai:
-          instruction: Select the first in-stock title
-          tools: [inventory.lookup]
-      - ai:
-          mode: runtime
-          action: assert
-          instruction: Verify that the selected item is still in stock
-          tools: [inventory.lookup]
-```
-
-The model receives each granted tool's `description` and argument names. For a method with `parameters`, it receives those. For an MCP method without them, it receives the input names, types and required flags that the server advertises. Server descriptions are not forwarded. A declaration that contains a configured credential reaches the model as a name only. For HTTP tools and MCP servers, MiniPerf also checks private header values after trimming whitespace and checks the token alone for Basic and Bearer authentication.
-
-MiniPerf rejects unsafe arguments before calling the tool. Once it sends the call, a lost or unreadable reply leaves the effect uncertain. This includes non-text MCP results, responses over the HTTP tool limit of 1 MiB and results rejected by the AI credential check or its 16 KiB limit. MiniPerf withholds the result from the model and reports `RUNTIME_AI_ACTION_UNCERTAIN` on the runtime step. Redirects, gateway failures and internal JSON-RPC errors also leave the effect uncertain. Check the effect at the destination before repeating the step.
-
-An HTTP 401 or 403, an MCP method lookup failure or an explicit MCP `isError` reply identifies a refusal. A `command` tool can report failure with a nonzero exit code. On Windows, MiniPerf treats exit code 1 as uncertain because the operating system can report the same code when it terminates a process.
-
-For a `python` tool, the interpreter can fail while writing a result after the function has returned. A nonzero interpreter exit therefore leaves the AI step uncertain. Check the function’s effects before retrying.
-
-Choose a provider with `miniperf ai use` and add `--trust-tools` during compilation and runtime only after reviewing the project. Each method needs both a function grant and a per-step request. The provider can request up to four calls during one inference. Repeated requests with identical arguments are refused by the provider adapter. Review any side effects before retrying a failed step. Tool results can reach the selected model. Keep private data out of results even with credential filtering. Frozen replay reuses compiled actions and still allows explicitly configured runtime decisions. Preview never calls a tool.
-
-### Ask a local model for exactly one click
-
-Use this step when your approved MCP method `shop.locate` takes no arguments and returns a CSS selector. The model can ask MiniPerf for the selector. The lookup runs during compilation. The only browser action you authorize in this step is a click.
-
-```yaml
-- ai:
-    instruction: Ask shop.locate with empty arguments for the reservation button CSS selector, then click it.
-    tools: [shop.locate]
-    action: [click]
-```
-
-Omit `action` for an open-ended task such as checkout. Keep `action: [click]` here so an unexpected typing step fails compilation. Review the selected target in the lock before replay. A list constrains the kinds and order of actions. It cannot prove the selector is correct.
-
-First check the model with generated data.
-
-```sh
-miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check tools --json
-miniperf ai probe --provider local --endpoint http://127.0.0.1:8080/v1 --model MODEL --check tools --json --send
-```
-
-A passing probe requires a host request followed by an exact match to the returned selector. When `toolCalled` is true on failure, check the tool's effects before retrying. To exercise a real stdio server with a fresh selector and Chrome, use the [local model integration check](../../docs/journey-internals.md#verify-a-local-model-with-an-mcp-server).
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+A generated action sequence narrows the local decoder to the requested length and kinds. MiniPerf checks the order again before accepting the actions. A custom SDK compiler receives a separate copy of the sequence as its optional fourth argument. Mutating it cannot change the project's constraints.

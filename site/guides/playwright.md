@@ -1,4 +1,4 @@
-# Run independent Playwright cases in Chromium
+# Run Playwright tests
 
 Use Playwright Test to check a local Books page with two CSV values. MiniPerf discovers two tests and starts each in its own process. You can let them run in sequence or start the second while the first is still active.
 

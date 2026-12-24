@@ -1,5 +1,5 @@
-# Extract and protect response values
-<!-- navigation {"short":"Extract and protect response values","group":"data"} -->
+# Extract values from a response (regex, XPath, CSS, cookies)
+<!-- navigation {"group":"data"} -->
 
 Pick a selector that matches the response. Review which values can appear in diagnostics before sending them to another request.
 
@@ -122,5 +122,4 @@ scenarios:
 miniperf run examples/api/journey/quoted-fields.yaml
 ```
 
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)

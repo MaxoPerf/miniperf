@@ -27,6 +27,9 @@ revealCurrent();
 function focusAnchor(){
   let target;
   try{target=document.getElementById(decodeURIComponent(location.hash.slice(1)))}catch{return}
+  // This section has a new home. Its old address stays useful.
+  const home=target?.querySelector(':scope>a[data-moved]');
+  if(home)return location.replace(home.href);
   if(!target||!target.closest('main'))return;
   // Some generated references use an empty anchor immediately before a property.
   if(target.matches('a:empty'))target=target.closest('td')||target.nextElementSibling||target.parentElement;

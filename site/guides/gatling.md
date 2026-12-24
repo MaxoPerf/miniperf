@@ -1,4 +1,4 @@
-# Feed a Gatling simulation from CSV
+# Run Gatling simulations
 
 Make six book lookups with two virtual users. MiniPerf generates a Java simulation from [gatling.yaml](../../examples/engines/load-lab/gatling.yaml), compiles it in a temporary Maven project and reads the Gatling results.
 

@@ -1,4 +1,4 @@
-# Inference provider extensions
+# Write an AI provider plugin
 
 An installed npm plugin can provide model inference for `miniperf assistant author`, `diagnose` and `explain`, and for [journey compilation and runtime decisions](#compile-and-run-journeys). Add the `assistant:inference` capability to the package's existing plugin manifest. Register an entry under `contributions.inferenceProviders`. The plugin host resolves its identifier as `manifest-id:entry-id`. The SDK exports the TypeScript contracts and the `InferenceFailure` class.
 
@@ -106,3 +106,26 @@ A developer example that gates a release on one adapter is [qualify.mjs](../exam
 ```sh
 node examples/ai/inference-provider/qualify.mjs claude compile vision cancel
 ```
+
+## Page provider contract
+
+This is the contract for your own plugin and SDK compilers. A compiler's `compile(instruction, access, page, sequence)` receives `page` as `{url, targets, forms, headings, done}`. `url` is the origin and path, `targets` hold `{role, name}` for buttons and links, `forms` hold `{css, type, label}`, `headings` hold `{css}`, and `done` lists actions already executed (present only for multi-page lines). Endpoints, plugins and SDK compilers no longer answer `{"target": …}` and `page.textChecks` is gone. Reply with a plain action array: click a target with `{click: {role, name}}`, and use selectors from `forms` and `headings` or written in the instruction. A line with `done` is a round: end the array with exactly one `{continue: true}` or `{done: true}`. A plain array is still valid for a single-round line (an explicit `action` list, `ai.tools`, or a click verb). A provider that cannot resolve the line returns an empty array.
+
+## Connect an inference provider
+
+For a supported model endpoint or installed agent, [select a built-in provider](../site/guides/choose-provider.md). To support a different request or response format, declare `assistant:inference` and add a versioned `inferenceProviders` entry. The [chat adapter](../examples/ai/inference-provider/index.mjs) builds a request, calls the host’s `post` function and yields text followed by a completion event.
+
+Check the adapter and preview a local request. This preview needs no model server and sends no prompt.
+
+```sh
+npm install --ignore-scripts --install-links ./examples/ai/inference-provider
+miniperf sdk check node_modules/local-inference-provider/index.mjs --capabilities assistant:inference
+```
+
+Then [preview an assistant request](inference-providers.md) with the plugin `local-inference-provider` and its entry `example:chat`. Check `preview.selection.id` for `example:chat`. Review the endpoint, prompt, context and digest before [authorizing delivery](inference-providers.md). Sending requires a compatible server and permission to disclose those inputs. The example implements `author`, `diagnose` and `explain` only.
+
+For [Journey compilation and runtime evaluation](#compile-and-run-journeys), implement the corresponding `compile` or `runtime` operation. Use `--compile-provider` or `--runtime-provider` with the selector `'plugin:PACKAGE#MANIFEST:ENTRY'`. Naming the provider authorizes it immediately. Runtime screenshots require vision support. An unsupported operation fails without switching providers.
+
+If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../examples/api/journey/providers.mjs) or [a host for native API decisions](../site/guides/native-api.md#build-a-custom-host-or-test-offline).
+
+For [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](api-runtime.md#return-a-typed-decision). Run the [local order example](../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.

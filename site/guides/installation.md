@@ -1,4 +1,4 @@
-# Install MiniPerf and check the tools your test needs
+# Install MiniPerf
 
 Use Node.js 22.12 or later and npm. Local execution needs no MaxoPerf account.
 

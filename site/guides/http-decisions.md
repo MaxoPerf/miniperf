@@ -1,5 +1,5 @@
-# Turn an API response into a decision
-<!-- navigation {"short":"Turn an API response into a decision","group":"ai"} -->
+# Branch on an API response with AI
+<!-- navigation {"group":"ai"} -->
 
 To choose between two requests at run time, put a question in `if.ai` and write both paths yourself. Only the matching path runs. Use an ordinary comparison if a field already gives you an exact answer.
 
@@ -142,7 +142,7 @@ Review `allow` as you would a request. `origins` lists exact HTTP(S) origins wit
 
 MiniPerf never follows a redirect from a follow-up. Project headers without a `headerRules` scope stay on the origin of the previous response. Response text is untrusted and can only steer the choice within your lists. A denied choice fails the step with `RUNTIME_AI_REQUEST_DENIED` and sends nothing. A spent budget records `RUNTIME_AI_CALL_BUDGET_EXCEEDED`. Request bodies and responses are limited to 32 KiB.
 
-Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](project-tools.md#let-ai-consult-a-tool). Run with a saved provider (`miniperf ai use`) or `--runtime-provider`. Frozen runs call the model for these declared steps only.
+Add `tools` to consult a project tool or MCP method before the decision, with the same grants and `--trust-tools` as [browser steps](ai-tools.md#let-ai-consult-a-tool). Run with a saved provider (`miniperf ai use`) or `--runtime-provider`. Frozen runs call the model for these declared steps only.
 
 For journeys without AI flow controls, the k6 HTTP, JMeter, Locust and Gatling drivers, both `driver:` journeys and `run --executor`, support `assert`, `act`, `type`, `read` and `tools` with the same `allow` lists and call budgets. Pass `--trust-tools` for tools. They differ from the built-in runner in these ways.
 
@@ -248,3 +248,40 @@ MiniPerf reads the installed version before any traffic, on every worker shard. 
 Add `driver: k6`, `jmeter`, `locust` or `gatling` alongside `executor: http` in one execution record. Keep the scenario to literal requests and [runtime AI steps](#let-runtime-ai-follow-an-api-response), with fixed users and iterations. Compile the project, review the target and use `--allow-generated` for local execution. The [bookstore walkthrough](native-api.md) covers provider selection, the decision limit and packing for MaxoPerf.
 
 [Intent YAML reference](https://miniperf.io/library/ref-intent.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+
+## Evaluate HTTP responses in a journey
+
+Start with the [bookstore and its commented YAML](native-api.md). Set `executor: http` on the execution. A request followed by `mode: runtime` and `ai: Is this book available for immediate delivery?` evaluates the HTTP status and masked response body. Omit `--executor` to use the built-in runner. Choose an external engine only for native script export or execution.
+
+This is `api.yaml` from the [native API guide](native-api.md):
+
+<!-- file: api.yaml -->
+```yaml
+version: 1
+execution:
+  - executor: http       # The source describes HTTP steps.
+    scenario: books
+    concurrency: 2       # Each user runs three iterations.
+    iterations: 3
+scenarios:
+  books:
+    steps:
+      - id: lookup
+        request:
+          followRedirects: false
+          url: 'http://127.0.0.1:8787/?item=atlas'
+          status: 200    # Check the direct response before asking AI.
+      - id: available
+        mode: runtime
+        ai: Is this book available for immediate delivery?
+```
+
+```sh
+miniperf plan api.yaml --explain --json
+miniperf compile api.yaml
+miniperf run api.yaml --frozen --runtime-provider maxoperf
+```
+
+The example spends at most six decisions across two users and three iterations. Each assertion uses one fresh observation ID. Consecutive assertions can inspect the same response. Another step or a new iteration clears it. Keep each request and its assertions together in one step list. Use plain text or JSON of at most 32 KiB. Hosted evaluation also limits the combined prompt to 20 KiB. Remove private data before testing. Headers stay local and masking cannot guarantee removal of every private value.
+
+For [managed execution](launch.md#register-and-launch-a-managed-revision), replace loopback with an approved worker-accessible endpoint, compile again and [upload the project](exchange.md#exchange-projects-with-maxoperf). On a deployment supporting HTTP assertions, register the frozen journey with `--runtime-origin https://books.example --runtime-mode assert --max-decisions 6 --share-evidence`. Replace the origin with the final response origin. Review the saved policy and revision before authorizing traffic. Keep guidance static and omit tools and secret bindings. A tunnel needs separate approval. This path runs the built-in HTTP journey. Portable load exports still require deterministic steps.

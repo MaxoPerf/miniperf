@@ -1,5 +1,5 @@
-# Record a browser visit
-<!-- navigation {"short":"Record a browser visit","group":"browser"} -->
+# Record a browser test
+<!-- navigation {"group":"browser"} -->
 
 Capture a reservation in Chrome and inspect the resulting YAML before replay. Start the Books server in another terminal.
 

@@ -1,4 +1,4 @@
-# Resize a running Locust test
+# Run Locust tests
 
 Start with one reader, grow to three and watch the Books server handle more requests. [locust.yaml](../../examples/engines/load-lab/locust.yaml) sets the 30-second run and four-user ceiling. [book_reader.py](../../examples/engines/load-lab/book_reader.py) defines the HTTP session and checks each response.
 
@@ -107,4 +107,4 @@ To start at the second title locally, add `dataOffset: 1` under `search` beside 
 
 Remove `dataOffset` before running `miniperf project pack search.yaml --json`. Check that the manifest includes the YAML and CSV. Replace the loopback target with an authorized address reachable by the workers and review the new revision before [managed execution](cloud-scale.md). With fixed iterations, managed workers receive consecutive starting offsets based on their request budgets. Rows repeat when the budget exceeds the dataset. Leave error body capture and Locust master mode off for this scenario.
 
-For a [timed request list](cloud-scale.md#time-a-locust-or-gatling-request-list), replace `iterations: 3` with `rampUp: 1s` and `holdFor: 3s`. Omit `loadSource`. Each worker cycles from the first CSV row for four seconds. The request count depends on response time.
+For a [timed request list](time-package.md#time-a-locust-or-gatling-request-list), replace `iterations: 3` with `rampUp: 1s` and `holdFor: 3s`. Omit `loadSource`. Each worker cycles from the first CSV row for four seconds. The request count depends on response time.

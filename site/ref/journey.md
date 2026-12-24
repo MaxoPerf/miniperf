@@ -1,4 +1,4 @@
-# Native journey YAML reference
+# Journey YAML
 
 A journey combines named scenarios, a schedule and ordered steps in one YAML file. Use this reference to place configuration, pass data between steps and control how MiniPerf makes HTTP requests. It covers the native journey runner. External load executors use their own workload settings.
 
@@ -116,7 +116,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `driverVersion` | Project | Exact engine version a native API run requires. |
 | `datasets` | Project | Named row sources assigned to users or visits. |
 | `variables`, `variablesLifetime` | Project or scenario | Declared values and persistence policy. Scenario settings override project defaults. |
-| `ai_fallback`, `heal` | `ai` block or step | `ai_fallback: false` forbids model calls when a pinned step cannot replay. `heal: forbidden` or `{max_attempts, confidence, review_diff}` bounds repairing a broken pin. See [AI compiler](../../docs/ai-compiler.md). |
+| `ai_fallback`, `heal` | `ai` block or step | `ai_fallback: false` forbids model calls when a pinned step cannot replay. `heal: forbidden` or `{max_attempts, confidence, review_diff}` bounds repairing a broken pin. See [AI compiler](intent.md#compiler-scope-and-locks). |
 | `load` | Scenario | Mixed protocol and browser load: `protocolVus`, `browserVus`, `duration` and `regions`. |
 | `runtimeAi` | Scenario | Sample which iterations spend runtime AI decisions (`sampling`) and cap them with a hard `budget`. |
 | `recordedResponses` | Scenario | Pins the sibling `NAME.recordedResponses.json` manifest (`sha256`, `count`) that `--deterministic` serves instead of the network. |
@@ -608,3 +608,43 @@ A packed extension subscribes a hook to events by name. Plugin hooks see every p
 | Session and results | `beforeSession`, `afterSession`, `beforePage`, `afterPage`, `beforeSample`, `afterSample`, `beforeAggregate`, `afterAggregate`, `beforeReport`, `afterReport`, `beforeExport`, `afterExport` | Around each browser session and opened page, each sample, aggregation, reporting and export. |
 | Failure and cleanup | `onFailure`, `onCancel`, `teardown` | After a failed step, after a cancelled run and once at the end. |
 | Retry and skip | `onRetry`, `onSkip` | Before a retried request and when a condition skips a branch. |
+
+## Cumulative transaction criteria
+
+The project parser validates each `reporting` module before execution. The native runner sends transaction observations to the same cumulative evaluator used by workloads. It does this before any display rollup can double count a sample. For a final `hits != N` comparison, a label with no observations has zero hits. An unavailable rule still fails the journey. The local verdict retains the rule position. A worker reports the process exit code. The frozen plan limits execution to one worker because the evaluator needs the full population. External driver exports and the restricted assistant run profile have separate grammars.
+
+## Ordered compiled actions
+
+The project 1.1.0 schema accepts a list in `ai.compiled`. The YAML file still uses `version: 1`. A single mapping stays readable under 1.0.0. The compiler validates all children before the browser starts. For an active pin, `compiledTwin` derives the operation from each validated child. It checks any explicit intent without rewriting the source. A named read passes the parent's save destination to its child. The MCP fixture debugger applies its own narrower action allowlist to each expanded child. In runtime mode, journey schema 1.10.0 defaults a missing action to `assert`. The resolver checks inactive pins against that action. It rejects a conflicting click or type before contacting a provider. The normalized assertion uses the same runtime node ID, broker mode and receipt as an explicit assertion. The source digest includes child order, inputs, expectations and locator priority. Changing any of them invalidates frozen replay.
+
+A sequence becomes a transaction with one measured step per action. Local hooks surround the group once. Child IDs use the parent ID and a local name or ordinal. Live compilation dispatches the same children in order through the parent browser session. A named page binding records the source path, including the zero-based list index. Runtime selection strips the entire alternative. A failed runtime evaluation never dispatches a compiled fallback.
+
+Provider-generated clicks, input and text checks can carry ordered `locators`. These locks use the 1.1.0 schema with file version 1. The schema catalog retains 1.0.0 for older readers. Compile and replay with matching builds. The compiler checks variable references inside every locator, including lower-priority alternatives, and checks the action type again on cached replay. An assertion instruction accepts only generated `assertText` entries. A provider can return several checks in one response. Their samples use the same parent and numbered child labels as authored sequences.
+
+## Choose a YAML key spelling
+
+Native MiniPerf journeys accept camelCase and kebab-case for multiword directives. Use camelCase in new projects. Keep the existing spelling when editing a file. These two examples describe the same schedule and checks.
+
+```yaml
+execution:
+  - {scenario: catalog, rampUp: 2s, holdFor: 10s, arrivalRate: 5}
+scenarios:
+  catalog:
+    steps:
+      - go: https://example.org
+      - assertText: {locators: [{by: id, value: title}, {by: css, value: h1}], expected: Example Domain}
+```
+
+```yaml
+execution:
+  - {scenario: catalog, ramp-up: 2s, hold-for: 10s, arrival-rate: 5}
+scenarios:
+  catalog:
+    steps:
+      - go: https://example.org
+      - assert-text: {locators: [{by: id, value: title}, {by: css, value: h1}], expected: Example Domain}
+```
+
+You can mix styles across different settings. Writing both `holdFor` and `hold-for` on the same execution is an error, even with identical values. To repeat an action, add another list item. The same rule applies in shared flows, compiled steps, hook names, browser options like `baseURL` / `base-url` and tool settings like `timeoutMs` / `timeout-ms`.
+
+A name you supply stays literal. For example, `headers: {arrival-rate: "5"}` sends the original header name. Scenario names, variables, JSON bodies, MCP arguments and enum values keep their spelling. Use exact source keys in edit paths. After changing a file, recompile before frozen replay. Third-party configuration and legacy executor files follow their own grammars.

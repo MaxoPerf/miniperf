@@ -1,55 +1,7 @@
-# Run your first API test
-<!-- navigation {"group":"setup","short":"First API test"} -->
+# Tutorial: your first API test
+<!-- navigation {"group":"setup"} -->
 
 Load a URL, turn the run into a file, then check that the Books API returns book 17 first. Everything runs on your own machine. You can leave Chrome closed and skip account setup.
-
-## Start with a URL
-
-You need Node.js 22.12 or later and npm. Start the [Books server](#start-the-books-server) from the download below, or use an app you may load test.
-
-```sh
-npx @maxoperf/miniperf run http://127.0.0.1:41417/record --users 10 --duration 30s
-```
-
-It runs ten users for 30 seconds and fails if any request fails. MiniPerf prints the path of the file it saved, such as `.miniperf/quick/127.0.0.1-41417.yaml`.
-
-## Edit the file
-
-Copy the saved file to `shop.yaml`. Add a check of the answer (`status`) and a [failure criterion](../../docs/failure-criteria.md) (`p95 of Home > 500ms`):
-
-<!-- file: shop.yaml -->
-```yaml
-version: 1
-baseURL: http://127.0.0.1:41417
-execution:
-  - {scenario: quick, executor: http, concurrency: 10, duration: 30s}
-scenarios:
-  quick:
-    steps:
-      - request: {url: /record, status: 200}
-        label: Home
-reporting:
-  - module: passfail
-    criteria:
-      - fail > 0%
-      - p95 of Home > 500ms
-```
-
-```sh
-npx @maxoperf/miniperf run shop.yaml
-```
-
-The run exits 0 when every rule holds and 3 when one fails. All keys are in the [journey syntax](../../docs/journey-syntax.md).
-
-## Put it in CI
-
-Commit `shop.yaml` and run it in your pipeline:
-
-```sh
-npx @maxoperf/miniperf ci --tests shop.yaml
-```
-
-The app must be reachable from the CI job. See [MiniPerf in CI](../../docs/ci.md) for GitHub Actions, GitLab and reports.
 
 ## Install MiniPerf and get the files
 
@@ -132,6 +84,44 @@ Look for `"count":1` and `"responseCodes":{"401":1}` in the summary. That single
 Restore both lines with the original indentation and run again. Check for one transaction and no failures. If the connection fails, check that terminal A still shows the ready message and that the URL matches the server.
 
 Press **Ctrl+C** in terminal A to stop the server. Keep the results you need before deleting the ZIP and disposable example directory, including `failed/`, `failed.json` and `examples/api/first-run/.miniperf/`.
+
+## Start with a URL
+
+You need Node.js 22.12 or later and npm. Start the [Books server](#start-the-books-server) from the download below, or use an app you may load test.
+
+```sh
+npx @maxoperf/miniperf run http://127.0.0.1:41417/record --users 10 --duration 30s
+```
+
+It runs ten users for 30 seconds and fails if any request fails. MiniPerf prints the path of the file it saved, such as `.miniperf/quick/127.0.0.1-41417.yaml`.
+
+## Edit the file
+
+Copy the saved file to `shop.yaml`. Add a check of the answer (`status`) and a [failure criterion](../../docs/failure-criteria.md) (`p95 of Home > 500ms`):
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+baseURL: http://127.0.0.1:41417
+execution:
+  - {scenario: quick, executor: http, concurrency: 10, duration: 30s}
+scenarios:
+  quick:
+    steps:
+      - request: {url: /record, status: 200}
+        label: Home
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+      - p95 of Home > 500ms
+```
+
+```sh
+npx @maxoperf/miniperf run shop.yaml
+```
+
+The run exits 0 when every rule holds and 3 when one fails. All keys are in the [journey syntax](../../docs/journey-syntax.md).
 
 ## Choose your next test
 

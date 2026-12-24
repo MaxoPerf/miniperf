@@ -1,4 +1,4 @@
-# Replay retained JMeter HTTP failures
+# How JMeter files are replayed
 
 Run `miniperf` with `external-results-loader` and select the JTL as `data-file`. A load test that saved a KPI CSV and a separate errors XML can use both files.
 
@@ -31,3 +31,7 @@ This report calculation follows the local CSV results loader even when the file 
 For a single CSV input with `tail: true`, the SDK observation carries the original epoch milliseconds in `timestamp` and `timestampMs`. Its `consolidationSecond` gives the Unix second used by the aggregate report. The reader releases buffered seconds in event-time order after each poll. A row arriving after its original second has closed is counted once in the next open reporting second. Native elapsed time, HTTP outcome and the source timestamp keep their measured values. Closed KPI seconds become readable while the file is still open.
 
 For example, after rows at offsets 0, 4 and 8 seconds, a newly appended row from offset 0 can report at offset 5. Rows present together at the first poll can still share offset 0. A shifted KPI row carries the aggregate concurrency. Its native gauge measurement occurred outside that reported second, so it has no in-second `concurrency_partitions` timestamp. On-time rows continue to carry their measured partition readings. Paired error files and saved LDJSON replay use their existing reconciliation paths.
+
+## Concurrency from a replayed JMeter CSV
+
+A JMeter CSV replay reads the measured `allThreads` value as an absolute concurrency gauge. Labels and thread groups in the same source share the most recent reading in each second. Distinct named hosts in a CSV and independently configured inputs contribute separate gauges. A missing reading, or an empty host in a CSV that explicitly declares `Hostname`, leaves the interval’s gauge unavailable. Result reports require known sample verdicts. A recorded failure contributes to failed counts even when the JTL does not identify its failure subclass.

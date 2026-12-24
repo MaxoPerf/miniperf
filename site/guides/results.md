@@ -1,4 +1,4 @@
-# Explain a failed test with a fast p95
+# Tutorial: find out why a test failed
 
 Replay a saved checkout, find a failure behind an HTTP 200 response and see why a good percentile can coexist with a failed test. Neither experiment sends requests.
 

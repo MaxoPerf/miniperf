@@ -1,4 +1,4 @@
-# Carry data between API requests
+# Pass data between API requests
 
 Look up a book once and reuse the extracted ID. Then compare a value that survives the next visit with a queue shared across workers. All HTTP requests in this lesson stay on loopback.
 

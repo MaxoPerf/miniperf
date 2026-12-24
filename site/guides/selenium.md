@@ -1,4 +1,4 @@
-# Run one Selenium test per CSV row
+# Run Selenium tests
 
 Check two books in headless Chrome. Each pytest case opens the local Books page, checks its heading and compares the rendered item with the value it sent. MiniPerf runs the cases one at a time until you change concurrency.
 

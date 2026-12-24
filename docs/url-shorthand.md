@@ -1,4 +1,4 @@
-# Run positional URLs with JMeter
+# Load-test URLs with JMeter
 
 Pass the URLs in request order and choose a worker count, request rate and duration with CLI overrides. This example runs one JMeter worker for five seconds against a local service.
 

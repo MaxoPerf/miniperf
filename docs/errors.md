@@ -1,4 +1,4 @@
-# Error codes and safe retries
+# Error codes
 
 Start with one question: could the action already have happened? If it could, check its effect on the target before you run it again. MiniPerf does not replay a journey action on its own.
 
@@ -137,3 +137,89 @@ A step with a `judge` block ends in one of these when it does not pass. See [jud
 The CLI prints the code and exits 1. See [inference provider extensions](inference-providers.md).
 
 `incompatible_version`, `invalid_request`, `unsupported_operation`, `unauthorized`, `refused`, `limit_exceeded` and `invalid_response` need a change before another attempt. `rate_limited`, `unavailable`, `timeout` and `cancelled` can be tried again. A retried request can be billed again.
+
+## Check runtime AI step outcomes
+
+A runtime AI step takes a fresh masked viewport and DOM/ARIA observation, asks the provider for one typed decision and applies it locally. Typed text and variable reads never leave the runner. Element references only work for the observation that issued them. Each step writes one receipt with the original `invocationId`, the outcome and a reason code, even when recording is off. Receipts contain timings (`aiMs`, `actionMs`, `driverMs`, `appMs`) and no pixels, typed text or page values.
+
+```yaml
+- ai:
+    mode: runtime
+    action: assert   # act, type, read or assert
+    instruction: The cart total is visible and no error banner is shown.
+```
+
+| Reason code | Outcome | What to do |
+| --- | --- | --- |
+| `RUNTIME_AI_ASSERTION_FALSE` | assertion failed | The page does not match the instruction. Fix the application or the instruction. |
+| `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | operational failure | The screenshot could not be captured or exceeded 2 MiB. Reduce the viewport or page weight. No provider call is made. |
+| `RUNTIME_AI_PROVIDER_UNAVAILABLE` | operational failure | The provider failed or returned an invalid decision. Check credentials and provider status. |
+| `RUNTIME_AI_PROVIDER_REFUSED` | operational failure | The provider declined to answer. No action ran. Change the instruction or provider. |
+| `RUNTIME_AI_TARGET_CHANGED` | operational failure | The page changed or a reference came from an older observation. Nothing was clicked. |
+| `RUNTIME_AI_ACTION_UNCERTAIN` | operational failure | A click or type may have applied. It is never replayed. Check the application state. |
+| `RUNTIME_AI_CANCELLED` | operational failure | The run stopped before the decision finished. |
+
+[Error codes](errors.md) lists every other runtime AI code, including uncertain verdicts, budgets and limits.
+
+## Source and lock
+
+Your YAML is the source. `miniperf compile` writes `NAME.lock.yaml` beside it with the actions the AI chose, and `run --frozen` replays only the lock. Nothing is chosen at run time and no provider is called.
+
+## Recover from a stale lock
+
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
+
+```sh
+mkdir /tmp/stale-demo
+cp examples/api/journey/guidance.yaml examples/api/journey/reserve.yaml examples/api/journey/style.md /tmp/stale-demo/
+cd /tmp/stale-demo
+miniperf compile guidance.yaml
+echo '# changed' >> style.md
+miniperf run guidance.yaml --frozen --json
+```
+
+The first command prints `Compiled 3 steps`. The last exits 1 and prints `frozen compilation lock dependency drift (changed style.md)`. It names the stale steps and the position in the source. No traffic was sent. Recompile, review the new lock diff, then run again. A frozen run never silently recompiles.
+
+## Recover from quota exhaustion
+
+When a free allowance or budget runs out the decision stops before any browser action. See the codes `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED`, `RUNTIME_AI_BUDGET_EXCEEDED` and `RUNTIME_AI_CALL_BUDGET_EXCEEDED` in [the error table](errors.md). Wait for the reset in the message, choose another provider with `--runtime-provider`, or raise the budget after reviewing the cost.
+
+Tests: `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED` in `test/journey-runtime.test.mjs`, `RUNTIME_AI_BUDGET_EXCEEDED` in `test/journey-cli.test.mjs`, `RUNTIME_AI_CALL_BUDGET_EXCEEDED` in `test/http-runtime-actions.test.mjs`.
+
+## Recover from an uncertain action
+
+`RUNTIME_AI_TARGET_UNCERTAIN` and `RUNTIME_AI_ASSERTION_UNCERTAIN` mean no action ran. Name the control more precisely, or ask a question the visible evidence answers. `RUNTIME_AI_ACTION_UNCERTAIN` and `RUNTIME_AI_RECEIPT_UNCONFIRMED` mean an action may have run. Check the effect in the application before retrying. A follow-up to a refused connection is `RUNTIME_AI_REQUEST_FAILED` and did not run. [Error codes](#uncertain) has the full table and the cases that stay uncertain.
+
+Tests: `RUNTIME_AI_TARGET_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_ASSERTION_UNCERTAIN` in `test/http-journey-runtime.test.mjs`, `RUNTIME_AI_ACTION_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_RECEIPT_UNCONFIRMED` in `test/journey-api-broker.test.mjs`. Browser and producer cases: `test/journey-uncertain-browser.test.mjs`, `test/journey-uncertain-producers.test.mjs`, `test/journey-uncertain-registry.test.mjs`, `test/journey-uncertain-cli.test.mjs`.
+
+## Missing capability
+
+Check a provider before you rely on it: `miniperf ai probe --provider NAME --check compile --json` previews the capability check without calling the provider, and [provider setup](../site/guides/choose-provider.md#set-your-ai-provider-once) shows how to choose another one.
+
+A provider plugin without the needed operation fails with `unsupported_operation` before any request. Test: `test/journey-provider-plugin.test.mjs`.
+
+## Privacy and guest limits
+
+Runtime AI sees a masked screenshot and element names; text that holds a masked value is blacked out. Visible private content can survive masking, so use a target you control. A guest tunnel shows visitors a warning page and the tunnel service can see requests; use a named tunnel token for anything sensitive ([tunnels](connect.md)). Details: [runtime AI evidence](journeys.md).
+
+The free runtime AI allowance is daily and shared by browser and API decisions. A run needs a budget that covers every planned runtime call, and both the budget and the call count are at most 30 ([free allowance](../site/guides/free-runtime.md#check-http-responses-with-the-same-free-allowance)).

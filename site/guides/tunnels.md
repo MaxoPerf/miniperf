@@ -1,4 +1,4 @@
-# Test a private service from your laptop and MaxoPerf
+# Reach a private service with a tunnel
 
 A local binding can point straight at a service on your laptop. A workspace tunnel gives managed workers an HTTPS route to that service. The journey keeps the same alias, `library`, in both cases.
 
@@ -111,3 +111,60 @@ After the run reaches a terminal state, stop the tunnel client and the fixture w
 - **Origin or workspace mismatch.** Verify both fields against the same active workspace entry. A changed mapping requires a fresh registration and launch preview.
 - **Dropped connection.** Check the original run ID and receipt first. The client can reconnect without replaying in-flight requests. Starting with a new key can duplicate work.
 - **Load plan rejected.** Managed tunnel references work with HTTP, browser and mixed journeys. The portable JMeter, k6 and Locust load format needs a directly reachable target.
+
+## Reach a local application through a named tunnel
+
+For a managed run, [register an active workspace tunnel](bind-project.md#register-workspace-tunnels). The following commands configure local execution.
+
+Use `${tunnel.library}` wherever a journey needs the library origin. The [example](../../examples/api/journey/tunnel.yaml) clicks Reserve and checks the result. Keep the fixture running in one terminal and try this from the checkout root in another.
+
+The file [`tunnel.yaml`](../../examples/api/journey/tunnel.yaml):
+
+<!-- file: examples/api/journey/tunnel.yaml -->
+```yaml
+# Bind a browser destination by tunnel name
+# The go step appends /record to the library tunnel binding. The instruction names
+# #reserve and the final text check looks for Reserved.
+version: 1
+name: Library through a named tunnel
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: "${tunnel.library}/record"
+      - ai: "Click #reserve"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
+
+```sh
+export LIBRARY=http://127.0.0.1:41417
+miniperf plan examples/api/journey/tunnel.yaml --explain
+miniperf compile examples/api/journey/tunnel.yaml --live --tunnel library=LIBRARY
+miniperf run examples/api/journey/tunnel.yaml --frozen --tunnel library=LIBRARY --json
+```
+
+Check for one completed iteration. Live compilation also clicks the button, so use disposable data. Planning lists required names without connecting. The selected profile and flows determine which names you need. Supply each once. Replace the environment value with an existing HTTPS tunnel origin to use a remote endpoint. Omit paths, credentials and query strings. Only loopback allows HTTP. You own the lifetime of an existing endpoint.
+
+**Public exposure requires an explicit choice.** With `@maxoperf/tunnel` installed alongside MiniPerf, replacing `--tunnel library=LIBRARY` with `--expose library=41417` makes the whole local HTTP service publicly accessible through a temporary guest tunnel. Only use this for disposable services safe for public access. A guest warning page can interrupt browser automation. Use a configured authenticated tunnel for unattended browser runs. Managed assignments reject local port exposure.
+
+For a token-backed session in Node, install both packages and supply a fresh handle per invocation. Keep the token outside the project.
+
+```js
+import tunnel from '@maxoperf/tunnel';
+import {runJourney} from '@maxoperf/miniperf';
+
+const token = process.env.LIBRARY_TUNNEL_TOKEN;
+if (!token) throw Error('Set LIBRARY_TUNNEL_TOKEN');
+const library = () => tunnel.runTunnelClient({
+  host: '127.0.0.1', port: 41417, server: 'app.maxoperf.com:443',
+  token, maxReconnects: 0
+});
+await runJourney('examples/api/journey/tunnel.yaml', {
+  frozen: true, tunnels: {library}, signal: AbortSignal.timeout(60000),
+  directory: 'library-results'
+});
+```
+
+The SDK waits up to 20 seconds for each handle, then shares its origin across the invocation. It closes acquired handles on exit, including partial startup failure. If a session disconnects, execution stops. Check the target for partial writes before starting a new run. Review logs, traces and screenshots for resolved origins before sharing artifacts. Cloud operators must provide their own bindings. Uploading YAML does not forward a port.

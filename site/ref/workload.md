@@ -1,4 +1,4 @@
-# Classic workload YAML
+# Workload YAML
 
 Use a classic workload to run a native test script, generate HTTP requests or replay saved results. Each entry in `execution` selects an engine, a scenario and a load profile. The engine determines what an iteration counts. For a versioned journey with `scenarios.<name>.steps`, use the journey format in a separate file.
 
@@ -545,7 +545,7 @@ Alongside `execution` and `scenarios` the root must contain exactly `modules: {j
 | `waitFor.text` | Optional on CONNECT and SEND_INPUT. Include both `regex` and `timeout`. The screen text must be 1–256 literal letters, numbers, spaces or characters from `_:/-`. |
 | Timeouts | A positive integer followed by `ms`, `s` or `m`, up to five minutes. Examples include `300ms` and `4s`. |
 
-Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../site/guides/pack-requests.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
+Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../docs/jmeter-protocols.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
 
 ## CSV input for generated request lists
 
@@ -687,3 +687,13 @@ miniperf project pack catalog.yaml --json
 ```
 
 The isolated lint command uses the file's explicit executor. The pack command checks the narrower portable format for MaxoPerf and returns a revision and asset list. The catalog example packs successfully. A cloud worker resolves `127.0.0.1` on its own machine. Replace the loopback address with an authorized, reachable target and review the new revision and planned traffic before a cloud launch.
+
+## Share a target across generated requests
+
+For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](../guides/pack-requests.md#share-an-origin-across-requests).
+
+## Built-in configuration
+
+A normal CLI run loads the bundled module classes and CLI aliases before the machine, personal, and project configuration. The default executor is JMeter. Linux monitoring collects CPU, memory, network, disk, engine-loop and connection metrics. Use `-lint` to inspect the effective configuration in the artifact directory. Use `-n` to start with project inputs alone.
+
+Local JMeter runs load four default properties into the JVM. The values for `jmeter.save.saveservice.autoflush`, `jmeter.save.saveservice.connect_time`, and `jmeterengine.force.system.exit` are `true`. The value for `summariser.name` is an empty string. Set these names as literal keys under `modules.jmeter.properties` to override them. The native adapter stages supported plugins selected by the workload or explicitly listed under `modules.jmeter.plugins`.

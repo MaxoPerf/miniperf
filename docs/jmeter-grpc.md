@@ -1,4 +1,4 @@
-# JMeter gRPC requests
+# JMeter gRPC settings
 
 Set `protocol: grpc` on a generated JMeter scenario. Each request supplies a URL with an explicit port and the full protobuf service and method name. An HTTP URL selects plaintext gRPC. An HTTPS URL selects TLS.
 

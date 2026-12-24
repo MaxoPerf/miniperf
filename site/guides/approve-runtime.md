@@ -1,5 +1,5 @@
-# Approve managed AI checks
-<!-- navigation {"short":"Approve managed AI checks","group":"cloud","destination":"Integrations"} -->
+# Approve AI checks for managed runs
+<!-- navigation {"group":"cloud"} -->
 
 Review exactly which browser evidence can leave a worker and what the decision budget allows. Inspect the reservation locally first.
 
@@ -13,7 +13,7 @@ Use this path on a MaxoPerf installation with the matching inspector, worker and
 
 The [reservation example](../../examples/api/journey/managed-reservation.yaml) makes an HTTP request with a public reader label, then opens the library in Chrome. A compiled click reserves the book. Two ordered `assertText` actions check the status and button label. The first deliberately tries an outdated ID before the CSS selector `output#status`. Finally, a runtime AI assertion checks the visual placement of the status.
 
-Start `node examples/api/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](choose-provider.md#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
+Start `node examples/api/journey/server.mjs` in another terminal. Compile the example from the repository root. To run it, use a MaxoPerf installation with [accountless evaluation](free-runtime.md#use-maxoperf-runtime-ai-without-an-account) configured. This sends redacted browser evidence to the selected evaluator. Use only a test page you are authorized to share.
 
 The file [`managed-reservation.yaml`](../../examples/api/journey/managed-reservation.yaml):
 
@@ -119,7 +119,7 @@ miniperf "${review[@]}" --apply --json
 miniperf cloud run library-ai.review.json "${target[@]}" --key run-library-ai-001 --json
 ```
 
-For an SDK registration instead, use the same [trusted scope](launch.md#register-and-launch-from-typescript) and replace both example origins after checking them independently.
+For an SDK registration instead, use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript_1) and replace both example origins after checking them independently.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -204,6 +204,4 @@ Run [managed-reservation.yaml](../../examples/api/journey/managed-reservation.ya
 SITE=http://127.0.0.1:41417 READER=demo miniperf run examples/api/journey/managed-reservation.yaml --env SITE --env READER --runtime-provider maxoperf --runtime-endpoint http://127.0.0.1:3000
 ```
 
-Run managed-reservation.yaml from the folder above.
-
-[Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html)

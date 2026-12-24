@@ -1,4 +1,4 @@
-# Monitor MiniPerf runs in MaxoPerf
+# Monitor managed runs
 
 A local health check answers whether your machine could reach the service at one point in time. A scheduled MaxoPerf test repeats an approved workload from managed runners. The run dashboard shows what those runners observed. To find out what happened inside the service, compare that dashboard with application performance monitoring (APM) data.
 
@@ -156,3 +156,19 @@ Use **Disable** to stop future launches. Create a new schedule to change timing 
 **MaxoPerf currently stores workspace alert rules and maintenance windows without evaluating them.** A scheduled check can fail without opening a workspace incident. **Send test** checks the notification route. It does not exercise a threshold.
 
 For active threshold alerts, use an evaluator in your monitoring system. First confirm that it receives the run metric or marker you intend to use. Test delivery to a designated test destination. For a recurring check, also monitor missing runs so a skipped launch cannot look like zero failures.
+
+## Judge a workspace APM query on MaxoPerf
+
+With `provisioning: maxoperf`, a monitoring service can reference a connection of your MaxoPerf workspace and one of its queries instead of holding credentials. MiniPerf attaches the connection to the saved test, writes one end-of-run `failureCriteria` row per criterion and does not upload the reference. Each reference needs a numeric `above`, `below`, `at-least` or `at-most` criterion with `when: end`. MaxoPerf resolves the pair against the run's own workspace at admission. Local runs reject `workspace`. If the test already has attachments this upload would replace, MiniPerf stops and names the connection.
+
+```yaml
+services:
+  - module: monitoring
+    workspace:
+      - label: api
+        metric: p95
+        integration: wapm-0123456789
+        query: {key: latency, preset: latency_p95, service: checkout}
+    criteria:
+      - {source: api, metric: p95, above: 800, when: end}
+```

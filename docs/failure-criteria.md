@@ -29,7 +29,7 @@ SUBJECT [of LABEL] OP LIMIT
 ```
 
 - `OP` is one of `>`, `>=`, `<`, `<=`, `=`, `==` and `!=`. Spaces around it are optional.
-- A time limit takes `ms`, `s` or `m`, for example `500ms` or `1.5s`. A number without a unit is in seconds.
+- A time limit takes `ms`, `s`, `m`, `h` or `d`, for example `500ms`, `1.5s` or `1m30s`. A number without a unit is in seconds.
 - `fail`, `succ` and `rc` rules take a count (`fail > 5`) or a share of samples (`fail > 1%`).
 - Put a label with `:` or `,` in quotes: `p95 of 'GET /books: list' > 1s`.
 - Text before a `:` is your own message for the rule: `Checkout is slow: p95 of Checkout > 2s`.

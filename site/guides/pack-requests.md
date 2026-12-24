@@ -1,5 +1,5 @@
-# Pack a request list with its data
-<!-- navigation {"short":"Pack a request list with its data","group":"engines"} -->
+# Package a load test
+<!-- navigation {"group":"engines"} -->
 
 Build a portable request list and check the CSV files each worker receives. Inspect the package locally before uploading it.
 
@@ -29,13 +29,13 @@ scenarios:
           x-reader: detail
 ```
 
-**Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](../../docs/executors.md#count-generated-k6-requests).
+**Check the load before running.** Portable generated k6 requires `loadSource: yaml` on the execution and positive integer `concurrency` and `iterations`. Three users share 3 × 4 = 12 iterations. Each iteration calls both endpoints, giving 24 requests against this fixture. Omitting `loadSource` keeps the older local budget of four iterations total and prevents packing. See [k6 scheduling](../../docs/k6-options.md#count-generated-k6-requests).
 
-For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials and execution `env`. Limit substitutions to the CSV query values below. For an authored k6 script, put `script` in the scenario. For a fixed iteration count, its execution may omit `loadSource` or set it to `yaml`. For [timed scripts](#package-a-timed-native-k6-script), use `loadSource: yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
+For portable generated k6, use a URL string for a GET, or a mapping with `url` and optional `method`, `label`, `body` and `headers`. Use GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Supply a nonblank label and a string body when present. Leave out URL fragments, credentials and execution `env`. Limit substitutions to the CSV query values below. For an authored k6 script, put `script` in the scenario. For a fixed iteration count, its execution may omit `loadSource` or set it to `yaml`. For [timed scripts](time-package.md#package-a-timed-native-k6-script), use `loadSource: yaml`. Declare [CSV inputs](#package-csv-inputs-for-k6-and-jmeter) explicitly.
 
 ### Use CSV query values with k6
 
-For a generated `requests` list, put `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Keep `loadSource: yaml` on the execution. Omit `files`, live control and error body capture. Use one adjacent public UTF-8 CSV and fill a whole query value such as `?q=${csv.title}`. [Try two requests per row](../../docs/executors.md#reuse-one-csv-row-across-generated-k6-requests).
+For a generated `requests` list, put `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Keep `loadSource: yaml` on the execution. Omit `files`, live control and error body capture. Use one adjacent public UTF-8 CSV and fill a whole query value such as `?q=${csv.title}`. [Try two requests per row](../../docs/k6-options.md#reuse-one-csv-row-across-generated-k6-requests).
 
 All requests in an iteration read the same row. The next iteration advances one row and wraps at the end of the file. Omit the local `dataOffset` when packing. Managed workers receive consecutive offsets based on their iteration budgets. For example, two workers with three iterations and two requests per iteration start at offsets 0 and 3. Each sends six requests. Review the full CSV and target before approving the revision. Frozen inspection reports `plan.k6Csv: true`. If a Locust execution uses the same CSV, expect one copy in the package and both `plan.k6Csv` and `plan.locustCsv` set to true. Each engine advances independently.
 
@@ -275,7 +275,7 @@ A JMeter mapping accepts `path`, string `delimiter` and `variableNames`, and boo
 
 ### Let a k6 script own its load
 
-Set `loadSource: script` when `options.scenarios` defines the schedule, including `k6/browser` scripts. `concurrency` declares the peak VUs and `holdFor` the duration. Omit `iterations` and `rampUp`. See [managed script load](../../docs/executors.md#choose-the-k6-schedule) for the checks and limits.
+Set `loadSource: script` when `options.scenarios` defines the schedule, including `k6/browser` scripts. `concurrency` declares the peak VUs and `holdFor` the duration. Omit `iterations` and `rampUp`. See [managed script load](../../docs/k6-options.md#choose-the-k6-schedule) for the checks and limits.
 
 ```yaml
 execution:
@@ -289,87 +289,6 @@ scenarios:
   shop:
     script: tests/shop.js
 ```
-
-## Package a timed native k6 script
-
-Use a native `.js` file for a time-based load. This timed book lookup reuses the script and CSV above. Copy [k6.yaml](../../examples/engines/load-lab/k6.yaml) to `examples/engines/load-lab/timed.yaml` and replace its execution list with this one.
-
-```yaml
-execution:
-  - executor: k6
-    scenario: books
-    loadSource: yaml
-    concurrency: 4
-    holdFor: 6s # Includes the ramp. Remove iterations entirely.
-    rampUp: 2s
-    files: [items.csv]
-```
-
-Use whole-second strings from `1s` to `864000s` for `holdFor`. The optional `rampUp` defaults to `0s` and cannot exceed either `86400s` or the hold. Keep the scenario to `script: k6.js`. Generated k6 request lists and portable HTTP exports still need iterations.
-
-Pack from the directory containing `examples`. Replace `REVISION` with the full preview hash and choose a new output file.
-
-Your `timed.yaml` looks like this:
-
-<!-- file: timed.yaml -->
-```yaml
-execution:
-  - executor: k6
-    scenario: books
-    loadSource: yaml # Required for a portable timed script.
-    concurrency: 4
-    holdFor: 6s # Total time. Omit iterations.
-    rampUp: 2s  # Reach four readers, then hold for four more seconds.
-    files: [items.csv]
-scenarios:
-  books:
-    script: k6.js
-```
-
-```sh
-miniperf project pack examples/engines/load-lab/timed.yaml --json
-miniperf project pack examples/engines/load-lab/timed.yaml --revision REVISION --output timed.json
-miniperf project inspect timed.json --revision REVISION --frozen --workers 2 --json
-```
-
-Expect `iterations: null` in the timed plan execution and `totalIterations: null` in each worker execution. Each worker gets two users, `durationMs: 6000` and `rampMs: 2000`. The ramp leaves four seconds at the target. Use observed results to count completed requests.
-
-Before [registration](launch.md#register-and-launch-a-managed-revision), confirm timed k6 support on the target deployment. Check the script and all files, replace loopback with an authorized reachable target, then retest and repack. MaxoPerf placement allows up to 86,400 seconds **including overhead**. Leave time for startup and completion. Review the limit, user count and cost estimate before authorizing a launch.
-
-## Package a JMeter terminal session
-
-Use the [terminal example](../../docs/executors.md#jmeter-terminal-sessions) for a one-user, one-iteration session. All three synthetic profiles can use the same portable request sequence. Choose the protocol and terminal model together.
-
-| `rteProtocol` | `rteConfig.terminalType` |
-| --- | --- |
-| `VT420` | `VT420-7` |
-| `TN3270` | `IBM-3278-M2` |
-| `TN5250` | `IBM-3179-2` |
-
-Keep exactly three root keys for this example. Alongside `execution` and `scenarios`, include this handler registration.
-
-```yaml
-modules:
-  jmeter:
-    protocolHandlers: {rte: rte} # The only portable module setting.
-```
-
-You can spell the key `protocol-handlers` instead. Keep binary paths, plugin lists and installation checks in separate local settings.
-
-- Set `executor: jmeter`, a scenario name and fixed positive integer `concurrency` and `iterations`. Use `protocol: rte` in that scenario.
-- Give `rteServer` a literal hostname or IPv4 address and port. Include only `ssl`, `terminalType` and an optional `connectionTimeout` in `rteConfig`. Choose `TLS` for a compatible encrypted endpoint or `NONE` for a plaintext fixture. Keep every value static and public.
-- Start with `CONNECT`, send one or more `SEND_INPUT` actions with `attentionKey: ENTER` and finish with `DISCONNECT`. Label each action. Omit `fields` or pass `[]`. On CONNECT or SEND_INPUT, use `waitFor: {text: {regex: READY, timeout: 2s}}` for an optional screen check. Use simple literal text and include a timeout with each wait.
-- Leave out dynamic placeholders, credentials, text entry, custom samplers, extractors and control flow. Keep failed-exchange capture off.
-
-Follow the [pack and frozen inspection commands](../../docs/executors.md#jmeter-terminal-sessions). Check the revision, `plan.jmeterRte: true`, worker split and planned users before sharing. A successful local inspection confirms the archive shape. It cannot verify server reachability or worker support.
-
-For [project exchange](exchange.md#exchange-projects-with-maxoperf), replace loopback with a reachable authorized target, rerun locally, then repack and inspect the new revision. Upload `terminal.yaml` under a fresh project entry name. Use a MaxoPerf release and worker image certified for this terminal profile. At [registration](launch.md#register-and-launch-a-managed-revision), select `--workers 1` for this example. Omit runtime AI, project tools, public environment bindings, workspace secrets and tunnels. Review the saved test and obtain separate launch approval before sending traffic.
-
-## Time a portable HTTP request list
-
-For JMeter, Locust or Gatling, choose an explicit executor and replace `iterations` with `holdFor`. Keep `concurrency`. Only Gatling in this group needs `loadSource: yaml`. Use whole seconds, for example `rampUp: 1s` and `holdFor: 3s`. Each worker runs the full four seconds. Check for `rampMs: 1000`, `durationMs: 4000` and `totalIterations: null` in the worker inspection.
-
-Timed workers each cycle through their own copy of the CSV from row one. Use fixed iterations for predictable offsets. Gatling waits for the current request to finish at the deadline. Locust can cancel an active request per user. Budget extra time for setup and shutdown in the managed run limit. Use the [Gatling example](../../docs/gatling-generated.md#run-a-portable-request-list) to compare both schedules.
 
 ## Package generated Gatling requests
 
@@ -410,7 +329,7 @@ Expect `plan.gatlingCsv: true` for CSV input. The preview reads the frozen files
 
 With fixed iterations, a worker starts at the number of users assigned to earlier workers multiplied by `iterations`. It reuses one row for all requests in an iteration and wraps at the end of the file. The [four-row walkthrough](gatling.md#pack-a-generated-gatling-request-list) shows how the offsets change with two iterations per user.
 
-- Set `executor: gatling` and `loadSource: yaml`. Choose 1–10,000 users and either a [time budget](#time-a-portable-http-request-list) or a positive integer iteration count. For fixed runs, users times iterations must fit within 2,147,483,647. Omit live control, execution overrides and scripts.
+- Set `executor: gatling` and `loadSource: yaml`. Choose 1–10,000 users and either a [time budget](time-package.md#time-a-portable-http-request-list) or a positive integer iteration count. For fixed runs, users times iterations must fit within 2,147,483,647. Omit live control, execution overrides and scripts.
 - Use a flat `requests` list of URL strings or mappings with `url` and optional `method`, `label`, `headers` and string `body`. Choose GET, POST, PUT, PATCH, DELETE, HEAD or OPTIONS. Keep labels unique, including defaults such as `request-1` for the first item. Omit assertions and transaction groups.
 - For CSV, set scenario `dataSources: [items.csv]` and use a whole query value such as `?item=${csv.item}`. Include one adjacent public UTF-8 CSV with unique ASCII identifier headers. Keep data raw for URL encoding. Leave out `files`, feeder mappings, native expressions and custom offsets.
 
@@ -460,18 +379,18 @@ Look for `plan.version: 2` and `executor: locust`. For Locust, `totalIterations`
 | 0 | 3 | 4 | 12 |
 | 1 | 2 | 4 | 8 |
 
-To try the example locally, install [Locust](../../docs/executors.md#run-a-locust-request-list) and start `node examples/api/journey/server.mjs` in a separate terminal. Run `miniperf -n examples/performance/mixed-load/locust.yaml` and look for 20 passing requests. Stop the library server with Ctrl+C.
+To try the example locally, install [Locust](../../docs/locust-options.md#run-a-locust-request-list) and start `node examples/api/journey/server.mjs` in a separate terminal. Run `miniperf -n examples/performance/mixed-load/locust.yaml` and look for 20 passing requests. Stop the library server with Ctrl+C.
 
 ### Choose portable Locust settings
 
-- Set `executor: locust`, a unique scenario name, and positive integer `concurrency`. Choose positive integer `iterations` or a [time budget](#time-a-portable-http-request-list). A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
+- Set `executor: locust`, a unique scenario name, and positive integer `concurrency`. Choose positive integer `iterations` or a [time budget](time-package.md#time-a-portable-http-request-list). A load plan accepts up to 100 executions and 10,000 users in total. Every worker needs at least one user per scenario.
 - Give the scenario a nonempty `requests` list. Use an absolute HTTP or HTTPS URL or a [path under `defaultAddress`](#share-an-origin-across-requests) for a GET, or a mapping with `url` and optional `method`, `label`, `body`, and `headers`. Omit credentials and fragments from URLs. Choose GET, POST, PUT, PATCH, DELETE, HEAD, or OPTIONS.
 - Use nonblank labels, text bodies, and string header values. Keep header names unique regardless of case. Avoid leading whitespace and line breaks in values. Leave credentials, cookies and environment settings out of the project. Limit substitutions to the CSV query values below.
-- Keep Python scripts, assertions and custom timing in a [local Locust configuration](../../docs/executors.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
+- Keep Python scripts, assertions and custom timing in a [local Locust configuration](../../docs/locust-options.md#run-a-locust-request-list). Portable Locust accepts only generated request lists. Add JMeter and k6 as separate executions in the same load plan.
 
 ### Use CSV query values with Locust
 
-For a generated `requests` list, set `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Put one public UTF-8 CSV next to the YAML and use a whole query value such as `?q=${csv.title}`. MiniPerf URL-encodes each raw title. [Run the local example](../../docs/executors.md#rotate-search-terms-in-generated-locust-requests) and remove any local `dataOffset` before packing. Review the CSV in the package and disable error body capture. Locust master mode cannot use this input.
+For a generated `requests` list, set `dataSources: [books.csv]` or `data-sources: [books.csv]` on the scenario. Put one public UTF-8 CSV next to the YAML and use a whole query value such as `?q=${csv.title}`. MiniPerf URL-encodes each raw title. [Run the local example](../../docs/locust-options.md#rotate-search-terms-in-generated-locust-requests) and remove any local `dataOffset` before packing. Review the CSV in the package and disable error body capture. Locust master mode cannot use this input.
 
 Each worker shares a cursor among its users. With fixed iterations, managed execution assigns contiguous request positions. For example, two workers with three requests each start at offsets 0 and 3. With four rows, the first worker draws rows 1, 2, 3 and the second draws 4, 1, 2. Completion order can differ. Use at least one row per planned request if you need to avoid cycling.
 
@@ -480,3 +399,22 @@ The default Locust deadline is ten seconds. Local runs stop at the first limit. 
 Before requesting a managed run on a development MaxoPerf installation, check that the certified worker advertises `miniperf-locust-v1` and supports every other executor in the plan. Replace loopback addresses with authorized targets reachable from the workers. Review the new revision before [uploading](exchange.md#exchange-projects-with-maxoperf) and [registering](launch.md#register-and-launch-a-managed-revision) with `--workers 2`. Local inspection gives no assurance of hosted availability.
 
 [Workload YAML reference](https://miniperf.io/library/ref-workload.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+
+## Which other examples can I upload?
+
+Try `miniperf project pack FILE.yaml --json` first. The same packaging check runs during `cloud push`. A failure here stops the upload before registration. A successful pack checks the file format and referenced assets. MaxoPerf still checks the worker image, placement and account limits.
+
+The [load lab](../../examples/engines/load-lab/server.mjs) uses a separate YAML per executor. Keep the lab's local files intact.
+
+| Lab file | What to change in a separate portable copy |
+| --- | --- |
+| [jmeter.yaml](../../examples/engines/load-lab/jmeter.yaml) | Keep the generated requests and `dataSources`. Change the loopback origin in the absolute URL and retain `?item=${item}`. Omit `defaultAddress` for this substitution. JMX and live control stay local. |
+| [k6.yaml](../../examples/engines/load-lab/k6.yaml) | Keep `loadSource: yaml` and `files: [items.csv]` on the execution. Change the loopback URL inside [k6.js](../../examples/engines/load-lab/k6.js). Choose a service that returns the item ID in the HTML expected by the script. |
+| [Generated k6 lookups](k6.md#use-one-csv-row-per-k6-iteration) | Keep `loadSource: yaml` on the execution and `dataSources: [books.csv]` on the scenario. Omit `dataOffset`. Managed workers advance one row per iteration. |
+| [locust.yaml](../../examples/engines/load-lab/locust.yaml) | Replace the Python script and live timing with [generated requests](../../examples/performance/mixed-load/locust.yaml), concurrency and either iterations or a [time budget](time-package.md#time-a-locust-or-gatling-request-list). For [CSV lookups](locust.md#search-a-catalog-with-one-csv-row-per-request), use `dataSources: [items.csv]` and `?item=${csv.item}`. Omit `dataOffset` and verify the Locust worker capability. |
+| [Gatling](../../examples/engines/load-lab/gatling.yaml) | Use a [flat request list](gatling.md#pack-a-generated-gatling-request-list) with `loadSource: yaml`, concurrency, [a time budget](time-package.md#time-a-locust-or-gatling-request-list) or iterations, `dataSources: [items.csv]` and `/?item=${csv.item}`. Remove local feeder settings, assertions, cache and think time options. Verify the worker supports Gatling CSV. |
+| [Playwright](../../examples/engines/load-lab/playwright.yaml) and [Selenium](../../examples/engines/load-lab/selenium.yaml) | These executor scripts run locally. Reauthor supported browser or HTTP behavior as a native journey for managed replay. |
+
+The JMeter and native k6 lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/engines/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
+
+Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../docs/journeys.md#package-a-jmeter-terminal-session) also requires exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.

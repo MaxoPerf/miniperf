@@ -1,4 +1,4 @@
-# Generate a Gatling HTTP simulation
+# Generated Gatling simulations
 
 Use `executor: gatling` with a `requests` list to run an HTTP journey without writing Java. Miniperf generates a private Maven project, compiles it, launches Gatling and reads its binary simulation log. For an existing Java simulation under `src/test/java`, set `scenario.script` to its path and define the workload in the simulation.
 
@@ -288,3 +288,7 @@ The asynchronous appender samples under load. It keeps one 20 MB rollover beside
 
 
 The bundled configuration supplies `gatling.data.file.bufferSize` as 256 bytes. The executor passes this property on the Maven launcher command line. The selected scenario’s `properties` mapping can override the module value. With Gatling 3.13.5 and Maven plugin 4.16.1, the forked JVM observed the native FileDataWriter setting of 8192 bytes for both a 256-byte declaration and a 1024-byte override.
+
+## Run a generated Gatling request list
+
+For a flat list of HTTP requests, choose `executor: gatling`, `loadSource: yaml` and fixed positive `concurrency` and `iterations`. Each user repeats the entire list. An optional adjacent public CSV supplies one row per iteration. See the [local example](#run-a-portable-request-list) and [cloud readiness checks](../site/guides/pack-requests.md#package-generated-gatling-requests). For deterministic API `steps` with extraction, use the export below.

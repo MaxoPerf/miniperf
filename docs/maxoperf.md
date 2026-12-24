@@ -1,4 +1,4 @@
-# Run a local workload on MaxoPerf
+# Run a workload file on MaxoPerf
 
 For one sample carried through push, secret binding, launch, console edit, pull, conflict and rerun, see [From a local project to a MaxoPerf run](maxoperf-walkthrough.md).
 

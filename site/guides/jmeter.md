@@ -1,4 +1,4 @@
-# Run a CSV workload with JMeter
+# Run JMeter plans
 
 Generate a JMeter test from YAML, compare it with a native JMX plan and change concurrency during a timed run. All three examples read the same two book IDs.
 
@@ -56,7 +56,7 @@ To try a third book, copy the lab directory, append another URL-safe ID to the C
 
 ## Package the generated requests
 
-For a fixed runtime, use the [timed JMeter example](cloud-scale.md#budget-time-for-jmeter). For a predictable request count, keep the iteration limit in this lab.
+For a fixed runtime, use the [timed JMeter example](time-package.md#budget-time-for-jmeter). For a predictable request count, keep the iteration limit in this lab.
 
 ```sh
 miniperf project pack examples/engines/load-lab/jmeter.yaml --json

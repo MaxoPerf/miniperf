@@ -1,10 +1,10 @@
-# Editor support and authoring commands
+# Set up your editor
 
 These commands work offline on native journey projects. None of them runs a step, contacts a provider or sends traffic, except `run --break`, which is an ordinary local run that pauses.
 
 ## Start a project
 
-`miniperf init --type api --url ORIGIN` writes a starter file. To create a project from a written description, use [`miniperf assistant author --describe`](assistants.md#draft-a-project-from-a-description), which needs a model.
+`miniperf init --type api --url ORIGIN` writes a starter file. To create a project from a written description, use [`miniperf assistant author --describe`](terminal-assistant.md#draft-a-project-from-a-description), which needs a model.
 
 ## Language server
 

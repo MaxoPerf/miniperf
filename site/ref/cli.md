@@ -1,4 +1,4 @@
-# MiniPerf CLI options and aliases
+# Command line
 
 Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Commands that use the shared parser also accept one-dash long options. Use double dashes for `browser serve`, `secret` and the unsigned plugin override.
 
@@ -77,7 +77,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
 | `plugin remove NAME` | Uninstall a plugin. |
 
-`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
+`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/install-plugins.md#find-and-install-a-published-plugin).
 
 For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
 
@@ -242,6 +242,8 @@ Look for two transactions with zero known failures and both book names in the se
 
 `miniperf check` exits 1 for any error, including a lint error in a workload file, and 0 when a file has warnings only. A problem inside a flow names the flow file and line.
 
+Without `DIR`, `miniperf inspect` opens the local run with saved results that ended last from the current folder (`.miniperf/last-run`). It exits 2 when there is none. `--compare` and `--html` are described in [why did my run fail](https://miniperf.io/library/docs-result-diagnosis.html#why-did-my-run-fail). Use one of them at a time.
+
 ## Additional command options
 
 | Operation | Options | Usage and limits |
@@ -287,12 +289,12 @@ The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to 
 
 Inspect every source and included file before granting access. A grant covers **all entries of that kind** in the workload. It belongs to the invocation. A workload cannot grant itself access by setting a YAML field.
 
-- Journey runs accept the same flag. See [journey monitors](../guides/monitoring.md#check-a-queue-from-a-journey).
+- Journey runs accept the same flag. See [journey monitors](../guides/monitor-criteria.md#check-a-queue-from-a-journey).
 - Use `--allow-monitor command` for local diagnostics and `--allow-monitor ssh` for remote ones. Each needs its own grant.
 - For a query that references credentials such as `tokenEnv` or `queryKeyEnv`, authorize the source kind. The YAML key `newRelic` uses the CLI name `new-relic`. Grant a custom collector by its registered name.
 - An unauthenticated loopback query needs no grant. Review endpoints and query text even when no credentials are required.
 
-For example, after preparing the [queue lag workload](../guides/monitoring.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
+For example, after preparing the [queue lag workload](../guides/monitor-criteria.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
 
 <!-- file: run.yaml -->
 ```yaml
@@ -331,3 +333,7 @@ Select a preset with either dash count. For example, `-install-tools` and `--ins
 | `-nolint` | Set the compatibility disable field. The current linter still runs. |
 
 A preset supplies configuration. Support for the selected setting depends on the executor or provider.
+
+## Spell long options either way
+
+`miniperf -install-tools prewarm.yaml` and `miniperf --install-tools prewarm.yaml` select the same built-in alias. The rule covers all built-in aliases and full long option names. For example, `miniperf plan project.yaml -explain` also accepts `--explain`. Keep short flags such as `-n` and `-o` unchanged. The standalone `--` separator ends option parsing where supported. Arguments after a plugin command ID follow the plugin's own syntax.

@@ -1,4 +1,4 @@
-# Local workload controls
+# Live control by engine
 
 Live control is opt-in. The local CLI control channel applies to a supported running workload, and an acknowledgement describes what the native runner actually observed. A request can be rejected or partially applied; a requested target alone does not establish that work has drained.
 
@@ -101,3 +101,11 @@ Native `beforeEach` and `afterEach` hooks run with the selected case. Its report
 ## Scheduled NUnit and xUnit assemblies
 
 Compiled .NET 8 assemblies with a repeated, concurrent or timed schedule expose concurrency and graceful stop on the local control channel. The control snapshot reports the requested target, the active native handles, and the number draining their current suite. Worker disposal acknowledges a decrease. Raising a zero target admits new handles in the same process. Finite schedules retain their total suite budget across a resize. [Scheduling, outcomes and qualification](dotnet-load.md).
+
+## JMeter ramp updates
+
+List `jmx-rampup` in `services` and set `enabled: true` in its module settings. Set `rampup_addr` to a loopback address, `rampup_port` to the controller port and `rampup_pass` to its shared authentication key. The default destination is localhost port 6000 and the default key is `miniperf`. The Python multiprocessing peer sends a protocol 4 or 5 dictionary containing numeric `concurrency`, `ramp_up_duration` in minutes and `ramp_up_steps`. A zero duration requests an immediate target. With positive duration and zero steps, each step changes the target by one user.
+
+The service begins from the last observed group thread count for the first registered JMeter executor and sends the same requested property value to each local JMeter process. A run-owned init file sets `BM_CTG_Steps` to 1 and `BM_CTG_TargetLevel` to the selected integer. A Concurrency Thread Group can read the latter as `${__P(BM_CTG_TargetLevel,1)}`. A fixed thread count retains its configured value. The local service polls every half second, coalesces overdue stages, bounds commands at 100,000 users or steps and records delivered goals in `rampup.out`. A rejected peer stops polling and records its error in `rampup.err`. Python transport and authentication plus a real JMeter 5.6.3 property-bound group were exercised on Linux x64. Managed controller interoperability and simultaneous multi-engine load changes remain unqualified.
+
+A controller can cancel the remaining ramp stages by sending a zero concurrency target. JMeter keeps the last delivered value. An idle poll leaves the original schedule in place.

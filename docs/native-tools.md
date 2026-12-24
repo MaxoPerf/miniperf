@@ -1,4 +1,4 @@
-# Native tool discovery
+# How engine tools are found and installed
 
 The native resolver checks an explicitly configured absolute executable first, then `PATH`, and finally its pinned managed cache or download when a distribution is available. It runs each candidate's version command before use. An invalid configured executable fails with a prerequisite error. k6 must be at least 0.54.0, JMeter at least 5.6.3, and Java at least 8. JMeter requires Java; miniperf never installs system packages or escalates privileges. `MINIPERF_K6_PATH` and `MINIPERF_JMETER_PATH` select explicit executables. Select Java with `modules.jmeter.java-path` in YAML or with `JAVA_HOME`.
 
@@ -62,7 +62,7 @@ A managed run uses a private working directory and checks its packages on every 
 
 For an existing installation, set `modules.<executor>.path` to an absolute executable path, or use `MINIPERF_MOCHA_PATH`, `MINIPERF_NEWMAN_PATH`, `MINIPERF_PYTEST_PATH` or `MINIPERF_ROBOT_PATH`. The runner probes the configured path before use. Without an override, it probes the executable on `PATH` before using its managed distribution. The existing `command` setting selects a custom launcher. Choose either `path` or `command` for a module. The `install-checker` service can include any of the four runners to warm or verify its cache before running a suite.
 
-For an installed Mocha on Windows, set `modules.mocha.path` to the absolute path to `node_modules/mocha/bin/mocha.js` in your project. The CLI uses Node for the version check and the workload. For pytest and Robot, the Windows qualification used the absolute paths to `Scripts/pytest.exe` and `Scripts/robot.exe` in the project virtual environment. [Desktop qualification](distribution.md#desktop-native-qualification)
+For an installed Mocha on Windows, set `modules.mocha.path` to the absolute path to `node_modules/mocha/bin/mocha.js` in your project. The CLI uses Node for the version check and the workload. For pytest and Robot, the Windows qualification used the absolute paths to `Scripts/pytest.exe` and `Scripts/robot.exe` in the project virtual environment. [Desktop qualification](releasing.md#desktop-native-qualification)
 
 The pinned k6 checksums come from the [0.54.0 release checksum file](https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-checksums.txt). The JMeter archive's SHA-256 was calculated from the official 5.6.3 distribution after verifying its [published SHA-512](https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz.sha512). These are independent third-party downloads; their included licenses and notices remain in the extracted distributions.
 
@@ -93,6 +93,6 @@ With a warm cache this example runs offline. A missing or corrupt cached file st
 
 For a native k6 entry script, `concurrency: 2` and `iterations: 3` request six total iterations. A positive `hold-for` selects duration. A positive `ramp-up` selects stages. With no load settings the default is one iteration. The native arguments from `modules.k6.cmdline` follow the generated settings.
 
-For a [portable timed script](../site/guides/pack-requests.md#package-a-timed-native-k6-script), set `loadSource: yaml`, positive integer `concurrency` and `holdFor` in whole seconds such as `30s`. Omit `iterations`. The hold includes any `rampUp`.
+For a [portable timed script](../site/guides/time-package.md#package-a-timed-native-k6-script), set `loadSource: yaml`, positive integer `concurrency` and `holdFor` in whole seconds such as `30s`. Omit `iterations`. The hold includes any `rampUp`.
 
 When `loadSource` is omitted and the entry script contains the literal `externally-controlled`, its declared scenarios own the load. The check reads the entry file, including comments. A declaration in a separately imported file requires the literal in the entry file for this behavior.

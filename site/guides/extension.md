@@ -1,4 +1,4 @@
-# Build an SDK extension that measures a catalog lookup
+# Tutorial: build your first plugin
 
 Suppose your checkout test needs to measure how long a local catalog lookup takes. You want one timing per lookup, a configurable number of reads and a clear failure if the book is out of stock. Build an executor that sends each observation to MiniPerf. You can inspect the resulting transactions with the same CLI you use for other workloads.
 
@@ -113,3 +113,52 @@ The first run should complete five reads. The second run should exit with code 1
 After editing `plugin/`, run the Node tests again. To refresh the installed copy, bump the version in both `plugin/package.json` and `manifest.packageVersion`, reinstall with `npm install --ignore-scripts --install-links ./plugin`, and repeat the SDK check. For a fresh TypeScript project, run `miniperf sdk scaffold my-probe --typescript` in a directory where `my-probe` does not exist.
 
 Next, [check the input catalog before a run and use the same package in a journey](services.md).
+
+## Measure a file read
+
+Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports.
+
+Start in an empty directory. Scaffolding writes `package.json`, `src/index.ts` and `tsconfig.json` under `my-probe/`. Read the generated code before continuing. Installation can download dependencies. The checker executes the package with your operating system permissions.
+
+```sh
+miniperf sdk scaffold my-probe --typescript
+```
+
+Build and check the package, then install the packed copy in the parent directory. Expect `Conformance passed`. The two projects keep separate lockfiles.
+
+```sh
+(
+  cd my-probe && npm install && npm run build &&
+    miniperf sdk check dist/index.js && npm pack
+)
+npm init -y
+npm install --ignore-scripts @maxoperf/miniperf ./my-probe/my-probe-0.1.0.tgz
+```
+
+Save this Workload as `run.yaml`. The package name in `settings.plugins` tells MiniPerf what to load. The manifest ID and the key under `contributions.executors` form `my-probe:hello`. The reporter uses the same ID with the key under `contributions.reporters`.
+
+<!-- file: run.yaml -->
+```yaml
+settings:
+  plugins: [my-probe]
+  artifactsDir: results
+execution:
+  - executor: my-probe:hello
+    scenario: probe
+scenarios:
+  probe: {requests: []}
+reporting:
+  - module: my-probe:output
+```
+
+Try the first command on its own. With default [plugin trust](https://miniperf.io/library/ref-operator.html#plugin-trust), the unsigned package fails with exit 1. Keep that attempt in a separate directory. For your reviewed development package, allow unsigned plugins for a single invocation.
+
+```sh
+miniperf -n -o settings.artifactsDir=denied run.yaml
+miniperf -n --allow-unsigned-plugin run.yaml
+miniperf inspect results --filter=passed --plain
+```
+
+Look for `probe: Read package.json` with the byte count and duration, then `passed transactions 1, known failures 0`. Use a fresh artifact directory for each run. Multiple retained runs in one directory make inspection ambiguous.
+
+The executor’s `check` awaits `context.emit` with `kind: 'observation'` and `sampleKind: 'transaction'`, then returns `true` to finish. A raw event can reach a reporter without counting as a transaction. For a live view, run in an interactive terminal without `-n` and press `p` to cycle through `panels`. Use a longer workload to allow time to open the view. The [terminal panel contract](../../packages/sdk/README.md#terminal-panels) shows what `renderView` receives.

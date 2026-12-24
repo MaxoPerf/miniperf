@@ -1,4 +1,4 @@
-# Compile and evaluate tests with your own agent
+# Use Claude, Codex, Cursor or agy as the model
 
 Use one agent to turn “Reserve book” into a click you can review. Then ask an image-capable agent to check the book cover each time you run the test. The click stays fixed on frozen replay. The visual verdict depends on the current screen.
 
@@ -24,6 +24,8 @@ miniperf --version
 miniperf doctor --json
 miniperf ai discover --json
 ```
+
+On Windows, MiniPerf finds a native `.exe` or the `.cmd` shim that npm or pnpm writes. It starts the program the shim points to with its own Node.js, without `cmd.exe`, so Node.js options written into the shim are not applied. A shim of another form, such as a PowerShell wrapper, is reported as not installed. Install the agent with npm or its native installer in that case.
 
 Discovery looks for executables. You still need a working login and a model that supports the selected operation. For Cursor, check `cursor-agent --help` and `cursor-agent acp --help`. MiniPerf looks for the exact executable `cursor-agent`. An editor installation or a shell alias alone won’t satisfy that check.
 
@@ -183,6 +185,58 @@ miniperf run examples/api/journey/forest-agent.yaml --frozen \
 
 Phase-specific options and AI profiles require an explicit key binding to pass an API key. A shared `--provider` and `ai probe` can inherit the corresponding CLI key from the environment. Probe a custom key binding with `--api-key-env NAME`. Use either shared flags or phase-specific flags in a command. Mixing them fails validation.
 
+## Evaluate a screenshot with Cursor or agy
+
+Install a trusted version of `cursor-agent` or `agy` with Agent Client Protocol (ACP) v1 image support. Sign in through the installed CLI. Preview a vision probe for your chosen agent. These previews stay offline.
+
+```sh
+miniperf ai probe --provider cursor --check vision --json
+miniperf ai probe --provider agy --check vision --json
+```
+
+**Review the agent’s configuration and retention policy before sending anything.** A local CLI may contact a remote service, retain sessions and incur charges. MiniPerf requests no external MCP servers in the ACP session and rejects native tool attempts. The installed program still runs with your account’s privileges and may load its own settings or integrations. Use a trusted profile and synthetic data.
+
+For a live check, start `node examples/api/journey/server.mjs` in another terminal and install Chrome. Choose one pair below. The probe sends only generated test data. Continue to the browser run only if the probe reports `"status":"passed"`. The run opens the [reservation fixture](../../examples/api/journey/free-runtime.yaml), clicks Reserve, checks the text locally and sends the visual assertion, masked screenshot and observation metadata to the selected agent. Visible private content can survive masking.
+
+**Cursor** uses `cursor-agent` on PATH. The probe can inherit `CURSOR_API_KEY`, while the separate runtime adapter needs an explicit binding to use that key. To check the same account, add `--api-key-env CURSOR_API_KEY` to the probe and `--runtime-api-key-env CURSOR_API_KEY` to the run, or unset that variable and use saved sign-in for both.
+
+The file [`free-runtime.yaml`](../../examples/api/journey/free-runtime.yaml):
+
+<!-- file: examples/api/journey/free-runtime.yaml -->
+```yaml
+# Compare a text assertion with a visual verdict
+# After opening /record, the scenario clicks #reserve and checks the output text.
+# The runtime assertion then asks whether Reserved is visible on the page.
+version: 1
+browser: {name: chrome}
+scenarios:
+  library:
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+      - ai:
+          action: assert
+          mode: runtime
+          instruction: Check that the library page visibly confirms the reservation with Reserved.
+```
+
+```sh
+miniperf ai probe --provider cursor --check vision --json --send
+miniperf run examples/api/journey/free-runtime.yaml --runtime-provider cursor --json
+```
+
+**Antigravity** uses `agy` on PATH and its own sign-in. Omit API key flags.
+
+```sh
+miniperf ai probe --provider agy --check vision --json --send
+miniperf run examples/api/journey/free-runtime.yaml --runtime-provider agy --json
+```
+
+Start with the session default. To pin a model, use an exact ID advertised by the ACP session with `--model ID` on the probe and `--runtime-model ID` on the run. If the agent advertises no model IDs, omit both flags. MiniPerf checks image support before sending the prompt. If negotiation fails, check the installed CLI version, login and model selection. A successful text compile does not establish vision support. Neither agent accepts MiniPerf’s HTTP streaming flags.
+
+For an automation client, preview with `probeJourneyProvider({provider: 'cursor', signal}, 'vision')`. After approval, pass `true` as the third argument and require `status === 'passed'` for that configuration. Repeat with `provider: 'agy'` if switching agents. A run sends page evidence separately from the synthetic probe.
+
 ## Call an inference API directly
 
 For an OpenAI-compatible service, set `BASE_URL` to your HTTPS API base including any version prefix. Supply your service’s model IDs in `TEXT_MODEL` and `VISION_MODEL` and load `INFERENCE_KEY` securely. The following example skips installed agent CLIs.
@@ -214,9 +268,11 @@ MiniPerf appends `/chat/completions` if needed. The service must accept JSON res
 
 | Result | Check next |
 | --- | --- |
-| `unavailable` | Verify executable names, CLI login, compatible CLI flags, and endpoint availability. MiniPerf runs the CLI in a temporary directory with a limited environment. |
+| `unavailable` | Check that the CLI can reach its provider. Verify executable names, CLI login, compatible CLI flags, and endpoint availability. MiniPerf runs the CLI in a temporary directory with a limited environment. |
 | `unsupported_operation` | Check image support, the ACP model list, and whether you supplied an endpoint or streaming flag to a CLI. |
 | `invalid_response` | Check that the selected model returns the requested JSON and can distinguish the test colors. |
 | `rate_limited` or `timeout` | Check provider limits and start with one user. MiniPerf permits four concurrent installed agent calls per process. |
 
 A successful compile probe covers text generation only. If vision fails, choose another evaluator and run its vision probe before replay.
+
+MiniPerf asks Codex to stop waiting indefinitely for the network on each call. If a provider accepts the request but leaves it unanswered until the deadline, the probe reports `timeout`. Your Codex settings stay unchanged.

@@ -2,9 +2,11 @@
   "destinations": {
     "Get started": "docs.html",
     "Guides": "library/guides.html",
+    "Concepts": "library/concepts.html",
     "Reference": "library/reference.html",
     "Examples": "library/examples.html",
-    "Integrations": "library/integrations.html"
+    "Extend": "library/guide-extending.html",
+    "Contributors": "library/contributors.html"
   },
   "versions": [],
   "moves": {
@@ -56,11 +58,6 @@
     "extending": "extending extension services",
     "tools": "sdk"
   },
-  "articles": {
-    "Get started": "guide.first-api guide.install",
-    "Integrations": "guide.local-agents guide.mcp guide.agents guide.cloud-monitoring guide.cloud-scale guide.tunnels guide.cloud docs-assistants docs-connect docs-editor docs-inference-providers docs-local-agents docs-maxoperf docs-maxoperf-walkthrough docs-monitoring-graphite docs-monitoring-server-agent docs-remote",
-    "Guides": "docs-journeys docs-faq docs-distribution docs-journey-benchmark docs-terminal docs-result-diagnosis docs-isolation-and-timing docs-guided-projects docs-live-control docs-replay-jmeter-evidence docs-journey-syntax docs-sentences docs-failure-criteria"
-  },
   "related": {
     "guide.selectors": [
       "ref.browser"
@@ -73,6 +70,374 @@
     ]
   },
   "splits": {
-    "docs-journeys": {}
+    "docs-assistants": {
+      "api-browser-and-mixed-journeys": "guide-agent-load.html#api-browser-and-mixed-journeys",
+      "ask-claude-or-an-installed-agent": "docs-terminal-assistant.html#ask-claude-or-an-installed-agent",
+      "check-a-local-api-response-with-a-model": "guide-agent-debugging.html#check-a-local-api-response-with-a-model",
+      "check-a-regional-load-before-launch": "guide-agent-load.html#check-a-regional-load-before-launch",
+      "compare-the-same-samples-in-nodejs-and-mcp": "docs-terminal-assistant.html#compare-the-same-samples-in-nodejs-and-mcp",
+      "debug-a-runtime-ai-step": "guide-agent-debugging.html#debug-a-runtime-ai-step",
+      "draft-a-project-from-a-description": "docs-terminal-assistant.html#draft-a-project-from-a-description",
+      "exchange-projects-with-maxoperf": "guide-agent-cloud.html#exchange-projects-with-maxoperf",
+      "exercise-a-repair-through-codex": "docs-contributor-testing.html#exercise-a-repair-through-codex",
+      "explain-a-result-window": "docs-terminal-assistant.html#explain-a-result-window",
+      "inspect-one-failed-request": "guide-agent-debugging.html#inspect-one-failed-request",
+      "maxoperf-hosted-authoring-and-diagnosis": "docs-hosted-assistant.html#maxoperf-hosted-authoring-and-diagnosis",
+      "operate-a-local-load-fixture": "guide-agent-load.html#operate-a-local-load-fixture",
+      "review-a-frozen-load-without-starting-it": "guide-agent-load.html#review-a-frozen-load-without-starting-it",
+      "review-a-provider-request": "docs-terminal-assistant.html#review-a-provider-request",
+      "step-through-a-javascript-click-handler": "guide-agent-debugging.html#step-through-a-javascript-click-handler",
+      "step-through-a-mixed-journey": "guide-agent-debugging.html#step-through-a-mixed-journey"
+    },
+    "docs-connect": {
+      "limits": "docs-connect-manifest.html#limits",
+      "manifest-schema-and-crash-cleanup": "docs-connect-manifest.html#manifest-schema-and-crash-cleanup",
+      "register-with-maxoperf": "docs-connect-manifest.html#register-with-maxoperf"
+    },
+    "docs-distribution": {
+      "built-in-configuration": "ref-workload.html#built-in-configuration",
+      "desktop-native-qualification": "docs-releasing.html#desktop-native-qualification",
+      "dry-run-a-runtime-plugin-release": "docs-releasing.html#dry-run-a-runtime-plugin-release",
+      "inspect-the-release-inventory": "docs-releasing.html#inspect-the-release-inventory",
+      "native-load-engine-qualification": "docs-releasing.html#native-load-engine-qualification",
+      "promote-and-revert-a-public-release": "docs-releasing.html#promote-and-revert-a-public-release",
+      "qualification-scope": "docs-releasing.html#qualification-scope",
+      "run-the-complete-local-qualification-suite": "docs-releasing.html#run-the-complete-local-qualification-suite",
+      "spell-long-options-either-way": "ref-cli.html#spell-long-options-either-way",
+      "verify-the-runtime-used-in-an-image": "docs-releasing.html#verify-the-runtime-used-in-an-image"
+    },
+    "docs-executors": {
+      "adjust-a-supplied-jmeter-test-plan": "docs-jmeter-options.html#adjust-a-supplied-jmeter-test-plan",
+      "branches-loops-frames-and-windows": "docs-selenium-options.html#branches-loops-frames-and-windows",
+      "capture-the-viewport-after-a-fallback-click": "docs-selenium-options.html#capture-the-viewport-after-a-fallback-click",
+      "check-generated-jmeter-responses": "docs-jmeter-options.html#check-generated-jmeter-responses",
+      "check-runtime-ai-step-outcomes": "docs-errors.html#check-runtime-ai-step-outcomes",
+      "choose-a-throughput-target": "docs-jmeter-options.html#set-throughput-threads-and-iterations",
+      "choose-playwright-measurements": "docs-playwright-options.html#choose-playwright-measurements",
+      "choose-the-k6-schedule": "docs-k6-options.html#choose-the-k6-schedule",
+      "compile-a-java-suite-for-one-run": "docs-testng-source.html#compile-a-java-suite-for-one-run",
+      "coordinate-locust-workers": "docs-locust-options.html#coordinate-locust-workers",
+      "count-generated-k6-requests": "docs-k6-options.html#count-generated-k6-requests",
+      "diagnose-a-failed-functional-test-process": "docs-result-diagnosis.html#diagnose-a-failed-functional-test-process",
+      "export-a-portable-gatling-api-project": "guide-portable-export.html#export-a-portable-gatling-api-project",
+      "export-a-portable-jmeter-api-project": "guide-portable-export.html#export-a-portable-jmeter-api-project",
+      "export-a-portable-locust-api-project": "guide-portable-export.html#export-a-portable-locust-api-project",
+      "find-the-report-for-your-executor": "docs-native-reports.html#find-the-report-for-your-executor",
+      "how-snapshot-replay-works": "docs-native-reports.html#how-snapshot-replay-works",
+      "import-saved-results": "docs-native-reports.html#import-saved-results",
+      "include-csv-input-with-a-portable-k6-script": "docs-k6-options.html#include-csv-input-with-a-portable-k6-script",
+      "jmeter-terminal-sessions": "docs-jmeter-protocols.html#jmeter-terminal-sessions",
+      "k6-http-metrics": "docs-k6-options.html#k6-http-metrics",
+      "merge-completed-worker-reports": "docs-native-reports.html#merge-completed-worker-reports",
+      "mqtt-with-jmeter": "docs-jmeter-protocols.html#mqtt-with-jmeter",
+      "native-journeys-and-adapters": "docs-journey-internals.html#native-journeys-and-adapters",
+      "preserve-per-user-api-repetitions": "docs-k6-options.html#preserve-per-user-api-repetitions",
+      "record-playwright-steps-alongside-miniperf-results": "docs-playwright-options.html#record-playwright-steps-alongside-miniperf-results",
+      "repeat-a-mocha-suite": "docs-mocha.html#repeat-a-mocha-suite_1",
+      "replay-a-completed-native-report": "docs-native-reports.html#replay-a-completed-native-report",
+      "replay-completed-master-deltas": "docs-native-reports.html#replay-completed-master-deltas",
+      "replay-completed-remote-cases": "docs-native-reports.html#replay-completed-remote-cases",
+      "replay-native-k6-json": "docs-native-reports.html#replay-native-k6-json",
+      "reuse-a-browser-value-in-generated-selenium": "docs-selenium-options.html#reuse-a-browser-value-in-generated-selenium",
+      "reuse-one-csv-row-across-generated-k6-requests": "docs-k6-options.html#reuse-one-csv-row-across-generated-k6-requests",
+      "review-before-sharing": "docs-native-reports.html#review-before-sharing",
+      "rotate-search-terms-in-generated-locust-requests": "docs-locust-options.html#rotate-search-terms-in-generated-locust-requests",
+      "run-a-generated-gatling-request-list": "docs-gatling-generated.html#run-a-generated-gatling-request-list",
+      "run-a-locust-request-list": "docs-locust-options.html#run-a-locust-request-list",
+      "run-a-plan-on-jmeter-servers": "docs-jmeter-options.html#run-a-plan-on-jmeter-servers",
+      "run-a-postman-collection": "docs-postman.html#run-a-postman-collection_1",
+      "run-pytest-with-multiple-workers": "docs-pytest.html#run-pytest-with-multiple-workers",
+      "run-siege-and-apachebench-locally": "docs-siege-apachebench.html#run-siege-and-apachebench-locally",
+      "selenium-csv-data-sources": "docs-selenium-options.html#selenium-csv-data-sources",
+      "selenium-flow-markers": "docs-selenium-options.html#selenium-flow-markers",
+      "selenium-test-data-publication": "docs-selenium-options.html#selenium-test-data-publication",
+      "set-http-defaults-and-upload-files-with-jmeter": "docs-jmeter-options.html#set-http-defaults-and-upload-files-with-jmeter",
+      "share-a-target-across-generated-requests": "ref-workload.html#share-a-target-across-generated-requests"
+    },
+    "docs-journey-internals": {
+      "bind-a-journey-to-a-managed-run": "docs-managed-worker.html#bind-a-journey-to-a-managed-run",
+      "browser-element-lifetime": "docs-contributor-testing.html#browser-element-lifetime",
+      "cumulative-transaction-criteria": "ref-journey.html#cumulative-transaction-criteria",
+      "divide-a-fixed-load-across-managed-workers": "guide-plan-workers.html#divide-a-fixed-load-across-managed-workers",
+      "drain-grace": "guide-pace-users.html#drain-grace",
+      "evaluate-a-runtime-prerequisite-during-compilation": "docs-contributor-testing.html#evaluate-a-runtime-prerequisite-during-compilation",
+      "follow-a-browser-session-control": "guide-browser-sessions.html#follow-a-browser-session-control",
+      "follow-a-public-binding-into-the-worker": "docs-managed-worker.html#follow-a-public-binding-into-the-worker",
+      "follow-a-workspace-secret-into-the-worker": "docs-managed-worker.html#follow-a-workspace-secret-into-the-worker",
+      "follow-a-workspace-tunnel-into-the-worker": "docs-managed-worker.html#follow-a-workspace-tunnel-into-the-worker",
+      "inspect-the-tool-dependencies-of-a-frozen-copy": "guide-project-tools.html#inspect-the-tool-dependencies-of-a-frozen-copy",
+      "journey-outcomes": "ref-results.html#journey-outcomes",
+      "keep-execution-order-separate-from-lock-order": "docs-contributor-testing.html#keep-execution-order-separate-from-lock-order",
+      "native-api-decisions-and-request-timings": "guide-native-api.html#native-api-decisions-and-request-timings",
+      "ordered-compiled-actions": "ref-journey.html#ordered-compiled-actions",
+      "pause-resume-and-drain": "guide-pace-users.html#pause-resume-and-drain",
+      "qualify-a-local-vision-model": "docs-contributor-testing.html#qualify-a-local-vision-model",
+      "resize-a-journey-from-the-sdk": "guide-pace-users.html#resize-a-journey-from-the-sdk",
+      "resolve-an-mcp-tunnel-locally": "guide-mcp-resources.html#resolve-an-mcp-tunnel-locally",
+      "test-compatibility-across-installations": "docs-contributor-testing.html#test-compatibility-across-installations",
+      "time-a-distributed-run": "guide-coordinate-workers.html#time-a-distributed-run",
+      "trace-managed-http-and-browser-requests": "docs-managed-worker.html#trace-managed-http-and-browser-requests",
+      "understand-a-changed-lock": "guide-frozen-replay.html#understand-a-changed-lock",
+      "use-the-supervisor-runtime-broker": "docs-managed-worker.html#use-the-supervisor-runtime-broker",
+      "verify-a-compiler-change": "docs-contributor-testing.html#verify-a-compiler-change",
+      "verify-a-local-model-with-an-mcp-server": "docs-contributor-testing.html#verify-a-local-model-with-an-mcp-server",
+      "verify-a-worker-resource-grant": "docs-managed-worker.html#verify-a-worker-resource-grant",
+      "what-the-managed-inspector-sends-to-the-broker": "docs-managed-worker.html#what-the-managed-inspector-sends-to-the-broker",
+      "yaml-key-compatibility": "docs-contributor-testing.html#yaml-key-compatibility"
+    },
+    "docs-journeys": {
+      "choose-a-yaml-key-spelling": "ref-journey.html#choose-a-yaml-key-spelling",
+      "choose-browsers-for-a-run": "guide-browser-sessions.html#choose-browsers-for-a-run",
+      "managed-supervisor-contract": "docs-managed-worker.html#managed-supervisor-contract",
+      "package-a-typescript-hook-and-step": "guide-journey-hooks.html#package-a-typescript-hook-and-step"
+    },
+    "docs-monitoring-sources": {
+      "apm-presets": "ref-modules.html#apm-presets",
+      "breaches-and-timeline": "ref-modules.html#breaches-and-timeline",
+      "collection-limits": "ref-modules.html#collection-limits",
+      "discovery-versions-and-isolation": "ref-modules.html#discovery-versions-and-isolation",
+      "ownership-duplicates-and-clocks": "ref-modules.html#ownership-duplicates-and-clocks",
+      "tested-versions-and-limitations": "ref-modules.html#tested-versions-and-limitations"
+    },
+    "docs-results": {
+      "compare-outcome-rates-in-the-sdk": "ref-results.html#compare-outcome-rates-in-the-sdk",
+      "connection-time-criteria-during-replay": "docs-native-reports.html#connection-time-criteria-during-replay",
+      "end-of-a-molotov-json-report": "docs-native-reports.html#end-of-a-molotov-json-report",
+      "failure-criteria-by-sample-tier": "ref-results.html#failure-criteria-by-sample-tier",
+      "failure-evidence": "docs-result-diagnosis.html#failure-evidence",
+      "from-native-records-to-the-wire": "docs-internals.html#from-native-records-to-the-wire",
+      "gatling-groups": "docs-native-reports.html#gatling-groups",
+      "local-consolidator-labels-and-ramp-up": "ref-results.html#local-consolidator-labels-and-ramp-up",
+      "mixed-native-and-replayed-samples": "docs-internals.html#mixed-native-and-replayed-samples",
+      "native-response-codes-in-saved-results": "ref-results.html#native-response-codes-in-saved-results",
+      "replay-functional-ldjson": "docs-native-reports.html#replay-functional-ldjson",
+      "select-the-input-for-replay": "docs-native-reports.html#select-the-input-for-replay"
+    },
+    "docs-services": {
+      "concurrency-from-a-replayed-jmeter-csv": "docs-replay-jmeter-evidence.html#concurrency-from-a-replayed-jmeter-csv",
+      "jmeter-ramp-updates": "docs-live-control.html#jmeter-ramp-updates",
+      "provisioning-scope-and-final-statistics": "ref-modules.html#provisioning-scope-and-final-statistics",
+      "run-the-native-checks": "docs-contributor-testing.html#run-the-native-checks",
+      "send-transaction-metrics-to-influxdb": "docs-influxdb-reporter.html#send-transaction-metrics-to-influxdb",
+      "separate-test-cases-from-ci-criteria": "docs-ci.html#separate-test-cases-from-ci-criteria"
+    },
+    "guide-bind-project": {
+      "approve-fixed-mcp-resource-reads": "guide-mcp-resources.html#approve-fixed-mcp-resource-reads",
+      "reach-a-local-application-through-a-named-tunnel": "guide-tunnels.html#reach-a-local-application-through-a-named-tunnel",
+      "send-a-token-to-a-local-mcp-server": "guide-secrets.html#send-a-token-to-a-local-mcp-server",
+      "store-local-secrets": "guide-secrets.html#store-local-secrets"
+    },
+    "guide-choose-provider": {
+      "check-http-responses-with-the-same-free-allowance": "guide-free-runtime.html#check-http-responses-with-the-same-free-allowance",
+      "evaluate-http-responses-in-a-journey": "guide-http-decisions.html#evaluate-http-responses-in-a-journey",
+      "use-maxoperf-runtime-ai-without-an-account": "guide-free-runtime.html#use-maxoperf-runtime-ai-without-an-account"
+    },
+    "guide-cloud-scale": {
+      "budget-time-for-a-native-k6-script": "guide-time-package.html#budget-time-for-a-native-k6-script",
+      "budget-time-for-jmeter": "guide-time-package.html#budget-time-for-jmeter",
+      "time-a-locust-or-gatling-request-list": "guide-time-package.html#time-a-locust-or-gatling-request-list",
+      "which-other-examples-can-i-upload": "guide-pack-requests.html#which-other-examples-can-i-upload"
+    },
+    "guide-compile-review": {
+      "check-a-model-before-sharing-a-project": "guide-check-model.html#check-a-model-before-sharing-a-project",
+      "estimate-requests-and-cost": "guide-check-model.html#estimate-requests-and-cost",
+      "evaluate-a-screenshot-with-cursor-or-agy": "guide-local-agents.html#evaluate-a-screenshot-with-cursor-or-agy",
+      "page-provider-contract": "docs-inference-providers.html#page-provider-contract"
+    },
+    "guide-correlation": {
+      "compile-the-one-user-test": "guide-correlation-sentences.html#compile-the-one-user-test",
+      "correlate-a-string-inside-a-json-array": "guide-correlation-cases.html#correlate-a-string-inside-a-json-array",
+      "preview-the-load-offline": "guide-correlation-sentences.html#preview-the-load-offline",
+      "reuse-a-public-response-header-and-a-json-value": "guide-correlation-cases.html#reuse-a-public-response-header-and-a-json-value",
+      "reuse-a-redirect-parameter-without-following-the-redirect": "guide-correlation-cases.html#reuse-a-redirect-parameter-without-following-the-redirect",
+      "reuse-form-and-plain-text-response-fields": "guide-correlation-cases.html#reuse-form-and-plain-text-response-fields",
+      "review-traffic-and-data-sharing-before-compiling": "guide-correlation-sentences.html#review-traffic-and-data-sharing-before-compiling",
+      "run-after-reviewing-the-lock": "guide-correlation-sentences.html#run-after-reviewing-the-lock",
+      "write-sentences-and-let-compile-link-the-responses": "guide-correlation-sentences.html#write-sentences-and-let-compile-link-the-responses"
+    },
+    "guide-extending": {
+      "call-a-function-from-a-journey-hook": "guide-journey-hooks.html#call-a-function-from-a-journey-hook",
+      "check-a-prerequisite-before-running": "guide-read-your-format.html#check-a-prerequisite-before-running",
+      "choose-a-source-for-the-function": "guide-journey-hooks.html#choose-a-source-for-the-function",
+      "connect-an-inference-provider": "docs-inference-providers.html#connect-an-inference-provider",
+      "fail-the-replay-on-queue-lag": "guide-read-your-format.html#fail-the-replay-on-queue-lag",
+      "find-and-install-a-published-plugin": "guide-install-plugins.html#find-and-install-a-published-plugin",
+      "import-a-csv-and-report-failed-samples": "guide-read-your-format.html#import-a-csv-and-report-failed-samples",
+      "measure-a-file-read": "guide-extension.html#measure-a-file-read",
+      "replace-local-execution-with-a-provisioner": "guide-services.html#replace-local-execution-with-a-provisioner",
+      "run-a-service-a-command-or-a-whole-workload": "guide-services.html#run-a-service-a-command-or-a-whole-workload",
+      "share-helpers-across-projects": "guide-journey-hooks.html#share-helpers-across-projects",
+      "subscribe-to-journey-events-in-node": "guide-journey-hooks.html#subscribe-to-journey-events-in-node"
+    },
+    "guide-first-api": {
+      "put-it-in-ci": "docs-ci.html#add-a-check-to-your-pipeline"
+    },
+    "guide-frozen-replay": {
+      "compile-a-guest-checkout": "guide-checkout.html#compile-a-guest-checkout",
+      "compile-an-instruction-on-every-run": "guide-switch-modes.html#compile-an-instruction-on-every-run",
+      "keep-a-reviewed-action-when-switching-to-runtime-ai": "guide-switch-modes.html#keep-a-reviewed-action-when-switching-to-runtime-ai",
+      "switch-a-reviewed-step-to-runtime": "guide-switch-modes.html#switch-a-reviewed-step-to-runtime"
+    },
+    "guide-import-results": {
+      "combine-jmeter-csv-and-k6-json": "guide-merge-results.html#combine-jmeter-csv-and-k6-json",
+      "read-your-own-format-with-a-plugin": "guide-read-your-format.html#read-your-own-format-with-a-plugin",
+      "replay-a-split-report": "guide-merge-results.html#replay-a-split-report",
+      "replay-locust-master-reports": "guide-merge-results.html#replay-locust-master-reports",
+      "replay-two-worker-snapshots-together": "guide-merge-results.html#replay-two-worker-snapshots-together",
+      "share-results-with-maxoperf": "guide-exchange.html#share-results-with-maxoperf"
+    },
+    "guide-launch": {
+      "launch-a-reviewed-test-from-mcp": "guide-agent-cloud.html#launch-a-reviewed-test-from-mcp",
+      "register-and-launch-from-typescript": "guide-launch-sdk.html#register-and-launch-from-typescript_1",
+      "review-public-values-and-runtime-ai-together-in-typescript": "guide-launch-sdk.html#review-public-values-and-runtime-ai-together-in-typescript",
+      "share-projects-from-an-editor-agent": "guide-agent-cloud.html#share-projects-from-an-editor-agent"
+    },
+    "guide-mcp": {
+      "ask-a-model-about-an-http-response": "guide-agent-debugging.html#ask-a-model-about-an-http-response",
+      "estimate-native-api-decisions-before-exporting": "guide-agent-load.html#estimate-native-api-decisions-before-exporting",
+      "run-a-small-load-test": "guide-agent-load.html#run-a-small-load-test",
+      "step-through-the-browser": "guide-agent-debugging.html#step-through-the-browser"
+    },
+    "guide-monitoring": {
+      "check-a-queue-from-a-journey": "guide-monitor-criteria.html#check-a-queue-from-a-journey",
+      "check-two-queues-from-one-file": "guide-monitor-criteria.html#check-two-queues-from-one-file",
+      "check-whether-the-queue-recovered": "guide-monitor-criteria.html#check-whether-the-queue-recovered",
+      "fail-a-run-when-queue-lag-exceeds-one-second": "guide-monitor-criteria.html#fail-a-run-when-queue-lag-exceeds-one-second",
+      "handle-spikes-and-missing-readings": "guide-monitor-criteria.html#handle-spikes-and-missing-readings",
+      "judge-a-workspace-apm-query-on-maxoperf": "guide-cloud-monitoring.html#judge-a-workspace-apm-query-on-maxoperf",
+      "judge-each-series": "guide-monitor-criteria.html#judge-each-series",
+      "reach-a-host-through-a-bastion": "docs-monitoring-sources.html#reach-a-host-through-a-bastion",
+      "read-all-nine-local-counters": "ref-modules.html#read-all-nine-local-counters",
+      "replay-a-failed-check-offline": "guide-monitor-criteria.html#replay-a-failed-check-offline",
+      "share-connections-and-derive-a-signal": "guide-monitor-criteria.html#share-connections-and-derive-a-signal",
+      "switch-to-prometheus": "guide-monitor-criteria.html#switch-to-prometheus"
+    },
+    "guide-native-api": {
+      "check-a-response-without-an-account": "guide-free-runtime.html#check-a-response-without-an-account",
+      "package-a-deterministic-jmeter-test": "guide-portable-export.html#package-a-deterministic-jmeter-test",
+      "package-a-deterministic-k6-test": "guide-portable-export.html#package-a-deterministic-k6-test",
+      "package-the-same-test-for-gatling": "guide-portable-export.html#package-the-same-test-for-gatling",
+      "package-the-same-test-for-locust": "guide-portable-export.html#package-the-same-test-for-locust",
+      "read-a-public-id-from-a-response-header": "guide-correlation-cases.html#read-a-public-id-from-a-response-header",
+      "reuse-form-and-plain-text-fields": "guide-correlation-cases.html#reuse-form-and-plain-text-fields"
+    },
+    "guide-pack-requests": {
+      "package-a-jmeter-terminal-session": "docs-jmeter-protocols.html#package-a-jmeter-terminal-session",
+      "package-a-timed-native-k6-script": "guide-time-package.html#package-a-timed-native-k6-script",
+      "time-a-portable-http-request-list": "guide-time-package.html#time-a-portable-http-request-list"
+    },
+    "guide-pinned-flows": {
+      "call-a-named-workspace-flow": "guide-flows.html#call-a-named-workspace-flow",
+      "return-api-values-from-nested-flows": "guide-flows.html#return-api-values-from-nested-flows",
+      "share-and-edit-a-page-map": "guide-page-map.html#share-and-edit-a-page-map",
+      "suggest-flow-calls-and-detach-them": "guide-flows.html#suggest-flow-calls-and-detach-them",
+      "trace-shared-instructions-and-ai-mode": "guide-flows.html#trace-shared-instructions-and-ai-mode"
+    },
+    "guide-project-tools": {
+      "ask-a-local-model-for-exactly-one-click": "guide-ai-tools.html#ask-a-local-model-for-exactly-one-click",
+      "bind-an-mcp-server-through-a-tunnel": "guide-mcp-resources.html#bind-an-mcp-server-through-a-tunnel",
+      "let-ai-consult-a-tool": "guide-ai-tools.html#let-ai-consult-a-tool",
+      "read-an-mcp-resource": "guide-mcp-resources.html#read-an-mcp-resource",
+      "use-the-node-api": "guide-journey-hooks.html#use-the-node-api"
+    }
+  },
+  "menu": {
+    "Get started": {
+      "Lessons": "guide.installation guide.first-api guide.start guide.results guide.forest guide.checkout guide.mcp docs-maxoperf-walkthrough"
+    },
+    "Guides": {
+      "Requests and data": "guide.api-data guide.extract-values guide.correlation guide.login-session guide.user-data guide.loop-items guide.protocols",
+      "Reuse and tools": "guide.flows guide.pinned-flows guide.page-map guide.project-tools guide.request-hooks",
+      "Browser tests": "guide.record-browser guide.selectors guide.browser-sessions guide.playwright guide.selenium",
+      "AI steps": "guide.choose-provider guide.local-agents guide.compile-review guide.frozen-replay guide.http-decisions guide.draft-instructions docs-judge-assertions",
+      "Load tests": "guide.performance guide.pace-users guide.coordinate-workers",
+      "Load engines": "guide.controls guide.k6 guide.jmeter guide.gatling guide.locust guide.native-api docs-jmeter-csv docs-url-shorthand docs-dotnet-load docs-testng-source docs-vegeta docs-services-proxy-recorder",
+      "Monitoring": "guide.monitoring docs-monitoring-sources guide.cloud-monitoring",
+      "Results and CI": "docs-ci docs-result-diagnosis guide.import-results docs-phantom-phout",
+      "Agents and editors": "docs-assistants guide.agent-edits docs-editor",
+      "Run on MaxoPerf": "docs-cli-boundaries docs-maxoperf guide.exchange guide.pack-requests guide.plan-workers guide.cloud-scale guide.bind-project guide.approve-runtime guide.launch guide.tunnels docs-connect",
+      "Offline install": "docs-distribution"
+    },
+    "Concepts": {
+      "How MiniPerf works": "guide.compilation guide.runtime docs-results docs-isolation-and-timing"
+    },
+    "Reference": {
+      "Commands": "ref.operator ref.utilities docs-terminal",
+      "Journey YAML": "ref.journey docs-journey-syntax docs-sentences ref.browser ref.intent docs-failure-criteria",
+      "Workload YAML": "ref.workload ref.modules docs-services docs-services-pip-install docs-services-unpacker",
+      "Executors": "docs-executors docs-gatling-generated docs-apiritif-expressions docs-jmeter-grpc docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
+      "Results and errors": "ref.results docs-errors docs-import-formats docs-replay-jmeter-evidence docs-faq docs-compatibility",
+      "Schemas and agent tools": "docs-schemas docs-schema-fields agent-skill-references-tools agent-skill-SKILL"
+    },
+    "Extend": {
+      "Plugins and hooks": "guide.extending guide.extension guide.monitor-extension guide.services guide.engine-plugins docs-inference-providers packages-sdk-README docs-reader-plugins docs-api-runtime"
+    },
+    "Contributors": {
+      "Inside MiniPerf": "docs-internals docs-journey-internals docs-journeys docs-journey-benchmark docs-bench docs-flow-conformance docs-feature-reference docs-guided-projects docs-design-http-ai-parity"
+    }
+  },
+  "moved": {
+    "docs-ai-compiler": {
+      "to": "ref-intent.html#compiler-scope-and-locks",
+      "anchors": {
+        "bound-what-a-step-may-spend-ai_fallback-and-heal": "ref-intent.html#bound-what-a-step-may-spend-ai_fallback-and-heal",
+        "choose-how-a-line-runs": "ref-intent.html#choose-how-a-line-runs",
+        "choose-the-provider": "ref-intent.html#provider-selection-and-environment",
+        "choose-what-to-compile": "ref-intent.html#choose-what-to-compile",
+        "compare-activate-and-roll-back": "ref-intent.html#compare-activate-and-roll-back",
+        "developer-example": "ref-intent.html#developer-example",
+        "diagnostics": "ref-intent.html#diagnostics",
+        "hosted-defaults": "ref-intent.html#hosted-defaults",
+        "shared-compiler-pieces": "ref-intent.html#shared-compiler-pieces"
+      }
+    },
+    "docs-ai-negative-journeys": {
+      "to": "docs-errors.html#recover-from-a-stale-lock",
+      "anchors": {
+        "missing-capability": "docs-errors.html#missing-capability",
+        "privacy-and-guest-limits": "docs-errors.html#privacy-and-guest-limits",
+        "recover-from-a-stale-lock": "docs-errors.html#recover-from-a-stale-lock",
+        "recover-from-an-uncertain-action": "docs-errors.html#recover-from-an-uncertain-action",
+        "recover-from-quota-exhaustion": "docs-errors.html#recover-from-quota-exhaustion",
+        "source-and-lock": "docs-errors.html#source-and-lock"
+      }
+    },
+    "docs-cli-reference": {
+      "to": "ref-cli.html",
+      "anchors": {
+        "miniperf-bench": "docs-bench.html",
+        "miniperf-inspect": "ref-cli.html#inspect-options"
+      }
+    },
+    "docs-converters": {
+      "to": "ref-utilities.html#what-each-converter-reads",
+      "anchors": {
+        "jmx-conversion-warnings": "ref-utilities.html#jmx-conversion-warnings",
+        "jmx-elements": "ref-utilities.html#jmx-elements",
+        "run-a-converted-http-thread-group": "ref-utilities.html#run-a-converted-http-thread-group"
+      }
+    },
+    "docs-local-agents": {
+      "to": "guide-local-agents.html",
+      "anchors": {
+        "compile-once-and-review-the-lock": "guide-local-agents.html#compile-the-reservation",
+        "connect-your-cli": "guide-local-agents.html#choose-a-signed-in-cli-or-an-api-key",
+        "replay-with-a-visual-evaluator": "guide-local-agents.html#replay-with-a-live-evaluator",
+        "run-the-forest-example": "guide-local-agents.html#replay-with-a-live-evaluator",
+        "use-different-credentials-for-each-phase": "guide-local-agents.html#separate-credentials-and-providers"
+      }
+    },
+    "docs-monitoring-graphite": {
+      "to": "ref-modules.html#graphite-series",
+      "anchors": {}
+    },
+    "docs-monitoring-server-agent": {
+      "to": "ref-modules.html#serveragent-peers",
+      "anchors": {}
+    },
+    "docs-runtime-assertion": {
+      "to": "docs-api-runtime.html#assert-over-a-private-socket",
+      "anchors": {}
+    }
   }
 }
