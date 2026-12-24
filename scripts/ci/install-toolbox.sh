@@ -113,14 +113,8 @@ webdriverio() {
 appium() { npm_tools .native-appium 'appium@1.22.0'; }
 
 docker_images() {
-  local image i
-  for image in maven:3.9-eclipse-temurin-21 eclipse-temurin:21-jre; do
-    for i in 1 2 3; do
-      docker pull --quiet "$image" && break
-      [ "$i" -lt 3 ] || return 1
-      sleep 10
-    done
-  done
+  docker pull --quiet maven:3.9-eclipse-temurin-21
+  docker pull --quiet eclipse-temurin:21-jre
 }
 
 # Everything that uses apt is in this one job, because apt cannot run twice at the same time.
@@ -132,17 +126,7 @@ ubuntu_mqtt_jmeter_plugins() {
   sudo mkdir -p /run/sshd
   node node_modules/playwright-core/cli.js install-deps chromium firefox webkit
   bash scripts/ci/install-mqtt.sh
-  # A stalled download has no speed limit of its own, so each attempt is short. Finished files stay in the cache.
-  local i
-  for i in 1 2 3 4; do
-    rm -rf "$tools/control-plugins"
-    if jmeter_plugins; then return; fi
-    sleep 5
-  done
-  return 1
-}
-
-jmeter_plugins() {
+  rm -rf "$tools/control-plugins"
   node --input-type=module <<'JS'
 import {stageJmeterPlugins,jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin} from './dist/executors/load/jmeter-plugins.js';
 import {resolve} from 'node:path';
@@ -150,11 +134,38 @@ await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThrou
 JS
 }
 
+# limited <name>: a stalled download can wait for a very long time. Stop an installer after 4 minutes and start it again.
+# Finished downloads stay in the cache. sudo reaches the package manager, which runs as root.
+limited() {
+  local attempt pid guard code
+  set -m # gives each installer a process group of its own
+  for attempt in 1 2 3; do
+    "$1" &
+    pid=$!
+    {
+      sleep "${TOOLBOX_LIMIT:-240}"
+      echo "$1 did not end in time"
+      for signal in TERM KILL; do
+        sudo -n kill "-$signal" -- "-$pid" 2>/dev/null || kill "-$signal" -- "-$pid" || true
+        sleep 3
+      done
+    } &
+    guard=$!
+    code=0
+    wait "$pid" || code=$?
+    [ "$code" = 0 ] || sleep 5 # also lets the guard end what is left of a stopped installer
+    kill -- "-$guard" 2>/dev/null || true
+    [ "$code" != 0 ] || return 0
+    echo "Attempt $attempt of $1 failed with code $code"
+  done
+  return "$code"
+}
+
 names=(k6 jmeter vegeta testng_firefox gatling_grinder functional_python locust_molotov playwright_mocha_newman appium docker_images ubuntu_mqtt_jmeter_plugins)
 [ "$arch" != x86_64 ] || names+=(chrome webdriverio)
 pids=()
 for name in "${names[@]}"; do
-  "$name" > "$logs/$name.log" 2>&1 &
+  limited "$name" > "$logs/$name.log" 2>&1 &
   pids+=("$!")
 done
 failed=()
