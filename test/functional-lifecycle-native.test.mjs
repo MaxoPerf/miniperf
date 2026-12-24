@@ -188,7 +188,6 @@ async function dotnetBoth(dir, framework, dll) {
   return { nativeHooks, saved };
 }
 
-// feature: workloadKeys/nunit
 test('NUnit fixture hooks, skip, retry and attribution equal a native run', gate('MINIPERF_TEST_DOTNET'), async t => {
   const dir = await workdir(t);
   const dll = await dotnetProject(dir, 'nunit', `using NUnit.Framework;
@@ -210,7 +209,6 @@ public class Fixture {
   assert.deepEqual(Object.keys(saved.labels).map(x => x.split(/::|\./).at(-1)).sort(), ['Differs', 'Flaky', 'Passes']);
 });
 
-// feature: workloadKeys/xunit
 test('xUnit class and case hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_DOTNET'), async t => {
   const dir = await workdir(t);
   const dll = await dotnetProject(dir, 'xunit', `using System; using Xunit;
