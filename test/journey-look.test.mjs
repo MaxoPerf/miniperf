@@ -615,7 +615,8 @@ live('a word that the page asks for is typed only into the field that asks, and 
     assert.deepEqual(s.hits.filter(path=>path==='/gone'),['/gone']);
     await s.replay();
   }
-  for(const [line,field] of [['Close my account for good and go through the confirmation',/"Name"/],['Close my account',/Type DELETE/]]){
+  for(const [line,field] of [['Close my account for good and go through the confirmation',/"Name"/],['Close my account',/Type DELETE/],['Open the page and remember me forever',/Type DELETE/],
+    ['Click Close account, but do not delete anything permanently',/Type DELETE/],['Click Close account and check that the banner is permanently hidden',/Type DELETE/]]){
     const bad=await setup(t,{html,steps:()=>[{ai:line}],repeat:true,replies:[word(field)]});
     await assert.rejects(bad.compile(),/does not ask for this word|unsafe compiled action/);
     assert.ok(!bad.hits.includes('/gone'));

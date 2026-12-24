@@ -88,7 +88,7 @@ Name the file as it lies in your project folder, with its ending. A name with sp
 - `Try to clear the board but say no when it asks`
 - `Pay with card 4242424242424242 and code 123`
 
-Some pages ask you to type a word such as DELETE before they delete something. MiniPerf types it when the sentence says "confirm", "for good" or "permanently".
+Some pages ask you to type a word such as DELETE before they delete something. MiniPerf types it when the sentence says "confirm", or when it deletes something "for good" or "permanently".
 
 A sentence can answer a question that the browser itself asks. It can also fill a form inside a frame when the frame comes from the same site.
 

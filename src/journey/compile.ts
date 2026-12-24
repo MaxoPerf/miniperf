@@ -369,8 +369,8 @@ function wordsAfterSecret(text:string){
 }
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
-  // An email address to sign up with, or an arrow between two actions, gives a cookie no value.
-  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?=[.,;!?]?(?:\s|$))/g,'address').replace(/(?<!\S)(?:->|→)(?!\S)/g,' ');
+  // Only a plain address right behind the verb that signs it up, and an arrow behind the button that opens the choices. Both can stand for a value elsewhere.
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)((?:sign up|signup|subscribe|register|melde|abonniere)(?: (?:with|then|danach|dann))? )[a-z]+(?:\.[a-z]+)*@[a-z-]+(?:\.[a-z]+)+(?=[.,;!?]?(?:\s|$))/g,'$1it').replace(/(?<=\b(?:manage|settings|preferences|options|customi[sz]e)) (?:->|→) (?=\p{L})/giu,', ');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
@@ -633,20 +633,22 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
 
 /** "Delete my account and confirm it", or "for good", may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
 const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&
-  /(?<!\p{L})(?:confirm|bestätig|conferm|potwierd|permanent|for good(?!\p{L})|forever(?!\p{L})|(?:cannot|can['’]?t|can not) be undone|endgültig|définitiv|definitiv|unwiderruflich)/iu.test(instruction);
+  (/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction)||deletesForGood(instruction));
+const deletesForGood=(line:string)=>/(?<!\p{L})(?:permanent|for good(?!\p{L})|endgültig|définitiv|definitiv)/iu.test(line)&&
+  /(?<!\p{L})(?:delete|remove|close|erase|wipe|lösch|supprim|elimin|borra|cancella)/iu.test(line)&&!negated.test(line)&&!claimsSomething(line);
 
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
 const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
 
-// Japanese and Chinese write "GBP" without spaces around it.
-const noSpaces=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
+// Japanese particles touch the word they follow: "通貨をGBPに". Any other neighbour may belong to the value, as in iPhoneケース or 1万.
+const particle=/[をにでがはとへも]/;
 /** Whether the phrase appears as a whole delimited token or phrase. */
 function quoted(text:string,phrase:string){
-  const start=/^\w/.test(phrase)?noSpaces:/^\b$/,end=/\w$/.test(phrase)?noSpaces:/^\b$/;
+  const word=/^[a-z][\w-]*[a-z]$/i.test(phrase);
   for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
     const rest=text.slice(at+phrase.length);
-    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1])||start.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)||end.test(rest[0])))return true;
+    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1])||word&&particle.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)||word&&particle.test(rest[0])))return true;
   }
   return false;
 }

@@ -236,8 +236,8 @@ test('a header is sent when its value is written in the sentence',{timeout:10000
   }
 });
 
-test('a value counts as written between Japanese characters, a part of it does not',{timeout:100000},async t=>{
-  const line='/api/statsを地域northで取得し、地域がnorthであることを確認してください';
+test('a value counts as written between Japanese particles, a part of it does not',{timeout:100000},async t=>{
+  const line='/api/statsを地域をnorthで取得し、地域がnorthであることを確認してください';
   for(const [region,passes] of [['north',true],['orth',false],['nort',false]]){
     const s=await setup(t,{line,answer:(data,url)=>reply([{request:{method:'GET',url:url+'/api/stats',headers:{'X-Shop-Region':region}}},expect('$.region',region)])});
     const result=await s.run(run);
