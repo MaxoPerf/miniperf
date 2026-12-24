@@ -198,6 +198,12 @@ export const projectEvents = [
 ];
 
 // 'use' belongs to source YAML only. Expand it before selecting a handler.
+// The settings of a WebSocket or gRPC step. A test compares them with the project schema.
+const protocolFieldsOfBoth=['url','headers','timeout','receive','assert','assert-jsonpath','extract','extract-jsonpath','status','judge'];
+export const protocolFields={
+  websocket:[...protocolFieldsOfBoth,'protocols','send'],
+  grpc:[...protocolFieldsOfBoth,'proto','method','message'],
+};
 export const sharedFields = {
   publish: ['name', 'value'],
   await: ['variable', 'timeout', 'timeoutMs'],

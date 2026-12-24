@@ -14,7 +14,7 @@ import {validate} from '../dist/schemas/index.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {reader,readerEnv} from './helpers-reader.mjs';
 
-import {browserActions,controlHandlers,sharedFields} from '../dist/journey/declarations.js';
+import {browserActions,controlHandlers,protocolFields,sharedFields} from '../dist/journey/declarations.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const invalid=fileURLToPath(new URL('./fixtures/invalid-journeys',import.meta.url));
@@ -354,6 +354,7 @@ test('a protocol step takes every setting of the schema, and an unknown one stop
       Object.values(value).forEach(walk);
     })(schema);
     assert.deepEqual([...new Set(keys)].sort(),[...new Set([...Object.keys(kebab),...Object.keys(camel)])].sort());
+    assert.deepEqual([...protocolFields[kind]].sort(),Object.keys(kebab).sort());
     file(kind+'.yaml',[{[kind]:kebab},{[kind]:camel}]);
     const {code,out}=await run(['plan',kind+'.yaml']);
     assert.equal(code,0,out);
