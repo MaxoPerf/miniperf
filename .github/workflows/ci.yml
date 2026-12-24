@@ -83,6 +83,8 @@ jobs:
         run: |
           echo "REPORTS=$RUNNER_TEMP/reports" >> "$GITHUB_ENV"
           echo "MINIPERF_CI_CACHE=$RUNNER_TEMP/ci-cache" >> "$GITHUB_ENV"
+          # The system drive of the Windows runners is many times slower than the work drive.
+          [ "$RUNNER_OS" != Windows ] || printf 'TEMP=%s\nTMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
       - name: Prepare Ubuntu package access and checkout tools
         if: matrix.container
         run: |
