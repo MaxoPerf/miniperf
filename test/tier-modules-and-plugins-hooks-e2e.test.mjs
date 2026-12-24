@@ -37,8 +37,8 @@ export default {manifest:${JSON.stringify(manifest)},contributions:{hooks:{all:$
   return async(args=[],{until,vars,answers}={})=>{
     await rm(log,{force:true});
     const argv=[process.execPath,resolve('dist/cli.js'),'run','shop.yaml','--plugin','watch-plugin','--trust-tools','--allow-generated','--plain',...args];
-    const options={cwd,env:{...env,MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1',...vars}};
-    // Questions need a terminal.
+    const options={cwd,env:{...env,MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1',...answers&&{CI:''},...vars}};
+    // Questions need a terminal and no CI.
     const child=answers?spawn('python3',[resolve('test/fixtures/ai-gate-pty.py')],{timeout:80000}):spawn(argv[0],argv.slice(1),{...options,timeout:60000});
     if(answers)child.stdin.end(JSON.stringify({argv,...options,answers}));
     let text='';

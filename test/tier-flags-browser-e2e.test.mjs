@@ -111,7 +111,10 @@ exec "${chrome}" "$@" --headless=new --remote-debugging-port=0\n`,{mode:0o700});
     }
     const [port]=(await readFile(join(await readFile(profile,'utf8'),'DevToolsActivePort'),'utf8')).split('\n');
     const driver=await chromium.connectOverCDP('http://127.0.0.1:'+port);
-    const field=driver.contexts()[0].pages()[0].frameLocator('#pay').locator('#query');
+    const pages=driver.contexts().flatMap(context=>context.pages());
+    const page=pages.find(page=>page.url()==='http://127.0.0.1:'+top+'/');
+    assert.ok(page,'open pages: '+pages.map(page=>page.url()));
+    const field=page.frameLocator('#pay').locator('#query');
     await field.fill('boots');
     await field.blur();
     await delay(500);

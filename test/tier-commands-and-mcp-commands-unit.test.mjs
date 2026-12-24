@@ -110,10 +110,12 @@ const commands={
     assert.deepEqual(sent,[['https://cloud.example/v1/projects/p1/miniperf/sources/revisions','Bearer token']]);
     await assert.rejects(cloudCommand(args),/--token-env/);
   },
-  async compile({dir,file,out}){
+  async compile({t,dir,file,out}){
     const click=text=>({scenarios:{shop:{steps:[{ai:{mode:'compile-on-run',action:['click'],instruction:text}}]}}});
     const a=await file('miniperf.yaml',click('Click CSS #pay'));
-    assert.equal((await out(()=>journeyCommand('compile',[a,'--json'],quiet)))[0],0);
+    const {mock}=t.mock.method(globalThis,'fetch',async()=>json({choices:[{message:{content:'{"steps":[{"click":{"css":"#pay"}}],"left":[]}'},finish_reason:'stop'}]}));
+    assert.equal((await out(()=>journeyCommand('compile',[a,'--json','--provider','local','--endpoint','http://127.0.0.1:9/v1','--model','m'],quiet)))[0],0);
+    assert.equal(mock.callCount(),1);
     const lock=join(dir,'miniperf.lock.yaml');
     assert.match(await readFile(lock,'utf8'),/#pay/);
     await file('miniperf.yaml',click('Click CSS #other'));
