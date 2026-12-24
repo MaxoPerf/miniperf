@@ -92,7 +92,8 @@ createServer((req,res)=>res.end(JSON.stringify({value:{ready:true,port,url:req.u
 test('record --frame-origin keeps what was typed in that frame',options,async t=>{
   const {dir,run,env}=await setup(t);
   const child=await serve(t,(req,res)=>res.setHeader('content-type','text/html').end('<input id=query>'));
-  const origin='http://localhost:'+child;
+  // Another port is another origin. Another host would move the frame to its own process, where Chrome 131 hides it from the test.
+  const origin='http://127.0.0.1:'+child;
   const top=await serve(t,(req,res)=>res.setHeader('content-type','text/html').end('<iframe id=pay src="'+origin+'/"></iframe>'));
   const record=async(name,...flags)=>{
     const wrapper=join(dir,name+'.sh'),profile=join(dir,name+'.profile');
