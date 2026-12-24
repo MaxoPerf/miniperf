@@ -116,6 +116,10 @@ test('bench run writes summary.json and summary.md with every field for every ca
   const fields=['aiDecisions','caseId','compileSuccess','corpusHash','costUsd','deterministicReplay','falsePass','notes','p95OverheadMs','pass','rateRatio','suite','untested','versions'];
   for(const row of summary.rows)assert.deepEqual(Object.keys(row).sort(),fields);
   assert.equal(summary.rows.filter(r=>r.suite==='runtime-ai'&&r.untested).length,2);
+  // The cases ran: every plan was measured, and only the planted flaky case gets another answer on its replay.
+  const ran=summary.rows.filter(r=>['browser','api'].includes(r.suite)),flaky='falsepass-flaky-button';
+  assert.ok(ran.length>1&&ran.every(r=>r.compileSuccess&&r.p95OverheadMs>0),JSON.stringify(ran));
+  assert.deepEqual(ran.map(r=>[r.caseId,r.pass,r.deterministicReplay,r.falsePass]),ran.map(({caseId:id})=>[id,id!==flaky,id!==flaky,id===flaky]));
   const md=await readFile(join(out,'summary.md'),'utf8');
   for(const suite of all)assert.match(md,new RegExp('## '+suite));
 });

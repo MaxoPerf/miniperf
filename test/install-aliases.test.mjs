@@ -90,7 +90,6 @@ test('install-tools checks each selected alias with its own executable and repor
   assert.doesNotMatch(log,/(?:k6|ignored): /);
 });
 
-// integration feature: pluginContributions/installers
 test('install-checker reports unknown names, aliases and plugin failures together without rewriting plugin config',async t=>{
   const dir=await project(t);
   const plugin={class:'project-helper',version:'1'};

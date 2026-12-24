@@ -62,7 +62,6 @@ async function fixture(t, options = {}) {
   return { cases, report, live, final, suites, events, replay, reporting };
 }
 
-// feature: executors/remote-playwright
 test('replays the native journal once, preserves repeated timed leaves and includes final-only cases', async t => {
   const { live, final, events, replay, reporting } = await fixture(t, {
     reportGranularity: 'step-leaf', reportExcludePrefix: 'setup:',

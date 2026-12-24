@@ -63,7 +63,7 @@ test('shell post-process retains the earlier shutdown failure when a criterion a
   assert.deepEqual(result.events.at(-1),['post','1','Shell shutdown command exited 7']);
 });
 
-// feature: pluginContributions/listeners pluginContributions/services pluginContributions/reporters
+// feature: pluginContributions/services pluginContributions/reporters
 test('SDK service and listener post-process observations reach final criteria, observers and saved KPIs', async t => {
   const {dir,config,run} = await fixture(t);
   const pkg = join(dir,'node_modules','final-samples');

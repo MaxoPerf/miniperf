@@ -1147,7 +1147,7 @@
     },
     "listeners": {
      "doc": "packages/sdk/README.md",
-     "test": "test/shell-verdict.test.mjs"
+     "test": "test/sample-plugins.test.mjs"
     },
     "reporters": {
      "doc": "site/ref/modules.md",
@@ -1155,7 +1155,7 @@
     },
     "installers": {
      "doc": "packages/sdk/README.md",
-     "test": "test/install-aliases.test.mjs"
+     "test": "test/plugin-tools.test.mjs"
     },
     "panels": {
      "doc": "docs/terminal.md",
@@ -1197,7 +1197,7 @@
     },
     "external": {
      "doc": "docs/executors.md",
-     "test": "test/lint.test.mjs"
+     "test": "test/tier-engines-run-e2e.test.mjs"
     },
     "external-results-loader": {
      "doc": "packages/sdk/README.md",
@@ -1261,7 +1261,7 @@
     },
     "remote-playwright": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/import-remote-playwright.test.mjs"
+     "test": "test/remote-outcome-matrix.test.mjs"
     },
     "remote-pytest": {
      "doc": "agent-skill/SKILL.md",
@@ -2442,7 +2442,7 @@
     },
     "junit-xml": {
      "doc": "docs/executors.md",
-     "test": "test/workload-spelling.test.mjs"
+     "test": "test/service-reporter-options.test.mjs"
     },
     "unpacker": {
      "doc": "docs/services-unpacker.md",
@@ -2486,11 +2486,11 @@
     },
     "console": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/module-instances.test.mjs"
+     "test": "test/terminal-plain.test.mjs"
     },
     "final-stats": {
      "doc": "site/ref/modules.md",
-     "test": "test/final-stats-functional-cloud.test.mjs"
+     "test": "test/service-reporter-options.test.mjs"
     },
     "influxdb-reporter": {
      "doc": "docs/services.md",
@@ -2502,7 +2502,7 @@
     },
     "local": {
      "doc": "docs/connect.md",
-     "test": "test/workload-resolution.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-e2e.test.mjs"
     },
     "consolidator": {
      "doc": "docs/results.md",

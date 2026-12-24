@@ -49,6 +49,9 @@ test('portable Gatling publishes only resolved YAML and regenerates Java for eac
   assert.deepEqual(native, gatlingApiExport({...plan, users: 2}, 10000));
   assert.deepEqual(Object.keys(native), ['MiniPerfSimulation.java', 'MiniPerfCorrelation.java', 'logback.xml']);
   assert.match(native['MiniPerfSimulation.java'], /atOnceUsers\(2\)/);
+  assert.match(native['MiniPerfSimulation.java'], /\.repeat\(3, /);
+  assert.deepEqual([...native['MiniPerfSimulation.java'].matchAll(/\.exec\(request\("[^"]+", ("\w+", "[^"]+", \d+),/g)].map(match => match[1]),
+    [`"POST", "${url}", 201`, `"GET", "${url}", 200`]);
   assert.match(native['MiniPerfSimulation.java'], /allRequests\(\).count\(\).is\(12L\)/);
 });
 

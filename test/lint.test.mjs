@@ -59,7 +59,6 @@ test('file-backed replay can name an empty scenario without hiding other errors'
     [['undefined-scenario',['execution',1,'scenario']],['no-script-or-requests',['scenarios','x']]]);
 });
 
-// feature: executors/external
 test('external validates its command without requiring a scenario',()=>{
   const lint=row=>lintConfig({cli:{linter:{'lint-and-exit':true}},execution:[{executor:'external',...row}]});
   assert.equal(lint({cmdline:'node --version'}).exitCode,0);

@@ -1,12 +1,16 @@
 // tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {LdjsonWriter} from '../dist/ldjson.js';
 import {compilePlan} from '../dist/plan.js';
 import {loadPlugins} from '../dist/plugins.js';
 import {ResultAggregator} from '../dist/results.js';
 import {RunCriteria} from '../dist/run-criteria.js';
 import {createSampleConsumers} from '../dist/sample-plugins.js';
+import {runSchedule} from '../dist/scheduler.js';
 import {createBuiltinReporter,createBuiltinService} from '../dist/services.js';
 import {consolidatedLabels} from '../dist/consolidator-filter.js';
 import {consolidatorPercentiles} from '../dist/consolidator-percentiles.js';
@@ -28,6 +32,24 @@ function service(name,spec={},moduleSettings={},options={}) {
 const sample=(second,fields={})=>({timestampMs:second*1000,scenarioId:'cart',executor:'fixture',label:'pay',
   sampleKind:'transaction',outcome:'passed',elapsedMs:100,...fields});
 const failed={outcome:'failed_error_code',error:{code:'503',message:'offline'}};
+
+async function folder(t) {
+  const dir=await mkdtemp(join(tmpdir(),'module-unit-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  return dir;
+}
+
+// feature: modules/local
+test('local runs as many entries together as its settings allow',async()=>{
+  const most=async local=>{
+    let now=0,top=0;
+    const entry=()=>({startup(){top=Math.max(top,++now);},check(){now--;return true;}});
+    await runSchedule([{modules:[entry(),entry(),entry()]}],{maxConcurrency:compilePlan({modules:{local}}).capacity,checkIntervalMs:1});
+    return top;
+  };
+  assert.deepEqual([await most({}),await most({capacity:2}),await most({sequential:true})],[3,2,1]);
+  assert.throws(()=>compilePlan({modules:{local:{capacity:1.5}}}),/capacity must be a positive whole number/);
+});
 
 // Services that own a process: here only what they accept, before anything starts.
 // feature: modules/appium modules/android-emulator modules/virtual-display modules/pip-install modules/shellexec
@@ -198,6 +220,25 @@ test('functional-consolidator is built in and keeps each case under its own name
   assert.deepEqual([keeps('functional-consolidator'),keeps('consolidator')],['ignored case',undefined]);
 });
 
+// feature: modules/junit-xml
+test('junit-xml writes labels, functional cases or rules as test cases',async t=>{
+  const projectDir=await folder(t),results=new ResultAggregator();
+  results.add(sample(1,{label:'cart'}));
+  results.add(sample(1,failed));
+  const write=async(spec,cases=[])=>{
+    const reporter=createBuiltinReporter('junit-xml',{filename:'x.xml',...spec},{results,projectDir,artifactsDir:projectDir,output(){},
+      criteriaResults:()=>[{name:'fail>0',triggered:true,fail:true},{name:'slow',triggered:false,fail:true}]});
+    for(const item of cases)reporter.onSample(item);
+    await reporter.flush();
+    return (await readFile(join(projectDir,'x.xml'),'utf8')).split('<testcase ').slice(1).map(text=>/name="([^"]*)"[^>]*>(?:<(\w+) message="([^"]*)")?/.exec(text.replace(/^classname="[^"]*" /,'')).slice(1));
+  };
+  assert.deepEqual(await write({}),[['cart',undefined,undefined],['pay','error','offline']]);
+  assert.deepEqual(await write({'data-source':'pass-fail'}),[['fail&gt;0','error','fail&gt;0'],['slow',undefined,undefined]]);
+  assert.deepEqual(await write({},[['opens','passed'],['pays','failed']].map(([label,status])=>({kind:'functional-case',timestamp:1,elapsedMs:5,label,status,message:'no money'}))),
+    [['opens',undefined,undefined],['pays','failure','no money']]);
+  await assert.rejects(write({'data-source':'logs'}),/Unsupported JUnit data source: logs/);
+});
+
 /** The lines of a final report. */
 async function report(spec,options={},cases=[]) {
   const lines=[],results=new ResultAggregator();
@@ -262,6 +303,24 @@ test('cloud settings join the shared ones, and what it cannot run is refused',()
 });
 
 // feature: modules/maxoperf
+test('maxoperf sends the totals of the run to the chosen project',async t=>{
+  const artifactsDir=await folder(t),writer=await LdjsonWriter.create({directory:artifactsDir,flushIntervalMs:0}),calls=[];
+  for(const item of [sample(1),sample(2,failed)])await writer.add({...item,executor:'k6',scenarioRef:'cart'});
+  await writer.finalize();
+  t.mock.method(globalThis,'fetch',async(url,{method,headers,body})=>{
+    const {pathname}=new URL(url);
+    calls.push([method??'GET',pathname,new Headers(headers).get('authorization'),body&&JSON.parse(body)]);
+    return Response.json(pathname==='/v1/me'?{apiKey:{accountId:'acn-0000000001'}}:pathname==='/v1/projects'?{projects:[{id:'prj-0000000001',name:'Blog'},{id:'prj-0000000002',name:'Shop'}]}:{});
+  });
+  const reporter=createMaxoPerfReporter({project:'Shop',test:'Cart'},{token},{artifactsDir});
+  await reporter.prepare(context());
+  assert.ok(calls.every(([method])=>method==='GET'));
+  await reporter.flush();
+  const [method,path,key,{payload}]=calls.at(-1);
+  assert.deepEqual([method,path,key],['PUT','/v1/projects/prj-0000000002/miniperf/cart-results/reports','Bearer '+token]);
+  assert.deepEqual([payload.transaction.count,payload.transaction.passed],[2,1]);
+});
+
 test('maxoperf uploads unless its settings turn that off or cannot work',()=>{
   const create=settings=>{
     const lines=[];

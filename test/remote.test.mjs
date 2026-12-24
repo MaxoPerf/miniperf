@@ -22,6 +22,13 @@ async function serverFixture(options={}) {
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
 }
 
+/** The native command of the wrapper that the bridge had to start, with the run directory as '.'. */
+function launched({calls}) {
+ const {command,workingDir:root}=calls.filter(c=>c.path==='/command').map(c=>JSON.parse(c.body)).find(c=>c.command.startsWith('sh '));
+ assert.equal(command,`sh '${root}/run.sh'`);
+ return /^setsid (.*) >'\S+\/worker\.log' /m.exec(calls.find(c=>c.params.path===root+'/run.sh').body)[1].replaceAll(root,'.');
+}
+
 // integration feature: executors/remote-jmeter
 test('remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once',async()=>{
  const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const events=[],context=ctx(events);
@@ -29,6 +36,7 @@ test('remote JMeter uploads only named files, starts a fixed process, retries an
  await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
  assert.equal(events.filter(e=>e.kind==='observation').length,1);assert.equal(events[0].scenarioId,scenarioId);assert.equal(events[0].executor,'remote-jmeter');assert.equal(events[0].outcome,'passed');
  assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.body.includes('<jmeterTestPlan/>')));const files=fixture.calls.filter(c=>c.path==='/file'&&c.params.path.endsWith('kpi.jtl'));assert.equal(files[0].params.offset,'0');assert.equal(files[1].params.offset,'0');assert.ok(files.some(c=>Number(c.params.offset)>0));
+ assert.equal(launched(fixture),"jmeter -n -t './case.jmx' -l './kpi.jtl' -Jjmeter.save.saveservice.autoflush=true");
  }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
 });
 
@@ -71,23 +79,30 @@ test('never signals a reused PID whose command does not match the started wrappe
 
 
 // integration feature: executors/remote-pytest executors/remote-playwright
-for(const [id,extension,expected] of [['remote-pytest','py',2],['remote-playwright','spec.js',1]]) test(`${id} uploads native input and reads shared functional result`,async()=>{
+for(const [id,extension,expected,command] of [
+ ['remote-pytest','py',['passed','failed'],"python -m pytest -p miniperf_cases './case.py' --junitxml='./report.xml'"],
+ ['remote-playwright','spec.js',['passed'],"env PLAYWRIGHT_JSON_OUTPUT_NAME='./report.json' npx --no-install playwright test '/^./case\\.spec\\.js$/' --reporter='./miniperf_cases.cjs,json' '--workers' '1' '--repeat-each' '1'"],
+]) test(`${id} uploads native input and reads shared functional result`,async()=>{
  const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{const file=`case.${extension}`;await writeFile(join(dir,file),'native fixture');const events=[],context=ctx(events);
  const instance=remoteExecutors[id].create({scenario:{script:file},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
  await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
- assert.equal(events.filter(e=>e.kind==='functional-case').length,expected);assert.ok(events.every(e=>e.executor===id));
- assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/'+file)));
+ assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status),expected);assert.ok(events.every(e=>e.executor===id));
+ assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/'+file)&&c.body.includes('native fixture')));assert.equal(launched(fixture),command);
  }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
 });
 
 
 // integration feature: executors/remote-junit executors/remote-selenium
 test('JUnit and Selenium modes form bridge commands and consume shared result fixtures',async()=>{
- for(const [id,file,extra] of [['remote-junit','test.jar',{'console-jar':'console.jar'}],['remote-selenium','browser.py',{runner:'pytest'}]]){
+ for(const [id,file,extra,command] of [
+  ['remote-junit','test.jar',{'console-jar':'console.jar'},"java -jar './console.jar' execute --class-path './test.jar' --scan-class-path --reports-dir '.' --disable-ansi-colors"],
+  ['remote-selenium','browser.py',{runner:'pytest'},"python -m pytest -p miniperf_cases './browser.py' --junitxml='./report.xml'"],
+ ]){
   const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,file),'native fixture');await writeFile(join(dir,'console.jar'),'console');const events=[],context=ctx(events);
    const instance=remoteExecutors[id].create({scenario:{script:file,...extra},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
    await instance.prepare(context);await instance.startup(context);assert.equal(await instance.check(context),true);await instance.shutdown(context);await instance.postProcess(context);
-   assert.equal(events.filter(e=>e.kind==='functional-case').length,2);assert.ok(events.every(e=>e.executor===id));
+   assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>e.status),['passed','failed']);assert.ok(events.every(e=>e.executor===id));
+   assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/'+file)&&c.body.includes('native fixture')));assert.equal(launched(fixture),command);
    if(id==='remote-junit')assert.ok(fixture.calls.some(c=>c.path==='/upload'&&c.params.path.endsWith('/console.jar')));
   }finally{await new Promise(r=>fixture.server.close(r));await rm(dir,{recursive:true,force:true});}
  }
@@ -128,7 +143,6 @@ test('remote Playwright accepts exit 1 only for completed, explicitly scoped fai
   assert.deepEqual(filtered,[]);
 });
 
-// feature: executors/remote-jmeter
 // feature: workloadKeys/bridge-url workloadKeys/remote-os
 test('CLI resolves bridge scope in order and refuses missing or failed discovery before staging',async t=>{
   const {execFile}=await import('node:child_process');

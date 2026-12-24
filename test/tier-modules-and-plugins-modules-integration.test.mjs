@@ -173,6 +173,23 @@ test('passfail judges the samples of a session',async t=>{
   assert.match((await judge(['fail of refund>0'])).error.message,/no transaction is named "refund"/);
 });
 
+// feature: modules/junit-xml modules/final-stats
+test('junit-xml and final-stats report the samples and the rules of a session',async t=>{
+  const dir=await folder(t,{'data.jtl':jtl}),config={reporting:[
+    {module:'passfail',criteria:['Payments: fail of pay>0, continue as failed','Slow: avg-rt>1s, continue as failed']},{module:'final-stats','test-duration':false},
+    {module:'junit-xml',filename:'labels.xml'},{module:'junit-xml','data-source':'pass-fail',filename:'rules.xml'}]};
+  const rules=new RunCriteria(compilePlan(config),()=>{}),aggregate=new ResultAggregator();
+  const {lines,error}=await session(dir,config,{runCriteria:rules,aggregate,onSample:sample=>{rules.add(sample);aggregate.add(sample);}});
+  assert.equal(error.exitCode,3);
+  assert.ok(lines.includes('Samples count: 2, 50.00% failures'),lines.join('\n'));
+  const cases=async name=>(await readFile(join(dir,name),'utf8')).split('<testcase ').slice(1).map(text=>[/ name="([^"]*)"/.exec(text)[1],/<error message="([^"]*)"/.exec(text)?.[1]]);
+  assert.deepEqual(await cases('labels.xml'),[['cart',undefined],['pay','No']]);
+  const [[paid,problem],slow,...more]=await cases('rules.xml');
+  assert.match(paid+problem,/Payments.*Payments/);
+  assert.match(slow[0],/Slow/);
+  assert.deepEqual([slow[1],more],[undefined,[]]);
+});
+
 // feature: modules/consolidator
 test('consolidator settings change the samples and percentiles of a session',async t=>{
   const dir=await folder(t,{'data.jtl':jtl+'1700000002000,10,ignored,200,OK,true\n'});

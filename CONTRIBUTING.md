@@ -65,7 +65,7 @@ Every test file names its tier in one of its first five lines, for example `// t
 | `integration` | Runs real MiniPerf parts together, against local peers that the test controls |
 | `e2e` | Starts the real `miniperf` command, with a real engine or browser where the feature needs one |
 
-A comment directly above a test says which features the test proves on the tier of its file: `// feature: cliFlags/output cliFlags/json`. In an `e2e` file, `// integration feature: area/name` marks a test that does not start the command. Several features can share one test when each one has an assertion that fails without it. A test that only shows that a name is accepted proves nothing.
+A comment directly above a test says which features the test proves on the tier of its file: `// feature: cliFlags/output cliFlags/json`. In an `e2e` file, `// integration feature: area/name` marks a test that does not start the command. Several features can share one test when each one has an assertion that fails without it. A test that only shows that a name is accepted proves nothing. One exception is the `unit` test of a feature whose whole job is to start a program, such as `watch`. It checks the options, defaults and refusals, and the other tiers check the program.
 
 | Features | Tiers they need |
 | --- | --- |

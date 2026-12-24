@@ -121,7 +121,6 @@ test(
   },
 );
 
-// integration feature: modules/final-stats
 test('cloud FinalStatus prints and dumps the totals of a finished run', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'final-cloud-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -17,6 +17,7 @@ async function setup(t, overrides={}) {
 const ctx={signal:new AbortController().signal, emit:async()=>{}, reportFailure:()=>{}};
 const poll=async fn=>{for(const end=Date.now()+30000;Date.now()<end;){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
 
+// feature: modules/shellexec
 test('shell stages preserve env and execute check once, with shutdown state', async t=>{
   const {dir,options}=await setup(t);
   const svc=createBuiltinService('shellexec',{
@@ -46,7 +47,6 @@ test('background process receives bounded shutdown and preserves output artifact
   assert.match(await readFile(join(dir,'shellexec_startup_0.err'),'utf8'),/warning/);
 });
 
-// feature: modules/shellexec
 test('shell checks propagate nonzero status, ignore-failure works, untrusted config refuses',async t=>{
   const {options}=await setup(t);
   assert.throws(()=>createBuiltinService('shellexec',{prepare:'true'},{...options,explicitUserConfig:false}),/explicitly authored/);
@@ -146,7 +146,6 @@ test('JUnit functional mode writes status and overlapping suite duration', async
   assert.match(xml,/<failure message="bad &lt;case&gt;"\/>/); assert.match(xml,/<error message=/); assert.match(xml,/<skipped\/>/);
 });
 
-// feature: modules/junit-xml
 test('JUnit pass-fail mode reflects triggered, nonfailed and unavailable states', async t=>{
   const {dir,options}=await setup(t,{criteriaResults:()=>[
     {name:'fail>0',triggered:true,fail:true,unavailable:false,message:'threshold failed'},

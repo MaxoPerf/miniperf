@@ -188,7 +188,6 @@ test('JVM selectors normalize both spellings without renaming Java properties',a
   await assert.rejects(config({execution:[{executor:'junit',runItems:[],'run-items':[]}]}),/run-items.*runItems/);
 });
 
-// feature: modules/junit-xml
 test('JUnit and both final summary names resolve camelCase options without changing plugin data',async()=>{
   const {workloadReporter}=await import('../dist/workload-keys.js');
   const spec={dataSource:'pass-fail'};

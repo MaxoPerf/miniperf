@@ -95,6 +95,11 @@ const rows={
     equal:[['cart',12,'passed','200'],['cart',12,'failed_error_code','503']],
     refuse:dir=>prepare(classicExecutors.vegeta,dir,{requests:[url]},{throughput:0.5,'hold-for':'1s'}),reason:/positive integer throughput/,
   },
+  external:{
+    value:async dir=>(await prepare(classicExecutors.external,dir,{},{cmdline:`curl -H "X-Shop: main" '${url}?q=a b' c\\ d`})).args,
+    equal:['curl','-H','X-Shop: main',url+'?q=a b','c d'],
+    refuse:dir=>prepare(classicExecutors.external,dir,{},{cmdline:`curl ${url}; rm cart`}),reason:/Shell syntax is not supported/,
+  },
   k6:{
     async value(dir) {
       await prepare(loadExecutors.k6,dir,{requests:[{url,method:'POST',body:'a=1',headers:{'X-Shop':'main'}}]},{concurrency:3,iterations:4,'load-source':'yaml'});
@@ -206,7 +211,7 @@ const rows={
   },
 };
 
-// feature: executors/ab executors/siege executors/tsung executors/grinder executors/vegeta executors/k6 executors/molotov executors/pytest executors/apiritif executors/robot executors/selenium executors/mocha executors/newman executors/junit executors/testng executors/nunit executors/xunit executors/wdio
+// feature: executors/ab executors/siege executors/tsung executors/grinder executors/vegeta executors/k6 executors/molotov executors/pytest executors/apiritif executors/robot executors/selenium executors/mocha executors/newman executors/junit executors/testng executors/nunit executors/xunit executors/wdio executors/external
 for(const [name,{value,equal,refuse,reason}] of Object.entries(rows)) test(name+' turns its workload into native input and refuses a wrong one',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'engine-input-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -224,8 +229,11 @@ const remote={
     refuse:{scenario:{runner:'nose'}},reason:/only supports explicit pytest runner/},
   'remote-junit':{script:'shop.jar',scenario:{'console-jar':'console.jar'},command:/^setsid java -jar '\S+\/console\.jar' execute --class-path '\S+\/shop\.jar' --scan-class-path /m,
     refuse:{scenario:{'console-jar':undefined}},reason:/requires a test JAR and console-jar/},
+  'remote-playwright':{script:'shop.spec.js',scenario:{browser:'chrome',test:'cart'},
+    command:/^setsid env PLAYWRIGHT_JSON_OUTPUT_NAME='\S+\/report\.json' npx --no-install playwright test '\S+\/shop\\\.spec\\\.js\$\/' --reporter='\S+\/miniperf_cases\.cjs,json' .*'--project=chrome' '--grep=cart' /m,
+    refuse:{load:{throughput:5}},reason:/does not yet support execution throughput/},
 };
-// feature: executors/remote-jmeter executors/remote-pytest executors/remote-selenium executors/remote-junit
+// feature: executors/remote-jmeter executors/remote-pytest executors/remote-selenium executors/remote-junit executors/remote-playwright
 for(const [id,{script,scenario,command,refuse,reason}] of Object.entries(remote)) test(id+' uploads its files with the native worker command and refuses a wrong workload',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'engine-remote-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

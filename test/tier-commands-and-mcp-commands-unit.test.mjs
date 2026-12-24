@@ -7,6 +7,7 @@ import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PassThrough,Readable} from 'node:stream';
+import {InMemoryTransport} from '@modelcontextprotocol/sdk/inMemory.js';
 import {parse} from 'yaml';
 import {CliArgumentError} from '../dist/arguments.js';
 import {runAssistantCommand} from '../dist/assistant/cli.js';
@@ -17,12 +18,14 @@ import {checkCommand,flowCommand,watchCommand} from '../dist/editor/cli.js';
 import {serveLanguage} from '../dist/editor/lsp.js';
 import {runImport} from '../dist/import-cli.js';
 import {runInspect} from '../dist/inspect.js';
+import {frozenControlProject} from '../dist/journey/api.js';
 import {ciCommand} from '../dist/journey/ci.js';
 import {journeyCommand} from '../dist/journey/cli.js';
 import {cloudCommand} from '../dist/journey/cloud.js';
 import {doctorCommand} from '../dist/journey/doctor.js';
 import {exchangeCommand} from '../dist/journey/exchange.js';
 import {judgeCommand} from '../dist/journey/judge-cli.js';
+import {nativeControlExport} from '../dist/journey/native-control-export.js';
 import {useCommand} from '../dist/journey/provider-defaults.js';
 import {recordCommand} from '../dist/journey/record.js';
 import {runtimeCommand} from '../dist/journey/runtime-serve.js';
@@ -30,12 +33,13 @@ import {secretCommand} from '../dist/journey/secret-defaults.js';
 import {browserCommand} from '../dist/journey/session-cli.js';
 import {initCommand} from '../dist/journey/starter.js';
 import {LdjsonWriter} from '../dist/ldjson.js';
-import {parseMcpOptions} from '../dist/mcp.js';
+import {createMcpServer,parseMcpOptions} from '../dist/mcp.js';
 import {replayMonitoring} from '../dist/monitor-replay.js';
 import {runPluginCommand} from '../dist/plugin-registry.js';
 import {runPluginTool} from '../dist/plugin-tool.js';
 import {SDK_VERSION} from '../packages/sdk/dist/index.js';
 import {sdkCommand} from '../packages/sdk/bin/commands.mjs';
+import {Client} from './mcp-client.mjs';
 
 const origin='https://shop.example';
 const passing={scenarios:{shop:{steps:[{assert:true},{assert:true}]}}},failing={scenarios:{shop:{steps:[{assert:false}]}}};
@@ -206,11 +210,17 @@ const commands={
     assert.deepEqual([last.message,last.range.start.line],['Unknown key asert',3]);
     assert.equal((await session({id:1,method:'initialize',params:{}},{method:'exit'}))[0],1);
   },
-  async mcp({dir}){
+  async mcp({t,dir,file}){
     const {workspace,allowWrites,allowLocalRun}=parseMcpOptions(['--workspace',dir,'--allow-writes','--allow-local-run','http://127.0.0.1:3000']);
     assert.deepEqual([workspace,allowWrites,allowLocalRun],[dir,true,'http://127.0.0.1:3000']);
     assert.throws(()=>parseMcpOptions(['--workspace',dir,'--allow-everything']));
     assert.throws(()=>parseMcpOptions(['--workspace',dir,'--allow-browser-scripts']));
+    await file('a.yaml',passing);await file('bad.yaml',invalid);
+    const server=await createMcpServer(parseMcpOptions(['--workspace',dir])),client=new Client({name:'unit',version:'1'}),[a,b]=InMemoryTransport.createLinkedPair();
+    t.after(async()=>{await client.close();await server.close();});
+    await server.connect(a);await client.connect(b);
+    const valid=async path=>JSON.parse((await client.callTool({name:'project_validate',arguments:{schemaVersion:'1.0.0',path}})).content[0].text).valid;
+    assert.deepEqual([await valid('a.yaml'),await valid('bad.yaml')],[true,false]);
   },
   async monitor({file}){
     const signal={source:'orders',metric:'lag'};
@@ -265,12 +275,24 @@ const commands={
     await assert.rejects(run(failing),/assert/i);
     await assert.rejects(run(invalid),/shop\.steps\[0\]/);
   },
-  async runtime(){
+  async runtime({t,dir,file,out}){
     const args=['serve','journey.yaml','--frozen','--export','scripts','--allow-generated'];
     // Only the complete argument list gets as far as reading the project.
     await assert.rejects(runtimeCommand(args),error=>!(error instanceof CliArgumentError)&&/journey\.yaml|project file/i.test(error.message));
     for(const missing of ['--frozen','--allow-generated'])await assert.rejects(runtimeCommand(args.filter(arg=>arg!==missing)),CliArgumentError);
     await assert.rejects(runtimeCommand([...args,'--runtime-provider','maxoperf']),/does not authorize AI decisions/);
+    const step=id=>({id,request:{url:origin+'/'+id,status:200}});
+    const a=await file('shop.yaml',{version:1,execution:[{scenario:'shop',executor:'http',driver:'k6'}],
+      scenarios:{shop:{steps:[step('order'),{if:{ai:'Is the order paid?'},then:[step('ship')],else:[step('hold')]}]}}});
+    await out(()=>journeyCommand('compile',[a,'--json'],quiet));
+    const {files}=nativeControlExport(await frozenControlProject(a,t.signal)),[[name,text]]=Object.entries(files);
+    await mkdir(join(dir,'scripts'));
+    for(const [path,value] of Object.entries(files))await file('scripts/'+path,value);
+    // The reviewed export passes and only lacks a model. A changed one is refused first.
+    const serve=()=>runtimeCommand(['serve',a,'--frozen','--export',join(dir,'scripts'),'--allow-generated']);
+    await assert.rejects(serve(),/Live runtime decisions require an explicit --runtime-provider/);
+    await file('scripts/'+name,text+'\n');
+    await assert.rejects(serve(),/export differs from the frozen journey/);
   },
   async sdk({dir,file,out}){
     const target=join(dir,'acme-pack');

@@ -15,7 +15,7 @@ Failure recovery: `docs/errors.md`.
 | `ai` | `agent-skill/SKILL.md` | `test/tier-commands-and-mcp-commands-e2e.test.mjs` | ai use picks the model that compile asks, and ai probe reports a bad reply |
 | `assistant` | `docs/assistants.md` | `test/assistant-comparison.test.mjs` | comparison context is aggregate-only, distinct from selected summary and bound to approval |
 | `bench` | `docs/bench.md` | `test/bench-run-cli.test.mjs` | H4 runtime-ai with a scripted provider reports matched decisions and cost from usage |
-| `browser` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | browser list reports each local browser and bad usage exits 2 |
+| `browser` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | serve pauses and resumes a session: held commands reach the browser only after resume |
 | `check` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | check reports position and exit status for CI |
 | `ci` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 1 healthy control: full run exits 0 with well-formed reports |
 | `cloud` | `site/guides/cloud-monitoring.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
@@ -341,8 +341,8 @@ Failure recovery: `docs/errors.md`.
 | `executors` | `agent-skill/SKILL.md` | `test/plugin-faults.test.mjs` | a packed plugin tears down every role after a fault or a hung hook |
 | `hooks` | `packages/sdk/README.md` | `test/plugin-hooks.test.mjs` | an installed plugin hook surrounds the journey phases in order |
 | `inferenceProviders` | `docs/inference-providers.md` | `test/journey-provider-plugin.test.mjs` | SDK plugin provider compiles, decides on pixels and uses host tools |
-| `installers` | `packages/sdk/README.md` | `test/install-aliases.test.mjs` | install-checker reports unknown names, aliases and plugin failures together without rewriting plugin config |
-| `listeners` | `packages/sdk/README.md` | `test/shell-verdict.test.mjs` | SDK service and listener post-process observations reach final criteria, observers and saved KPIs |
+| `installers` | `packages/sdk/README.md` | `test/plugin-tools.test.mjs` | packed CLI selects external installers in YAML and invokes namespaced commands with exact arguments |
+| `listeners` | `packages/sdk/README.md` | `test/sample-plugins.test.mjs` | YAML selects an installed aggregator and listener and drains both before returning |
 | `mcpTools` | `packages/sdk/README.md` | `test/mcp-plugins.test.mjs` | installed developer package is opt-in and its stdio tool receives the selected result cohort |
 | `monitorSources` | `packages/sdk/README.md` | `test/plugin-custom-metrics.test.mjs` | a packed plugin custom metric with its value, unit and labels reaches the monitoring report |
 | `panels` | `docs/terminal.md` | `test/installed-panel.test.mjs` | installed views use the terminal selection, isolate blocking work and leave legacy context available |
@@ -364,7 +364,7 @@ Failure recovery: `docs/errors.md`.
 | --- | --- | --- | --- |
 | `ab` | `docs/apiritif-expressions.md` | `test/ab-exchanges.test.mjs` | native AB exchange-v1 preserves mixed per-request cohorts, evidence and connection reuse |
 | `apiritif` | `docs/executors.md` | `test/apiritif-assertions.test.mjs` | CLI reports an assertion failure on HTTP 200 without persisting the expected runtime secret |
-| `external` | `docs/executors.md` | `test/lint.test.mjs` | external validates its command without requiring a scenario |
+| `external` | `docs/executors.md` | `test/tier-engines-run-e2e.test.mjs` | external: runs its command and passes on the exit code of a failing one |
 | `external-results-loader` | `packages/sdk/README.md` | `test/import-matrix.test.mjs` | the published import format page is generated from this matrix |
 | `gatling` | `docs/gatling-generated.md` | `test/api-portable-gatling.test.mjs` | portable Gatling publishes only resolved YAML and regenerates Java for each worker budget |
 | `grinder` | `docs/executors.md` | `test/classic-grinder.test.mjs` | native Grinder records passing and failed instrumented tests |
@@ -380,7 +380,7 @@ Failure recovery: `docs/errors.md`.
 | `pytest` | `docs/executors.md` | `test/pytest-options.test.mjs` | local pytest CLI runs only the selected keyword and marker across automatic workers |
 | `remote-jmeter` | `docs/executors.md` | `test/remote.test.mjs` | remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once |
 | `remote-junit` | `docs/executors.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
-| `remote-playwright` | `agent-skill/SKILL.md` | `test/import-remote-playwright.test.mjs` | replays the native journal once, preserves repeated timed leaves and includes final-only cases |
+| `remote-playwright` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `remote-pytest` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `remote-selenium` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `robot` | `docs/executors.md` | `test/functional-outcome-matrix.test.mjs` | functional ${name}: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
@@ -697,15 +697,15 @@ Failure recovery: `docs/errors.md`.
 | `appium` | `docs/services.md` | `test/service-appium.test.mjs` | real pinned Appium serves status and stops |
 | `capturehar` | `docs/services.md` | `test/service-virtual-display.test.mjs` | registered local service aliases start real display and cloud-only services warn |
 | `cloud` | `docs/journey-internals.md` | `test/cloud-cli-results.test.mjs` | attached cloud CLI retains the provider reports and refuses unsupported local evaluation before sending |
-| `console` | `site/guides/compile-review.md` | `test/module-instances.test.mjs` | the last placement can exclude the merged console without restoring the implicit console |
+| `console` | `site/guides/compile-review.md` | `test/terminal-plain.test.mjs` | a normal plain YAML run emits append-only results, its real verdict, and no TUI commands |
 | `consolidator` | `docs/results.md` | `test/consolidator-percentiles.test.mjs` | normal replay publishes configured percentile columns, XML, effective config, and a matching criterion |
-| `final-stats` | `site/ref/modules.md` | `test/final-stats-functional-cloud.test.mjs` | cloud FinalStatus prints and dumps the totals of a finished run |
+| `final-stats` | `site/ref/modules.md` | `test/service-reporter-options.test.mjs` | default final stats show one row per label in sorted order and record duration |
 | `functional-consolidator` | `docs/results.md` | `test/final-stats-functional-cloud.test.mjs` | real pytest FinalStatus honors functional selection, case modes and available diagnostic traces |
 | `influxdb-reporter` | `docs/services.md` | `test/service-influx.test.mjs` | Influx pings before execution, drains closed seconds, corrects late arrivals and flushes once |
 | `install-checker` | `docs/services.md` | `test/install-preflight.test.mjs` | --install-tools runs only the installer even after shell and plugin services |
 | `jmx-rampup` | `docs/services.md` | `test/service-jmx-rampup.test.mjs` | an authenticated property change grows a native JMX group from one to three only when it is property-bound |
-| `junit-xml` | `docs/executors.md` | `test/workload-spelling.test.mjs` | JUnit and both final summary names resolve camelCase options without changing plugin data |
-| `local` | `docs/connect.md` | `test/workload-resolution.test.mjs` | local throughput selects the authored provisioning key for direct and aliased load engines |
+| `junit-xml` | `docs/executors.md` | `test/service-reporter-options.test.mjs` | run-at selects shell, JUnit and pass/fail using the configured provisioning name |
+| `local` | `docs/connect.md` | `test/tier-modules-and-plugins-modules-e2e.test.mjs` | local runs entries side by side, or one after another when a setting or flag says so |
 | `maxoperf` | `site/guides/native-api.md` | `test/maxoperf-provider.test.mjs` | a class naming an uploader selects the upload under any package prefix |
 | `monitoring` | `docs/monitoring-server-agent.md` | `test/services.test.mjs` | local monitoring emits measured data and CSV without inventing unsupported metrics |
 | `passfail` | `site/ref/modules.md` | `test/shell-verdict.test.mjs` | shell post-process inherits the cumulative verdict for  |

@@ -13,7 +13,7 @@ process.env.MINIPERF_ALLOW_UNSIGNED_PLUGINS='1';
 
 const execute=promisify(execFile);
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
-// feature: pluginContributions/aggregators
+// feature: pluginContributions/aggregators pluginContributions/listeners
 // feature: workloadKeys/sample-listeners
 test('YAML selects an installed aggregator and listener and drains both before returning',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'miniperf-consumers-'));t.after(()=>rm(dir,{recursive:true,force:true}));
