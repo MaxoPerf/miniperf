@@ -101,7 +101,7 @@ playwright_mocha_newman() {
   npm_tools .native-js '@playwright/test@1.50.1' 'mocha@11.1.0' 'newman@6.2.1'
   # Playwright deletes cached browsers of a version whose package is missing, so both packages come first.
   # Another job installs the system libraries, so the check for them would only warn too early.
-  export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1
+  export PLAYWRIGHT_SKIP_VALIDATE_HOST_REQUIREMENTS=1 PLAYWRIGHT_SKIP_BROWSER_GC=1
   node node_modules/playwright-core/cli.js install ffmpeg chromium firefox webkit
   "$js/.bin/playwright" install chromium
 }
@@ -203,6 +203,7 @@ MINIPERF_TEST_PYTEST=$python/pytest
 MINIPERF_TEST_APIRITIF_PYTEST=$python/pytest
 MINIPERF_TEST_SELENIUM_PYTEST=$python/pytest
 MINIPERF_PYTEST_PATH=$python/pytest
+MINIPERF_TEST_PYTEST_PYTHON311=$load/pytest
 MINIPERF_TEST_SELENIUM_PYTHON=$python/python
 MINIPERF_REAL_BRIDGE_PYTHON=$python/python
 MINIPERF_TEST_ROBOT=$python/robot

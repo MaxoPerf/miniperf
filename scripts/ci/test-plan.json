@@ -360,7 +360,8 @@
   ],
   "environments": [
     {"files": ["test/browser-allocation-native.test.mjs", "test/journey-locator-fallback.test.mjs", "test/journey-pending.test.mjs"], "env": {"MINIPERF_WAIT_BROWSER": "firefox"}, "extra": true},
-    {"files": ["test/journey-browser-catalog.test.mjs"], "env": {"MINIPERF_TEST_CHROME": "$SYSTEM_CHROME", "MINIPERF_CHROMEDRIVER": "$SYSTEM_CHROMEDRIVER"}}
+    {"files": ["test/journey-browser-catalog.test.mjs"], "env": {"MINIPERF_TEST_CHROME": "$SYSTEM_CHROME", "MINIPERF_CHROMEDRIVER": "$SYSTEM_CHROMEDRIVER"}},
+    {"files": ["test/python-native-packages.test.mjs"], "env": {"PATH": "/usr/bin:/bin", "MINIPERF_TEST_SELENIUM_PYTEST": "$MINIPERF_TEST_PYTEST_PYTHON311"}}
   ],
   "serial": [],
   "commandOnly": [
