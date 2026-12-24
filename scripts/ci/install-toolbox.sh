@@ -35,16 +35,19 @@ logs="$RUNNER_TEMP/toolbox-logs"
 mkdir -p "$downloads" "$jdk21" "$tmp" "$logs" "$HOME/.nuget/packages"
 export npm_config_cache="$tools/npm" npm_config_prefer_offline=true PIP_CACHE_DIR="$tools/pip"
 
-# fetch <file> <sha256> <url>...: keeps the archive for the cache and verifies it on every use.
+# fetch <file> <sha256> <url>...: keeps the archive for the cache and verifies it on every use. The next attempt
+# continues a stopped download. It starts over after a wrong checksum, or when a host cannot continue (curl code 33).
 fetch() {
-  local file="$downloads/$1" sha=$2 url
+  local file="$downloads/$1" sha=$2 url code
   shift 2
   for url in "$@"; do
     [ ! -s "$file" ] || break
+    code=0
     curl --fail --location --continue-at - --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 600 \
-      --speed-limit 50000 --speed-time 30 "$url" -o "$file.part" && mv "$file.part" "$file"
+      --speed-limit 50000 --speed-time 30 "$url" -o "$file.part" || code=$?
+    case $code in 0) mv "$file.part" "$file" ;; 33) rm -f "$file.part" ;; esac
   done
-  printf '%s  %s\n' "$sha" "$file" | sha256sum --check
+  printf '%s  %s\n' "$sha" "$file" | sha256sum --check || { rm -f "$file"; return 1; }
 }
 
 k6() {

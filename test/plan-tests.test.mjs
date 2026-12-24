@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {createHash} from 'node:crypto';
+import {once} from 'node:events';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -179,6 +182,27 @@ test('CI starts a stalled or failed installer again, with everything it started 
   writeFileSync(join(dir, 'tries'), '');
   assert.equal(run('false; echo went on').status, 1);
   assert.equal(readFileSync(join(dir, 'tries'), 'utf8'), 'x\nx\nx\n');
+});
+
+test('the toolbox recovers from a broken partial download', {timeout: 60_000}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'fetch-')), bytes = 'the whole archive';
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const server = createServer((req, res) => {
+    const from = req.url === '/ranges' ? Number(/\d+/.exec(req.headers.range)?.[0] ?? 0) : 0;
+    res.writeHead(from ? 206 : 200, from ? {'Content-Range': `bytes ${from}-${bytes.length - 1}/${bytes.length}`} : {});
+    res.end(bytes.slice(from));
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  const [fetch] = /^fetch\(\) \{$[^]*?^\}$/m.exec(readFileSync('scripts/ci/install-toolbox.sh', 'utf8'));
+  const sha = createHash('sha256').update(bytes).digest('hex');
+  for (const path of ['ranges', 'whole']) {
+    writeFileSync(join(dir, path + '.part'), 'broken');
+    const url = `http://127.0.0.1:${server.address().port}/${path}`;
+    const shell = spawn('bash', ['-c', `downloads='${dir}'\n${fetch.replace('--retry 3', '--retry 0')}\nfetch ${path} ${sha} ${url} || fetch ${path} ${sha} ${url}`]);
+    assert.equal((await once(shell, 'exit'))[0], 0, path);
+    assert.equal(readFileSync(join(dir, path), 'utf8'), bytes);
+  }
 });
 
 test('a leg with the toolbox has a display', {skip: spawnSync('xvfb-run', ['--help']).error && 'xvfb-run is not installed'}, t => {
