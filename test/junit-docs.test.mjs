@@ -27,3 +27,5 @@ test('the published JUnit source and YAML run the selected method twice', {
   assert.match(stdout+stderr,/BookTest::checkout\(\)\s*\| OK/);
   assert.match(stdout+stderr,/Completed · 2 samples/);
 });
+
+// Checked by the plan experiment.
