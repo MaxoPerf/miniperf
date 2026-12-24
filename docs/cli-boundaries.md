@@ -1,4 +1,4 @@
-# Choose between MiniPerf and the MaxoPerf CLI
+# MiniPerf or the MaxoPerf CLI?
 
 **Start with the file you want to change.** MiniPerf is the test engine. It reads journey YAML, compiles AI instructions, executes steps and explains results. Its cloud extension takes a reviewed project to MaxoPerf. The MaxoPerf CLI manages the platform as code. It reconciles resources in `.maxoperf/`, works with saved tests and gates CI jobs.
 

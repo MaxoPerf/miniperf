@@ -25,8 +25,10 @@ const root = help('--all') ?? '';
 const all = [root];
 const groups = new Map();
 const failures = [];
-for (const {file, group, flags} of commands) {
+// Read every help text first, so the result does not depend on the order of the pages.
+for (const {group} of commands)
   if (!groups.has(group)) { const text = help(group); if (text) all.push(text); groups.set(group, text ?? (root.includes(group) ? root : undefined)); }
+for (const {file, group, flags} of commands) {
   const text = groups.get(group);
   if (!text) { failures.push(`${file}: unknown command "miniperf ${group}"`); continue; }
   for (const flag of flags) if (!all.some(known => known.includes(flag))) failures.push(`${file}: "miniperf ${group}" does not document ${flag}`);

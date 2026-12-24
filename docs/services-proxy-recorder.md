@@ -1,4 +1,4 @@
-# Record local workload traffic as JMX
+# Record traffic as a JMeter plan
 
 Select `proxy2jmx` to record a local Linux or Windows workload through a MaxoPerf proxy recorder. MiniPerf starts the recorder, runs the workload, stops the recorder and writes two JMeter plans.
 

@@ -1,4 +1,4 @@
-# Convert JMeter, SoapUI and Swagger files
+# Converter commands
 
 MiniPerf installs three standalone commands alongside `miniperf`. Each reads one local file and writes a workload configuration with `execution` and `scenarios`. Conversion sends no test traffic. Inspect the generated requests, schedule and warnings before running anything.
 
@@ -47,7 +47,11 @@ Only the first positional filename is read. Additional filenames are ignored. Us
 
 Warnings go to standard error even with `-q`. Identical warnings appear once per invocation. In CI, check the exit code, the existence of a fresh output file and the expected scenarios. A pre-existing file can survive a failed conversion.
 
-The exporter replaces nonempty strings under keys ending in `password`, `secret` or `token`, ignoring case, with `********`. This includes variable placeholders. Check the generated bindings before execution. Other fields, embedded URLs, request bodies, scripts, logs and JMX dumps can still contain sensitive data. Keep them private.
+The exporter replaces nonempty strings under keys ending in `password`, `secret` or `token`, ignoring case, with `********`. This includes variable placeholders. Check the generated bindings and supply the intended runtime values before execution. Other fields, embedded URLs, request bodies, scripts, logs and JMX dumps can still contain sensitive data. Keep them private.
+
+## What each converter reads
+
+The next sections list what `jmx2yaml`, `soapui2yaml` and `swagger2yaml` read and write.
 
 ## jmx2yaml
 
@@ -89,9 +93,50 @@ execution:
 
 A JSON extractor with several semicolon-separated variable names and paths becomes one `extract-jsonpath` entry per variable. Check that the names and paths pair up. Missing trailing match numbers default to zero. Extra or invalid match numbers stop conversion. For boundary extractors, native `BoundaryExtractor` default and match properties take priority over legacy `RegexExtractor` properties. See the [JMeter workload examples](ref-workload.html#jmeter-forms-and-file-uploads).
 
-**Review every omitted group and controller.** Stepping and Ultimate thread groups lose their entire workload. Conversion fails if no supported groups remain. Duplicate group names leave two execution entries pointing to the last scenario with that name.
+**Review every omitted group and controller.** Stepping and Ultimate thread groups lose their entire workload, and a warning names each omitted group type. Conversion fails if no supported groups remain. Duplicate group names leave two execution entries pointing to the last scenario with that name, and the warning identifies the name.
 
-Critical Section, Include, Interleave, Module, Random, Random Order, Recording, Runtime, Switch and Throughput wrappers lose their control behavior. Their embedded children are visited in order. This can turn a choice into several requests. Debug samplers and many listeners are omitted with warnings. Unsupported sampler properties, unknown sampler children and nested managers can fail conversion. Keep the original JMX when its plugins or controller semantics are essential.
+Critical Section, Include, Interleave, Module, Random, Random Order, Recording, Runtime, Switch and Throughput wrappers lose their control behavior. Their embedded children are visited in file order, and a warning says that the wrapper’s scheduling, selection or synchronization is omitted. This can turn a choice into several requests. Debug samplers and many listeners are omitted with warnings. Unsupported sampler properties, unknown sampler children and nested managers can fail conversion. Inspect stderr even with `-q`. To preserve plugin scheduling or controller behavior, run the original JMX with the required JMeter plugins.
+
+## Run a converted HTTP thread group
+
+<!-- file: visits.yml -->
+```yaml
+# Example of converter output. Yours follows your JMX file.
+scenarios:
+  Visitor:
+    requests:
+      - url: http://127.0.0.1:8787/
+        method: GET
+        label: Visit
+execution:
+  - scenario: Visitor
+    concurrency: 1
+    iterations: 2
+```
+
+```sh
+jmx2yaml visits.jmx -o visits.yml
+# Review the target URLs, generated requests, and any conversion warnings first.
+miniperf -n visits.yml -o settings.default-executor=jmeter
+```
+
+For generated JMeter requests, use whole seconds for `ramp-up` and `hold-for`. Two users with a four-second ramp start roughly two seconds apart. With `iterations: 3` and no hold, each user completes three iterations. With a hold, the scheduler stops the group after the ramp plus the hold, even if an iteration limit remains. A positive ramp alone runs repeated iterations for the ramp duration. With both times zero and no iteration count, each user runs once.
+
+Generated JMeter plans run `jsr223` scripts from a scenario, a request or a thread action, with `language` (default `groovy`), `script-text` or `script-file`, `parameters`, `execute: before` or `after`, and `compile-cache`. A request URL that starts with a variable, such as `${url}?page=1`, needs no `default-address`; JMeter resolves it when the request runs.
+
+The converter writes three boolean settings on each scenario. Enable `store-cookie` to retain each thread’s cookies across iterations, `store-cache` to honor cache expiry within an iteration, and `use-dns-cache-mgr` to use JMeter’s DNS manager. Set these on the top-level HTTP scenario. Included scenarios share its managers. The flags preserve manager presence only. Check custom cookies, cache policies and DNS servers separately.
+
+## JMX elements
+
+- A disabled element is ignored together with everything below it.
+- Constant timers become request `think-time`. JMeter scoping applies: every timer on the plan, thread group, controller and sampler levels that covers a request is added up. A delay written as an expression is omitted with a warning.
+- Response, duration, JSONPath and XPath assertions and extractors apply to every sampler in their scope. JSONPath and XPath assertions become `assert-jsonpath` and `assert-xpath`, which the generated JMeter executor runs.
+- Test Plan variables and User Defined Variables become `variables` on every scenario. As in JMeter, a later definition wins wherever it sits, and a value can use the variables defined above it. The generated JMeter plan keeps their order.
+- A Concurrency Thread Group becomes an execution entry with its target, ramp-up, steps, hold and iterations. A blank hold is zero.
+- A thread group load setting written as `${__P(name,default)}` converts to the default, with a warning. Other expressions are replaced by the value named in the warning, or left out.
+- Authorization managers and JSR223, BeanShell and BSF pre- and post-processors are omitted with a warning. Add the credentials or the request change yourself.
+- As in the reference converter, these no longer stop a conversion: a CSV data set placed under a sampler becomes a scenario data source; a Variable Throughput Timer under a sampler is omitted with a warning; an extractor without a variable name, expression or delimiters is omitted with a warning; a blank match number means 0; a duplicate extractor name keeps the last one; a Set Variables action becomes `set-variables`; a WorkBench is ignored; a sampler connect timeout becomes the request `timeout`; multipart encoding is omitted with a warning.
+- A GET argument that is not URL-encoded (or has no `=`) is appended to the URL as written. For other methods it is still refused, as are duplicate form argument names and file uploads mixed with form arguments.
 
 ## Run a SoapUI case locally
 
@@ -134,6 +179,8 @@ A project named `Shop` with a suite named `Catalog` and a case named `Find book`
 | Assertions | HTTP and REST Simple Contains and Simple NotContains checks become body assertions with the configured regex setting. Unsupported checks and transfers produce warnings. |
 | Groovy | A nonempty script becomes a zero-duration pause on the current thread with a Groovy JSR223 script. Conversion preserves the script for later execution. Review it before granting a runner access. |
 
+Running a generated script or extractor requires executor support for that feature.
+
 ## swagger2yaml
 
 ```sh
@@ -163,13 +210,13 @@ A misspelled mode currently behaves like `none`. Check the spelling in automatio
 | Title and load | By default the scenario name uses the API title with spaces replaced by hyphens, falling back to `Swagger`. Each execution starts with concurrency one and a one-minute hold. Review the total load when splitting paths. |
 | Destination | `settings.env` supplies `default-address` from the first scheme and host, plus `default-path` when a base path exists. The default scheme is HTTP. A missing host produces a warning and the placeholder `HOST`. |
 | Operations | GET, PUT, POST, DELETE, OPTIONS, HEAD and PATCH are processed in that order within a path. GET uses the implicit method. `operationId` becomes the label. Distinct paths that resolve to the same URL can replace earlier operations with a warning. |
-| Parameters | Path parameters affect interpolation. Only required query, header, form and body parameters are emitted. Method overrides match both location and name. Header names compare case-insensitively. |
+| Parameters | Path parameters affect interpolation. Only required query, header, form and body parameters are emitted. Method overrides match both location and name. Header names compare case-insensitively. Query, path and header parameters with the same name stay separate. |
 | References | Chained local parameter references are supported. Missing, malformed, cyclic and external references fail without fetching external files. |
-| Authentication | Only the first security requirement object is read. Basic authentication and supported API keys use placeholders. Global header keys become scenario headers. Query keys go into the request body mapping. Operation-level header keys and unsupported schemes such as OAuth2 can be omitted. Verify the effective authorization for each endpoint. |
+| Authentication | Only the first security requirement object is read. Basic authentication and supported API keys use placeholders. Global header keys become scenario headers. Query keys go into the request body mapping. Operation-level header keys and unsupported schemes such as OAuth2 can be omitted. A warning names each omitted security definition. Verify the effective authorization for each endpoint. |
 
 ## Review before execution
 
-Compare generated scenario names and request counts with the source. Check every destination, method, data file, script, assertion and credential binding. Then check concurrency, iterations and hold time together. If a converter omitted behavior that matters to the test, restore it or keep the source workload.
+Compare generated scenario names and request counts with the source. Check every destination, method, data file, script, assertion and credential binding. Then check concurrency, iterations and hold time together. If a converter omitted behavior that matters to the test, restore it or keep the source workload. Complex security schemes, scripting, schema generation, custom controllers and extraction rules require manual migration. Basic and header API-key security use placeholders that you must replace with suitable credentials.
 
 For an approved loopback target, start the Books fixture in a separate terminal with `node examples/engines/load-lab/server.mjs`. The following command **starts traffic** using the reviewed JMX conversion from above. Here `-o` belongs to the MiniPerf runner and sets a configuration override.
 

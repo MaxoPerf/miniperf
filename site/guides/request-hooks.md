@@ -1,5 +1,5 @@
 # Run a hook before each request
-<!-- navigation {"short":"Run a hook before each request","group":"tools"} -->
+<!-- navigation {"group":"tools"} -->
 
 Set request headers and prepare loop inputs with reviewed project code. Use synthetic data when inspecting results.
 
@@ -118,6 +118,4 @@ Run [loop-hooks.yaml](../../examples/api/journey/loop-hooks.yaml) from the direc
 miniperf run examples/api/journey/loop-hooks.yaml --trust-tools
 ```
 
-Run loop-hooks.yaml from the folder above.
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)

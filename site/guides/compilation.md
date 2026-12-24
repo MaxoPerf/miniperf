@@ -1,6 +1,6 @@
-# Choose when MiniPerf resolves an AI instruction
+# How plain sentences become steps
 
-When should MiniPerf decide which button to press? Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
+Choose when MiniPerf decides which button to press. Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
 
 These examples reserve a book against the same local fixture. Use Chrome, Node.js 22.12 or later and the MiniPerf CLI. From the directory containing the unpacked examples, start the [library server](../../examples/api/journey/server.mjs) in one terminal. Run the other commands in a second terminal from the same directory.
 
@@ -171,7 +171,7 @@ miniperf compile examples/api/journey/guidance.yaml --progress
 miniperf compile examples/api/journey/guidance.yaml --frozen
 ```
 
-On a fresh copy, look for `compiled · native` in the progress output. MiniPerf resolves the click without a model or browser. The preview covers the opening navigation and click. The full compile adds the status assertion. The last command checks the saved lock without sending traffic.
+The flow contains a plain sentence, so the first compile needs an AI provider. Without one it stops with `needs an AI provider to compile` and names the ways to set one. The preview covers the opening navigation and click. The full compile adds the status assertion. The last command checks the saved lock without a provider and without sending traffic.
 
 If a provider is needed for an uncached instruction, offline preview stops. Use `--until first.submit` to rebuild a changed prerequisite and its click. Use `--changed` to finish affected steps, then check the complete lock with `--frozen` before replay.
 
@@ -207,9 +207,33 @@ miniperf compile examples/api/journey/live.yaml --live --progress
 miniperf run examples/api/journey/live.yaml --frozen --json
 ```
 
-Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The compiler can match this name without an AI provider. Expect one completed iteration with zero failures on replay.
+Pause between commands to check `examples/api/journey/live.lock.yaml` for `role: button` and `name: Reserve book`. The first compile needs an AI provider to read the sentence. The replay needs none. Expect one completed iteration with zero failures on replay.
 
 For a deliberately ambiguous page, try the [two-edition example](../../examples/api/journey/choose.yaml). Use `miniperf compile examples/api/journey/choose.yaml --live --ask` in a terminal and select the hardcover edition. The final assertion checks that your choice produced **Hardcover**.
+
+## Read a lock file
+
+`miniperf compile` writes the chosen actions to `NAME.lock.yaml` beside your project. This excerpt comes from the [first browser journey](https://miniperf.io/library/guide-start.html). The source and dependency hashes detect edits. After a change, compile and review again.
+
+```yaml
+# part of a file
+# Reviewed reservation actions. Match the source hash to the compiled project.
+scenarios:
+  reserve:
+    sourceHash: sha256:9b92134fe531c3afed3ffa9a2b4bbfac6732722eb4e2daffe90485c6d9d39855
+    steps:
+      - id: reserve
+        sourceHash: sha256:93d100731eed1277a631e0f45a9a244f136fab8ce533f6a6e6f0c563484761f5
+        provider: native
+        outputHash: sha256:e8c7bbee5bb09e9768e65548418449a971bf94c8f011ec04e3327521e659e71d
+        actions:
+          - click:
+              css: "#reserve"
+    dependencyHashes:
+      "@tool/catalog": 7b4cdeeea73ce1179e635013212b483fb94bbd1152a2f38f41a33a9e133e2173
+      catalog.mjs: bbcbc71602297d76839de58c7a9b37c3547ba06875a95b22c69dbafe371dcc28
+      lookup.yaml: 7ea3003dd7d76a00819343e686ffc4d0e2267072d2e25003a1db05c7017f806d
+```
 
 ## Keep the reviewed actions in YAML
 

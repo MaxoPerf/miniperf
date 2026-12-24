@@ -1,4 +1,4 @@
-# Choose an executor and change live load
+# Run an existing script
 
 Run a single lookup before increasing traffic. The same Books fixture supports six executors. Each guide includes the native prerequisites, CSV mapping, run command and evidence to check.
 
@@ -6,7 +6,7 @@ See the [terminal recordings and screenshots](../../docs/terminal.md) for a comp
 
 ## Start the lab once
 
-Unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip). Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
+Unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip). Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html). Run the following in a terminal and keep it open. It serves only loopback traffic. If you see an address-in-use error, check which process already owns port 8787.
 
 ```sh
 node examples/engines/load-lab/server.mjs

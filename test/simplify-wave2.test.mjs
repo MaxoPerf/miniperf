@@ -593,6 +593,8 @@ function docBlocks(){
       if(named)shown[named.split('/').at(-1)]??=text;
       return {page,line:source.slice(0,match.index).split('\n').length,text,file:match[1]};
     });
+    // A data file is the text block after the paragraph that names it.
+    for(const [,name,text] of source.matchAll(/`([\w./-]+\.csv)`[^`\n]*:\n\n```(?:text|csv)\n([\s\S]*?)^```/gm))shown[name.split('/').at(-1)]??=text;
     for(const block of blocks)found.push({...block,shown});
   }
   return found;

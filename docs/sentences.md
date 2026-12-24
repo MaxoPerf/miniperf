@@ -1,4 +1,4 @@
-# Sentences that work
+# Sentences you can write
 
 Write a step the way you would ask a person. These examples come from our test requests on small demo sites. Use the names your own page shows.
 
@@ -53,7 +53,7 @@ On a terminal MiniPerf asks before it opens a browser and tells you what it send
 - `Change the quantity to 4`
 - `Clear the announcement and publish`
 
-For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence. On a terminal it asks for the value once and can save it. In a script, put `PASSWORD` in the environment and add `--secret PASSWORD`. See [local secrets](../site/guides/bind-project.md#store-local-secrets).
+For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence. On a terminal it asks for the value once and can save it. In a script, put `PASSWORD` in the environment and add `--secret PASSWORD`. See [local secrets](../site/guides/secrets.md#store-local-secrets).
 
 ## Choose
 

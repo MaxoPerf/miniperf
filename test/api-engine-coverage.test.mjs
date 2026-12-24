@@ -15,7 +15,7 @@ const slo=JSON.parse(read('docs/api-engine-slo.json'));
 const benchmark=read('scripts/benchmark-api-engines.mjs')+read('scripts/api-engine-bench-lib.mjs'); // the engine registry (configured) lives in the shared lib
 const groupsTest=read('test/api-native-groups.test.mjs');
 const parity=read('docs/native-api-parity.md');
-const examples=read('docs/executors.md');
+const examples=read('site/guides/portable-export.md');
 const realTest=read('test/api-intent-engines.test.mjs');
 const project=stringify({version:1,execution:[{executor:'http',scenario:'a',concurrency:2,iterations:2}],
   scenarios:{a:{steps:[{id:'one',request:{url:'https://shop.example/',status:200}}]}}});

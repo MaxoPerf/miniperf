@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
-from reference import document_entries,references
+from reference import categories,document_entries,references
 from syntax import highlight,LANGUAGES
 from recordings import show_commands
 import previews
@@ -20,32 +20,30 @@ groups={
 navigation=json.loads(Path('navigation.json').read_text())
 routes=navigation['guides']
 destinations=[dict(title=k,href=v) for k,v in navigation['destinations'].items()]
-primary={key:title for title,keys in navigation['articles'].items() for key in keys.split()}
+# One place per page: ID to tab, group and position. The build fails for a page without one.
+menu={key:(tab,section,n) for n,(tab,section,key) in enumerate(
+    (tab,section,key) for tab,groups_ in navigation['menu'].items() for section,keys in groups_.items() for key in keys.split())}
+moved=navigation['moved']
 moves=navigation['moves']
 legacy={new:old for old,new in moves.items()}
 old_projects={p.split('/')[1] for p in moves}
+module_tiles={
+ 'services':('Services','Prepare, watch and judge a run: passfail, monitoring, shellexec and more.'),
+ 'monitors':('Monitoring sources','Prometheus, Datadog, SSH and every other source, with YAML.'),
+ 'reporters':('Reporters','Console, JUnit XML, final statistics and InfluxDB.'),
+ 'schedulers':('Schedulers','Decide when each user starts an iteration.')
+}
+pages_of={slug:page for page,slug,*_ in categories.values()}
 facets=('testType','executor','difficulty','requires','location','format')
 origin='https://miniperf.io/'
-short={
- 'native-api':'Export API tests','monitor-extension':'Build a monitor','import-results':'Import saved results',
- 'correlation':'Automatic correlation','api-data':'API requests and variables','controls':'CSV and live controls',
- 'start':'First local run','install':'Install MiniPerf','installation':'Automatic installs',
- 'checkout':'Visual checkout','compilation':'Compilation patterns','ai':'Inspect a lock','runtime':'Runtime evaluation',
- 'forest':'Check a cover image','selectors':'Selectors and assertions','local-agents':'Bring your own agent',
- 'mcp':'Author and run via MCP','agents':'Operator skill','flows':'Reuse flows and directives',
- 'performance':'Design a load test','resize':'Resize an API test','monitoring':'Monitor a slowdown',
- 'cloud-monitoring':'Monitor cloud runs','results':'Read a verdict','cloud-scale':'Scale a mixed test',
- 'tunnels':'Reach private targets','cloud':'Upload a journey','extension':'Build an extension',
- 'extending':'Extending MiniPerf','services':'Tools and lifecycle hooks','sdk':'Scaffold a plugin',
- **{v.lower():v for v in ['k6','JMeter','Gatling','Locust','Selenium','Playwright']}
-}
+short={}
 refs={
  'setup':'faq distribution native-tools schemas services-pip-install services-unpacker',
- 'agents':'assistants local-agents SKILL tools errors','ai':'ai-compiler ai-negative-journeys inference-providers runtime-assertion judge-assertions api-runtime',
- 'browser':'functional-capabilities services-proxy-recorder editor','data':'schema-fields journeys journey-internals apiritif-expressions',
- 'load':'live-control terminal journey-benchmark','engines':'reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand converters',
- 'monitoring':'monitoring-sources monitoring-graphite monitoring-server-agent command datadog dynatrace elasticsearch influxdb loki mimir new-relic prometheus ssh','results':'result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',
- 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect','tools':'internals services README feature-matrix feature-reference http-ai-parity guided-projects compatibility'
+ 'agents':'assistants terminal-assistant hosted-assistant SKILL tools','ai':'inference-providers judge-assertions api-runtime sentences',
+ 'browser':'functional-capabilities services-proxy-recorder editor cloud-providers selenium-options playwright-options','data':'schema-fields journeys journey-syntax journey-internals apiritif-expressions',
+ 'load':'live-control terminal journey-benchmark bench failure-criteria','engines':'jmeter-options jmeter-protocols k6-options locust-options pytest mocha postman siege-apachebench reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand',
+ 'monitoring':'monitoring-sources influxdb-reporter command datadog dynatrace elasticsearch influxdb loki mimir new-relic prometheus ssh','results':'errors ci native-reports result-diagnosis isolation-and-timing flow-conformance results phantom-phout replay-jmeter-evidence vegeta',
+ 'cloud':'maxoperf maxoperf-walkthrough remote cli-boundaries connect connect-manifest managed-worker','tools':'internals releasing contributor-testing services README feature-matrix feature-reference http-ai-parity guided-projects compatibility'
 }
 example_groups={
  'ai':'checkout browse sign-in compile-on-run live live-loop free-runtime providers mixed reviewed-form choose',
@@ -85,17 +83,43 @@ def version_targets(version,path,archives):
     return targets
 
 def split_links(splits,content):
+    """Old section addresses stay on their page and lead to the section's new home."""
     for parent,links in splits.items():
+        article=content[parent+'.html']
+        article['body']+='<h2 id="moved-sections">Moved sections</h2><ul>'
+        article['plain']+='\n\n## Moved sections\n\n'
         for anchor,destination in links.items():
             path,_,section=destination.partition('#')
             if path not in content or (section and f'id="{section}"' not in content[path]['body']):
                 raise ValueError(f'Stale split target {parent}#{anchor} → {destination}')
-            article=content[parent+'.html']
             if f'id="{anchor}"' in article['body']:
                 raise ValueError(f'Duplicate fragment {parent}#{anchor}')
             label=anchor.replace('-',' ').capitalize()
-            article['body']+=f'<h2 id="{esc(anchor)}"><a href="{esc(destination)}">{esc(label)}</a></h2>'
-            article['plain']+=f'\n## [{label}]({destination})\n'
+            article['body']+=f'<li id="{esc(anchor)}"><a href="{esc(destination)}" data-moved>{esc(label)}</a></li>'
+            article['plain']+=f'- [{label}]({destination})\n'
+        article['body']+='</ul>'
+
+def moved_page(name,to,anchors,content):
+    """A static host cannot redirect: forward the old address and each old section, with and without scripts."""
+    def title(target):
+        path,_,anchor=target.partition('#')
+        article=content.get(path)
+        if not article or anchor and f'id="{anchor}"' not in article['body']:raise ValueError(f'Stale move {name} → {target}')
+        return article['title']
+    heading=title(to)
+    rows=[(anchor,target,title(target)) for anchor,target in anchors.items()]
+    data=json.dumps(anchors).replace('<','\\u003c')
+    links=''.join(f'<li id="{esc(a)}"><a href="{esc(t)}">{esc(a.replace("-"," ").capitalize())}</a></li>' for a,t,_ in rows)
+    page=f'''<!doctype html>
+<html lang="en" data-moved><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{esc(heading)} · MiniPerf</title>
+<link rel="canonical" href="{origin}library/{to.partition('#')[0]}">
+<script>const moved={data},anchor=location.hash.slice(1);location.replace(Object.hasOwn(moved,anchor)?moved[anchor]:{json.dumps(to)})</script>
+<noscript><meta http-equiv="refresh" content="0; url={to}"></noscript>
+</head><body><h1>This page moved</h1><p>Continue to <a href="{to}">{esc(heading)}</a>.</p><ul>{links}</ul></body></html>
+'''
+    text=f'# This page moved\n\nContinue to [{heading}]({to}).\n'+''.join(f'\n- [{a.replace("-"," ").capitalize()}]({t})' for a,t,_ in rows)+'\n'
+    return page,text
 
 def headings(body):
     outline=[]
@@ -126,7 +150,10 @@ def group_for(src):
         return {'extension':'tools','monitoring':'monitoring','load-lab':'engines','git-library':'tools','jvm-junit':'engines','python-pytest':'engines','mixed-load':'load',
                 'checkout':'results','functional-replay':'results','mcp-result-tools':'agents','connect':'cloud','http-runtime':'ai','api-load':'load','inference-provider':'ai','hero':'load','apachebench':'engines',
                 'browser-selection':'browser','browser-provider':'tools','secret-provider':'tools','shared-state-provider':'tools','shared-state':'load','secret-binding':'ai','maxoperf-walkthrough':'cloud','reporter-panel-hook':'tools','reader-plugin':'tools','phantom':'results','read-only-assertion.mjs':'ai','result-aggregator.mjs':'results','page-object':'browser','pipeline-plugin':'tools','guided':'browser','deployment':'tools'}.get(area,'data')
-    return next((g for g,names in refs.items() if path.stem in names.split()),'tools')
+    topic=next((g for g,names in refs.items() if path.stem in names.split()),None)
+    if not topic and path.suffix=='.json':return 'tools'
+    if not topic:raise ValueError(f'Give {src} a topic in refs')
+    return topic
 
 def search_description(title,kind,lead,body,outline):
     """Use the page's actual answer and examples, including for generated references."""
@@ -190,10 +217,10 @@ def render(out,mp,tracked,pages,revision,latest):
     guide_meta={}
     for path in sorted(Path('guides').glob('*.md')):
         meta=guide_meta[path.stem]=article_meta(path.read_text())
+        short[path.stem]=meta.pop('short',path.read_text().splitlines()[0].removeprefix('# '))
         if not any(path.stem in keys.split() for keys in routes.values()):
-            group=meta.get('group','setup' if path.stem=='first-api' else 'data')
+            group=meta['group']
             routes[group]+=' '+path.stem
-            short[path.stem]=meta.get('short',path.read_text().splitlines()[0].removeprefix('# '))
     template=Environment(loader=FileSystemLoader('.'),autoescape=True,undefined=StrictUndefined).get_template('docs.template')
     library=out/'library'
     library.mkdir()
@@ -204,6 +231,7 @@ def render(out,mp,tracked,pages,revision,latest):
     # Compatibility copies share the original public file with their canonical project.
     tracked_sources=set(sources)
     sources=[src for src in sources if (new:=remap(src,moves))==src or new not in tracked_sources]
+    sources=[src for src in sources if public_file(src)[:-5] not in moved]
     missing=set(notes)^{f for f in sources if f.endswith(('.yaml','.yml'))}
     if missing:raise ValueError(f'Update the YAML cookbook for {sorted(missing)}')
     links={name:public_file(name) for name in sources}
@@ -218,10 +246,16 @@ def render(out,mp,tracked,pages,revision,latest):
         key=meta.get('id',file[:-5])
         register(ids,key,src)
         register(by_file,file,src)
-        default='Examples' if src.startswith('examples/') else 'Guides' if kind=='Guide' else 'Reference'
+        if src.startswith('examples/'):place=('Examples','',0)
+        elif kind=='CLI' and key not in menu:place=('Reference','Commands',-1)
+        # Parts follow their category page in the menu, which shows them only inside that category.
+        elif 'category' in meta:place=(*menu[meta['category']][:2],menu[meta['category']][2]+.5)
+        elif kind=='Source' or src.endswith('.json'):place=('Contributors','Inside MiniPerf',9999)
+        elif key in menu:place=menu[key]
+        else:raise ValueError(f'Give {key} ({src}) a place in the menu of navigation.json')
         entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title,
-                   id=key,destination=primary.get(key,default),topic=groups[group],order=len(catalog),
-                   owner=owners.get(src,'MiniPerf maintainers'),aliases=[],version=version,format=kind,terms='',
+                   id=key,destination=place[0],section=place[1],place=place[2],topic=groups[group],order=len(catalog),
+                   owner=owners.get(src,'MiniPerf maintainers'),aliases=navigation['oldTitles'].get(file[:-5],[]),version=version,format=kind,terms='',category='',
                    related=navigation['related'].get(key,[]))
         details=meta.pop('entries',[])
         entry.update(meta)
@@ -238,7 +272,7 @@ def render(out,mp,tracked,pages,revision,latest):
         if details or src.startswith('reference/'):
             entry['terms']=reference_terms(plain if src.startswith('reference/') else '',details)
         catalog.append(entry)
-        content[file]=dict(body=body,lead=lead,markdown=file[:-5]+'.md',plain=plain,raw=raw)
+        content[file]=dict(title=title,body=body,lead=lead,markdown=file[:-5]+'.md',plain=plain,raw=raw)
     def target(dest,src):
         # Published package links must use the examples and pages from this build.
         if dest.startswith(origin+'library/'):return dest[len(origin+'library/'):]
@@ -247,7 +281,7 @@ def render(out,mp,tracked,pages,revision,latest):
             return 'guide-extending.html'
         if re.match(r'^(?:[a-z]+:|/)',dest):return dest
         if dest.startswith('#'):
-            if src.startswith('site/') and dest[1:] in short:return 'guide-'+dest[1:]+'.html'
+            if src.startswith('site/') and any(dest[1:] in keys.split() for keys in routes.values()):return 'guide-'+dest[1:]+'.html'
             return dest
         if dest.startswith('../assets/'):return dest
         if dest.startswith(('assets/','index.html','llms.txt','docs.html')):return '../'+dest
@@ -269,9 +303,10 @@ def render(out,mp,tracked,pages,revision,latest):
         return re.sub('href="([^"]+)"',lambda m:'href="'+esc(target(html.unescape(m[1]),src))+'"',body)
     def guide_link(key):
         return f'<a href="guide-{key}.html">{esc(short[key])}</a>'
-    pages['resize']=pages['performance']
+    for key,page in pages.items():short[key]=page['title']
     for group,keys in routes.items():
         for key in keys.split():
+            if 'guide-'+key in moved:continue
             path=Path('guides/'+key+'.md')
             file='guide-'+key+'.html'
             if path.exists():
@@ -287,13 +322,13 @@ def render(out,mp,tracked,pages,revision,latest):
                 if key=='checkout':
                     recorded=json.loads(Path('assets/checkout.json').read_text())['compiled']
                     caption='# Inspect each action in order. Only the visual check stays live.'
-                    body+='<h2>Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
+                    body+='<h2 id="section-6">Recorded checkout actions</h2><pre><code class="language-yaml">'+esc(caption+'\n'+recorded)+'</code></pre>'
                     source+='\n## Recorded checkout actions\n\n```yaml\n'+caption+'\n'+recorded.rstrip()+'\n```\n'
                     body='<p><a href="../#lab">Replay the checkout Lab ↗</a> · <a href="../assets/maxomart-checkout.zip">Download the recorded checkout ↓</a></p>'+body
                 if key in ['k6','jmeter','gatling','locust','selenium','playwright']:
                     body+='<h2>Continue to MaxoPerf</h2><p>Check which scripts and data sources you can transfer in '+guide_link('cloud-scale')+'.</p>'
                 if key in ['monitoring','cloud-monitoring']:
-                    body+='<h2>Explore monitoring</h2><p><a href="docs-monitoring-graphite.html">Graphite</a> · <a href="docs-monitoring-server-agent.html">ServerAgent</a> · '+guide_link('cloud-monitoring' if key=='monitoring' else 'monitoring')+'</p>'
+                    body+=f'<h2 id="section-{9 if key=="monitoring" else 8}">Explore monitoring</h2><p><a href="ref-modules.html#graphite-series">Graphite</a> · <a href="ref-modules.html#serveragent-peers">ServerAgent</a> · '+guide_link('cloud-monitoring' if key=='monitoring' else 'monitoring')+'</p>'
                 plain=plain_links(source,src)
             else:
                 p=pages[key]
@@ -321,7 +356,7 @@ def render(out,mp,tracked,pages,revision,latest):
             guide='first-api' if name=='examples/api/first-run/books.yaml' else routes[group].split()[0]
             if '/load-lab/' in name:guide=stem.split('-')[0]
             if '/extension/' in name:guide='extension' if stem=='run' else 'services'
-            if stem in ['checkout','forest','resize','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
+            if stem in ['checkout','forest','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
                 guide={'tunnel':'tunnels','guidance':'flows','outputs':'flows','providers':'local-agents','compile-on-run':'compilation','debug':'mcp','live':'compilation'}.get(stem,stem)
             if '/mixed-load/' in name:guide='cloud-scale'
             if '/ai/flow-control/' in name:guide='http-decisions'
@@ -419,12 +454,17 @@ def render(out,mp,tracked,pages,revision,latest):
     for key,group,source,*metadata in references():
         heading,rest=source.strip().split('\n',1)
         title=heading.removeprefix('# ')
-        body=convert(rest,'site/ref/'+key+'.md')
         kind='CLI' if key.startswith('cli') else 'Lookup'
-        if key.startswith('executor-'):kind='Executor'
-        body=lookup(body,key)
-        source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if kind=='Executor' else key+'.md')
-        meta={'id':'ref.'+key,'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
+        # `mcp-tools` is a category page, not the part `tools` of `mcp`.
+        slug='' if key in pages_of.values() else next((slug for slug in pages_of if key.startswith(slug+'-')),'')
+        name=key.removeprefix(slug+'-')
+        if slug:kind='Executor' if slug=='executor' else 'Module'
+        source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if slug=='executor' and not Path(f'ref/modules/executors/{name}.md').exists()
+                                 else f'modules/{pages_of[slug]}/{name}.md' if slug else f'modules/{key}.md' if key in pages_of.values() else key+'.md')
+        body=convert(rest,source_file)
+        # Only registered executors and the long references have a recording.
+        if source_file.find('/modules/')<0:body=lookup(body,key)
+        meta={'id':'ref.'+key,**({'category':'ref.'+pages_of[slug]} if slug else {}),'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
         add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,plain_links(source,source_file),**meta)
     split_links(navigation['splits'],content)
     for row in catalog+subentries:
@@ -447,17 +487,14 @@ def render(out,mp,tracked,pages,revision,latest):
             listing=f'\n\n## {heading}\n'+links_md+'\n'
             article['plain']+=listing
             article['body']+=markdown.markdown(listing)
-    menus={d['title']:[r for r in catalog if r['destination']==d['title'] and not r.get('supporting') and r['kind']!='Source'] for d in destinations}
+    unused=set(menu)-set(ids)
+    if unused:raise ValueError(f'No page for menu entries {sorted(unused)}')
+    menus={d['title']:sorted((r for r in catalog if r['destination']==d['title'] and not r.get('supporting') and r['kind']!='Source'),key=lambda r:r['place']) for d in destinations}
     menus['Examples']=projects
     menus['Library']=[]
     lookups=menus['Reference']
-    sections={'commands':'Commands and flags','executors':'Executor directory',**groups}
-    reference_menu={key:[] for key in sections}
-    reference_pages={'library/'+key+'.html':key for key in ('reference','commands','executors')}
-    for row in lookups:
-        key={'CLI':'commands','Executor':'executors'}.get(row['kind'],row['group'])
-        reference_menu[key].append(row)
-        reference_pages[row['href']]=key
+    sections={section:section for tab in navigation['menu'].values() for section in tab}
+    reference_pages={'library/commands.html':'Commands'}
     sitemap=[origin,origin+'releases/']
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
         row=by_path.get(path,{})
@@ -482,7 +519,7 @@ def render(out,mp,tracked,pages,revision,latest):
         page=template.render(download=download,root='../' if '/' in path else '',groups=groups,catalog=catalog,path=path,
             destinations=destinations,active=active,previous=previous,next=following,projects=projects,menus=menus,
             versions=version_targets(latest,path,navigation['versions']),outline=outline,canonical=canonical,indexable=indexable,row=row,
-            reference_section=reference_pages.get(path),sections=sections,reference_menu=reference_menu,
+            section=row.get('section') or reference_pages.get(path),sections=sections,old_sections=navigation['hubs'].get(Path(path).stem,'').split(),by_section=path==navigation['destinations'].get(active) and active!='Examples',
             title=title,group=group,kind=kind,body=highlight(show_commands(body)),desc=desc,lead=lead,
             markdown=markdown,markdown_hash=markdown_hash,raw=raw,entries=entries)
         (out/path).write_text(page)
@@ -490,10 +527,17 @@ def render(out,mp,tracked,pages,revision,latest):
         for field in ('body','plain','lead'):
             article[field]=article[field].replace('{{miniperf-version}}',version)
     for row in catalog:
-        publish(row['href'],row['title'],row['group'],row['kind'],**content[Path(row['href']).name])
+        publish(row['href'],row['title'],row['group'],row['kind'],**{k:v for k,v in content[Path(row['href']).name].items() if k!='title'})
+    titles={**{file:dict(title=a['title'],body=a['body']) for file,a in content.items()},'guides.html':dict(title='Guides',body=''),**{f'topic-{g}.html':dict(title=label,body='') for g,label in groups.items()}}
+    for name,row in moved.items():
+        page,text=moved_page(name,row['to'],row.get('anchors',{}),titles)
+        (library/(name+'.html')).write_text(page)
+        write_markdown(library/(name+'.md'),text)
     def tiles(items):
         return '<div class="tiles">'+''.join(f'<a class="crate" href="{href}"><i>↗</i><b>{esc(title)}</b><small>{esc(text)}</small></a>' for href,title,text in items)+'</div>'
-    for section,description in [('Guides','Follow a MiniPerf tutorial to test an API, record a browser journey, run a load test or build a plugin. Each guide includes a working example.'),('Integrations','Connect an assistant, monitor your test or move a reviewed project to MaxoPerf.')]:
+    for section,description in [('Guides','Follow a MiniPerf tutorial to test an API, record a browser journey, run a load test or build a plugin. Each guide includes a working example.'),
+        ('Concepts','Understand how a plain sentence becomes a fixed action, when a model is asked and how a verdict is measured.'),
+        ('Contributors','How the engine works inside, for people who change MiniPerf. You do not need these pages to write or run a test.')]:
         publish(navigation['destinations'][section],section,'home',section,lead=description,entries=menus[section])
     publish('library/commands.html','Command line reference','setup','Reference',
         lead='Choose an operation or filter by flag. Each command lists its own options, short forms and value types.',
@@ -501,15 +545,13 @@ def render(out,mp,tracked,pages,revision,latest):
     publish('library/reference.html','Reference library','home','Reference',
         body=tiles([('commands.html','CLI flags and aliases','Find a command, switch or workload preset.'),
                     ('ref-journey.html','Journey YAML','Steps, data, flows, hooks and execution.'),
-                    ('executors.html','Executor directory','Compare inputs, prerequisites and controls.'),
+                    ('ref-executors.html','All engines','Every engine with a YAML example.'),
+                    *((f'ref-{page}.html',*about) for page,about in module_tiles.items()),
                     ('ref-workload.html','Workload YAML','Execution profiles, scenarios and overrides.'),
                     ('ref-browser.html','Browser actions','Page objects, selectors and assertions.'),
                     ('ref-intent.html','AI intent and runtime','Compile actions and control live evaluation.'),
                     ('guide-extending.html','Extending MiniPerf','Find the right SDK interface and a working example.')]),
         lead='Filter by command, flag, YAML key, engine or topic. Each entry has a Markdown version for agents.',entries=lookups)
-    engines=[row for row in lookups if row['kind']=='Executor']
-    publish('library/executors.html','Executor directory','engines','Reference',
-        lead=f'{len(engines)} registered executors. Each page covers setup, inputs, controls and limits. Lint checks the configuration without starting the target program.',entries=engines)
     hubs=[]
 
     for group,label in groups.items():
@@ -530,21 +572,21 @@ def render(out,mp,tracked,pages,revision,latest):
         ('library/guide-monitoring.html','Investigate a slowdown','Match local counters with measured application latency.'),
         ('library/guide-extending.html','Extending MiniPerf','Choose a plugin, provider or hook and test it locally.'),
         ('library/guide-cloud-scale.html','Move to MaxoPerf','Check portability and the worker split before launching.')])
-    first='library/guide-first-api.html' if 'first-api' in short else 'library/guide-install.html'
+    first='library/guide-first-api.html'
     paths=tiles([
         (first,'API','Install MiniPerf and check a local response.'),
         ('library/guide-performance.html','Load','Add virtual users and failure criteria.'),
         ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
         ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
-        ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),
-        ('library/guide-agents.html','Agents','Connect a coding assistant over MCP.')])
+        ('library/ref-executors.html','Existing scripts','Run your existing test with a supported engine.'),
+        ('library/guide-mcp.html','Agents','Connect a coding assistant over MCP.')])
     publish('docs.html','Get started','home','Documentation',
         body=f'<p><a href="{first}">Run your first API test →</a> · <a href="assets/miniperf-examples.zip">Download the examples</a></p>'
-             +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/executors.html">Compare executors</a>.</p>'
+             +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/ref-executors.html">Compare executors</a>.</p>'
              +'<h2>Explore more tasks</h2>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs])
              +'<h2>Watch a load test and AI checkout</h2>'+hero_clip('')+hero_text(),
         lead='MiniPerf runs API, browser and load tests locally. Start with one request and check the verdict. MaxoPerf adds optional managed execution.')
-    publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
+    publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="ref-executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
     publish('library/examples.html','Examples','home','Examples',
         body='<a href="../assets/miniperf-examples.zip">Download all example projects ↓</a>',
         lead=f'{len(projects)} projects. Keep the scripts, fixtures and data files together. Read the setup instructions before running each project.',entries=projects)
@@ -561,7 +603,7 @@ def render(out,mp,tracked,pages,revision,latest):
                        'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',
-        '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
+        '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/ref-executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
     for group,label in groups.items():
         index+=['',f'## {label}','']
         for row in catalog:

@@ -26,7 +26,7 @@ export function table(){
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(process.argv[1]).href){
-  const file=new URL('../docs/executors.md',import.meta.url);
+  const file=new URL('../docs/native-reports.md',import.meta.url);
   const text=await readFile(file,'utf8');
   const a=text.indexOf(start),b=text.indexOf(end);
   if(a<0||b<=a||a!==text.lastIndexOf(start)||b!==text.lastIndexOf(end))throw Error('Missing or duplicate inventory markers');

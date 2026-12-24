@@ -1,4 +1,4 @@
-# ZIP resources
+# Service: unpacker
 
 The `unpacker` service extracts ZIP members into the run artifact directory during preparation. It keeps the directory layout inside each archive. List the files on the service entry.
 

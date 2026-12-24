@@ -1,0 +1,44 @@
+# jsonpath extractor: read a value from JSON
+
+The `jsonpath` extractor saves a field of a JSON response. A bare string under `extract` is a JSONPath, so it is the usual way to pass an ID to the next step.
+
+The example needs the library server: run `node examples/api/journey/server.mjs` in another terminal.
+
+```yaml
+version: 1
+headers: {X-Reader: reader-1}
+scenarios:
+  shop:
+    steps:
+      - request:
+          url: http://127.0.0.1:41417/api/books
+          extract:
+            bookId: $.books[0].id
+      - assert: 'bookId == 17'
+```
+
+Run `miniperf run jsonpath.yaml`. The assertion passes.
+
+## Settings
+
+| Setting | Type and default | Meaning |
+| --- | --- | --- |
+| the value | JSONPath | Short form, as above. Starts with `$`. |
+| `jsonpath` | JSONPath | Long form, to add the settings below. |
+| `default` | any value | Used when the value is missing. Without it, a miss fails the step. |
+| `sensitive` | boolean | `true` masks the value, `false` turns automatic masking off. |
+
+`extractJsonpath` is a second map with the same forms. `websocket` and `grpc` steps accept JSONPath too.
+
+## Limits and errors
+
+- Fields, `$["a.b"]`, indexes and `[*]` work. Filters, object wildcards and recursive descent do not.
+- `[*]` collects a list. A request allows 16 projections of up to 32 segments and 4096 array entries, within 1 MiB.
+- A response that is not JSON fails. A JSON `null` counts as found.
+- One request cannot mix JSONPath, form and text extraction.
+
+## Related
+
+- [Extract values from a response](../../../guides/extract-values.md)
+- [Extraction and saved responses](ref-journey.html#api-assertions-extraction-and-saved-responses)
+- [JSONPath array projections](ref-journey.html#jsonpath-array-projections)

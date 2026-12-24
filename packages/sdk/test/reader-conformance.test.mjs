@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 test('reader checks run the published guide plugin against a sample file and reject invalid or empty output', { timeout: 60000 }, async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'reader-sdk-'));
   t.after(() => rm(cwd, { force: true, recursive: true }));
-  const guide = await readFile(new URL('../../../site/guides/import-results.md', import.meta.url), 'utf8');
+  const guide = await readFile(new URL('../../../site/guides/read-your-format.md', import.meta.url), 'utf8');
   const [, code] = /## Read your own format with a plugin\n[\s\S]*?```js\n([\s\S]*?)```/.exec(guide);
   const save = (path, text) => writeFile(join(cwd, path), text);
   await save('package.json', JSON.stringify({ name: 'acme-reader', version: '1.0.0', type: 'module' }));

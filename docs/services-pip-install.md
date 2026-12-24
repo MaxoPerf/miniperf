@@ -1,4 +1,4 @@
-# Python package installation
+# Service: pip-install
 
 Add `pip-install` to an explicitly authored local configuration to make Python packages available to the run. The service invokes `python3 -m pip` on POSIX and `python -m pip` on Windows. The interpreter comes from `PATH`. Use an interpreter matching the Python workload.
 

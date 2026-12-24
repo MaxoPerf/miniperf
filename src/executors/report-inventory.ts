@@ -15,7 +15,7 @@ export function reportInventory():Record<string,Producer>{
   add('molotov',['samples.jsonl'],['molotov-json'],'Request and transaction records. Exchange evidence stays local.');
   add('ab',['samples.tsv'],['ab-tsv'],'GNUplot timings omit HTTP outcomes.');
   add('gatling',['simulation.log'],['gatling-text','gatling-binary'],'Use text for 3.3–3.12 and binary for 3.13–3.14. Use matching host byte order for binary UTF-16. Text replay preserves 3.10 requests without assuming connection times. Group summaries are not additional requests.');
-  add('grinder',['*-data.log'],['grinder-log'],'Without sibling label logs, names fall back to Test N.');
+  add('grinder',['*-data.log'],['grinder-log'],'Labels are Test N. The replay does not read label logs.');
   add('siege',['stdout.log'],['siege-csv'],'Timestamped verbose CSV. Times without a zone use UTC.');
   add('tsung',['*.dump'],['tsung-log'],'Use a nonempty 13-field HTTP protocol dump.');
   add('vegeta',['results.gob','<index>.gob'],['vegeta-json'],'Convert retained Gob with vegeta encode -to=json before replay.');

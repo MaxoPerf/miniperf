@@ -1,4 +1,4 @@
-# Isolate cases and compare local and cloud timing
+# Why local and cloud timings differ
 
 ## Isolate independent cases
 

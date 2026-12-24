@@ -14,6 +14,23 @@ Work in the MiniPerf checkout for the change. The [packaged operator skill](../.
 3. Identify the versions and evidence for each claim. A build version alone cannot establish the first supported release. Distinguish local behavior from managed availability.
 4. For any MiniPerf.io change, start the [SEO and Google Search review](#seo-and-google-search) before editing. Include generated content, templates, media and hosting.
 
+## Structure
+
+Load the [Diátaxis skill](../diataxis/SKILL.md) for every documentation edit, together with this skill and the rules in [CONTRIBUTING.md](../../../CONTRIBUTING.md#keep-the-documentation-current). Where they disagree, the MiniPerf rules win.
+
+| The reader wants to | Tab | Page |
+| --- | --- | --- |
+| Learn by doing a first test | Get started | A lesson with one path and a visible result |
+| Finish a task | Guides | Steps for one task, titled with the task |
+| Look something up | Reference | Facts, defaults and limits, no lesson |
+| Understand why | Concepts | A discussion without steps |
+| Write a plugin or hook | Extend | Steps and contracts for extension authors |
+| Change MiniPerf itself | Contributors | Linked from the footer only |
+
+- One page has one job and one place. Add the page ID to `menu` in `site/navigation.json`. The build fails for a page without a place.
+- Every built-in part of every category has its own reference page with a complete YAML example, and its category page shows all of them. Write `site/ref/modules/<category>/<id>.md`. The build compares the files with `miniperf plugin list --built-in` and fails for a missing, extra or example-free page.
+- A published address never breaks. A moved page goes in `moved`, a moved section in `splits`, an old title in `oldTitles`. Run `site/check_addresses.py` on the build. After adding pages, record them with `--write`, which only adds addresses. Never edit `site/addresses.json` to make the check pass.
+
 ## Compare executor coverage
 
 Follow [THE BIG 6](../../../CONTRIBUTING.md#the-big-6) for every documentation edit, including help, examples, recordings and agent guidance. Check JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright independently. Start with the [Books comparison](../../../examples/engines/load-lab/README.md#compare-the-seven-targets). Keep each target’s tested version, prerequisites, runnable example, expected result and managed limits current. Link focused pages back to the comparison. Verify separate searches for `k6 HTTP` and `k6 browser` reach their respective examples.
@@ -37,6 +54,7 @@ Follow [local setup](../../../site/README.md#build-and-serve-locally) from the r
 npm run check:parity
 ../miniperf-doc-tools/bin/python site/check_library.py ../miniperf-public
 ../miniperf-doc-tools/bin/python site/check_seo.py ../miniperf-public
+../miniperf-doc-tools/bin/python site/check_addresses.py ../miniperf-public
 MINIPERF_TEST_CHROME=/usr/bin/google-chrome node site/check-library.mjs http://127.0.0.1:8090
 ```
 

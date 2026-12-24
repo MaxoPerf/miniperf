@@ -1,5 +1,5 @@
-# Turn instructions into a journey
-<!-- navigation {"short":"Turn instructions into a journey","group":"ai"} -->
+# Import written test steps
+<!-- navigation {"group":"ai"} -->
 
 Import a numbered outline, check which lines produced steps and remove sensitive inputs before compiling.
 

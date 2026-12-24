@@ -1,10 +1,10 @@
-# Run one Selenium test per CSV row
+# Run Selenium tests
 
 Check two books in headless Chrome. Each pytest case opens the local Books page, checks its heading and compares the rendered item with the value it sent. MiniPerf runs the cases one at a time until you change concurrency.
 
 ## Prepare Chrome and pytest
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/engines/load-lab/`.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), Node.js 22.12 or later, Python 3.13, Chrome and a matching ChromeDriver on your PATH. These commands use a POSIX shell. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep the following files together under `examples/engines/load-lab/`.
 
 - [selenium.yaml](../../examples/engines/load-lab/selenium.yaml) selects the pytest executable and enables case isolation.
 - [test_books.py](../../examples/engines/load-lab/test_books.py) reads [items.csv](../../examples/engines/load-lab/items.csv) and gives each row its own test ID.

@@ -52,6 +52,16 @@ test('project settings, tools, hooks and MCP declarations keep author-defined na
   assert.deepEqual(normalizeProjectKeys(normalized),normalized);
 });
 
+test('response selectors accept both spellings, keep destination names and refuse duplicates',()=>{
+  const project=selectors=>({scenarios:{read:{steps:[{request:{url:'http://127.0.0.1/',...selectors}}]}}});
+  for(const key of ['extract','extract-regexp','extract-xpath','extract-css-jquery']){
+    const canonical={[key]:{matchNo:{xpath:'//a','use-namespaces':true,'match-no':2}}};
+    assert.deepEqual(normalizeProjectKeys(project({[key]:{matchNo:{xpath:'//a',useNamespaces:true,matchNo:2}}})),project(canonical));
+    assert.deepEqual(normalizeProjectKeys(project(canonical)),project(canonical));
+    assert.throws(()=>normalizeProjectKeys(project({[key]:{a:{matchNo:1,'match-no':1}}})),/not both/);
+  }
+});
+
 test('nested flow steps, compiled actions and page elements normalize only structural keys',()=>{
   const data={'test-id':'literal',testId:'other','assert-text':{},'not-equals':1};
   const original={

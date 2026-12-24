@@ -1,5 +1,5 @@
-# Reuse and repair a page element
-<!-- navigation {"short":"Reuse and repair a page element","group":"browser"} -->
+# Reuse and repair selectors with page maps
+<!-- navigation {"group":"browser"} -->
 
 Store a reviewed locator in a page map. Verify the match and update one element without changing unrelated actions.
 
@@ -7,7 +7,7 @@ To compile a plain sentence you need an AI provider. Set one up once with `minip
 
 ## Reuse a target from a live compilation
 
-Run the library fixture, then try either command. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
+Start the library fixture with `node examples/api/journey/server.mjs`, then try either command in another terminal. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
 
 The file [`live.yaml`](../../examples/api/journey/live.yaml):
 
@@ -221,6 +221,20 @@ Quote instructions containing a space followed by `#` so YAML keeps the selector
 
 An automatic wait ends after five seconds at most. A runtime action may have less time left. Two capped waits disable automatic request waiting for the rest of that browser session. Look for `MINIPERF_SETTLE_CAPPED` on long-polling pages. Explicit waits and assertions still run. Background workers, WebSockets and delayed timers can change the application after the automatic check.
 
+## Share and edit a page map
+
+A page map is a YAML file with `match` (a `url` and an optional `title`) and `elements`, one locator mapping per element. The Node API reads and edits it without losing comments:
+
+```js
+import {readPageMap,editPageMap,exportPageMap,importPageMap} from '@maxoperf/miniperf';
+const map=readPageMap('pages/cart.yaml');
+editPageMap('pages/cart.yaml',map.revision,{title:'Basket',elements:{buy:{css:'#renamed'},old:null}});
+const repair=exportPageMap('pages/cart.yaml',['buy']);          // only the repaired locator
+importPageMap('../other/pages/cart.yaml',readPageMap('../other/pages/cart.yaml').revision,repair);
+```
+
+Every edit needs the `revision` you read, so a concurrent change is refused. Element names cannot contain a dot because `page.element` is the target syntax. `null` removes an element, and a map keeps at least one. `importPageMap` changes only the exported elements unless you pass `{match:true}`. After an edit, review the repair with `previewPageElement` and apply it with `pinPageElement`; scenarios that were pinned earlier keep their old locators until you do.
+
 ## Check the example
 
 Run [named-twins.yaml](../../examples/api/journey/named-twins.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
@@ -229,6 +243,4 @@ Run [named-twins.yaml](../../examples/api/journey/named-twins.yaml) from the dir
 miniperf run examples/api/journey/named-twins.yaml
 ```
 
-Run named-twins.yaml from the folder above.
-
-[MiniPerf browser reference](https://miniperf.io/library/ref-browser.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[MiniPerf browser reference](https://miniperf.io/library/ref-browser.html)

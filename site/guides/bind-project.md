@@ -1,5 +1,5 @@
-# Bind a managed journey to its environment
-<!-- navigation {"short":"Bind a managed journey to its environment","group":"cloud","destination":"Integrations"} -->
+# Bind secrets and values
+<!-- navigation {"group":"cloud"} -->
 
 Separate public configuration from secrets. Review tunnel access and the exact resources a tool may read before registration.
 
@@ -56,7 +56,7 @@ miniperf cloud run site.review.json "${target[@]}" --key run-site-001 --json
 
 The launch uses the values in `site.review.json`. Pass `--public-env` only during registration. To change the site, register the revision again with a fresh registration key and review file. Review the new launch with a new launch key before [authorizing load](launch.md#register-and-launch-a-managed-revision).
 
-[Follow a binding into the worker](../../docs/journey-internals.md#follow-a-public-binding-into-the-worker) for archive compatibility and troubleshooting.
+[Follow a binding into the worker](../../docs/managed-worker.md#follow-a-public-binding-into-the-worker) for archive compatibility and troubleshooting.
 
 #### Validate the map
 
@@ -66,7 +66,7 @@ The launch uses the values in `site.review.json`. Pass `--public-env` only durin
 
 #### Register the same values with the SDK
 
-Pass `publicEnv` as a map on `ManagedRegistration`. Use a trusted [SDK scope](launch.md#register-and-launch-from-typescript) and the uploaded revision. This example saves a test, so choose either this registration or the CLI registration above.
+Pass `publicEnv` as a map on `ManagedRegistration`. Use a trusted [SDK scope](launch-sdk.md#register-and-launch-from-typescript) and the uploaded revision. This example saves a test, so choose either this registration or the CLI registration above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -80,52 +80,6 @@ const preview = client.preview(review, 'run-site-sdk-001');
 ```
 
 Show the approver `review.test.publicEnv` alongside the resolved target and `preview.confirm`. The confirmation digest covers every value. Keep the review and the approved digest together.
-
-## Store local secrets
-
-You can also use your secret manager to supply an environment variable to the run process and pass `--secret NAME` for each approved name. Keep the values out of the command line.
-
-MiniPerf finds every `${secret.NAME}` in the project and its frozen lock, so a local run never needs `--secret` to name them. For each name it uses the first value found, in this order:
-
-1. `--secret NAME`, which reads the environment variable of that name.
-2. `.miniperf/secrets.env` beside the project, one `NAME=value` per line. Add this file to `.gitignore`.
-3. The user store managed with `miniperf secret set NAME --for FILE`, only for a project it allows (see below).
-4. A hidden prompt on a terminal, which offers to save the value. If an environment variable `NAME` exists and does not look like another system's credential, the prompt first asks `Use $NAME from the environment? [y/N]`. Without a terminal the run stops with `Missing secret NAME. Run: miniperf secret set NAME --for FILE`.
-
-A project file is untrusted input, so MiniPerf never reads the environment for a name the project mentions unless you pass `--secret NAME` or answer yes at the prompt. The prompt offer skips names that usually hold other credentials: `AWS_*`, `GITHUB_*`, `GH_*`, `NPM_*`, `SSH_*`, `GOOGLE_*`, `AZURE_*`, `ANTHROPIC_*`, `OPENAI_*`, `MAXOPERF_*`, `MINIPERF_*` and common vendor token names. `miniperf doctor` also reads only the stores, never the environment.
-
-Use an unused name and an existing project file. Setting a name replaces its value and access list. Run the following commands separately from the directory containing `examples/`. Enter a disposable value at the hidden prompt. Check that the name lists only the sign-in file, then remove the test value.
-
-The file [`sign-in.yaml`](../../examples/api/journey/sign-in.yaml):
-
-<!-- file: examples/api/journey/sign-in.yaml -->
-```yaml
-# Sign in and out of an existing account
-version: 1
-scenarios:
-  sign-in:
-    steps:
-      - go: https://demo.maxoperf.com/login
-      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
-      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
-      - ai: Click button "Sign in"
-      - ai:
-          instruction: Check Logout is visible
-          directives: [{file: maxomart-shop.md}]
-      - ai:
-          instruction: Click Logout
-          directives: [{file: maxomart-shop.md}]
-```
-
-```bash
-miniperf secret set SHOPPER_PASSWORD --for examples/api/journey/sign-in.yaml
-miniperf secret list
-miniperf secret rm SHOPPER_PASSWORD
-```
-
-A cloned project can name any secret, so the user store records which projects may use each name, by the real path of the project file, in `secret-projects.json` beside `secrets.json`. `secret set NAME` allows the project in the current directory (`miniperf.yaml`) by default. If that file is missing, omitting `--for` allows every project. Repeat `--for FILE` in the same command to allow several trusted files. The `--any-project` flag overrides those limits. For a project outside the allowed list, MiniPerf asks `Project PATH wants NAME. Allow? [y/N]` on a terminal and remembers a yes. Without a terminal the run fails with `Missing secret NAME for this project. Run: miniperf secret set NAME --for PROJECT`. `.miniperf/secrets.env` is implicitly allowed for the project beside it only, and `--secret` is unchanged. Entries stored before project lists existed stay usable by any project, and `secret list` says so once. An invalid `secrets.json` stops with `Secret store PATH is not valid JSON. Fix or delete it.`, and `miniperf doctor` reports it as a check error. A relative or empty `XDG_CONFIG_HOME` is ignored.
-
-`secret set` writes `$XDG_CONFIG_HOME/miniperf/secrets.json` (default `~/.config/miniperf`) with mode 0600. Values never appear in output, locks or results. Managed assignments, public bindings and tunnels ignore all of this and use only their reviewed bindings.
 
 ## Register workspace secrets
 
@@ -185,11 +139,11 @@ miniperf "${save[@]}" --apply --json
 miniperf cloud run catalog.review.json "${target[@]}" --key run-catalog-001 --json
 ```
 
-The launch preview reads the saved references. Check `test.secretRefs` and `test.publicEnv` before [authorizing load](launch.md#register-and-launch-a-managed-revision). Only registration takes `--secret-refs`. If access fails, verify the workspace, secret ID and permissions. Keep values out of troubleshooting logs. See [worker delivery](../../docs/journey-internals.md#follow-a-workspace-secret-into-the-worker) for the transfer limit.
+The launch preview reads the saved references. Check `test.secretRefs` and `test.publicEnv` before [authorizing load](launch.md#register-and-launch-a-managed-revision). Only registration takes `--secret-refs`. If access fails, verify the workspace, secret ID and permissions. Keep values out of troubleshooting logs. See [worker delivery](../../docs/managed-worker.md#follow-a-workspace-secret-into-the-worker) for the transfer limit.
 
 #### Register workspace secrets with the SDK
 
-The optional `secretRefs` field on `ManagedRegistration` accepts a `Record<string, string>` of names to IDs. Use the same [trusted scope](launch.md#register-and-launch-from-typescript) and revision. Choose this registration or the CLI example above.
+The optional `secretRefs` field on `ManagedRegistration` accepts a `Record<string, string>` of names to IDs. Use the same [trusted scope](launch-sdk.md#register-and-launch-from-typescript) and revision. Choose this registration or the CLI example above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -205,32 +159,6 @@ const { secretRefs, publicEnv } = preview.test;
 ```
 
 Present the IDs and public destinations together for approval. Retain the private review file and approved digest for the launch job. The SDK needs no access to the catalog token value.
-
-## Approve fixed MCP resource reads
-
-Review the frozen revision, tunnel destinations and each entry in `plan.mcpResources.reads`. Compare the digest against `resourceReview.sha256`. Only approve known, versioned resources with positive worker counts and zero evidence reads. The digest covers the declarations. It cannot guarantee what a server will return.
-
-Use one worker without shared state, secrets, hooks or runtime AI. Supply the reviewed digest separately from the [tunnel mapping](#register-workspace-tunnels). A tunnel alone never authorizes tools.
-
-```bash
-save=(cloud register "${target[@]}" --revision REVISION --region us-east-1
-      --workers 1 --seconds 600 --key save-stock-001 --output stock.review.json
-      --tunnel-refs ../stock.tunnels.json --resource-sha256 "$APPROVED_SHA256")
-miniperf "${save[@]}"
-miniperf "${save[@]}" --apply
-```
-
-With the SDK, use `await managedJourneys(scope).register({key, region, revision, workers: 1, seconds: 600, tunnelRefs, resourceSha256: approvedSha256})`. Compare `test.resourceSha256` and `test.resourceReads` in the saved review with the frozen plan before authorizing a launch. Register again after any change.
-
-For example, the following entry means two places in the frozen plan read `inventory.policy` from version 1.0.0 of the MCP server through the `stock` tunnel.
-
-```json
-{"name":"inventory.policy","tunnel":"stock","version":"1.0.0","worker":2,"evidence":0}
-```
-
-The `worker` field counts static call sites. Loops, users and iterations can multiply the actual requests. The `evidence` field counts reads for AI evaluation and must be zero for this managed mode. The server derives these details from the frozen source. Leave `resourceReads` out of registration, launch and receipt requests.
-
-For local MCP, call `cloud_review` with `schemaVersion: "1.2.0"` and the saved test ID. Version 1.1.0 returns the digest alone for these reads. Version 1.0.0 rejects reviews with resource grants. When a review contains only the digest, inspect the matching frozen project to identify the resources before approval.
 
 ## Register workspace tunnels
 
@@ -271,7 +199,7 @@ LIBRARY=http://127.0.0.1:41417 miniperf run library.yaml --frozen --tunnel libra
 
 - Supply exactly the aliases used across the frozen journey and its flows. Omit the option for a project with no tunnels. The map accepts 1–32 unique, case-sensitive aliases. Each must match `^[A-Za-z_][A-Za-z0-9_-]{0,62}$` and fit in 63 ASCII characters. The names `__proto__`, `prototype` and `constructor` are reserved.
 - Each entry has exactly two fields. Use an `id` matching `^tun-[a-f0-9]{10}$` and a canonical HTTPS `origin` up to 2,048 characters. Use a lowercase host. Omit wildcards, credentials, the default port, trailing slash, path, query and fragment. Keep tunnel tokens out of the file.
-- The [worker's map of aliases to origins](../../docs/journey-internals.md#follow-a-workspace-tunnel-into-the-worker) must fit in 8,192 UTF-8 bytes of compact, sorted JSON. This limit excludes the tunnel IDs.
+- The [worker's map of aliases to origins](../../docs/managed-worker.md#follow-a-workspace-tunnel-into-the-worker) must fit in 8,192 UTF-8 bytes of compact, sorted JSON. This limit excludes the tunnel IDs.
 
 Use the same Bash `target` array as for upload and replace `REVISION` with the uploaded digest. Preview the alias, ID and origin before saving.
 
@@ -293,7 +221,7 @@ Check `test.tunnelRefs` before [authorizing load](launch.md#register-and-launch-
 
 #### Register a tunnel with the SDK
 
-The optional `tunnelRefs` field on `ManagedRegistration` accepts a `Record<string, { id: string, origin: string }>`. Use your [trusted SDK scope](launch.md#register-and-launch-from-typescript) and uploaded revision. Choose this registration or the CLI registration above.
+The optional `tunnelRefs` field on `ManagedRegistration` accepts a `Record<string, { id: string, origin: string }>`. Use your [trusted SDK scope](launch-sdk.md#register-and-launch-from-typescript) and uploaded revision. Choose this registration or the CLI registration above.
 
 ```ts
 import { managedJourneys } from '@maxoperf/miniperf';
@@ -309,76 +237,9 @@ const { tunnelRefs, publicEnv, secretRefs } = preview.test;
 
 Show the reviewer all resolved destinations, public inputs and secret IDs together. If a request carries a credential, verify the service at the other end of the tunnel before approving. The launch digest covers the complete mapping.
 
-## Send a token to a local MCP server
-
-A frozen journey that [reads fixed MCP resources](#register-workspace-tunnels) can reach a server that requires a bearer token, such as a capability published with [`miniperf connect`](../../docs/connect.md). Store the token as a workspace secret. Add its ID to the tunnel reference:
-
-```json
-{"stock": {"id": "tun-0123456789", "origin": "https://stock.example.com", "tokenSecretId": "sec-0123456789"}}
-```
-
-The alias must be usable as a secret name (letters, digits and underscores, not starting with a digit), and `--resource-sha256` is required. Registration shows the secret ID for approval. Each worker retrieves the current value when it starts and sends it only as the `Authorization` header to that alias. The value never appears in the project, the review file, the environment or the results. Do not declare secret bindings in the same project. A wrong, deleted or revoked token fails the run. This requires matching MaxoPerf server and worker releases.
-
-## Reach a local application through a named tunnel
-
-For a managed run, [register an active workspace tunnel](#register-workspace-tunnels). The following commands configure local execution.
-
-Use `${tunnel.library}` wherever a journey needs the library origin. The [example](../../examples/api/journey/tunnel.yaml) clicks Reserve and checks the result. Keep the fixture running in one terminal and try this from the checkout root in another.
-
-The file [`tunnel.yaml`](../../examples/api/journey/tunnel.yaml):
-
-<!-- file: examples/api/journey/tunnel.yaml -->
-```yaml
-# Bind a browser destination by tunnel name
-# The go step appends /record to the library tunnel binding. The instruction names
-# #reserve and the final text check looks for Reserved.
-version: 1
-name: Library through a named tunnel
-scenarios:
-  reserve:
-    browser: chrome
-    steps:
-      - go: "${tunnel.library}/record"
-      - ai: "Click #reserve"
-      - assertText:
-          locators: [{by: id, value: status}, {by: css, value: "output"}]
-          expected: Reserved
-```
-
-```sh
-export LIBRARY=http://127.0.0.1:41417
-miniperf plan examples/api/journey/tunnel.yaml --explain
-miniperf compile examples/api/journey/tunnel.yaml --live --tunnel library=LIBRARY
-miniperf run examples/api/journey/tunnel.yaml --frozen --tunnel library=LIBRARY --json
-```
-
-Check for one completed iteration. Live compilation also clicks the button, so use disposable data. Planning lists required names without connecting. The selected profile and flows determine which names you need. Supply each once. Replace the environment value with an existing HTTPS tunnel origin to use a remote endpoint. Omit paths, credentials and query strings. Only loopback allows HTTP. You own the lifetime of an existing endpoint.
-
-**Public exposure requires an explicit choice.** With `@maxoperf/tunnel` installed alongside MiniPerf, replacing `--tunnel library=LIBRARY` with `--expose library=41417` makes the whole local HTTP service publicly accessible through a temporary guest tunnel. Only use this for disposable services safe for public access. A guest warning page can interrupt browser automation. Use a configured authenticated tunnel for unattended browser runs. Managed assignments reject local port exposure.
-
-For a token-backed session in Node, install both packages and supply a fresh handle per invocation. Keep the token outside the project.
-
-```js
-import tunnel from '@maxoperf/tunnel';
-import {runJourney} from '@maxoperf/miniperf';
-
-const token = process.env.LIBRARY_TUNNEL_TOKEN;
-if (!token) throw Error('Set LIBRARY_TUNNEL_TOKEN');
-const library = () => tunnel.runTunnelClient({
-  host: '127.0.0.1', port: 41417, server: 'app.maxoperf.com:443',
-  token, maxReconnects: 0
-});
-await runJourney('examples/api/journey/tunnel.yaml', {
-  frozen: true, tunnels: {library}, signal: AbortSignal.timeout(60000),
-  directory: 'library-results'
-});
-```
-
-The SDK waits up to 20 seconds for each handle, then shares its origin across the invocation. It closes acquired handles on exit, including partial startup failure. If a session disconnects, execution stops. Check the target for partial writes before starting a new run. Review logs, traces and screenshots for resolved origins before sharing artifacts. Cloud operators must provide their own bindings. Uploading YAML does not forward a port.
-
 ## Check the example
 
-Run [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
+Run [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. Start `node examples/api/journey/warehouse-http.mjs` in another terminal first. It listens on port 41419.
 
 The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
 
@@ -417,8 +278,8 @@ scenarios:
 ```
 
 ```sh
+export STOCK=http://127.0.0.1:41419
 miniperf run examples/api/journey/mcp-tunnel.yaml --trust-tools --tunnel stock=STOCK
 ```
 
-
-[Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Cloud CLI reference](https://miniperf.io/library/ref-cli-cloud.html)

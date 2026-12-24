@@ -1,4 +1,4 @@
-# Install MiniPerf and check the tools your test needs
+# Install MiniPerf
 
 Use Node.js 22.12 or later and npm. Local execution needs no MaxoPerf account.
 
@@ -20,6 +20,8 @@ npm install --save-dev --save-exact @maxoperf/miniperf
 npm ci
 npx miniperf --version
 ```
+
+Check `miniperf --version` against the features you need. The bundled SDK and both long flag spellings require 0.1.1 or later.
 
 The optional platform CLI installs with `npm install -g @maxoperf/cli`. Check `maxoperf miniperf review --help` for saved-test commands. The separate `@maxoperf/tunnel` client connects a port to a workspace tunnel.
 
