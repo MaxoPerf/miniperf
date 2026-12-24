@@ -9,8 +9,6 @@ on:
       release:
         type: string
         required: true
-  pull_request:
-    paths: ['README.md', 'site/**', 'docs/**', 'agent-skill/**', 'examples/**', 'src/**', 'schemas/**', 'scripts/embed-yaml.mjs', '.github/workflows/site.yml', 'scripts/ci/release-*']
   workflow_dispatch:
     inputs:
       deploy:

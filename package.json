@@ -76,7 +76,7 @@
     "docs:tools": "node scripts/agent-tools.mjs",
     "check:schemas": "node scripts/check-schemas.mjs",
     "check:prompts": "node scripts/prompts.mjs run --replies prompts/replies",
-    "test:mcp": "node scripts/test-affected.mjs run node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-mcp.mjs",
+    "test:mcp": "node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-mcp.mjs",
     "pack:cli": "npm run build && node scripts/pack-cli.mjs"
   },
   "dependencies": {

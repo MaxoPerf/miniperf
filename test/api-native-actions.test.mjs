@@ -92,7 +92,7 @@ function model(origin,seen,open=()=>origin+'/orders/7'){
 // Some engines stop the process. Others finish with a failed result. Neither passes.
 const passed=running=>running.then(result=>result.ok,()=>false);
 
-// A qualification job names its engines and must not skip them.
+// Engines named in this variable must not be skipped.
 const selected=process.env.MINIPERF_TEST_HTTP_DRIVERS?.split(',');
 const engines={
   k6:process.env.MINIPERF_K6_PATH,

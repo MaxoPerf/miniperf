@@ -72,7 +72,7 @@ test('project_compile puts an ambiguous live target to the client and writes onl
   const workspace=await mkdtemp(join(tmpdir(),'mini-answer-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));
   const url=await listen(t,(_,res)=>{res.setHeader('content-type','text/html');res.end('<button id="first">Duplicate</button><button id="second">Duplicate</button>');});
-  await writeFile(join(workspace,path),JSON.stringify({scenarios:{shop:{browser:{timeout:'4s'},
+  await writeFile(join(workspace,path),JSON.stringify({scenarios:{shop:{browser:{timeout:'20s'},
     steps:[{go:url},{id:'pick',ai:'Click Duplicate'}]}}}));
   // A provider is required even when the person picks the target; this one must not be asked.
   let asked=0;

@@ -12,6 +12,7 @@ test('qualification preserves TAP and rejects skipped, todo and failed workloads
   t.after(() => rm(root, {recursive:true, force:true}));
   const env = {...process.env};
   delete env.NODE_TEST_CONTEXT;
+  delete env.MINIPERF_TEST_REPORT;
   for (const [body, expectedCode, expectedLine] of [
     ["test('workload', () => {})", 0, '# pass 1'],
     ["test('outer', async t => { await t.test('missing engine', {skip:true}, () => {}) })", 1, '# Qualification incomplete: 1 skipped or todo.'],

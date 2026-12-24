@@ -26,8 +26,8 @@ for name in sys.argv[1:]:
         xt.XTestFakeKeyEvent(d,code,down,0);x.XFlush(d);time.sleep(0.05)
 `,...keys]);
 
-// Needs a display, such as under xvfb-run, so it is listed only where one exists.
-if(chrome&&process.env.DISPLAY) test('headed recording saves what a person answers in native dialogs and the color picker',{timeout:90000},async t=>{
+test('headed recording saves what a person answers in native dialogs and the color picker',
+  {skip:!(chrome&&process.env.DISPLAY)&&'Set MINIPERF_TEST_CHROME and use a display, such as under xvfb-run',timeout:90000},async t=>{
   const server=createServer((req,res)=>{res.setHeader('content-type','text/html');res.end(`<input type=color id=color value="#000000">
     <button id=ask onclick="this.textContent='got '+confirm('sure?')">Ask</button>
     <button id=name onclick="this.textContent='hello '+prompt('name?')">Name</button>`);});

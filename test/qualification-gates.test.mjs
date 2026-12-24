@@ -22,23 +22,9 @@ function run(args, cwd, env = {}) {
 
 const repository = 'MaxoPerf/miniperf';
 const sha = execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-const workflows = {
-  449179366: 'test', 449184069: 'native', 449218116: 'native-load',
-  455853987: 'install-qualification', 449778121: 'desktop', 449848277: 'native-server-agent',
-};
-
-// Derive the independent expected fixture from actual matrices and GitHub's 100-character names.
-function jobNames(file) {
-  return Object.entries(workflow(file).jobs).flatMap(([name, job]) => {
-    const matrix = job.strategy?.matrix;
-    if (!matrix) return [name];
-    if (!matrix.include) return Object.values(matrix)[0].map(os => name + ' (' + os + ')');
-    return matrix.include.map(row => {
-      if (row.platform) return 'Packaged native engines (' + row.platform + '-' + row.arch + ')';
-      return (name + ' (' + Object.values(row).join(', ') + ')').slice(0, 97) + '...';
-    });
-  });
-}
+// The id is the number GitHub gave ci.yml. The gate needs its result job, whatever else the run contains.
+const ci = 466232220;
+const jobNames = ['ci-result', 'plan', 'test (linux-x64-01)'];
 
 test('manual release prerequisite is read-only, main-only and passes its original authorization through qualification', () => {
   for (const writer of ['publish', 'stage']) {
@@ -60,7 +46,7 @@ test('manual release prerequisite is read-only, main-only and passes its origina
 });
 
 // Simulate the clock and two GitHub read endpoints. The CLI must build and authenticate each request.
-function simulatedApi({names, workflows, repository, sha, fault}) {
+function simulatedApi({ci, jobNames, repository, sha, fault}) {
   const seen = new Set();
   let elapsed = 0;
   Date.now = () => elapsed;
@@ -84,21 +70,19 @@ function simulatedApi({names, workflows, repository, sha, fault}) {
     const list = (key, rows) => Response.json({total_count: rows.length, [key]: rows.slice(page - 1, page)});
     const success = {status: 'completed', conclusion: 'success', head_sha: sha, run_attempt: 2};
     const retry = fault === 'failed then green' || fault === 'failed retry';
-    const attempt = id => workflows[id] === 'test' && retry && (elapsed || fault === 'failed retry') ? 3 : 2;
+    const attempt = () => retry && (elapsed || fault === 'failed retry') ? 3 : 2;
     const run = path.match(/^workflows\/(\d+)\/runs$/);
     if (run) {
       const id = Number(run[1]);
-      if (query.get('event') !== 'push' || query.get('branch') !== 'main' || query.get('head_sha') !== sha)
+      if (id !== ci || query.get('event') !== 'push' || query.get('branch') !== 'main' || query.get('head_sha') !== sha)
         throw Error('wrong query');
-      const current = {...success, workflow_id: id, path: '.github/workflows/' + workflows[id] + '.yml',
+      const current = {...success, workflow_id: id, path: '.github/workflows/ci.yml',
         id, run_number: 4, event: 'push', head_branch: 'main', repository: {full_name: repository},
         head_repository: {full_name: repository}};
       const older = {...current, id: id + 1, run_number: 3};
-      current.run_attempt = attempt(id);
-      if (workflows[id] === 'test') {
-        if (fault === 'pending then green' && !elapsed) current.status = 'in_progress';
-        if ((fault === 'failed then green' && !elapsed) || fault === 'failed retry') current.conclusion = 'failure';
-      }
+      current.run_attempt = attempt();
+      if (fault === 'pending then green' && !elapsed) current.status = 'in_progress';
+      if ((fault === 'failed then green' && !elapsed) || fault === 'failed retry') current.conclusion = 'failure';
       if (fault === 'missing run') return list('workflow_runs', []);
       if (fault === 'newer retry' && seen.has(url.href)) current.run_attempt++;
       seen.add(url.href);
@@ -113,15 +97,16 @@ function simulatedApi({names, workflows, repository, sha, fault}) {
     }
     const [, id, number] = path.match(/^runs\/(\d+)\/attempts\/(\d+)\/jobs$/);
     if (fault === 'late response') elapsed = 180 * 60000;
-    if (Number(number) !== attempt(id)) throw Error('wrong attempt');
-    if (page === 1) console.log('jobs', workflows[id], number);
-    const jobs = names[id].map((name, i) => ({...success, name, run_id: Number(id), run_attempt: attempt(id), id: 100 + i}));
+    if (Number(number) !== attempt()) throw Error('wrong attempt');
+    if (page === 1) console.log('jobs', number);
+    const jobs = jobNames.map((name, i) => ({...success, name, run_id: Number(id), run_attempt: attempt(), id: 100 + i}));
     if (fault === 'stale') jobs[0].run_attempt--;
     if (fault === 'other run') jobs[0].run_id++;
     if (fault === 'other commit') jobs[0].head_sha = 'b'.repeat(40);
     if (fault === 'skipped') jobs[0].conclusion = 'skipped';
     if (fault === 'failed job') jobs[0].conclusion = 'failure';
-    if (fault === 'missing job') jobs.pop();
+    if (fault === 'pending job') jobs[0].status = 'in_progress';
+    if (fault === 'missing job') jobs.shift();
     if (fault === 'duplicate') jobs.push({...jobs[0], id: 999});
     if (fault === 'truncated') return Response.json({total_count: 2, jobs: []});
     return list('jobs', jobs);
@@ -132,12 +117,10 @@ const workflowRef = file => repository + '/.github/workflows/' + file + '.yml@re
 const push = {GITHUB_EVENT_NAME: 'push', GITHUB_WORKFLOW_REF: workflowRef('cli-publish'), GITHUB_WORKFLOW_SHA: sha};
 function gate(t) {
   const dir = temporary(t);
-  const names = Object.fromEntries(Object.entries(workflows).map(([id, file]) => [id, jobNames(file)]));
-  assert.equal(Object.values(names).flat().length, 26);
   const output = join(dir, 'output');
   return (fault, overrides = {}, mode = 'release') => {
     writeFileSync(output, '');
-    const fixture = JSON.stringify({names, workflows, repository, sha, fault});
+    const fixture = JSON.stringify({ci, jobNames, repository, sha, fault});
     const preload = 'data:text/javascript,' + encodeURIComponent('(' + simulatedApi + ')(' + fixture + ')');
     const result = run(['--import', preload, script, mode], mode === 'confirm' ? dir : '.', {
       GITHUB_REPOSITORY: repository, GITHUB_SHA: sha, GITHUB_RUN_ID: '51', GITHUB_RUN_ATTEMPT: '3',
@@ -150,7 +133,7 @@ function gate(t) {
   };
 }
 
-test('only all 26 successful push jobs on the latest exact main attempt authorize release', t => {
+test('only a successful ci-result on the latest attempt for the exact main commit authorizes release', t => {
   const check = gate(t);
   const passed = check();
   assert.equal(passed.status, 0, passed.stderr);
@@ -158,8 +141,8 @@ test('only all 26 successful push jobs on the latest exact main attempt authoriz
     'newer retry', 'missing job', 'duplicate', 'missing run', 'failed run', 'truncated', 'invalid', 'offline']) {
     assert.equal(check(fault).status, 1, fault);
   }
-  for (const [fault, guidance] of [['denied', /denied.*actions: read/i], ['pending', /pending.*wait/i],
-    ['failed job', /failed.*re-run/i]]) {
+  for (const [fault, guidance] of [['denied', /denied.*actions: read/i], ['pending', /ci\.yml pending.*wait/i],
+    ['pending job', /ci-result pending.*wait/i], ['failed job', /ci-result attempt 2 failed.*re-run/i]]) {
     const result = check(fault);
     assert.equal(result.status, 1);
     assert.match(result.stderr, guidance);
@@ -176,15 +159,15 @@ test('automatic promotion waits for pending checks and the exact successful reru
     const result = check(fault, push);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /elapsed 60000/);
-    if (number === 3) assert.match(result.stdout, /::warning::test.yml attempt 2 failed.*re-run/i);
-    assert.deepEqual(result.stdout.match(/jobs test \d+/g), ['jobs test ' + number]);
+    if (number === 3) assert.match(result.stdout, /::warning::ci.yml attempt 2 failed.*re-run/i);
+    assert.deepEqual(result.stdout.match(/jobs \d+/g), ['jobs ' + number]);
   }
   for (const fault of ['pending', 'failed run']) {
     const result = check(fault, push);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /timed out/i);
     assert.match(result.stdout, /elapsed 10800000\s*$/);
-    assert.doesNotMatch(result.stdout, /jobs test/);
+    assert.doesNotMatch(result.stdout, /jobs \d/);
   }
   for (const ref of [workflowRef('image-publish'), workflowRef('cli-publish').replace('/main', '/other')])
     assert.equal(check('', {...push, GITHUB_WORKFLOW_REF: ref}).status, 1);
@@ -204,7 +187,7 @@ test('checkout-free writer confirmation checks the exact main workflow and rejec
   for (const env of [push, dispatch, {...dispatch, GITHUB_WORKFLOW_REF: workflowRef('image-publish')}]) {
     const result = check('', env, 'confirm');
     assert.equal(result.status, 0, result.stderr);
-    assert.equal(result.stdout.match(/jobs .* 2/g)?.length, 6);
+    assert.deepEqual(result.stdout.match(/jobs \d+/g), ['jobs 2']);
     for (const fault of ['failed retry', 'pending', 'newer retry', 'stale']) {
       const denied = check(fault, env, 'confirm');
       assert.equal(denied.status, 1, fault);
@@ -212,6 +195,6 @@ test('checkout-free writer confirmation checks the exact main workflow and rejec
     }
   }
   for (const env of [{...push, GITHUB_WORKFLOW_SHA: 'b'.repeat(40)}, {...push, GITHUB_WORKFLOW_REF: workflowRef('image-publish')},
-    {...dispatch, GITHUB_WORKFLOW_REF: workflowRef('test')}, {...dispatch, GITHUB_WORKFLOW_SHA: ''}])
+    {...dispatch, GITHUB_WORKFLOW_REF: workflowRef('ci')}, {...dispatch, GITHUB_WORKFLOW_SHA: ''}])
     assert.equal(check('', env, 'confirm').status, 1);
 });

@@ -22,10 +22,12 @@ import {resolve,join} from 'node:path';
 import {prepareJmeterProtocolPlugins} from './dist/executors/load/jmeter-protocol-plugins.js';
 import {defaultJmeterPluginIds} from './dist/executors/load/jmeter-baseline.js';
 const cache=resolve('.native-tools/cache');
+// The toolbox starts this script again when a download stalls. Finished files stay in the cache.
+const prepare=(directory,plugins)=>prepareJmeterProtocolPlugins(directory,'',{plugins,'cache-dir':cache},process.env,AbortSignal.timeout(120000));
 const plugins=join(process.argv[2],'plugins');
-await prepareJmeterProtocolPlugins(plugins,'',{plugins:['mqtt-xmeter=2.0.2','jmeter-grpc-request=1.2.6','bzm-random-csv=0.8','bzm-rte=3.3.1'],'cache-dir':cache},process.env,AbortSignal.timeout(600000));
+await prepare(plugins,['mqtt-xmeter=2.0.2','jmeter-grpc-request=1.2.6','bzm-random-csv=0.8','bzm-rte=3.3.1']);
 const baseline=join(process.argv[2],'baseline');
-await prepareJmeterProtocolPlugins(baseline,'',{plugins:defaultJmeterPluginIds,'cache-dir':cache},process.env,AbortSignal.timeout(600000));
+await prepare(baseline,defaultJmeterPluginIds);
 appendFileSync(process.env.GITHUB_ENV,'MINIPERF_TEST_JMETER_BASELINE_DIR='+baseline+'\n');
 appendFileSync(process.env.GITHUB_ENV,'MINIPERF_TEST_JMETER_PROTOCOL_CACHE='+cache+'\n');
 appendFileSync(process.env.GITHUB_ENV,'MINIPERF_JMETER_RANDOM_CSV_JAR='+join(plugins,'jmeter-plugins-random-csv-data-set-0.8.jar')+'\n');

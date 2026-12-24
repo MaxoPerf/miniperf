@@ -1,0 +1,205 @@
+# The one test workflow. scripts/ci/plan-tests.mjs decides what each machine runs, from scripts/ci/test-plan.json.
+name: CI
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  # Pull requests run the affected tests; main, release tags, this nightly run and manual runs are full.
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - name: Restore the test durations of the newest full run
+        uses: actions/cache/restore@v4
+        with:
+          path: test-results/durations.json
+          key: durations-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: durations-
+      - name: Find the commit to compare with
+        run: node scripts/test-affected.mjs resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIPERF_LANE: ci-result
+      - id: plan
+        run: node scripts/ci/plan-tests.mjs plan
+      - run: tar -czf dist.tgz dist packages/sdk/dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plan
+          path: plan.json
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist.tgz
+          if-no-files-found: error
+          overwrite: true
+  test:
+    needs: plan
+    name: test (${{ matrix.name }})
+    runs-on: ${{ matrix.runner }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+    steps:
+      # In a container the runner.temp expression names a folder of the host, so take the path from the shell.
+      - name: Name the report and cache folders
+        run: |
+          echo "REPORTS=$RUNNER_TEMP/reports" >> "$GITHUB_ENV"
+          echo "MINIPERF_CI_CACHE=$RUNNER_TEMP/ci-cache" >> "$GITHUB_ENV"
+          # The system drive of the Windows runners is many times slower than the work drive.
+          [ "$RUNNER_OS" != Windows ] || printf 'TEMP=%s\nTMP=%s\n' "$RUNNER_TEMP" "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Prepare Ubuntu package access and checkout tools
+        if: matrix.container
+        run: |
+          echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' > /etc/apt/apt.conf.d/80retries
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git
+        env:
+          DEBIAN_FRONTEND: noninteractive
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: ${{ !matrix.container && 'npm' || '' }}
+      - uses: actions/setup-java@v4
+        if: matrix.java
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/setup-python@v5
+        if: matrix.python
+        with:
+          python-version: ${{ matrix.python }}
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - run: tar -xzf dist.tgz && rm dist.tgz
+      # Every script that uses this folder checks the digest of what it finds there.
+      - uses: actions/cache@v4
+        if: ${{ !matrix.toolbox && !matrix.container }}
+        with:
+          path: ${{ env.MINIPERF_CI_CACHE }}
+          key: ci-${{ matrix.name }}-${{ hashFiles('scripts/ci/**') }}
+          restore-keys: ci-${{ matrix.name }}-
+      - uses: ./.github/actions/toolbox
+        if: matrix.toolbox
+      - name: Prepare this machine
+        if: matrix.prepare
+        run: |
+          source scripts/ci/limited.sh
+          prepare() { bash "$PREPARE"; }
+          limited prepare
+        env:
+          PREPARE: ${{ matrix.prepare }}
+          DEBIAN_FRONTEND: noninteractive
+      - name: Run the tests
+        run: node scripts/ci/plan-tests.mjs run "$LEG"
+        env:
+          LEG: ${{ matrix.name }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: report-${{ matrix.name }}
+          path: ${{ env.REPORTS }}
+          overwrite: true
+  ci-result:
+    needs: [plan, test]
+    # A skipped required check counts as passed, so this job always runs and judges the other two.
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v4
+        with:
+          name: plan
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+      - run: tar -xzf dist.tgz
+      # Takes the newest report of each leg, so a rerun of failed legs replaces their old reports.
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: report-*
+          path: reports
+      - name: Every test passed somewhere or is a listed exception
+        id: results
+        run: |
+          echo "full=$(jq .full plan.json)" >> "$GITHUB_OUTPUT"
+          node scripts/ci/collect-results.mjs reports plan.json
+      - name: Show the summary
+        if: always()
+        run: cat test-results/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: test-results
+          overwrite: true
+      # A red full run has useful durations too, as long as every machine reported.
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.results.outputs.full == 'true' }}
+        with:
+          path: test-results/durations.json
+          key: durations-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: The plan and every leg succeeded
+        run: |
+          echo "plan: $PLAN, test: $TEST"
+          test "$PLAN $TEST" = "success success"
+        env:
+          PLAN: ${{ needs.plan.result }}
+          TEST: ${{ needs.test.result }}
+      # Must stay the last step. The next push of a pull request compares with the commit that this name records.
+      - name: affected-tests [ci-result] @${{ github.sha }}
+        run: echo "Passed. The next push starts from this commit."

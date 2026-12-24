@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, lstat, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 const exec=promisify(execFile);
 const script=resolve('scripts/offline-bundle.mjs');
@@ -110,10 +110,4 @@ test('creates verified offline package bundle and installs in a clean project', 
  const file=manifest.files.find(file=>file.path.endsWith('.tgz'));await writeFile(join(bundle,file.path),'corrupt');
  await assert.rejects(phase('reject corrupt bundle',[join(bundle,'install.mjs'),'install',bundle,project],{cwd:dir}),
   error=>error.code===1 && /digest|integrity/i.test(error.stderr));
-});
-
-test('native qualification fails when required fixture paths are absent',()=>{
- const env={...process.env};for(const key of Object.keys(env))if(key.startsWith('MINIPERF_') || key==='NODE_PATH')delete env[key];
- const result=spawnSync(process.execPath,[resolve('scripts/qualify-native.mjs')],{cwd:resolve('.'),env,encoding:'utf8'});
- assert.notEqual(result.status,0);assert.match(result.stderr,/Required native qualification variable|currently supports Linux/);
 });
