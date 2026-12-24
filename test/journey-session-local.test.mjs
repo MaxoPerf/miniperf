@@ -119,8 +119,8 @@ test('an attached browser stays running after its session closes',{skip:!chrome&
   assert.equal(await listening(external.endpoint),true);
 });
 
-// Needs a display, such as under xvfb-run. Listed only where one exists, so a run that requires every test passes without it.
-if(process.env.MINIPERF_TEST_CHROME&&process.env.DISPLAY) test('headed session: takeover holds automation, resume releases it',{timeout:90000},async t=>{
+test('headed session: takeover holds automation, resume releases it',
+  {skip:!(chrome&&process.env.DISPLAY)&&'Set MINIPERF_TEST_CHROME and use a display, such as under xvfb-run',timeout:90000},async t=>{
   const m=manager();
   t.after(()=>m.closeAll());
   const session=await m.launch('installed',{browser:'chrome',headless:false},never);
@@ -137,7 +137,7 @@ if(process.env.MINIPERF_TEST_CHROME&&process.env.DISPLAY) test('headed session: 
 });
 
 // feature: cliFlags/cdp
-test('a session asked for cdp hands out a DevTools endpoint that pause also holds',{skip:!chrome,timeout:60000},async t=>{
+test('a session asked for cdp hands out a DevTools endpoint that pause also holds',{skip:!chrome&&'Set MINIPERF_TEST_CHROME',timeout:60000},async t=>{
   const m=manager();
   t.after(()=>m.closeAll());
   const session=await m.launch('installed',{browser:'chrome',cdp:true},never);
@@ -221,9 +221,10 @@ test('webdriver is refused where there is no driver path, and a missing driver l
   await assert.rejects(m.launch('installed',{browser:'chrome',webdriver:true},never),{code:'unavailable'});
 });
 
-// A headed Firefox or WebKit window under takeover, listed only where there is a display and the build.
+// A headed Firefox or WebKit window under takeover.
 for(const [name,engine] of [['firefox',firefox],['webkit',webkit]]) {
-  if(process.env.DISPLAY&&existsSync(engine.executablePath())) test(`headed ${name} session: takeover holds automation, resume releases it`,{timeout:90000},async t=>{
+  test(`headed ${name} session: takeover holds automation, resume releases it`,
+    {skip:!(process.env.DISPLAY&&existsSync(engine.executablePath()))&&`Needs Playwright ${name} and a display, such as under xvfb-run`,timeout:90000},async t=>{
     const m=new BrowserSessionManager([downloadedSessionProvider()]);
     t.after(()=>m.closeAll());
     const session=await m.launch('downloaded',{browser:name,headless:false},never);

@@ -1,0 +1,72 @@
+name: MiniPerf test toolbox
+description: Install every tool that the Linux tests use. Run it after npm ci and the build.
+runs:
+  using: composite
+  steps:
+    # The last Java and the last Python win JAVA_HOME and PATH. Tests reach the others through variables.
+    - uses: actions/setup-java@v4
+      id: java8
+      with:
+        distribution: temurin
+        java-version: '8.0.472+8'
+    - uses: actions/setup-java@v4
+      id: java25
+      with:
+        distribution: temurin
+        java-version: '25.0.1+8.0.LTS'
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17.0.13+11'
+    - uses: actions/setup-python@v5
+      id: python311
+      with:
+        python-version: '3.11.15'
+    - uses: actions/setup-python@v5
+      id: python312
+      with:
+        python-version: '3.12.8'
+    - uses: actions/setup-dotnet@v4
+      with:
+        dotnet-version: 8.0.406
+    # No restore-keys: archives keep their file names, so an old entry would fail a new checksum.
+    - uses: actions/cache/restore@v4
+      id: cache
+      with:
+        path: |
+          .native-tools/apt
+          .native-tools/cache
+          .native-tools/downloads
+          .native-tools/npm
+          .native-tools/pip
+          .native-tools/testng/archives
+          ~/.cache/ms-playwright
+        key: toolbox-${{ runner.arch }}-${{ hashFiles('scripts/ci/install-*.sh', 'scripts/ci/load-python*.txt', 'package-lock.json') }}
+    # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
+    - name: Allow Chrome's sandbox
+      shell: bash
+      run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+    - name: Install and check the tools
+      shell: bash
+      env:
+        NPM_CONFIG_FETCH_RETRIES: 5
+        NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+        NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
+        JAVA_8_HOME: ${{ steps.java8.outputs.path }}
+        JAVA_25_HOME: ${{ steps.java25.outputs.path }}
+        PYTHON_311: ${{ steps.python311.outputs.python-path }}
+        PYTHON_312: ${{ steps.python312.outputs.python-path }}
+      run: source scripts/ci/install-toolbox.sh
+    # Saved before any test runs, so a failing or careless test cannot lose or change the entry.
+    - uses: actions/cache/save@v4
+      if: steps.cache.outputs.cache-hit != 'true'
+      with:
+        path: |
+          .native-tools/apt
+          .native-tools/cache
+          .native-tools/downloads
+          .native-tools/npm
+          .native-tools/pip
+          .native-tools/testng/archives
+          ~/.cache/ms-playwright
+        key: ${{ steps.cache.outputs.cache-primary-key }}

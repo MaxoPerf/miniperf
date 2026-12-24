@@ -1,29 +1,8 @@
 import {execFileSync} from 'node:child_process';
 import {appendFileSync} from 'node:fs';
 
-// MiniPerf ruleset 29952385, excluding PR-only evidence. GitHub truncates the two native matrix names.
-const workflows = [
-  [449179366, 'test', [
-    'runner', 'agent-providers', 'standalone-container', 'native-journeys', 'firefox-locators',
-    'docs-commands (ubuntu-latest)', 'docs-commands (macos-latest)', 'docs-commands (windows-latest)',
-  ]],
-  [449184069, 'native', [
-    'selected-native (ubuntu-24.04, amd64, c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef0...',
-    'selected-native (ubuntu-24.04-arm, arm64, 6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe...',
-  ]],
-  [449218116, 'native-load', [
-    'classic (ubuntu-24.04)', 'classic (ubuntu-24.04-arm)', 'python (ubuntu-24.04)', 'python (ubuntu-24.04-arm)',
-    'jvm (ubuntu-24.04)', 'jvm (ubuntu-24.04-arm)', 'phantom-replay',
-  ]],
-  [455853987, 'install-qualification', [
-    'install-suite (ubuntu-24.04)', 'install-suite (ubuntu-24.04-arm)', 'install-suite (macos-15)',
-    'install-suite (macos-15-intel)', 'install-suite (windows-2025)',
-  ]],
-  [449778121, 'desktop', [
-    'Packaged native engines (darwin-x64)', 'Packaged native engines (darwin-arm64)', 'Packaged native engines (win32-x64)',
-  ]],
-  [449848277, 'native-server-agent', ['server-agent']],
-];
+// Numeric id and name of ci.yml, and the job that fails unless the plan, every machine and every test passed.
+const workflows = [[466232220, 'ci', ['ci-result']]];
 
 const repository = 'MaxoPerf/miniperf';
 const {GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GITHUB_RUN_ID: run, GITHUB_RUN_ATTEMPT: attempt,

@@ -1,5 +1,4 @@
-// These tests launch native tools. The Chrome-only journey job and the
-// general MCP contract suite still run all engine-independent assertions.
+// These tests launch native tools. The files they come from run all engine-independent assertions.
 import assert from 'node:assert/strict';
 import {qualifyFrozenDriver} from './journey-native-driver.test.mjs';
 import {qualifyMcpDriver} from './mcp-http-ai-debug.test.mjs';
