@@ -262,8 +262,8 @@ function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(
   return {signal: controller.signal, stop: () => clearInterval(timer)};
 }
 
-/** Hosts that made no progress in this process. The next files try them last, so that only one file waits for the time limit. */
-const stalledHosts = new Set<string>();
+/** Hosts that made no progress, until when. Other files try them last for ten minutes, so that only one file waits for the time limit. */
+const stalledHosts = new Map<string, number>();
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
 export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
@@ -290,7 +290,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
-    const stalled = (url: string) => Number(stalledHosts.has(new URL(url).host));
+    const stalled = (url: string) => Number((stalledHosts.get(new URL(url).host) ?? 0) > Date.now());
     const urls = [...opts.urls].sort((a, b) => stalled(a) - stalled(b));
     for (const [index, url] of urls.entries()) {
       // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
@@ -306,7 +306,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
         return file;
       } catch (error) {
         checkAbort(opts.signal);
-        if (stall?.signal.aborted) stalledHosts.add(new URL(url).host);
+        if (stall?.signal.aborted) stalledHosts.set(new URL(url).host, Date.now() + 600_000);
         cause = error;
         await rm(pending, {force:true});
       } finally { stall?.stop(); }

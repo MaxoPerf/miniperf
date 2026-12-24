@@ -41,7 +41,7 @@ fetch() {
   shift 2
   for url in "$@"; do
     [ ! -s "$file" ] || break
-    curl --fail --location --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 600 \
+    curl --fail --location --continue-at - --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 600 \
       --speed-limit 50000 --speed-time 30 "$url" -o "$file.part" && mv "$file.part" "$file"
   done
   printf '%s  %s\n' "$sha" "$file" | sha256sum --check
@@ -124,6 +124,7 @@ ubuntu_mqtt_jmeter_plugins() {
   echo "Acquire::Retries \"5\"; Acquire::http::Timeout \"30\"; Dir::Cache::archives \"$tools/apt\";" | sudo tee /etc/apt/apt.conf.d/80toolbox >/dev/null
   # The mirror of the runner's cloud can be very slow. Try again without it when the list has another one.
   if [ "$attempt" != 1 ] && grep -q 'priority:2' /etc/apt/apt-mirrors.txt; then sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt; fi
+  sudo dpkg --configure -a # A stopped attempt can leave packages half installed.
   # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
   { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
   bash scripts/ci/install-ubuntu.sh openssh-server libnss3-tools xvfb x11-utils python3-pytest
