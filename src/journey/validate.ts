@@ -4,9 +4,10 @@ import {basename} from 'node:path';
 import {isAlias,isMap,isScalar,isSeq,LineCounter,parseDocument,type Document} from 'yaml';
 import {near} from '../terminal/check.js';
 import {isQuestion} from './control.js';
-import {browserActions,browserSpecKeys,browserStepKeys,sharedFields} from './declarations.js';
+import {browserActions,browserSpecKeys,browserStepKeys,sharedFields,protocolFields} from './declarations.js';
 import {providerKinds} from './gate.js';
 import {checkRequest,requestKeys} from './http.js';
+import {judgeBlock} from './judge-types.js';
 import {InvalidJourney,parseProject,sharedAction,type ActionKind,type Fields,type Journey} from './project.js';
 import {checkComments} from './source-actions.js';
 import {aliasFor} from './yaml-keys.js';
@@ -112,13 +113,25 @@ export function stepProblems(row:Fields,kind:ActionKind):StepProblem[] {
       found.push({at:[kind,'judge','judges',String(index),'provider'],code:'invalid_request',severity:'error',
         message:'Unknown judge provider '+provider+'. Use one of '+providerKinds.filter(name=>name!=='maxoperf').join(', ')+' or plugin:PKG#ID'});
   });
+  // A run reads this block after the answer arrived, so a mistake in it has to stop here.
+  const judge=(row[kind] as Fields|undefined)?.judge;
+  const templated=(value:unknown)=>JSON.stringify(value)?.includes('${')??false;
+  if(['request','websocket','grpc'].includes(kind)&&judge!==undefined&&!(typeof judge==='string'&&templated(judge)))
+    for(const issue of judgeBlock.safeParse(judge).error?.issues??[]){
+      const path=issue.path.map(String),at=[kind,'judge',...path];
+      if(issue.code==='unrecognized_keys')for(const key of issue.keys)
+        found.push({at:[...at,key],code:'unknown_key',severity:'error',message:unknownMessage(key,path.length?[]:Object.keys(judgeBlock.shape),' in '+at.join('.'))});
+      else if(!templated(path.reduce<any>((value,key)=>value?.[key],judge)))
+        found.push({at,code:'invalid_request',severity:'error',message:'Invalid judge at '+at.join('.')+': '+issue.message});
+    }
   if(kind==='shared'){
     const action=sharedAction(row)!;
     unknown(row[action],sharedFields[action],[action],' in '+action);
   }else if(kind==='browser'&&row.action===undefined){
     const action=Object.keys(row).find(key=>(browserActions as readonly string[]).includes(key));
     if(action)unknown(row[action],browserSpecKeys,[action],' in '+action);
-  }else if(kind==='request')for(const issue of checkRequest(row.request)){
+  }else if(kind==='websocket'||kind==='grpc')unknown(row[kind],protocolFields[kind],[kind],' in '+kind);
+  else if(kind==='request')for(const issue of checkRequest(row.request)){
     const where=['request',...issue.path.slice(0,-1)].join('.');
     found.push({at:['request',...issue.path],code:'invalid_request',severity:'error',
       message:issue.unknown?unknownMessage(issue.message,requestKeys,' in '+where):issue.message});

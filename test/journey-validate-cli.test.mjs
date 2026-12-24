@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {createServer as createSocketServer} from 'node:net';
+import {once} from 'node:events';
 import {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -11,6 +13,8 @@ import {AssistantService} from '../dist/assistant/service.js';
 import {validate} from '../dist/schemas/index.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {reader,readerEnv} from './helpers-reader.mjs';
+
+import {browserActions,controlHandlers,protocolFields,sharedFields} from '../dist/journey/declarations.js';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const invalid=fileURLToPath(new URL('./fixtures/invalid-journeys',import.meta.url));
@@ -281,4 +285,100 @@ test('a problem in a flow file carries that file and position, and does not unde
   assert.match(readFileSync(new URL('../schemas/catalog.d.ts',import.meta.url),'utf8'),
     /EditorCheckV1_1_0 = \{ "schemaVersion": "1\.0\.0" \| "1\.1\.0"/);
   assert.ok(dir);
+});
+
+// One valid step of every kind, each with the key zzz. A new kind without a sample here fails the test.
+const stepSamples={
+  transaction:'{transaction: t, zzz: 1, steps: [{go: /a}]}',if:"{if: '1 == 1', zzz: 1, then: [{go: /a}]}",
+  switch:"{switch: {ai: 'Size?'}, zzz: 1, cases: {s: [{go: /a}], l: [{go: /a}]}}",
+  while:"{while: {ai: 'More?'}, zzz: 1, maxAttempts: 2, timeout: 1s, interval: 1ms, steps: [{go: /a}]}",
+  decide:"{decide: {ai: 'Size?', choices: [s, l]}, save: size, zzz: 1}",repeat:'{repeat: 2, zzz: 1, steps: [{go: /a}]}',
+  'for-each':'{for-each: [a], as: x, zzz: 1, steps: [{go: /a}]}',use:'{use: shop, zzz: 1}',call:'{call: shop.price, zzz: 1}',
+  plugin:"{plugin: 'store:publish', zzz: 1}",ai:'{ai: The cart is empty, zzz: 1}',request:'{request: /a, zzz: 1}',
+  websocket:'{websocket: {url: /live, send: x}, zzz: 1}',
+  grpc:"{grpc: {url: 'grpc://a:1', proto: a.proto, method: a.B/C, message: {}}, zzz: 1}",
+  assert:"{assert: '1 > 0', zzz: 1}",resetVariables:'{reset-variables: [a], zzz: 1}',
+  publish:'{publish: {name: a, value: b}, zzz: 1}',await:'{await: {variable: a}, zzz: 1}',increment:'{increment: {name: a}, zzz: 1}',
+  push:'{push: {queue: a, value: b}, zzz: 1}',pop:'{pop: {queue: a}, zzz: 1}',barrier:'{barrier: {name: a, count: 2}, zzz: 1}',
+};
+
+// feature: errorCodes/unknown_key
+test('check refuses an unknown key on every step kind, with its line and column',{timeout:120000},async t=>{
+  const {dir,run}=await workspace(t);
+  const found=async(name,steps)=>{
+    const head='baseURL: http://127.0.0.1:1\nexecution: [{scenario: s}]\nscenarios:\n  s:\n    steps:\n';
+    writeFileSync(join(dir,name),head+steps.map(step=>'    - '+step+'\n').join(''));
+    const result=await run(['check',name,'--json']);
+    assert.equal(result.code,1,name+'\n'+result.out);
+    const json=result.out.split("\n").find(line=>line.startsWith("{"));
+    assert.ok(json,name+'\n'+result.out);
+    const {diagnostics:problems}=JSON.parse(json);
+    steps.forEach((step,index)=>assert.ok(problems.some(problem=>problem.line===index+6&&
+      problem.column===step.indexOf('zzz')+7&&/zzz/.test(problem.message)),step+'\n'+result.out));
+  };
+  // These stop the load at the first one, so each has a file of its own.
+  await Promise.all([...Object.keys(controlHandlers),...Object.keys(sharedFields)].map(kind=>{
+    assert.ok(stepSamples[kind],'no sample for '+kind);
+    return found(kind+'.yaml',[stepSamples[kind]]);
+  }));
+  await found('browser.yaml',browserActions.map(action=>'{'+action+': {css: a}, zzz: 1}'));
+  await found('arguments.yaml',browserActions.map(action=>'{'+action+': {css: a, zzz: 1}}'));
+});
+
+test('a protocol step takes every setting of the schema, and an unknown one stops before a connection',{timeout:120000},async t=>{
+  const {dir,run}=await workspace(t);
+  let connections=0;
+  const server=createSocketServer(socket=>{connections++;socket.destroy();}).listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  const address='127.0.0.1:'+server.address().port;
+  writeFileSync(join(dir,'shop.proto'),'syntax = "proto3";\npackage shop;\nmessage Id { string id = 1; }\nservice Orders { rpc Get(Id) returns (Id); }\n');
+  const judge={judges:[{provider:'openai',model:'gpt-4o-mini'}],rubric:'names the order',threshold:0.7};
+  const shared={headers:{'x-a':'b'},timeout:'5s',receive:1,assert:[{contains:'a'}],judge};
+  const jsonpath=[{jsonpath:'$.id'}],extract={order:{jsonpath:'$.id'}},more={other:{jsonpath:'$.id'}};
+  const settings={
+    websocket:{url:'ws://'+address,...shared,protocols:['v1'],send:{id:'7'},status:1000},
+    grpc:{url:'grpc://'+address,...shared,proto:'shop.proto',method:'shop.Orders/Get',message:{id:'7'},status:'OK'},
+  };
+  const file=(name,rows)=>writeFileSync(join(dir,name),'execution: [{scenario: s}]\nscenarios:\n  s:\n    steps:\n'+
+    rows.map(row=>'    - '+JSON.stringify(row)+'\n').join(''));
+  const schema=JSON.parse((await run(['project','schema','project'])).out);
+  for(const [kind,values] of Object.entries(settings)){
+    const kebab={...values,'assert-jsonpath':jsonpath,extract,'extract-jsonpath':more};
+    const camel={...values,assertJsonpath:jsonpath,extract,extractJsonpath:more};
+    // A new setting in the schema needs a value here.
+    const keys=[];
+    (function walk(value){
+      if(!value||typeof value!=='object')return;
+      keys.push(...Object.keys(value.properties?.[kind]?.properties??{}));
+      Object.values(value).forEach(walk);
+    })(schema);
+    assert.deepEqual([...new Set(keys)].sort(),[...new Set([...Object.keys(kebab),...Object.keys(camel)])].sort());
+    assert.deepEqual([...protocolFields[kind]].sort(),Object.keys(kebab).sort());
+    file(kind+'.yaml',[{[kind]:kebab},{[kind]:camel}]);
+    for(const command of ['check','plan']){
+      const {code,out}=await run([command,kind+'.yaml']);
+      assert.equal(code,0,out);
+    }
+  }
+  file('typo.yaml',Object.entries(settings).map(([kind,values])=>({[kind]:{...values,zzz:1}})));
+  for(const command of ['check','plan','compile','run']){
+    const {code,out}=await run([command,'typo.yaml']);
+    assert.equal(code,1,out);
+    assert.match(out,/typo\.yaml:5:\d+\s+Unknown key zzz in websocket/,command);
+    assert.match(out,/typo\.yaml:6:\d+\s+Unknown key zzz in grpc/,command);
+  }
+  // A run reads the judge block after the answer, so a mistake in it has to stop earlier too.
+  file('judge.yaml',[{request:{url:'http://'+address,judge:{...judge,treshold:1}}},...Object.entries(settings).map(([kind,values])=>
+    ({[kind]:{...values,judge:{judges:[{provider:'openai',modle:'x'}]}}}))]);
+  for(const command of ['check','plan','compile','run']){
+    const {code,out}=await run([command,'judge.yaml']);
+    assert.equal(code,1,out);
+    assert.match(out,/judge\.yaml:5:\d+\s+Unknown key treshold in request\.judge/,command);
+    for(const [line,kind] of [[6,'websocket'],[7,'grpc']]){
+      assert.match(out,new RegExp('judge\\.yaml:'+line+':\\d+\\s+Unknown key modle in '+kind+'\\.judge\\.judges\\.0'),command);
+      assert.match(out,new RegExp('Invalid judge at '+kind+'\\.judge\\.rubric'),command);
+    }
+  }
+  assert.equal(connections,0);
 });

@@ -44,8 +44,10 @@ miniperf project pack examples/integrations/maxoperf-walkthrough/miniperf.yaml
 One command uploads, registers and starts after one approval. Set `MAXOPERF_API_KEY` and map the secret as in step 3.
 
 ```bash
-miniperf cloud run examples/integrations/maxoperf-walkthrough/miniperf.yaml --region us-east-1 --seconds 60 --secret-refs secrets.json
+miniperf cloud run examples/integrations/maxoperf-walkthrough/miniperf.yaml --region us-east-1 --seconds 600 --secret-refs secrets.json
 ```
+
+This file has no duration, so `--seconds` limits the run. The limit covers the start of the machine too, which can take a few minutes.
 
 The steps below do the same one at a time, for a team that reviews each of them.
 
@@ -64,7 +66,7 @@ Copy `REVISION` from the preview. Applying sends the files you reviewed and noth
 Create a workspace secret named for your target, then map the project's name to its ID in `secrets.json`: `{"SHOP_API_KEY": "SECRET_ID"}`. Register reviews the launch without sending load.
 
 ```bash
-miniperf cloud register "${target[@]}" --revision REVISION --region us-east-1 --workers 1 --seconds 60 --key launch-1 --output review.json --secret-refs secrets.json
+miniperf cloud register "${target[@]}" --revision REVISION --region us-east-1 --workers 1 --seconds 600 --key launch-1 --output review.json --secret-refs secrets.json
 miniperf cloud run review.json "${target[@]}" --key launch-1
 miniperf cloud run review.json "${target[@]}" --key launch-1 --apply --confirm SHA256 --authorize-load
 miniperf cloud status review.json "${target[@]}" --key launch-1

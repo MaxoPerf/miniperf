@@ -31,7 +31,7 @@ Without a terminal, in CI or with `--json`, the review ends with a command that 
 
 After the start, the printed `cloud status` and `cloud cancel` lines work as they are. They read `.miniperf/cloud/KEY.json`, which names the account, project and test. The origin and the token come from your options or environment, never from that file.
 
-Compile English steps first. A file with datasets or other local files needs its lock from `miniperf compile`. Secrets, tunnels and public values need `--secret-refs`, `--tunnel-refs` and `--public-env`. A file whose steps only finish by count needs `--seconds` as the time limit. Workload files, runtime AI and local addresses need the longer paths below or a public address.
+Compile English steps first. A file with datasets or other local files needs its lock from `miniperf compile`. Secrets, tunnels and public values need `--secret-refs`, `--tunnel-refs` and `--public-env`. A file whose steps only finish by count needs `--seconds` as the time limit. It covers the start of the machine too, which can take a few minutes, so `--seconds 600` is a good start. Workload files, runtime AI and local addresses need the longer paths below or a public address.
 
 ## Register and launch a managed revision
 

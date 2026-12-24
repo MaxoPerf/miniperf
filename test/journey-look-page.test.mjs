@@ -140,6 +140,18 @@ live('screenshots black out fields, frames and marked blocks, and paint no secre
   assert.ok(await black(page,full.png,'#low')>.99);
 });
 
+live('a screenshot over the size or height limit is cut to what one request may hold',async t=>{
+  // Noise does not compress, so the full page is far over 2 MiB.
+  const noise=await open(t,`<canvas width="780" height="3000"></canvas><script>const c=document.querySelector('canvas').getContext('2d'),
+    d=c.createImageData(780,3000);for(let i=0;i<d.data.length;i++)d.data[i]=i%4===3?255:Math.random()*256;c.putImageData(d,0,0);</script>`);
+  const big=await pageImage(noise,[],{full:true,signal:signal()});
+  assert.deepEqual([big.cut,PNG.sync.read(big.png).height],[true,600]);
+  assert.ok(big.png.length<=2*1024*1024,String(big.png.length));
+  const tall=await open(t,'<div style="height:6000px"></div>');
+  const long=await pageImage(tall,[],{full:true,signal:signal()});
+  assert.deepEqual([long.cut,PNG.sync.read(long.png).height],[true,4096]);
+});
+
 test('a URL keeps no query, fragment, user name or secret-looking segment',()=>{
   const base='https://shop.test/a';
   assert.equal(redactUrl('/orders/7?token=x#y',base,[]),'/orders/7');

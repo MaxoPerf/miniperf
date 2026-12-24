@@ -81,6 +81,15 @@ class Audit(unittest.TestCase):
                 '<pre><code><span>miniperf</span> run b.yaml &amp;&amp; true</code></pre>')
         self.assertEqual(A.page_code(html), 'miniperf run b.yaml && true')
 
+    def test_every_snippet_that_the_recorder_copies_is_still_in_its_guide(self):
+        import re, record_recipes
+        source = Path(record_recipes.__file__).read_text()
+        copied = re.findall(r"fence\('([^']+)',\s*'([^']+)'", source)
+        self.assertGreater(len(copied), 10)
+        for guide, marker in copied:
+            with self.subTest(guide=guide, marker=marker):
+                self.assertTrue(record_recipes.fence(guide, marker))
+
     def test_clean(self):
         self.assertEqual(self.run_audit({'k': self.clip('k')}), {})
 
