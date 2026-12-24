@@ -220,14 +220,13 @@ MINIPERF_ALLOW_UNSIGNED_PLUGINS=1
 MINIPERF_NATIVE_DIAG=1
 E2
 if [ "$arch" = x86_64 ]; then
-  # Chrome 131 and its driver are the default pair. SYSTEM_* is the pair of the runner image.
+  # Chrome 131 and its driver are the default pair. SYSTEM_CHROME and MINIPERF_CHROMEDRIVER are the pair of the runner image.
   echo "$tools/chromedriver-linux64" >> "$GITHUB_PATH"
   cat >> "$GITHUB_ENV" <<E2
 MINIPERF_TEST_CHROME=$tools/chrome-linux64/chrome
 MINIPERF_TEST_CHROMEDRIVER=$tools/chromedriver-linux64/chromedriver
-MINIPERF_CHROMEDRIVER=$tools/chromedriver-linux64/chromedriver
+MINIPERF_CHROMEDRIVER=$CHROMEWEBDRIVER/chromedriver
 SYSTEM_CHROME=$(command -v google-chrome)
-SYSTEM_CHROMEDRIVER=$CHROMEWEBDRIVER/chromedriver
 MINIPERF_TEST_EDGE=$(command -v microsoft-edge)
 MINIPERF_TEST_WDIO=$wdio/.bin/wdio
 MINIPERF_TEST_WDIO_NODE_MODULES=$wdio
