@@ -369,7 +369,8 @@ function wordsAfterSecret(text:string){
 }
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
-  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner');
+  // Only a plain address right behind the verb that signs it up, and an arrow behind the button that opens the choices. Both can stand for a value elsewhere.
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)((?:sign up|signup|subscribe|register|melde|abonniere)(?: (?:with|then|danach|dann))? )[a-z]+(?:\.[a-z]+)*@[a-z-]+(?:\.[a-z]+)+(?=[.,;!?]?(?:\s|$))/g,'$1it').replace(/(?<=\b(?:manage|settings|preferences|options|customi[sz]e)) (?:->|→) (?=(?:analytics|marketing|necessary|essential|only|all|none|accept|reject|allow|decline|save)(?!\p{L}|\S*\d)|statisti\p{L}+)/giu,', ');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
@@ -637,11 +638,14 @@ const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
 const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
 
+// Japanese particles touch the word they follow: "通貨をGBPに". Any other neighbour may belong to the value, as in iPhoneケース or 1万.
+const particle=/[をにでがはとへも]/;
 /** Whether the phrase appears as a whole delimited token or phrase. */
 function quoted(text:string,phrase:string){
+  const word=/^[a-z][\w-]*[a-z]$/i.test(phrase);
   for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
     const rest=text.slice(at+phrase.length);
-    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
+    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1])||word&&particle.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)||word&&particle.test(rest[0])))return true;
   }
   return false;
 }
@@ -713,8 +717,8 @@ function checkVerification(actions:Entry['actions'],own:string[],inherited:strin
   const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence));
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
-    if(/^(?:verify|assert|check|confirm)(?: (?:it|this|that))?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
-    if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
+    if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
+    if(/^(?:please )?(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
   }
