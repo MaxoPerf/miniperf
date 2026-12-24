@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {startNativeControlBridge} from '../dist/journey/api-native-control.js';

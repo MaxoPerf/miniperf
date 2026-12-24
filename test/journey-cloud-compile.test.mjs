@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -49,6 +50,7 @@ test('cloud compile previews without a credential and requires explicit generati
   assert.deepEqual(state.calls,[]);
 });
 
+// feature: cliFlags/authorize-generation cliFlags/max-calls
 test('cloud compile creates a separate copy and checks its receipt using the original key',async t=>{
   const {state,invoke}=await fixture(t);
   const applied=await invoke('compile',['--apply','--authorize-generation','--json']);
@@ -73,7 +75,6 @@ test('cloud compile creates a separate copy and checks its receipt using the ori
   }
 });
 
-// feature: cliFlags/max-calls
 test('cloud compilation rejects invalid scope, approval, selection and unrelated flags without requests',async t=>{
   const {scope,state}=await fixture(t);
   const {cloudCommand}=await import('../dist/journey/cloud.js');
@@ -149,7 +150,6 @@ test('compilation rejects malformed or contradictory receipts and redacts transp
   }
 });
 
-// feature: commands/compile cliFlags/apply cliFlags/authorize-generation
 test('failed compilation returns a structured reason and a nonzero exit code',async t=>{
   const {state,invoke}=await fixture(t);
   for(const [action,reason] of [['compile','compile_failed'],['compile-status','compile_timeout']]){

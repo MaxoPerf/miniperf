@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -103,7 +104,6 @@ test('native CLI plans and exports two uses of a pinned HTTP flow with ordered s
   assert.equal(independent.runtimeCalls, 2);
 });
 
-// feature: cliFlags/executor
 test('native CLI rejects changed flow contents before planning or writing an export', async t => {
   const { cwd, root, run } = await project(t, 'https://example.invalid');
   await writeFile(join(root, 'flows', 'lookup.yaml'), flow + '# changed\n');
@@ -115,6 +115,7 @@ test('native CLI rejects changed flow contents before planning or writing an exp
   assert.deepEqual(await readdir(cwd), ['project']);
 });
 
+// feature: cliFlags/runtime-budget
 test('k6 runtime receives the same scoped instructions before and after removing source flows',
   { skip: !k6 || process.platform === 'win32', timeout: 60000 }, async t => {
     const requests = [], decisions = [];

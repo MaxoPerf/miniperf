@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync,execFile} from 'node:child_process';
@@ -171,6 +172,8 @@ async function check(workers,codeOutcome,executor){
 const kpisOf=async(art,out)=>(await readFile(join(art,'maxoperf-kpis.ldjson'),'utf8').catch(()=>assert.fail(out))).trim().split('\n')
   .filter(Boolean).map(JSON.parse).filter(r=>r.sample_kind==='transaction'&&caseOf(r.label));
 
+// feature: executors/remote-jmeter executors/remote-pytest executors/remote-selenium executors/remote-playwright executors/remote-junit executors/external-results-loader
+// feature: workloadKeys/bridge-url workloadKeys/remote-jmeter workloadKeys/remote-pytest workloadKeys/remote-selenium workloadKeys/remote-playwright workloadKeys/remote-junit workloadKeys/console-jar
 for(const [name,engine] of Object.entries(engines)){
   test(`${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view`,
     {skip:engine.need&&`Set ${engine.need}`,timeout:125000},async t=>{

@@ -14,6 +14,9 @@ import { inferVersion, validate } from './schemas/index.js';
 import { isObject } from './plan.js';
 
 function shareableObservation<T extends SampleObservation | HistoricalObservation>(sample: T): T {
+  // A plugin can leave these out. The redaction below needs text.
+  for (const value of [sample.scenarioId, sample.executor, sample.label] as unknown[])
+    if (typeof value !== 'string' || !value) throw new TypeError('scenarioId, executor and label are required');
   if (typeof sample.scenarioId === 'string' && redactEvidenceText(sample.scenarioId) !== sample.scenarioId) {
     throw new Error('Sensitive data in result scenario identity');
   }

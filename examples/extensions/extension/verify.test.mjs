@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import plugin, { quantity } from './plugin/index.mjs';

@@ -1,3 +1,4 @@
+// tier: unit
 import {test,afterEach} from 'node:test';
 import assert from 'node:assert/strict';
 import {cloudSessionProviders,mapVendorFailure} from '../dist/journey/session-providers-cloud.js';

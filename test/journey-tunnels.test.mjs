@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -42,7 +43,7 @@ function handle(){
   }};
 }
 
-// feature: cliFlags/expose
+// feature: cliFlags/tunnel
 test('offline plans expose names only and CLI binds reviewed origins from the environment',async t=>{
   const {cli,base,file,traffic,put}=await setup(t);
   await put({config:{origin:'${tunnel.shop}'},profiles:{sandbox:{origin:'${tunnel.dev}'}},scenarios:{

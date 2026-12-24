@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -48,8 +49,6 @@ async function fixture(t,respond){
   return {root,origin,requests,connect};
 }
 
-// feature: cliFlags/account cliFlags/origin cliFlags/token-env
-// feature: cliFlags/allow-free-check
 test('free check has its own startup grant and requires one fixed HTTPS or loopback origin',async t=>{
   const {root,origin,connect,requests}=await fixture(t,res=>res.end());
   for(const flag of ['--allow-free-check','-allow-free-check']){
@@ -68,6 +67,7 @@ test('free check has its own startup grant and requires one fixed HTTPS or loopb
 });
 
 // feature: mcpTools/free_runtime_allowance
+// feature: cliFlags/allow-free-check
 test('allowance discovery is offline and each explicit call sends only an anonymous GET',async t=>{
   // A session cap can exhaust capacity while decisions remain.
   const replies=[available,{...available,code:'exhausted'},{...available,code:'exhausted',freeRemaining:0}];

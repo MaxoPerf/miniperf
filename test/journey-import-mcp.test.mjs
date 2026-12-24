@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, writeFile, symlink, rm } from 'node:fs/promises';
@@ -84,7 +85,7 @@ test('select one workspace MCP server and grant only requested direct calls afte
   assert.deepEqual(JSON.parse(await readFile(source, 'utf8')), settings);
 });
 
-// feature: cliFlags/from cliFlags/method
+// feature: cliFlags/method
 test('reject unsafe imports, credential forwarding, duplicate declarations and file aliases', async (t) => {
   const { file, cwd, project, source, review, select } = await fixture(t);
   for (const args of [

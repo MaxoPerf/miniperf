@@ -1,3 +1,4 @@
+// tier: unit
 import assert from 'node:assert/strict';
 import fs, {mkdtemp, writeFile, appendFile, realpath, rm, truncate} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';

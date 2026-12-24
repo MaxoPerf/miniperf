@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, writeFile, rm} from 'node:fs/promises';
@@ -11,6 +12,7 @@ import {once} from 'node:events';
 async function call(path,payload) {return await new Promise((resolve,reject)=>{let buf='';const s=connect(path);s.on('connect',()=>s.write(JSON.stringify(payload)+'\n'));s.on('data',x=>buf+=x);s.on('end',()=>resolve(JSON.parse(buf)));s.on('error',reject);});}
 async function until(fn,timeout=15000) {const end=Date.now()+timeout;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}throw new Error('Timed out waiting for native effect');}
 
+// feature: workloadKeys/live-control workloadKeys/max-vus
 test('CLI IPC increases real generated k6 workers and target observes additional held request', {skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6'}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'load-ipc-')); t.after(()=>rm(dir,{recursive:true,force:true}));
  let active=0, interrupted=0; const pending=[];

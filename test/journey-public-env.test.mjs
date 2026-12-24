@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -44,7 +45,6 @@ test('consumes only canonical bounded public environment maps, including on fail
   }
 });
 
-// feature: cliFlags/env
 test('managed frozen CLI binds only assigned values and refuses conflicting runtime sources before traffic', async t => {
   const root = await mkdtemp(join(process.cwd(), '.public-env-'));
   t.after(() => rm(root, { recursive: true, force: true }));

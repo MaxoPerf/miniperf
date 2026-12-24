@@ -1,3 +1,4 @@
+// tier: e2e
 import {execFile} from 'node:child_process';
 import {access,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -23,7 +24,6 @@ async function target(t){
   return {url:'http://127.0.0.1:'+server.address().port+'/',paths};
 }
 
-// feature: projectKeys/driverVersion
 test('a driver pin is exact, reaches every shard and is never dropped by a portable export',async()=>{
   const yaml=project('https://example.test/','0.54.0');
   for(const index of [0,1])assert.equal(compileNativeShard(yaml,'k6',10000,{index,count:2}).plan.driverVersion,'0.54.0');

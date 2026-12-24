@@ -1,3 +1,4 @@
+// tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePlan} from '../dist/plan.js';
@@ -41,7 +42,6 @@ test('native JMX iteration changes affect enabled main loops and preserve inner,
   assert.throws(()=>jmeterIterations(source.replaceAll('<ThreadGroup>','<PluginThreadGroup>').replaceAll('</ThreadGroup>','</PluginThreadGroup>'),3),/Unsupported thread group/);
 });
 
-// feature: modules/local
 test('local throughput selects the authored provisioning key for direct and aliased load engines',()=>{
   const modules={
     laptop:{class:'vendor.modules.provisioning.Local'},

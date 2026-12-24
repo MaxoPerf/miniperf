@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -28,7 +29,6 @@ const pngBase64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8
 const evidence={mode:'assert',observationId:'obs1',schemaVersion:2,elements:[],viewport:{width:1,height:1},pngBase64};
 const decision={observationId:'obs1',schemaVersion:2,kind:'assertion',outcome:'pass'};
 
-// feature: workloadKeys/provider
 test('local provider keeps screenshot separate from metadata and returns structured steps and decisions',async t=>{
   const steps=[{click:{css:'#order'}}];
   const {options,calls}=await fixture(t,n=>n===1?{steps}:decision);
@@ -436,7 +436,6 @@ test('local tool schemas keep a one-click intent separate from allowed host requ
   }
 });
 
-// feature: stepActions/type
 test('a provider cannot add a type operation to a one-click intent even when it ignores the schema',async t=>{
   const {options}=await fixture(t,()=>({steps:[{type:{css:'#order',value:'unexpected'}},...finalSteps.steps]}));
   await assert.rejects(createProvider(options).compile('select order',undefined,undefined,['click']),/invalid_response/);

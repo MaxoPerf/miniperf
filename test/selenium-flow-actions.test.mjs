@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
@@ -13,7 +14,6 @@ import {keepNativeReports} from './selenium-native-reports.mjs';
 const compile=(actions,options={})=>seleniumScenario({requests:[{actions}],...options});
 const block={if:'true',then:[{loop:'i',start:1,end:'${n}',do:[{foreach:'row',locators:[{css:'li'}],do:['clickByElement(row)']}]}]};
 
-// feature: stepActions/switchWindow stepActions/maximizeWindow stepActions/clearCookies
 test('generated Selenium accepts nested blocks, window and frame actions, and Firefox',()=>{
   const flat=['switchFrame(inner)','switchFrameByIdx(0)','switchFrameByID(a)','switchWindow(0)','closeWindow()','maximizeWindow()',
     'resizeWindow(800,600)','clearCookies()','echoString(hi)',{'typeSecretByID(q)':'pw'},{type:'drag',source:[{id:'a'}],target:[{id:'b'}]}];
@@ -25,7 +25,6 @@ test('generated Selenium accepts nested blocks, window and frame actions, and Fi
   assert.equal(plan.transactions[0].actions[3].value,'id=a');
 });
 
-// feature: stepActions/resizeWindow
 test('generated Selenium rejects incomplete blocks before launch',()=>{
   for(const action of [
     {if:'true'},{if:'',then:['go(http://a)']},{if:'true',then:[],extra:1},

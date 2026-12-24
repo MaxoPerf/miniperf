@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {spawnSync,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -111,7 +112,6 @@ test('HTTP tool POST accepts only the versioned response and never follows redir
   assert.ok(seen.every(([,url])=>url==='/stock'));
 });
 
-// feature: projectKeys/tools aiKeys/tools pluginContributions/tools
 test('Python timeout and closing a live executable leave no active user process', {timeout:8000},async t=>{
   const root=await workspace(t);
   await writeFile(join(root,'slow.py'),'def slow():\n    import time\n    time.sleep(60)\n');

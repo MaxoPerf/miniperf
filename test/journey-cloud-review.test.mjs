@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -45,6 +46,7 @@ async function fixture(t){
   return {state,scope,review,flags,cli,root};
 }
 
+// feature: cliFlags/test
 test('cloud review recovers the registered review for a separate launch preview without starting load',async t=>{
   const {state,scope,review,cli,root}=await fixture(t);
   const sdk=managedJourneys(scope);
@@ -76,7 +78,6 @@ test('cloud review recovers the registered review for a separate launch preview 
   }
 });
 
-// feature: cliFlags/at cliFlags/authorize-load cliFlags/test
 test('cloud review rejects invalid selectors and unrelated approval flags before sending credentials',async t=>{
   const {scope,flags,state}=await fixture(t);
   for(const args of [[],['--test','bad'],...[

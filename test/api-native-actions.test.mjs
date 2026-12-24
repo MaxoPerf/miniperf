@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -24,7 +25,6 @@ function source(origin,{iterations=1,calls=5,steps}={}){
     ]}}});
 }
 
-// feature: stepActions/go
 test('native plans validate act, type, read and tools like the built-in runner',()=>{
   const origin='https://shop.example';
   const plan=(steps,extra={})=>stringify({version:1,execution:[{executor:'http',scenario:'a'}],...extra,
@@ -101,8 +101,6 @@ const engines={
   gatling:process.env.MINIPERF_GATLING_PROJECT||
     (process.env.MINIPERF_GATLING_PATH&&process.env.MINIPERF_GATLING_MAVEN_REPOSITORY),
 };
-// feature: aiKeys/allow toolKeys/functions errorCodes/RUNTIME_AI_CALL_BUDGET_EXCEEDED
-// feature: errorCodes/RUNTIME_AI_REQUEST_DENIED
 for(const [engine,available] of Object.entries(engines)){
   if(selected&&!selected.includes(engine))continue;
   const real={skip:!selected&&!available,timeout:300000};

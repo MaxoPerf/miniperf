@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -56,7 +57,6 @@ test('autodetect order is codex, claude, cursor-agent as provider cursor, agy; o
   assert.equal(resolveAi(input(env,{detect:false})),undefined);
 });
 
-// feature: cliFlags/compile-only cliFlags/runtime-only cliFlags/show cliFlags/reset
 test('ai use stores 0600 names only, supports roles, show and reset',async t=>{
   const {env}=await sandbox(t);
   const secret='sk-live-should-never-be-stored';

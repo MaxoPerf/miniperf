@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -75,7 +76,6 @@ async function run(t, script, execution = {}, env = {}) {
 }
 const managedEnv = { MAXOPERF_RUN_ID: '00000000-0000-4000-8000-000000000001' };
 
-// feature: executionKeys/executor
 test('native: managed externally-controlled script runs the billed load only', { skip: noK6, timeout: 100000 }, async t => {
   const got = await run(t, `import http from 'k6/http';
     export const options={scenarios:{x:{executor:'externally-controlled',vus:20,maxVUs:20,duration:'3s'}}};

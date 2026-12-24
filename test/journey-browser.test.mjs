@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -10,7 +11,6 @@ import { isBrowserStep, launchBrowser } from '../dist/journey/browser.js';
 const executablePath = process.env.MINIPERF_TEST_CHROME;
 const native = {skip: !executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable', timeout: 30000};
 
-// feature: stepActions/switchFrame
 test('browser capability validation runs before allocation', async () => {
   const signal = new AbortController().signal;
   assert.equal(isBrowserStep({click: '#button'}), true);
@@ -23,9 +23,8 @@ test('browser capability validation runs before allocation', async () => {
   await assert.rejects(launchBrowser('chrome', {}, AbortSignal.abort()), {name:'AbortError'});
 });
 
-// feature: stepActions/openWindow stepActions/closeWindow stepActions/typeSecret stepActions/waitFor
-// feature: stepActions/assertValue stepActions/storeText stepActions/storeValue stepActions/storeCookie
-// feature: stepActions/setCookie
+// feature: stepActions/go stepActions/click stepActions/type stepActions/read stepActions/openWindow stepActions/closeWindow stepActions/switchFrame
+// feature: stepActions/storeText stepActions/storeValue stepActions/storeCookie stepActions/setCookie
 test('native actions share a page, isolate contexts, support frames, fallback and flush recording', {...native,timeout:60000}, async t => {
   const dir = await mkdtemp(join(process.cwd(), '.browser-'));
   let session;
@@ -84,7 +83,6 @@ test('native actions share a page, isolate contexts, support frames, fallback an
   for (const file of [har,trace]) assert.ok((await stat(file)).size > 0);
 });
 
-// feature: stepActions/hover
 test('remote clients keep independent contexts and closing a session leaves its peer alive', native, async t => {
   const server = await chromium.launchServer({executablePath,headless:true});
   t.after(() => server.close());

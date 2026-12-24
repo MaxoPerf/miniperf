@@ -1,3 +1,4 @@
+// tier: integration
 import {missingBrowserDriver} from './fixtures/control-browser-tools.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

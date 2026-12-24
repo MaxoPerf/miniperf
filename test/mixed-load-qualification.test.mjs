@@ -1,3 +1,4 @@
+// tier: integration
 // TASK-1970 SUBTASK-05 qualification: one run of the whole feature, real Chrome and real HTTP, deterministic stub model.
 // MINIPERF_TEST_CHROME=/usr/bin/google-chrome node --test test/mixed-load-qualification.test.mjs
 import test from 'node:test';
@@ -53,7 +54,6 @@ async function bridge(t,options){
   return {b,calls,receipts,warnings,send};
 }
 
-// feature: scenarioKeys/runtimeAi
 test('1 healthy mixed run: both pools, shared state, AI decisions and budget in one result',native,async t=>{
   const {seen,base}=await target(t);
   const {dir,file}=await project(t,`version: 1

@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline/promises';
+import type {Readable,Writable} from 'node:stream';
 import {z} from 'zod';
 
 export interface CompileQuestion {
@@ -43,10 +44,11 @@ export async function askAnswer(path:string,prompt:string,choices:string[],ask:Q
   return answer;
 }
 
-export function terminalQuestions(json:boolean):QuestionHandler {
+export function terminalQuestions(json:boolean,input?:Readable&{isTTY?:boolean},output?:Writable):QuestionHandler {
   return async(question,signal)=>{
-    if(process.stdin.readableEnded||process.stdin.destroyed) throw Error('Compilation input closed');
-    const io=createInterface({input:process.stdin,output:process.stderr,terminal:!json&&!!process.stdin.isTTY});
+    input??=process.stdin; // Opened with the first question, not before
+    if(input.readableEnded||input.destroyed) throw Error('Compilation input closed');
+    const io=createInterface({input,output:output??process.stderr,terminal:!json&&!!input.isTTY});
     try{
       const message=json?JSON.stringify({question})+'\n':
         question.path+' · '+question.prompt+'\n'+question.options.map((o,i)=>(i+1)+') '+o.label).join('\n')+'\nChoose a number or press Enter to cancel: ';

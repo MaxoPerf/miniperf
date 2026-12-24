@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -5,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+// feature: commands/sdk
 test('monitor checks enforce the selected grant, schema, version and bounded lifecycle', { timeout: 60000 }, async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'monitor-sdk-'));
   t.after(() => rm(cwd, { force: true, recursive: true }));
@@ -90,7 +92,6 @@ test('monitor checks enforce the selected grant, schema, version and bounded lif
   }
 });
 
-// feature: commands/sdk
 test('monitor scaffold rejects duplicate and unknown flags before creating files', async t => {
   const cwd = await mkdtemp(join(tmpdir(), 'monitor-flags-'));
   t.after(() => rm(cwd, { force: true, recursive: true }));

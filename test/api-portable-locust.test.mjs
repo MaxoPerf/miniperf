@@ -1,3 +1,4 @@
+// tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from 'yaml';
@@ -47,7 +48,9 @@ test('portable Locust sends only resolved YAML and regenerates Python for the as
   const native = portableLocustFiles(scenarios.yes, 'yes', 2, 3);
   assert.deepEqual(native, locustApiExport({...plan, users: 2}, 10000));
   assert.deepEqual(Object.keys(native), ['locustfile.py', 'requests.json', 'miniperf_correlation.py']);
-  assert.equal(JSON.parse(native['requests.json']).users, 2);
+  const sent = JSON.parse(native['requests.json']);
+  assert.deepEqual([sent.users, sent.iterations, sent.steps.map(({method, url, status, body}) => [method, url, status, body])],
+    [2, 3, [['POST', url, 201, '{"fruit":"🍎"}'], ['GET', url, 200, undefined]]]);
 });
 
 test('static Locust plans omit optional plugins and keep public request data out of Python source', () => {

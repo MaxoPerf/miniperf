@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -71,6 +72,8 @@ async function fixture(t) {
   return {root,origin,state,target,invoke,cli,human,source,push};
 }
 
+// feature: cliFlags/account cliFlags/apply cliFlags/direction cliFlags/name cliFlags/origin cliFlags/output
+// feature: cliFlags/project cliFlags/revision cliFlags/token-env
 test('preview, push, pull and sync preserve files, bind by name and reject overwrites',async t=>{
   const {root,state,cli,human,source}=await fixture(t);
   const preview=await cli('push');
@@ -134,7 +137,6 @@ test('refuses unsafe destinations, redirects, failures and ambiguous writes with
   assert.equal(state.calls.filter(c=>c.method==='PUT').length,2);
 });
 
-// feature: cliFlags/output
 test('pull refuses damaged, unsafe and oversized remote bundles before creating output',async t=>{
   const {root,state,cli,push}=await fixture(t);
   const revision=await push();
@@ -183,7 +185,7 @@ test('report preview and upload pin approved project and content, excluding priv
   assert.doesNotMatch(JSON.stringify(payload),/private/);
 });
 
-// feature: cliFlags/direction
+// feature: cliFlags/at
 test('historical reads bind the selected revision and never silently use the latest project',async t=>{
   const {root,state,cli,human,push,source}=await fixture(t);
   const old=await push();
@@ -216,7 +218,6 @@ test('historical reads bind the selected revision and never silently use the lat
 });
 
 // feature: commands/cloud cliFlags/base cliFlags/base-sequence
-// feature: cliFlags/allow-cloud cliFlags/allow-cloud-run cliFlags/allow-cloud-cancel
 test('push binds the reviewed head sequence even when the previous content returns',async t=>{
   const {root,cli,state,push,source,human}=await fixture(t);
   const old=await push();
@@ -274,7 +275,7 @@ async function agent(t,setup,settings={}){
     apply:({previewId},denied=false)=>call('cloud_apply',{previewId},denied)};
 }
 
-// feature: mcpTools/cloud_compile_status mcpTools/cloud_status
+// feature: cliFlags/allow-cloud
 test('MCP cloud access requires a startup destination and independent write permission',async t=>{
   const {parseMcpOptions}=await import('../dist/mcp.js');
   const setup=await fixture(t);
@@ -291,6 +292,7 @@ test('MCP cloud access requires a startup destination and independent write perm
 });
 
 // feature: mcpTools/cloud_run
+// feature: cliFlags/allow-cloud-run
 test('MCP cloud_run requires a separate digest, exact CLI review and human approval for one billable submission',async t=>{
   const {parseMcpOptions,createMcpServer}=await import('../dist/mcp.js');
   const setup=await fixture(t);
@@ -456,6 +458,7 @@ test('MCP cloud_review exposes only saved launch metadata and binding names with
   }
 });
 
+// feature: mcpTools/cloud_compile
 test('MCP cloud compilation previews offline and requires exact human approval for each generation',async t=>{
   const setup=await fixture(t);
   const {state,origin}=setup;
@@ -503,7 +506,6 @@ test('MCP cloud compilation previews offline and requires exact human approval f
   assert.equal(state.calls.length,2);
 });
 
-// feature: mcpTools/cloud_compile
 test('MCP cloud compilation cancellation invalidates late approval without a generation request',async t=>{
   const setup=await fixture(t);
   const started=Promise.withResolvers(),release=Promise.withResolvers();
@@ -523,6 +525,7 @@ test('MCP cloud compilation cancellation invalidates late approval without a gen
   assert.equal(setup.state.calls.length,0);
 });
 
+// feature: mcpTools/cloud_compile_status
 test('MCP cloud compilation status needs no write permission and cannot authorize generation',async t=>{
   const setup=await fixture(t);
   const {state}=setup;
@@ -550,6 +553,7 @@ test('MCP cloud compilation status needs no write permission and cannot authoriz
   }
 });
 
+// feature: mcpTools/cloud_apply mcpTools/cloud_preview
 test('MCP transfers immutable bundles and external summaries without revealing source or rerunning a test',async t=>{
   const setup=await fixture(t);
   const {root,state,source}=setup;
@@ -630,7 +634,6 @@ test('the packaged MCP client previews without permission to publish',async t=>{
   assert.deepEqual(state.calls.map(c=>c.method),['GET']);
 });
 
-// feature: cliFlags/revision
 test('MCP can pull an exact historical revision and refuses a substituted response',async t=>{
   const setup=await fixture(t);
   const {state,root,source,push,cli}=setup;
@@ -858,6 +861,7 @@ test('managed runtime partitions require synchronized placement and one reviewed
   assert.deepEqual(state.calls.at(-1).body.miniPerf.runtime,runtime);
 });
 
+// feature: mcpTools/cloud_status
 test('read-only receipt lookup binds the actor destination, key and reviewed policy without a launch',async t=>{
   const setup=await fixture(t);
   const {root,origin,state,cli,human}=setup;
@@ -932,6 +936,7 @@ test('read-only receipt lookup binds the actor destination, key and reviewed pol
 });
 
 // feature: mcpTools/cloud_cancel
+// feature: cliFlags/allow-cloud-cancel
 test('cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP',async t=>{
   const setup=await fixture(t);
   const {root,origin,state,cli}=setup;
@@ -1007,6 +1012,7 @@ test('cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP',
   assert.ok(writes().every(w=>w.method==='POST'&&w.path==='/v1/runs/'+runId+'/cancel'));
 });
 
+// feature: cliFlags/public-env
 test('register and review exact public bindings, then use them for launch and receipt lookup',async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
@@ -1060,7 +1066,6 @@ test('register and review exact public bindings, then use them for launch and re
   assert.deepEqual(state.calls.at(-1).body.publicEnv,publicEnv);
 });
 
-// feature: cliFlags/public-env
 test('reject invalid and oversized public bindings before sending or printing values',async t=>{
   const {root,origin,state,cli}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
@@ -1171,6 +1176,7 @@ test('one approval binds public values and runtime AI through registration, repl
   for(const call of state.calls.slice(before))assert.equal(call.headers['idempotency-key'],key);
 });
 
+// feature: cliFlags/authorize-load cliFlags/confirm cliFlags/secret-refs
 test('cloud secret references bind IDs to registration, approval and receipt without resolving credentials',async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
@@ -1237,6 +1243,7 @@ test('cloud secret references bind IDs to registration, approval and receipt wit
   assert.ok(state.calls.every(call=>!JSON.stringify(call.body).includes(secret)));
 });
 
+// feature: cliFlags/tunnel-refs
 test('managed tunnels bind exact aliases, IDs and HTTPS origins through launch and receipt lookup',async t=>{
   const {root,origin,state,cli,human}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');
@@ -1419,7 +1426,6 @@ test('cloud register, review, launch and receipt bind ordered weighted AWS regio
   assert.deepEqual(state.calls.at(-1).body,{testId,...source,users:11,proof});
 });
 
-// feature: cliFlags/secret-refs
 test('rejects invalid AWS groups and incompatible registration settings offline',async t=>{
   const {root,origin,state,target}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');

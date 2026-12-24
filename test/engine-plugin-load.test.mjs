@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -537,7 +538,6 @@ test('errors from rows, controls, close and reportFailure are masked',{timeout:1
   await assert.rejects(run(reported,{env}),{message:/^Output burst:csv reportFailure\(\) failed at outputs\[0\] \(buy\.yaml:\d+\): report \[REDACTED\]$/});
 });
 
-// feature: projectKeys/plugins projectKeys/outputs executionKeys/scheduler
 test('a scheduler, a data source and a CSV output agree with the server and the saved results',{timeout:15000},async t=>{
   const root=project(t,`plugins: [./plugins/burst.mjs]
 datasets:

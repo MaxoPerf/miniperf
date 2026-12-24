@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {normalizePromptStep as normalize} from '../dist/journey/prompt-source.js';

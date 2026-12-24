@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -22,7 +23,6 @@ function repo(t){
   return {root,commit};
 }
 
-// feature: cliFlags/since, cliFlags/tests
 test('a change inside one project dependency set selects only that project',async t=>{
   const {root,commit}=repo(t);
   commit('data.txt','two\n');

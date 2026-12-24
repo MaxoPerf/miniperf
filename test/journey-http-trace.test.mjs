@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -82,7 +83,6 @@ test('managed HTTP preserves explicit trace values and deletions regardless of h
   assert.deepEqual(calls[2].headers,{traceparent:parent,tracestate:'custom=2','x-dynatrace-test':'mine'});
 });
 
-// feature: projectKeys/headers scenarioKeys/headers toolKeys/headers
 test('managed HTTP does not inject trace headers without opt-in',async t=>{
   const {run,calls}=await fixture(t);
   await run([{path:'/plain'}]);

@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
@@ -205,6 +206,7 @@ function run(cwd){
   });
 }
 
+// feature: executors/pytest executors/apiritif executors/selenium executors/playwright executors/mocha executors/newman executors/robot executors/junit executors/testng executors/nunit executors/xunit executors/wdio
 for(const [name,engine] of Object.entries(engines)){
   test(`functional ${name}: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view`,
     {skip:engine.need&&`Set ${engine.need}`,timeout:125000},async t=>{

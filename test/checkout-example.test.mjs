@@ -1,3 +1,4 @@
+// tier: e2e
 import { execFile } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';

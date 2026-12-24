@@ -34,3 +34,6 @@ fi
 FIRST=()
 if [ -z "$(git ls-tree -r --name-only origin/main -- schemas)" ]; then FIRST=(--allow-unpublished); fi
 node scripts/check-schemas.mjs --base "$BEFORE" "${FIRST[@]}"
+
+echo "Check the test tiers"
+node scripts/tier-gaps.mjs --check --base "$BEFORE"

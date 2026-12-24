@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -57,7 +58,6 @@ const exchange = {
 const encode = (...rows) => Buffer.from(rows.map((row) => JSON.stringify(row)).join('\r\n'));
 const read = (data) => [...importMolotov(data, 's', 'shop')];
 
-// feature: executors/molotov
 test('Molotov preserves real timestamps, worker identity, fractional timings and both outcomes at EOF', () => {
   const results = read(encode(ok, unavailable, exchange, assertion));
   assert.equal(results.length, 3);

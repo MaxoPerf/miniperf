@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -44,7 +45,6 @@ test('final stats use one request population for counts, timings, failures and l
   assert.doesNotMatch(log + csv + xml, /parent/);
 });
 
-// feature: stepActions/transaction
 test('transaction summaries take priority even when ramp exclusion removes all transactions', async () => {
   const results = new ResultAggregator();
   results.add(sample('transaction', 'checkout', 500));

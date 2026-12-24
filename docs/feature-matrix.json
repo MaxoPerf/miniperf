@@ -89,7 +89,7 @@
     },
     "record": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-record-boundaries.test.mjs"
+     "test": "test/tier-commands-and-mcp-commands-e2e.test.mjs"
     },
     "doctor": {
      "doc": "agent-skill/SKILL.md",
@@ -97,7 +97,7 @@
     },
     "ai": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/cli-spellings.test.mjs"
+     "test": "test/tier-commands-and-mcp-commands-e2e.test.mjs"
     },
     "check": {
      "doc": "agent-skill/SKILL.md",
@@ -141,7 +141,7 @@
     },
     "compile": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-cloud-compile.test.mjs"
+     "test": "test/journey-freeze-cli.test.mjs"
     },
     "run": {
      "doc": "packages/sdk/README.md",
@@ -263,7 +263,7 @@
     },
     "flow_pin": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-commands-and-mcp-tools-e2e.test.mjs"
     },
     "flow_rewrite": {
      "doc": "agent-skill/SKILL.md",
@@ -279,7 +279,7 @@
     },
     "journey_debug": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/mcp-http-ai-debug.test.mjs"
+     "test": "test/mcp-local-operator.test.mjs"
     },
     "run_cancel": {
      "doc": "agent-skill/SKILL.md",
@@ -295,7 +295,7 @@
     },
     "run_start": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/mcp-local-operator.test.mjs"
     },
     "run_status": {
      "doc": "agent-skill/SKILL.md",
@@ -331,7 +331,7 @@
     },
     "journey_ai_debug_start": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/mcp-local-operator.test.mjs"
     },
     "journey_ai_debug_status": {
      "doc": "agent-skill/SKILL.md",
@@ -347,7 +347,7 @@
     },
     "cloud_preview": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "cloud_review": {
      "doc": "agent-skill/SKILL.md",
@@ -363,7 +363,7 @@
     },
     "cloud_apply": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "cloud_compile": {
      "doc": "agent-skill/SKILL.md",
@@ -403,87 +403,87 @@
    "features": {
     "driverVersion": {
      "doc": "site/guides/http-decisions.md",
-     "test": "test/api-driver-pin.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "instructions": {
      "doc": "site/guides/flows.md",
-     "test": "test/journey-flow-snapshots.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "directives": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "ai": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-import-ai.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "variablesLifetime": {
      "doc": "site/guides/user-data.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "variables": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-variables.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headers": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-http-trace.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "browser": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-browser-allocation.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "version": {
      "doc": "docs/journeys.md",
-     "test": "test/journey-mcp-version.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "name": {
      "doc": "site/guides/correlation-cases.md",
-     "test": "test/journey-live-compile.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "workspace": {
      "doc": "site/guides/flows.md",
-     "test": "test/journey-guidance.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "config": {
      "doc": "packages/sdk/README.md",
-     "test": "test/config.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "profiles": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-variables.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "datasets": {
      "doc": "site/guides/performance.md",
-     "test": "test/api-native-datasets.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "pages": {
      "doc": "site/guides/page-map.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "tools": {
      "doc": "docs/native-tools.md",
-     "test": "test/journey-tools-external.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "mcp": {
      "doc": "site/guides/mcp.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "hooks": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-hooks.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "execution": {
      "doc": "site/ref/utilities.md",
-     "test": "test/lint.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "scenarios": {
      "doc": "site/ref/workload.md",
-     "test": "test/http-journey-compile.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headerRules": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-header-rules.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "reporting": {
      "doc": "site/ref/journey.md",
@@ -491,7 +491,7 @@
     },
     "baseURL": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-base-url.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "monitors": {
      "doc": "docs/journeys.md",
@@ -499,11 +499,11 @@
     },
     "plugins": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "outputs": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture project compiles; an unknown key is rejected with the key name in the diagnostic."
@@ -523,55 +523,55 @@
    "features": {
     "scenario": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/locust-data-config.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "executor": {
      "doc": "docs/executors.md",
-     "test": "test/k6-native-executors.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "driver": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-native-driver.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "concurrency": {
      "doc": "docs/executors.md",
-     "test": "test/kpi-concurrency-wire.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "iterations": {
      "doc": "docs/executors.md",
-     "test": "test/robot-iterations.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "rampUp": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-ramp.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "holdFor": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "duration": {
      "doc": "site/guides/pace-users.md",
-     "test": "test/journey-pacing.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "arrivalRate": {
      "doc": "site/guides/pace-users.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "initialConcurrency": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "rampWorkers": {
      "doc": "site/guides/pace-users.md",
-     "test": "test/api-native-ramp.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "browser": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-browser-allocation.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "scheduler": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture execution compiles; an unsupported value is rejected before any traffic."
@@ -591,75 +591,75 @@
    "features": {
     "instructions": {
      "doc": "site/guides/flows.md",
-     "test": "test/journey-flow-snapshots.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "directives": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "ai": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-import-ai.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "variablesLifetime": {
      "doc": "site/guides/user-data.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "variables": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-variables.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headers": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-http-trace.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "browser": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-browser-allocation.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "steps": {
      "doc": "docs/journeys.md",
-     "test": "test/jmeter-steps-exchange.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "flowSnapshot": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/api-native-plan.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "browsers": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "hooks": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-hooks.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headerRules": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-header-rules.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "thinkTime": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-think-time.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "load": {
      "doc": "docs/bench.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "runtimeAi": {
      "doc": "docs/bench.md",
-     "test": "test/mixed-load-qualification.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "recordedResponses": {
      "doc": "README.md",
-     "test": "test/journey-record-har.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "transport": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-request.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "requestHooks": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-request.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
@@ -679,51 +679,51 @@
    "features": {
     "instructions": {
      "doc": "site/guides/flows.md",
-     "test": "test/journey-flow-snapshots.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "directives": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "mode": {
      "doc": "site/guides/frozen-replay.md",
-     "test": "test/assistant-local-model.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "instruction": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-correlation-lock.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "action": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-compile.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "compiled": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-schema.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "input": {
      "doc": "site/guides/switch-modes.md",
-     "test": "test/journey-form-inputs.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "tools": {
      "doc": "docs/native-tools.md",
-     "test": "test/journey-tools-external.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "formInputs": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-journey-compile.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "data": {
      "doc": "site/guides/user-data.md",
-     "test": "test/api-native-datasets.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "allow": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "ai_fallback": {
      "doc": "site/ref/intent.md",
-     "test": "test/journey-heal-policy.test.mjs"
+     "test": "test/tier-journey-keys-schema-unit.test.mjs"
     },
     "heal": {
      "doc": "site/ref/intent.md",
@@ -748,7 +748,7 @@
    "features": {
     "module": {
      "doc": "site/ref/modules.md",
-     "test": "test/module-instances.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "package": {
      "doc": "packages/sdk/README.md",
@@ -756,7 +756,7 @@
     },
     "mcp": {
      "doc": "site/guides/mcp.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "command": {
      "doc": "site/ref/modules.md",
@@ -764,27 +764,27 @@
     },
     "args": {
      "doc": "packages/sdk/README.md",
-     "test": "test/alias-precedence.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "python": {
      "doc": "docs/services-pip-install.md",
-     "test": "test/python-native-packages.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "interpreter": {
      "doc": "site/ref/journey.md",
-     "test": "test/functional-prewarm.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "http": {
      "doc": "site/guides/portable-export.md",
-     "test": "test/classic-http-options.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headers": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-http-trace.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "class": {
      "doc": "site/ref/journey.md",
-     "test": "test/jmeter-class-alias.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "inject": {
      "doc": "site/ref/journey.md",
@@ -792,15 +792,15 @@
     },
     "description": {
      "doc": "site/ref/journey.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "timeoutMs": {
      "doc": "packages/sdk/README.md",
-     "test": "test/api-native-datasets.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "functions": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture tool declaration compiles; an undeclared tool call is refused at run time."
@@ -821,11 +821,11 @@
    "features": {
     "transaction": {
      "doc": "docs/influxdb-reporter.md",
-     "test": "test/final-stats-tiers.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "if": {
      "doc": "site/guides/loop-items.md",
-     "test": "test/apiritif-assertions.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "repeat": {
      "doc": "site/guides/extract-values.md",
@@ -833,7 +833,7 @@
     },
     "for-each": {
      "doc": "site/guides/request-hooks.md",
-     "test": "test/journey-actions.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "use": {
      "doc": "site/guides/choose-provider.md",
@@ -841,15 +841,15 @@
     },
     "call": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/journey-flows.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "ai": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-import-ai.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "request": {
      "doc": "packages/sdk/README.md",
-     "test": "test/api-request-echoes.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "websocket": {
      "doc": "agent-skill/SKILL.md",
@@ -857,19 +857,19 @@
     },
     "grpc": {
      "doc": "docs/jmeter-grpc.md",
-     "test": "test/jmeter-grpc.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "assert": {
      "doc": "docs/api-runtime.md",
-     "test": "test/runtime-assertion.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "resetVariables": {
      "doc": "site/guides/user-data.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-step-actions-control-e2e.test.mjs"
     },
     "go": {
      "doc": "site/guides/switch-modes.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "openWindow": {
      "doc": "docs/selenium-options.md",
@@ -877,7 +877,7 @@
     },
     "switchWindow": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-flow-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "closeWindow": {
      "doc": "site/ref/browser.md",
@@ -885,11 +885,11 @@
     },
     "resizeWindow": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-flow-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-integration.test.mjs"
     },
     "maximizeWindow": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-flow-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "switchFrame": {
      "doc": "docs/selenium-options.md",
@@ -897,59 +897,59 @@
     },
     "click": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-live-compile.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "doubleClick": {
      "doc": "docs/errors.md",
-     "test": "test/yaml-alias-edits.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "contextClick": {
      "doc": "docs/errors.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "mouseDown": {
      "doc": "docs/journey-syntax.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "mouseUp": {
      "doc": "docs/journey-syntax.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "mouseOver": {
      "doc": "docs/journey-syntax.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "mouseOut": {
      "doc": "docs/journey-syntax.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "submit": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/api-portable-gatling.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "type": {
      "doc": "site/guides/switch-modes.md",
-     "test": "test/journey-provider.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "typeSecret": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-browser.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "keys": {
      "doc": "site/ref/browser.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "press": {
      "doc": "site/guides/frozen-replay.md",
-     "test": "test/journey-schema.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "select": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-nested-map.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "editContent": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-patch-values.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "drag": {
      "doc": "agent-skill/SKILL.md",
@@ -957,39 +957,39 @@
     },
     "wait": {
      "doc": "site/guides/frozen-replay.md",
-     "test": "test/journey-schema.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "waitFor": {
      "doc": "docs/jmeter-protocols.md",
-     "test": "test/journey-browser.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "pauseFor": {
      "doc": "docs/journey-syntax.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "assertText": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/agent-parity.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "assertValue": {
      "doc": "site/guides/switch-modes.md",
-     "test": "test/journey-browser.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "assertTitle": {
      "doc": "site/ref/browser.md",
-     "test": "test/functional-native.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "assertPageContains": {
      "doc": "site/guides/switch-modes.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "assertEval": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-script-vars.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "read": {
      "doc": "packages/sdk/README.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "storeText": {
      "doc": "site/guides/agent-debugging.md",
@@ -1009,15 +1009,15 @@
     },
     "storeAttribute": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-variable-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "storeUrl": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-patch-values.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "storeStorage": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-variable-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "storeTitle": {
      "doc": "site/ref/browser.md",
@@ -1025,7 +1025,7 @@
     },
     "storeString": {
      "doc": "site/ref/browser.md",
-     "test": "test/selenium-local-journey.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "storeEval": {
      "doc": "agent-skill/SKILL.md",
@@ -1033,19 +1033,19 @@
     },
     "clearCookies": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-flow-actions.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "screenshot": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-screenshot.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "scriptEval": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/editor.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "echoString": {
      "doc": "docs/selenium-options.md",
-     "test": "test/selenium-action-gaps.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "upload": {
      "doc": "docs/jmeter-options.md",
@@ -1053,7 +1053,7 @@
     },
     "download": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-record-boundaries.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "check": {
      "doc": "site/guides/native-api.md",
@@ -1081,11 +1081,11 @@
     },
     "reload": {
      "doc": "site/guides/request-hooks.md",
-     "test": "test/journey-hooks.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "hover": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-browser.test.mjs"
+     "test": "test/tier-step-actions-browser-e2e.test.mjs"
     },
     "decide": {
      "doc": "site/ref/journey.md",
@@ -1123,11 +1123,11 @@
     },
     "monitorSources": {
      "doc": "packages/sdk/README.md",
-     "test": "test/monitor-criteria.test.mjs"
+     "test": "test/plugin-custom-metrics.test.mjs"
     },
     "executors": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/functional-conformance.test.mjs"
+     "test": "test/plugin-faults.test.mjs"
     },
     "readers": {
      "doc": "packages/sdk/README.md",
@@ -1135,11 +1135,11 @@
     },
     "provisioners": {
      "doc": "packages/sdk/README.md",
-     "test": "test/install-preflight.test.mjs"
+     "test": "test/plugin-faults.test.mjs"
     },
     "services": {
      "doc": "docs/services.md",
-     "test": "test/service-virtual-display.test.mjs"
+     "test": "test/plugin-faults.test.mjs"
     },
     "aggregators": {
      "doc": "packages/sdk/README.md",
@@ -1147,31 +1147,31 @@
     },
     "listeners": {
      "doc": "packages/sdk/README.md",
-     "test": "test/shell-verdict.test.mjs"
+     "test": "test/sample-plugins.test.mjs"
     },
     "reporters": {
      "doc": "site/ref/modules.md",
-     "test": "test/plugins.test.mjs"
+     "test": "test/plugin-faults.test.mjs"
     },
     "installers": {
      "doc": "packages/sdk/README.md",
-     "test": "test/install-aliases.test.mjs"
+     "test": "test/plugin-tools.test.mjs"
     },
     "panels": {
      "doc": "docs/terminal.md",
-     "test": "test/plugins.test.mjs"
+     "test": "test/installed-panel.test.mjs"
     },
     "tools": {
      "doc": "docs/native-tools.md",
-     "test": "test/journey-tools-external.test.mjs"
+     "test": "test/plugin-tools.test.mjs"
     },
     "inferenceProviders": {
      "doc": "docs/inference-providers.md",
-     "test": "test/inference-example.test.mjs"
+     "test": "test/journey-provider-plugin.test.mjs"
     },
     "mcpTools": {
      "doc": "packages/sdk/README.md",
-     "test": "packages/sdk/test/conformance.test.mjs"
+     "test": "test/mcp-plugins.test.mjs"
     }
    },
    "expected": "The packed plugin installs into a clean project and the host lists its contributions; a stale catalog digest fails before traffic."
@@ -1197,11 +1197,11 @@
     },
     "external": {
      "doc": "docs/executors.md",
-     "test": "test/lint.test.mjs"
+     "test": "test/tier-engines-run-e2e.test.mjs"
     },
     "external-results-loader": {
      "doc": "packages/sdk/README.md",
-     "test": "test/arguments.test.mjs"
+     "test": "test/import-matrix.test.mjs"
     },
     "gatling": {
      "doc": "docs/gatling-generated.md",
@@ -1217,11 +1217,11 @@
     },
     "junit": {
      "doc": "docs/executors.md",
-     "test": "test/workload-spelling.test.mjs"
+     "test": "test/functional-outcome-matrix.test.mjs"
     },
     "k6": {
      "doc": "site/guides/k6.md",
-     "test": "test/api-portable-k6.test.mjs"
+     "test": "test/tier-engines-run-e2e.test.mjs"
     },
     "locust": {
      "doc": "site/guides/locust.md",
@@ -1229,11 +1229,11 @@
     },
     "mocha": {
      "doc": "docs/executors.md",
-     "test": "test/mocha-case-cohort.test.mjs"
+     "test": "test/functional-outcome-matrix.test.mjs"
     },
     "molotov": {
      "doc": "docs/executors.md",
-     "test": "test/import-molotov.test.mjs"
+     "test": "test/adapter-outcome-matrix.test.mjs"
     },
     "newman": {
      "doc": "docs/executors.md",
@@ -1257,27 +1257,27 @@
     },
     "remote-junit": {
      "doc": "docs/native-reports.md",
-     "test": "test/pytest-options.test.mjs"
+     "test": "test/remote-outcome-matrix.test.mjs"
     },
     "remote-playwright": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/import-remote-playwright.test.mjs"
+     "test": "test/remote-outcome-matrix.test.mjs"
     },
     "remote-pytest": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/remote-streaming.test.mjs"
+     "test": "test/remote-outcome-matrix.test.mjs"
     },
     "remote-selenium": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/import-manifest-native.test.mjs"
+     "test": "test/remote-outcome-matrix.test.mjs"
     },
     "robot": {
      "doc": "docs/executors.md",
-     "test": "test/import-robot.test.mjs"
+     "test": "test/functional-outcome-matrix.test.mjs"
     },
     "selenium": {
      "doc": "site/guides/selenium.md",
-     "test": "test/import-selenium.test.mjs"
+     "test": "test/tier-engines-run-e2e.test.mjs"
     },
     "siege": {
      "doc": "docs/executors.md",
@@ -1293,7 +1293,7 @@
     },
     "vegeta": {
      "doc": "docs/executors.md",
-     "test": "test/import-vegeta.test.mjs"
+     "test": "test/adapter-outcome-matrix.test.mjs"
     },
     "wdio": {
      "doc": "docs/executors.md",
@@ -1578,135 +1578,135 @@
    "fixture": "test/workload-fields.test.mjs",
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
-   "expected": "Each classic workload field loads under both spellings at its grammar position, and setting both is rejected before traffic.",
+   "expected": "Each classic workload field has its effect at its grammar position under both spellings, and setting both is rejected before traffic.",
    "features": {
     "account-id": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "additional-args": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "additional-classpath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "api-key-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "apiritif": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "artifacts-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "at-least": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "at-most": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "auto-assert-ok": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "auto-install": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "autodetect-xml": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "body-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "bridge-token": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "bridge-url": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cache-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "calibration-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "calibration-step-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "captureErrorBodies": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "caseIsolation": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "check": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "check-interval": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "chromeBinary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cli": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cli-aliases": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cloud": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "cloud-mode": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "cohort-control": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "compile-target-java": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "concurrent-pool-size": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "console-jar": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "consoleJar": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "content-encoding": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "credentialsRef": {
      "doc": "docs/cloud-providers.md",
@@ -1714,735 +1714,735 @@
     },
     "criteria": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-registry.test.mjs"
     },
     "data-address": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "data-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "data-file-pattern": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "data-format": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "data-format-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "data-offset": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "data-source": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "data-sources": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "datadog": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dedicated-ips": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "default-address": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "default-cwd": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "default-empty": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "default-executor": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "default-location": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "delete-test-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "disable-native-api": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "downloads-disabled": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "driverPath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "dump-csv": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dump-locations": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "dump-xml": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/results-long-run.test.mjs"
     },
     "duplicates": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "dynatrace": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "elasticsearch": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "entity-selector": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "errors-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "exclude-categories": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "execution": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "exposure": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "extract-boundary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "fail-on-error": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "failed-labels": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "firefoxBinary": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "follow-redirects": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "force-parent-sample": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "from-variable": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "gatling": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "gatling-groups": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/gatling-text-replay.test.mjs"
     },
     "geckodriverPath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "generate-flow-markers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "group-by": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "hold-for": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "http-defaults": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "ignore-failure": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "ignored-warnings": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "include-categories": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "include-timers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "included-configs": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "influxdb": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "install-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "jar-name": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "java-home": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "java-path": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "jmeter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "junit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "junit-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "k6": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "k6-version": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "known-hosts": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "launch-existing-test": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "lint-and-exit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "linter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "live-control": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "load-segment": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "load-source": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "locations-weighted": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "locust": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "loki": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "master-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "match-no": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maven-repository": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "max-age": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "max-gap": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/monitor-verdict.test.mjs"
     },
     "max-vus": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "maxoperf": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "maxoperf-auto-wait": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-sensitive-variables": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-start-variable-names": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "maxoperf-variables-lifetime": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "mime-type": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "mimir": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "miniperf-read-body-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "mocha": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "modules": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "molotov": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "new-relic": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "newman": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "noSandbox": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "nunit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "orphan-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "password-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "phantom-full-log": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "playwright": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "plugin-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "plugins-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "post-process": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "prepare": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "prepare-only": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "print-stacktrace": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "private-datacenter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "prometheus": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "protocol-handlers": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "provider": {
      "doc": "site/ref/intent.md",
-     "test": "test/journey-provider.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "proxy2jmx": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "public-report": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "pytest": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "python-path": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "query-key-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "ramp-up": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "ramp-up-exclude": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "random-order": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rc-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "recorder": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-jmeter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-junit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-os": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-playwright": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-pytest": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remote-selenium": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remoteCapabilities": {
      "doc": "site/ref/workload.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "remoteUrl": {
      "doc": "docs/cloud-providers.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "report-exclude-prefix": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "report-granularity": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "report-tests": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "reporting": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "requests": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "results-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "retrieve-resources": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "retrieve-resources-regex": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "reveal": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "robot": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "rte-config": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rte-protocol": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "rte-server": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "run-at": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "run-items": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "sample-listeners": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-contributions-unit.test.mjs"
     },
     "scenario": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenario-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenario-ref": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "scenarios": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "selenium": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "send-data": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "send-report-email": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "server-agent": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "services": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "session-id": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "settings": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "shellexec": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "shutdown": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "simple-output": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "skip-on-failure": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "smart-output": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "ssh": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "start-at": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "start-timeout": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "startup": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "store-cache": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "store-cookie": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "summary-labels": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "test-case": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "test-duration": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
     "test-id": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "test-type": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "testClass": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "testFilter": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "testng": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "testng-xml": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "testngClasspath": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-engines-input-unit.test.mjs"
     },
     "think-time": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "time-field": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "token-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "upload-artifacts": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "upload-files": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "use-dns-cache-mgr": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "username-env": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-services-unit.test.mjs"
     },
     "variable-names": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
     "vegeta": {
      "doc": "site/ref/modules.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "wait-for-file": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/replay.test.mjs"
     },
     "working-dir": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-execution-unit.test.mjs"
     },
     "xunit": {
      "doc": "site/ref/workload.md",
-     "test": "test/workload-fields.test.mjs"
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     }
    }
   },
@@ -2462,7 +2462,7 @@
    "features": {
     "monitoring": {
      "doc": "docs/native-reports.md",
-     "test": "test/data-format-schemas.test.mjs"
+     "test": "test/services.test.mjs"
     },
     "passfail": {
      "doc": "site/ref/modules.md",
@@ -2470,11 +2470,11 @@
     },
     "shellexec": {
      "doc": "docs/services.md",
-     "test": "test/install-preflight.test.mjs"
+     "test": "test/shell-verdict.test.mjs"
     },
     "junit-xml": {
      "doc": "docs/native-reports.md",
-     "test": "test/workload-spelling.test.mjs"
+     "test": "test/service-reporter-options.test.mjs"
     },
     "unpacker": {
      "doc": "docs/services-unpacker.md",
@@ -2518,11 +2518,11 @@
     },
     "console": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/module-instances.test.mjs"
+     "test": "test/terminal-plain.test.mjs"
     },
     "final-stats": {
      "doc": "site/ref/modules.md",
-     "test": "test/final-stats-functional-cloud.test.mjs"
+     "test": "test/service-reporter-options.test.mjs"
     },
     "influxdb-reporter": {
      "doc": "docs/services.md",
@@ -2534,7 +2534,7 @@
     },
     "local": {
      "doc": "docs/connect.md",
-     "test": "test/workload-resolution.test.mjs"
+     "test": "test/tier-modules-and-plugins-modules-e2e.test.mjs"
     },
     "consolidator": {
      "doc": "docs/results.md",
@@ -2576,7 +2576,7 @@
     },
     "evidence": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "no-quarantine": {
      "doc": "docs/ci.md",
@@ -2584,31 +2584,31 @@
     },
     "quarantine": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "unquarantine": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "since": {
      "doc": "docs/ci.md",
-     "test": "test/ci-selection.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "tests": {
      "doc": "docs/ci.md",
-     "test": "test/ci-selection.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "http-port": {
      "doc": "docs/assistants.md",
-     "test": "test/mcp-http.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "http-token-env": {
      "doc": "docs/assistants.md",
-     "test": "test/mcp-http.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "headed": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-session-cli.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "lease": {
      "doc": "site/guides/browser-sessions.md",
@@ -2620,7 +2620,7 @@
     },
     "accept-ambiguous": {
      "doc": "site/guides/correlation-cases.md",
-     "test": "test/api-correlation-cli.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "accept-correlation": {
      "doc": "site/guides/correlation.md",
@@ -2628,11 +2628,11 @@
     },
     "account": {
      "doc": "site/guides/agent-cloud.md",
-     "test": "test/mcp-free-allowance.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "allow": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "allow-browser-ai": {
      "doc": "site/guides/agent-debugging.md",
@@ -2660,7 +2660,7 @@
     },
     "allow-evidence-details": {
      "doc": "docs/assistants.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "allow-free-check": {
      "doc": "docs/assistants.md",
@@ -2668,7 +2668,7 @@
     },
     "allow-generated": {
      "doc": "site/guides/correlation.md",
-     "test": "test/journey-twins.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "allow-http-ai": {
      "doc": "site/guides/agent-debugging.md",
@@ -2700,7 +2700,7 @@
     },
     "apply": {
      "doc": "site/guides/launch.md",
-     "test": "test/journey-cloud-compile.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "approve-correlation": {
      "doc": "site/guides/correlation.md",
@@ -2724,7 +2724,7 @@
     },
     "at": {
      "doc": "site/guides/exchange.md",
-     "test": "test/journey-cloud-review.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "authorize-generation": {
      "doc": "site/guides/exchange.md",
@@ -2732,7 +2732,7 @@
     },
     "authorize-load": {
      "doc": "docs/cli-boundaries.md",
-     "test": "test/journey-cloud-review.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "backup": {
      "doc": "site/guides/frozen-replay.md",
@@ -2756,27 +2756,27 @@
     },
     "browser-cdp": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "browser-endpoint": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "browsers": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-free-plan.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "cdp": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-session-local.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "webdriver": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-session-local.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "changed": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/journey-input-drift.test.mjs"
+     "test": "test/journey-installed-replay.test.mjs"
     },
     "check": {
      "doc": "site/guides/check-model.md",
@@ -2784,7 +2784,7 @@
     },
     "check-free": {
      "doc": "site/guides/native-api.md",
-     "test": "test/editor.test.mjs"
+     "test": "test/journey-free-plan.test.mjs"
     },
     "check-updates": {
      "doc": "site/guides/pinned-flows.md",
@@ -2816,11 +2816,11 @@
     },
     "compile-only": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "compile-provider": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/editor.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "compile-stream": {
      "doc": "site/guides/check-model.md",
@@ -2828,7 +2828,7 @@
     },
     "confirm": {
      "doc": "docs/assistants.md",
-     "test": "test/journey-freeze-mcp.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "connect": {
      "doc": "site/guides/project-tools.md",
@@ -2836,7 +2836,7 @@
     },
     "correlate": {
      "doc": "site/guides/correlation.md",
-     "test": "test/editor.test.mjs"
+     "test": "test/api-autolink.test.mjs"
     },
     "repair": {
      "doc": "site/guides/correlation.md",
@@ -2888,7 +2888,7 @@
     },
     "env": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-public-env.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "evaluate-runtime": {
      "doc": "site/guides/loop-items.md",
@@ -2900,7 +2900,7 @@
     },
     "executor": {
      "doc": "site/guides/native-api.md",
-     "test": "test/api-native-flow-cli.test.mjs"
+     "test": "test/api-intent-cli.test.mjs"
     },
     "expiry": {
      "doc": "docs/maxoperf.md",
@@ -2908,23 +2908,23 @@
     },
     "explain": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/http-journey-compile.test.mjs"
+     "test": "test/journey-variables.test.mjs"
     },
     "expose": {
      "doc": "site/guides/agent-cloud.md",
-     "test": "test/journey-tunnels.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "frame-origin": {
      "doc": "site/guides/record-browser.md",
-     "test": "test/journey-record-boundaries.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "from": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/journey-import-mcp.test.mjs"
+     "test": "test/journey-import-codex-mcp.test.mjs"
     },
     "frozen": {
      "doc": "docs/journeys.md",
-     "test": "test/journey-cli.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "function": {
      "doc": "site/guides/project-tools.md",
@@ -2940,7 +2940,7 @@
     },
     "http": {
      "doc": "docs/cli-boundaries.md",
-     "test": "test/tool-workbench.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "json": {
      "doc": "site/guides/bind-project.md",
@@ -2956,7 +2956,7 @@
     },
     "live": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/journey-live-compile.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "max-calls": {
      "doc": "site/guides/exchange.md",
@@ -2972,7 +2972,7 @@
     },
     "mode": {
      "doc": "docs/terminal-assistant.md",
-     "test": "test/assistant-local-model.test.mjs"
+     "test": "test/assistant-hosted-cli.test.mjs"
     },
     "model": {
      "doc": "site/guides/compile-review.md",
@@ -2984,7 +2984,7 @@
     },
     "name": {
      "doc": "site/guides/exchange.md",
-     "test": "test/journey-cloud-sources.test.mjs"
+     "test": "test/editor.test.mjs"
     },
     "offline": {
      "doc": "site/guides/services.md",
@@ -2992,11 +2992,11 @@
     },
     "only": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/journey-freeze-cli.test.mjs"
+     "test": "test/api-recompile.test.mjs"
     },
     "origin": {
      "doc": "site/guides/agent-cloud.md",
-     "test": "test/mcp-free-allowance.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "output": {
      "doc": "site/guides/native-api.md",
@@ -3004,7 +3004,7 @@
     },
     "package": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/tool-workbench.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "path": {
      "doc": "site/guides/project-tools.md",
@@ -3032,7 +3032,7 @@
     },
     "profile": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-secret-pipe.test.mjs"
+     "test": "test/journey-variables.test.mjs"
     },
     "progress": {
      "doc": "site/guides/loop-items.md",
@@ -3040,7 +3040,7 @@
     },
     "project": {
      "doc": "site/guides/exchange.md",
-     "test": "test/remote.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "project-revision": {
      "doc": "site/guides/exchange.md",
@@ -3056,11 +3056,11 @@
     },
     "publish": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "publish-token": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "python": {
      "doc": "site/guides/project-tools.md",
@@ -3076,15 +3076,15 @@
     },
     "register": {
      "doc": "docs/connect-manifest.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "reset": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "resource-sha256": {
      "doc": "site/guides/secrets.md",
-     "test": "test/journey-resource-cloud.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "restore": {
      "doc": "site/guides/pinned-flows.md",
@@ -3096,11 +3096,11 @@
     },
     "run": {
      "doc": "docs/connect-manifest.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "runtime-api-key-env": {
      "doc": "site/guides/local-agents.md",
-     "test": "test/api-free-native.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "runtime-api-key-header": {
      "doc": "site/guides/check-model.md",
@@ -3108,11 +3108,11 @@
     },
     "runtime-budget": {
      "doc": "site/guides/native-api.md",
-     "test": "test/api-correlation-provider.test.mjs"
+     "test": "test/api-native-flow-cli.test.mjs"
     },
     "runtime-endpoint": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/editor.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "runtime-mode": {
      "doc": "site/guides/approve-runtime.md",
@@ -3120,11 +3120,11 @@
     },
     "runtime-model": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/api-free-native.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "runtime-only": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "runtime-origin": {
      "doc": "site/guides/approve-runtime.md",
@@ -3132,11 +3132,11 @@
     },
     "runtime-provider": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/journey-free-plan.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "runtime-stream": {
      "doc": "site/guides/check-model.md",
-     "test": "test/api-free-native.test.mjs"
+     "test": "test/journey-cli.test.mjs"
     },
     "scenario": {
      "doc": "site/guides/pinned-flows.md",
@@ -3148,7 +3148,7 @@
     },
     "secret": {
      "doc": "site/guides/secrets.md",
-     "test": "test/journey-secret-pipe.test.mjs"
+     "test": "test/ci-action.test.mjs"
     },
     "secret-refs": {
      "doc": "site/guides/bind-project.md",
@@ -3172,7 +3172,7 @@
     },
     "show": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "show-guidance": {
      "doc": "site/guides/flows.md",
@@ -3180,7 +3180,7 @@
     },
     "show-source": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/journey-freeze-cli.test.mjs"
+     "test": "test/journey-installed-replay.test.mjs"
     },
     "step": {
      "doc": "site/guides/compile-review.md",
@@ -3192,7 +3192,7 @@
     },
     "stream": {
      "doc": "site/guides/check-model.md",
-     "test": "test/journey-cli.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "suggest-pages": {
      "doc": "site/guides/page-map.md",
@@ -3208,23 +3208,23 @@
     },
     "token-env": {
      "doc": "site/guides/exchange.md",
-     "test": "test/mcp-free-allowance.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "trust-tools": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-live-compile.test.mjs"
+     "test": "test/tool-workbench.test.mjs"
     },
     "ttl": {
      "doc": "docs/connect.md",
-     "test": "test/connect.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "tunnel": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-tunnel-origins.test.mjs"
+     "test": "test/journey-tunnels.test.mjs"
     },
     "tunnel-refs": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-resource-cloud.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "tunnel-token": {
      "doc": "docs/connect.md",
@@ -3280,7 +3280,7 @@
     },
     "deterministic": {
      "doc": "README.md",
-     "test": "test/journey-deterministic-network.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "example": {
      "doc": "docs/terminal-assistant.md",
@@ -3288,7 +3288,7 @@
     },
     "judge-api-key-env": {
      "doc": "docs/judge-assertions.md",
-     "test": "test/journey-judge-runtime.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "judge-endpoint": {
      "doc": "docs/judge-assertions.md",
@@ -3304,7 +3304,7 @@
     },
     "update-baseline": {
      "doc": "README.md",
-     "test": "test/journey-deterministic-network.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     }
    },
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
@@ -3322,31 +3322,31 @@
    "features": {
     "tool_error": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/journey-tool-lifecycle.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "RUNTIME_AI_ACTION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_ASSERTION_FALSE": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_ASSERTION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_BUDGET_EXCEEDED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CALL_BUDGET_EXCEEDED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CANCELLED": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-bridge.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_LIMIT": {
      "doc": "docs/errors.md",
@@ -3354,83 +3354,83 @@
     },
     "RUNTIME_AI_EVIDENCE_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_HOOK_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_INVALID_STEP": {
      "doc": "docs/errors.md",
-     "test": "test/journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_NOT_AUTHORIZED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_OVERLOADED": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-unit.test.mjs"
     },
     "RUNTIME_AI_PROVIDER_REFUSED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_PROVIDER_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_QUEUE_TIMEOUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-unit.test.mjs"
     },
     "RUNTIME_AI_RECEIPT_UNCONFIRMED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-broker.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_REQUEST_DENIED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_REQUEST_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_SAMPLED_OUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_SOURCE_CHANGED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-live-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_TARGET_CHANGED": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_TARGET_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_TIMEOUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-bridge.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_VALUE_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "conflicting_yaml_keys": {
      "doc": "docs/errors.md",
-     "test": "test/error-docs.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "deterministic_precheck_failed": {
      "doc": "docs/errors.md",
-     "test": "test/journey-judge-cross-surface.test.mjs"
+     "test": "test/journey-judge-precheck.test.mjs"
     },
     "dataset_exhausted": {
      "doc": "docs/errors.md",
@@ -3438,15 +3438,15 @@
     },
     "free_exhausted": {
      "doc": "docs/errors.md",
-     "test": "test/free-api-runtime.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "invalid_action_sequence": {
      "doc": "docs/errors.md",
-     "test": "test/error-docs.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "invalid_runtime_action": {
      "doc": "docs/errors.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "criterion_target": {
      "doc": "docs/errors.md",
@@ -3454,7 +3454,7 @@
     },
     "invalid_criterion": {
      "doc": "docs/errors.md",
-     "test": "test/journey-criteria.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "unknown_key": {
      "doc": "docs/errors.md",
@@ -3478,19 +3478,19 @@
     },
     "RUNTIME_AI_ATTEMPTS_EXHAUSTED": {
      "doc": "docs/errors.md",
-     "test": "test/control-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_UNISOLATED_EVIDENCE": {
      "doc": "docs/errors.md",
-     "test": "test/control-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_INVALID": {
      "doc": "docs/errors.md",
-     "test": "test/control-clients.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/control-uncertainty.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CONTROL_PASSED": {
      "doc": "docs/errors.md",
@@ -3498,11 +3498,11 @@
     },
     "RUNTIME_AI_BROWSER_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
+     "test": "test/tier-errors-k6-browser-unit.test.mjs"
     },
     "RUNTIME_AI_CONTROL_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_INVALID_RESPONSE": {
      "doc": "docs/errors.md",
@@ -3510,19 +3510,19 @@
     },
     "RUNTIME_AI_PAGE_SNAPSHOT_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
+     "test": "test/tier-errors-k6-browser-unit.test.mjs"
     },
     "RUNTIME_AI_SCREENSHOT_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
+     "test": "test/tier-errors-k6-browser-unit.test.mjs"
     },
     "RUNTIME_AI_MASK_OVERLAY_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
+     "test": "test/tier-errors-k6-browser-unit.test.mjs"
     },
     "score_regression": {
      "doc": "docs/errors.md",
-     "test": "test/journey-judge-cross-surface.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."

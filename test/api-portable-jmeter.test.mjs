@@ -1,3 +1,4 @@
+// tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parse} from 'yaml';
@@ -56,6 +57,9 @@ test('portable JMeter contains only resolved requests and regenerates the same n
   const emitted = portableJmeterFiles(loaded.scenarios.yes, 'yes', 2, 3);
   assert.deepEqual(emitted, jmeterApiExport({...plan, users: 2}, 10000));
   assert.deepEqual(Object.keys(emitted), ['main.jmx', 'correlation.groovy']);
+  const field = name => [...emitted['main.jmx'].matchAll(new RegExp('name="' + name + '">([^<]*)<', 'g'))].map(match => match[1]);
+  assert.deepEqual(['ThreadGroup.num_threads', 'LoopController.loops', 'HTTPSampler.method', 'HTTPSampler.path'].map(field),
+    [['2'], ['3'], ['POST', 'GET', 'PUT'], ['/items', '/items?product=${mp_query_value_item}', '/items']]);
 });
 
 test('simple projects quote keys and literal strings across YAML versions without introducing optional fields', () => {

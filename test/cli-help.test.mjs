@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readdirSync,rmSync} from 'node:fs';

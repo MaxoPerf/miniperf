@@ -1,3 +1,4 @@
+// tier: integration
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
@@ -156,7 +157,7 @@ test('durations take the longest leg and count only passed top-level tests', asy
 function repository(t, files) {
   const root = mkdtempSync(join(tmpdir(), 'mp-collect-'));
   t.after(() => rmSync(root, {recursive: true, force: true}));
-  for (const path of ['scripts/test-affected.mjs', 'scripts/ci/require-all-tests.mjs', 'scripts/ci/collect-results.mjs']) {
+  for (const path of ['scripts/test-affected.mjs', 'scripts/test-files.mjs', 'scripts/ci/require-all-tests.mjs', 'scripts/ci/collect-results.mjs']) {
     mkdirSync(dirname(join(root, path)), {recursive: true});
     copyFileSync(join(repo, path), join(root, path));
   }

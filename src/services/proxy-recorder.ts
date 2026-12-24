@@ -159,6 +159,10 @@ async function saveJmx(path:string|undefined, directory:string, label:string, su
   }
 }
 
+/** Secrets in a recording stay masked unless `reveal` is on. */
+export const harPath=(recording:string, settings:Dict) =>
+  `/v1/traffic-recordings/${recording}/har${settings.reveal===true ? '?reveal=true' : ''}`;
+
 const running=['deploying','ready','stopping'];
 /** An existing recorder named by `recorder`, or one created on the only suitable private datacenter. */
 async function findRecorder(session:Session, settings:Dict, label:string):Promise<Dict> {
@@ -211,8 +215,7 @@ export function createProxyRecorder(spec:Dict, options:ShellOptions & {provision
     await settle(row=>!running.includes(String(row.status)),signal);
   }
   async function download(smartMode:boolean) {
-    const har=await session.call(`/v1/traffic-recordings/${recording}/har${settings.reveal===true ? '?reveal=true' : ''}`,
-      'GET',undefined,undefined,AbortSignal.timeout(120000));
+    const har=await session.call(harPath(recording,settings),'GET',undefined,undefined,AbortSignal.timeout(120000));
     const plan=harToJmx(har,label,smartMode,options.output);
     const path=await saveJmx(smartMode ? smart : simple, options.artifactsDir,label,smartMode ? 'smart' : 'simple',plan.text,smartMode ? undefined : smart);
     options.output(`Saved recorder ${smartMode ? 'smart' : 'simple'} JMX to ${path}`);

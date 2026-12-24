@@ -38,12 +38,12 @@ function changedPaths(root:string,since:string){
   return git.stdout.split('\n').filter(Boolean);
 }
 
-/** Which project files could a commit affect? Anything we cannot attribute forces a full run. */
-export async function selectCiFiles(options:{root:string;tests:string;since?:string}):Promise<CiSelection>{
+/** Which project files could a commit affect? Anything we cannot attribute forces a full run. Git names the changed `paths` when absent. */
+export async function selectCiFiles(options:{root:string;tests:string;since?:string},paths?:string[]):Promise<CiSelection>{
   const {root,tests,since}=options;
   const {files,workloads}=await discover(root,tests);
   if(since===undefined) return {selected:files,skipped:workloads,fullRun:true,reason:'no --since given'};
-  const changed=changedPaths(root,since).filter(path=>!path.startsWith('.miniperf/'));
+  const changed=(paths??changedPaths(root,since)).filter(path=>!path.startsWith('.miniperf/'));
   const {readProject}=await import('./project.js');
   const {compilationInputs}=await import('./dependencies.js');
   const real=realpathSync(root);

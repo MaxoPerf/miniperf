@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -16,7 +17,6 @@ const project=(request={},scenario={},url='http://127.0.0.1:1/',steps=1)=>string
   scenarios:{books:{...scenario,steps:Array.from({length:steps},(_,i)=>({id:'s'+i,request:{url,status:200,...request}}))}}});
 const engines=['k6','jmeter','locust','gatling'];
 
-// feature: scenarioKeys/thinkTime
 test('think time comes from the request or the scenario default',()=>{
   const read=(...args)=>apiNativePlan(project(...args)).steps[0].thinkTimeMs;
   assert.equal(read({'think-time':'2s'}),2000);

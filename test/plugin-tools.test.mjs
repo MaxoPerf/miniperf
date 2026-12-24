@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, fork, spawnSync } from 'node:child_process';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-// feature: commands/tool
+// feature: commands/tool pluginContributions/tools pluginContributions/installers
 test('packed CLI selects external installers in YAML and invokes namespaced commands with exact arguments', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'miniperf-tool-consumer-'));
   t.after(() => rm(temp, {recursive:true, force:true}));

@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -223,6 +224,7 @@ function run(cwd,extra){
   });
 }
 
+// feature: executors/jmeter executors/k6 executors/locust executors/vegeta executors/ab executors/siege executors/grinder executors/molotov executors/tsung executors/gatling
 for(const [name,engine] of Object.entries(engines)){
   test(`${name}: passes, assertion and code failures survive into LDJSON, bins, merged percentiles and the passed view`,
     {skip:engine.skip&&`Requires native ${name}`,timeout:180000},async t=>{

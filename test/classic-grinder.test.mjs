@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -6,9 +7,9 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {classicExecutors} from '../dist/executors/classic.js';
 
-// feature: executors/grinder
 test('grinder requires an explicit native script',async t=>{const dir=await mkdtemp(join(tmpdir(),'grinder-'));t.after(()=>rm(dir,{recursive:true,force:true}));const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};const task=classicExecutors.grinder.create({scenarioId:'s',artifactsDir:dir,scenario:{requests:['http://example.test']}},ctx);await assert.rejects(task.prepare(ctx),/native.*script/i);});
 
+// feature: executors/grinder
 test('native Grinder records passing and failed instrumented tests',{skip:!process.env.MINIPERF_GRINDER_HOME||!process.env.MINIPERF_GRINDER_JAVA,timeout:60000},async t=>{
  const paths=[];const server=createServer((req,res)=>{paths.push(req.url);res.writeHead(req.url==='/ok'?200:503,{'Content-Length':'2'});res.end('ok');});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const dir=await mkdtemp(join(process.env.MINIPERF_QUAL_TMP??tmpdir(),'grinder-'));t.after(()=>rm(dir,{recursive:true,force:true}));const origin=`http://127.0.0.1:${server.address().port}`;

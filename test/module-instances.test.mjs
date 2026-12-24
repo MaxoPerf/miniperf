@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {compilePlan} from '../dist/plan.js';
@@ -37,7 +38,6 @@ test('different configured aliases, repeated ordinary modules and plugin options
   assert.equal(plan.services[2].runAt,'payload');
 });
 
-// feature: toolKeys/module modules/console
 test('the last placement can exclude the merged console without restoring the implicit console',()=>{
   const config={reporting:['console',{module:'console',runAt:'cloud'}]};
   const plan=resolveBuiltinPlan(compilePlan(config),config);

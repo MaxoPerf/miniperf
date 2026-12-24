@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -37,6 +38,7 @@ async function fixture(t){
   return {dir,origin,hits,run};
 }
 
+// feature: workloadKeys/rc-file
 test('Siege CLI uses native target precedence, custom rc, extra flags, variables and configured concurrency',
   {skip:!process.env.MINIPERF_SIEGE_PATH},async t=>{
     const {dir,origin,hits,run}=await fixture(t);
@@ -61,7 +63,6 @@ test('ApacheBench CLI enables keepalive by default and gives request overrides p
     }
   });
 
-// feature: toolKeys/http
 test('classic adapters reject malformed options before launching a binary',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'classic-invalid-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

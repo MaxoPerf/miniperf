@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -15,7 +16,6 @@ const exec=promisify(execFile);
 const tmp=t=>{const d=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ci-quar-'));t.after(()=>rmSync(d,{recursive:true,force:true}));return d;};
 const failing={exitCode:3,selection:{selected:['c.yml'],skipped:[],fullRun:true},perFile:[{file:'c.yml',exitCode:3,journeys:[{id:'c.yml',passed:false}]}]};
 
-// feature: cliFlags/quarantine
 test('applyQuarantine never changes the exit code for a quarantined id and keeps others blocking',()=>{
   const q=[{id:'c.yml',reason:'flaky',since:'2026-12-01'}];
   assert.equal(applyQuarantine(failing,q).exitCode,0);
@@ -33,7 +33,6 @@ function setup(t,records){
   return {h,q};
 }
 
-// feature: cliFlags/unquarantine
 test('unquarantine with insufficient evidence throws exit 2 and leaves files byte-identical',async t=>{
   const {h,q}=setup(t,[...history(1,'fail'),...history(3)]);
   const [hb,qb]=[readFileSync(h),readFileSync(q)];
@@ -42,7 +41,6 @@ test('unquarantine with insufficient evidence throws exit 2 and leaves files byt
   await assert.rejects(unquarantine('nope.yml',1,h,q),e=>e.exitCode===2);
 });
 
-// feature: cliFlags/evidence
 test('unquarantine with enough consecutive green runs removes the entry and appends evidence',async t=>{
   const {h,q}=setup(t,[...history(1,'fail'),...history(5)]);
   await unquarantine('c.yml',5,h,q);

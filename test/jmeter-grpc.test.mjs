@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -34,7 +35,6 @@ test('gRPC scenario honors request overrides, library and schema paths, client l
   assert.throws(()=>jmeterRequestTree({...scenario,'grpc-proto-folder':null}),/grpc-proto-folder/);
 });
 
-// feature: stepActions/grpc
 test('a gRPC leaf requires a registered gRPC handler in an inline class alias',()=>{
   const scenario={protocol:'grpc','grpc-proto-folder':'fixture',requests:['http://localhost:5000/example.Echo/Send']};
   const http=jmeterHandlerNames({http:'vendor.jmx.http.HTTPProtocolHandler'});

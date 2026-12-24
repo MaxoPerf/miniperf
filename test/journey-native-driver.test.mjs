@@ -1,3 +1,4 @@
+// tier: e2e
 import {externalReport} from '../dist/journey/local-report.js';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -84,7 +85,6 @@ async function fixture(t,driver){
   return {cwd,traffic,evaluations,cli,run,idle};
 }
 
-// feature: executionKeys/driver
 test('native HTTP journey rejects missing approval and mismatched managed driver before traffic',
   {skip:process.platform!=='linux',timeout:45000},async t=>{
     const {cwd,cli,run,idle}=await fixture(t,'k6');

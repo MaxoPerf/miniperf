@@ -35,7 +35,9 @@ export function librarySet(files:LibraryFile[]){
   return kept;
 }
 
-async function gitFiles(url:string,commit:string,sub:string){
+/** The checked Git source of a library, as library.json records it. */
+export function gitSource({git:url,commit,path}:{git:string;commit:string;path?:string}){
+  const sub=(path??'').replace(/\/+$/,'');
   // Only network and file transports. Remote helpers such as ext:: can run commands.
   // The URL is printed and committed in library.json, so it must not be able to hold a secret.
   const parsed=URL.parse(url);
@@ -44,6 +46,10 @@ async function gitFiles(url:string,commit:string,sub:string){
     throw Error('Use an https, ssh or file Git URL without credentials, query or fragment. Configure credentials in Git.');
   if(!/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(commit))throw Error('--commit needs a full commit SHA, not a branch or tag');
   if(sub&&sub.split('/').some(part=>!segment.test(part)))throw Error('--path must be a directory inside the repository');
+  return {git:url,commit,...sub&&{path:sub}};
+}
+
+async function gitFiles({git:url,commit,path:sub=''}:ReturnType<typeof gitSource>){
   const repo=await mkdtemp(join(tmpdir(),'miniperf-library-'));
   const git=async(...args:string[])=>(await promisify(execFile)('git',['-C',repo,...args],
     {encoding:'buffer',timeout:120000,maxBuffer:maxBytes+1024*1024,env:{...process.env,GIT_TERMINAL_PROMPT:'0'}})).stdout;
@@ -83,9 +89,9 @@ export async function addLibrary(args:string[]){
   await stat(resolve(project)).catch(()=>{throw Error('Project file not found');});
   let source:Record<string,unknown>,files:LibraryFile[];
   if(v.git){
-    const sub=(v.path??'').replace(/\/+$/,'');
-    files=librarySet(await gitFiles(v.git,v.commit!,sub));
-    source={git:v.git,commit:v.commit,...sub&&{path:sub}};
+    const checked=gitSource({git:v.git,commit:v.commit!,path:v.path});
+    files=librarySet(await gitFiles(checked));
+    source=checked;
   }else{
     const {workspaceLibrary}=await import('../services/maxoperf-library.js');
     const found=await workspaceLibrary(v.library!);

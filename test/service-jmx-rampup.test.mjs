@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -29,7 +30,6 @@ test('ramp stages use minute durations, half-up thread increments and the curren
   assert.throws(()=>readRampChange(Buffer.from([128,4,0,46])),/Invalid/);
 });
 
-// feature: modules/jmx-rampup
 test('disabled module and per-service enabled parameter leave non-JMeter executions alone',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'jmeter-ramp-off-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   await writeFile(join(dir,'samples.jtl'),'timeStamp,elapsed,label,responseCode,success\n1700000000000,4,replay,200,true\n');
@@ -42,7 +42,8 @@ test('disabled module and per-service enabled parameter leave non-JMeter executi
 });
 
 const {MINIPERF_JMETER_PATH:jmeter,MINIPERF_NATIVE_JAVA:java,MINIPERF_JMETER_PLUGINS:plugins}=process.env;
-for (const bound of [true,false]) test(bound ? 'authenticated peer grows a property-bound native JMX group from one to three' : 'authenticated property change leaves a fixed native JMX group at one', {skip:!(jmeter && java && plugins),timeout:90000},async t=>{
+// feature: modules/jmx-rampup
+for (const bound of [true,false]) test('an authenticated property change grows a native JMX group from one to three only when it is property-bound'+(bound?'':': fixed group'), {skip:!(jmeter && java && plugins),timeout:90000},async t=>{
   const dir=await mkdtemp(join(tmpdir(),'jmeter-service-ramp-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const child=spawn('python3',[peer,dir],{stdio:['ignore','pipe','pipe']});
   const done=once(child,'close');t.after(async()=>{child.kill();await done;});

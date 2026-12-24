@@ -1,3 +1,4 @@
+// tier: integration
 import {conformReader} from '../../../dist/reader-conformance.js';
 
 conformReader({

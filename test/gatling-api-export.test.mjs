@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {stringify} from 'yaml';
 import {compileNativeApi} from '../dist/journey/api-native-export.js';

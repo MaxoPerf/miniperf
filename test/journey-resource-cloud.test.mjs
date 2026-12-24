@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -128,7 +129,6 @@ test('resource digests require a single worker, tunnel references and no runtime
   assert.ok(state.requests.every(r=>r.action==='review'));
 });
 
-// feature: cliFlags/resource-sha256 cliFlags/tunnel-refs
 test('cloud register and run show the exact resource digest and reject CLI overrides',async t=>{
   const {state,flags}=await fixture(t);
   const root=await mkdtemp(resolve('.cloud-resource-'));

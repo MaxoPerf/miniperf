@@ -1,3 +1,4 @@
+// tier: unit
 // AI providers, browser session providers, report readers and MCP tool areas come from the built-in plugin.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

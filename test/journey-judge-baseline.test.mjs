@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,utimes,rm} from 'node:fs/promises';
@@ -10,6 +11,7 @@ const spec={run:'latest',max_score_drop:0.05};
 const key={project:'p',scenario:'s',step:'1'};
 
 test('no prior score passes',()=>assert.deepEqual(compareBaseline(0.1,spec,undefined),{ok:true}));
+// feature: errorCodes/score_regression
 test('a drop exactly at the limit passes, one tick over regresses',()=>{
   assert.deepEqual(compareBaseline(0.65,spec,0.7),{ok:true});
   assert.deepEqual(compareBaseline(0.6,{...spec,max_score_drop:0.1},0.7),{ok:true});

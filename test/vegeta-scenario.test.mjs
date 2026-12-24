@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -65,6 +66,7 @@ async function peer(t,hits,redirect) {
 }
 
 const native={skip:!process.env.MINIPERF_VEGETA_PATH,timeout:15000};
+// feature: executors/vegeta
 for(const controlled of [false,true])test('native Vegeta '+(controlled?'cohort':'fixed attack')+
   ' scopes shared headers to the base origin and measures redirects',native,async t=>{
   const local=[],remote=[];

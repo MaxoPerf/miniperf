@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -86,10 +87,12 @@ test('Apiritif requires boolean session and status settings',()=>{
     ()=>compileApiritifScenario({requests:['http://localhost/'],[key]:'false'}),/boolean/);
 });
 
+// integration feature: executors/apiritif
 test('autoAssertOk explicitly accepts or rejects an HTTP error before body assertions',native,async t=>{
-  const {prepareApiritif,apiritifCases}=await import('../dist/executors/functional/apiritif-iterations.js');
+  const {functionalExecutors}=await import('../dist/executors/functional.js');
   const {compileConfig}=await import('../dist/config.js');
-  const server=createServer((req,res)=>res.writeHead(404).end('expected absence'));
+  const hits=[];
+  const server=createServer((req,res)=>{hits.push(req.url);res.writeHead(404).end('expected absence');});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(()=>{server.closeAllConnections();server.close();});
   const url='http://127.0.0.1:'+server.address().port+'/missing';
@@ -99,9 +102,15 @@ test('autoAssertOk explicitly accepts or rejects an HTTP error before body asser
     const checks=value?[{subject:'http-code',contains:404,regexp:false}]:['expected absence'];
     const content=stringify({scenarios:{sample:{[key]:value,requests:[{url,assert:checks}]}}});
     const {config}=await compileConfig(['run.yaml'],{readSource:async()=>({path:'run.yaml',content})});
-    const run=await prepareApiritif(dir,config.scenarios.sample,1,1);
-    await promisify(execFile)(pytest,[run.script,'-q'],{cwd:dir,timeout:15000});
-    const [result]=await apiritifCases(run.report,1);
-    assert.equal(result.status,value?'failed':'passed');
+    const events=[],ctx={signal:t.signal,emit:async event=>events.push(event),reportFailure(){}};
+    const run=await functionalExecutors.apiritif.create({scenario:config.scenarios.sample,projectDir:dir,moduleSettings:{command:pytest}},ctx);
+    let error;
+    try{
+      await run.prepare(ctx);await run.startup(ctx);
+      while(!await run.check(ctx))await new Promise(resolve=>setTimeout(resolve,20));
+    }catch(failure){error=failure;}finally{await run.shutdown(ctx);await run.postProcess(ctx);}
+    assert.deepEqual(events.filter(e=>e.kind==='functional-case').map(e=>[e.executor,e.status]),[['apiritif',value?'failed':'passed']],error?.message);
+    assert.equal(Boolean(error),value);
+    assert.deepEqual(hits.splice(0),['/missing']);
   }
 });

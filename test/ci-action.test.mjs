@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -44,6 +45,7 @@ test('annotate fails loudly on a missing file',async()=>{
   await assert.rejects(exec(process.execPath,[annotate,'/nonexistent/annotations.json']),e=>e.code!==0);
 });
 
+// feature: cliFlags/env
 test('ci-demo is clean by default and fails with CI_DEMO_FAIL=1 via --env',async t=>{
   const server=createServer((q,r)=>{r.statusCode=new URL(q.url,'http://x').searchParams.get('fail')==='1'?500:200;r.end('{}');});
   server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -57,6 +59,7 @@ test('ci-demo is clean by default and fails with CI_DEMO_FAIL=1 via --env',async
   assert.equal(await ci('1'),1);
 });
 
+// feature: cliFlags/secret
 test('ci fills a secret that is named and says which one is missing',async t=>{
   const cwd=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ci-secret-'));t.after(()=>rmSync(cwd,{recursive:true,force:true}));
   let seen;const server=createServer((q,r)=>{seen=q.headers['x-key'];r.end('{}');});

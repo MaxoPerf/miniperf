@@ -255,8 +255,8 @@ export class AssistantService {
       }
       // Positioned problems of a project that could not load. Unknown keys keep their InvalidJourney message below.
       const {problems:positioned}=error as {problems?:Problem[]};
-      // A cut comment is the likely reason a step did not load, and its own message never quotes the step.
-      if(positioned&&(!(error instanceof InvalidJourney)||positioned.some(problem=>problem.code==='comment_cut')))return {validation:{valid:false,diagnostics:redact(positioned.map(diagnostic)) as unknown[]}};
+      // A cut comment is the likely reason a step did not load, and its own message never quotes the step. Refused rules have a line each.
+      if(positioned&&(!(error instanceof InvalidJourney)||positioned.some(({code})=>code==='comment_cut'||code==='invalid_criterion')))return {validation:{valid:false,diagnostics:redact(positioned.map(diagnostic)) as unknown[]}};
       const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined;
       let message = 'Configuration could not be validated';
       if (error instanceof WorkspaceSourceError) message = error.message;

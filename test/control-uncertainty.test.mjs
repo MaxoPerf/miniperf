@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -48,7 +49,6 @@ async function fixture(t,answer,envelope=choice=>({choices:[choice]})){
   return {run,provider,paths,calls,receipts};
 }
 
-// feature: errorCodes/RUNTIME_AI_DECISION_UNCERTAIN
 // Bug: The model had to pick a branch even when the evidence could not answer the question.
 // Fix: Only a decision can authorize a branch. An abstention fails the observation and its visit.
 for(const [executor,driver,choice] of [

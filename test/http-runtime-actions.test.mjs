@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -123,7 +124,6 @@ test('the call budget is per user and step, and exhaustion stops before the mode
   assert.equal(f.hits.filter(h=>h.url==='/orders/17').length,1);
 });
 
-// feature: stepActions/read errorCodes/RUNTIME_AI_VALUE_UNAVAILABLE
 test('HTTP read refuses private, masked, structured and missing values',async t=>{
   const f=await fixture(t);
   await f.write([f.start,{...f.ai('read'),save:'seen'}]);
@@ -133,7 +133,6 @@ test('HTTP read refuses private, masked, structured and missing values',async t=
   assert.equal((await f.run(f.value('$.id'))).failed,0);
 });
 
-// feature: errorCodes/RUNTIME_AI_ACTION_UNCERTAIN
 test('an oversized follow-up response fails',async t=>{
   const f=await fixture(t);
   await f.write([f.start,f.ai('act')]);
@@ -141,7 +140,6 @@ test('an oversized follow-up response fails',async t=>{
   assert.equal(f.receipts[0].reasonCode,'RUNTIME_AI_ACTION_UNCERTAIN');
 });
 
-// feature: projectKeys/directives scenarioKeys/directives aiKeys/directives
 test('HTTP runtime steps use optional and required tools with directives',async t=>{
   const f=await fixture(t);
   await writeFile(join(f.root,'store.mjs'),'export function lookup(){return {stock:3}}\nexport function policy(){return "ship"}\n');
@@ -229,7 +227,6 @@ for(const [how,tools,choose] of [
   assert.deepEqual(f.receipts.map(r=>r.reasonCode),['RUNTIME_AI_ACTION_UNCERTAIN']);
 });
 
-// feature: errorCodes/RUNTIME_AI_REQUEST_FAILED
 test('a follow-up request the server rejects is recorded as RUNTIME_AI_REQUEST_FAILED',async t=>{
   const f=await fixture(t);
   await f.write([f.start,f.ai('act')]);
@@ -237,7 +234,6 @@ test('a follow-up request the server rejects is recorded as RUNTIME_AI_REQUEST_F
   assert.deepEqual(f.receipts.map(r=>[r.outcome,r.reasonCode]),[['operational_failure','RUNTIME_AI_REQUEST_FAILED']]);
 });
 
-// feature: errorCodes/RUNTIME_AI_TARGET_UNCERTAIN
 test('an uncertain provider reply to an HTTP act step fails as RUNTIME_AI_TARGET_UNCERTAIN',async t=>{
   const f=await fixture(t);
   await f.write([f.start,f.ai('act')]);

@@ -1,3 +1,4 @@
+// tier: integration
 // The built-in journey parts are entries of the built-in plugin, and the engine takes them from the registry.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

@@ -166,6 +166,14 @@ async function nativeCases(report:string):Promise<FunctionalCase[]> {
   return readTestngCases(await readFile(report));
 }
 
+/** The `testng.xml` next to the script, unless `autodetect-xml` is off. */
+export async function adjacentSuite(script:string, settings:Record<string,unknown>) {
+  if (settings['autodetect-xml'] === false) return '';
+  const adjacent = join(dirname(script),'testng.xml');
+  try { await stat(adjacent); return adjacent; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; return ''; }
+}
+
 export async function prepareTestng(dir:string, script:string, cwd:string, java:string,
   settings:Record<string,unknown>, scenario:Record<string,unknown>, load:Record<string,unknown>, signal:AbortSignal, allowDirectClass=false) {
   const iterations = load.iterations ?? 0;
@@ -215,11 +223,7 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
   await compiler(support,[helper],'1.8');
   const xml = load['testng-xml'];
   if (xml !== undefined && typeof xml !== 'string') throw new Error('TestNG testng-xml must be a path');
-  let suite = xml ? resolve(cwd,xml) : '';
-  if (!suite && settings['autodetect-xml'] !== false) {
-    const adjacent = join(dirname(script),'testng.xml');
-    try { await stat(adjacent); suite = adjacent; } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
-  }
+  const suite = xml ? resolve(cwd,xml) : await adjacentSuite(script,settings);
   if (suite) await stat(suite);
   // Let TestNG apply suite selectors or discover a JAR without loading unrelated classes first.
   const names = suite || jar ? [] : selected ??

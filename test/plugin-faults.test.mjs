@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
@@ -33,15 +34,18 @@ export default {
     services:{svc:{create:()=>lifecycle('service',()=>call('service','check',fault().complete===true))}},
     listeners:{tap:{create:()=>({...lifecycle('listener',()=>call('listener','check',false)),onSample:()=>call('listener','onSample')})}},
     aggregators:{sum:{create:()=>({...lifecycle('aggregator',()=>call('aggregator','check',false)),onSample:()=>call('aggregator','onSample')})}},
-    provisioners:{host:{create:()=>lifecycle('provisioner',()=>call('provisioner','check',true))}},
+    provisioners:{host:{create:()=>lifecycle('provisioner',async ctx=>{
+      await ctx.emit({kind:'observation',timestamp:1000,timestampMs:1000,scenarioId:'s',executor:'fault:host',label:'hosted',sampleKind:'transaction',outcome:'passed',elapsedMs:2});
+      return call('provisioner','check',true);})}},
     readers:{lines:{create:()=>lifecycle('reader',async ctx=>{
       await ctx.emit({kind:'observation',timestamp:Date.now(),label:'a',sampleKind:'transaction',outcome:'passed',elapsedMs:1});
       return call('reader','check',true);})}},
-    reporters:{out:{onSample(){},flush:()=>call('reporter','flush'),shutdown:()=>call('reporter','shutdown')}},
+    reporters:{out:{onSample:()=>call('reporter','onSample'),flush:()=>call('reporter','flush'),shutdown:()=>call('reporter','shutdown')}},
     panels:{view:{render:()=>'panel'}},
   },
 };`;
 
+// feature: pluginContributions/executors pluginContributions/provisioners pluginContributions/services pluginContributions/readers pluginContributions/listeners pluginContributions/aggregators pluginContributions/reporters
 test('a packed plugin tears down every role after a fault or a hung hook',{timeout:120000},async t=>{
   const root=await mkdtemp(join(tmpdir(),'plugin-faults-'));
   t.after(()=>{delete globalThis.pluginFault;return rm(root,{recursive:true,force:true});});
@@ -94,6 +98,14 @@ test('a packed plugin tears down every role after a fault or a hung hook',{timeo
   // A workload may run all of its load inside one check() call.
   const reader={config:{execution:[{executor:'external-results-loader','data-format':'fault:lines','data-file':'data.txt'}]}};
   const hosted={config:{provisioning:'fault:host'}};
+  for(const [role,{config},sample] of [['reader',reader,['a','passed',1]],['provisioner',hosted,['hosted','passed',2]]]) {
+    const samples=[];
+    const loaded=await run(role+'-samples',{},{config:{...consumers,...config},onSample:s=>{samples.push([s.label,s.outcome,s.elapsedMs]);}});
+    assert.equal(loaded.error,undefined);
+    assert.deepEqual(samples,[sample],'the sample of the '+role);
+    once(loaded,[role+' check','listener onSample','aggregator onSample','reporter onSample'],role+' samples');
+    assert.ok(!loaded.calls.some(line=>line.startsWith('executor')),role+' replaces the executor: '+loaded.calls);
+  }
   for(const [role,extra] of [['executor',{}],['reader',reader],['provisioner',hosted]]) {
     const name=role+' check';
     const slow=await run(role+'-slow',{at:name,kind:'slow'},{...extra,pluginTimeoutMs:100});

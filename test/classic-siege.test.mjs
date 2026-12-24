@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -40,6 +41,7 @@ test('native siege CSV records preserve observed status and timing', {skip:!proc
   assert.deepEqual(seen,['/failure']);const sample=events.find(e=>e.kind==='observation');assert.equal(sample.outcome,'failed_error_code');assert.equal(sample.error.code,'503');assert.ok(sample.timestampMs>0);assert.ok(sample.elapsedMs>=0);assert.equal(sample.evidenceAvailability,'unavailable');
 });
 
+// integration feature: executors/siege
 test('native siege distinguishes successful and failed responses on one URL', {skip:!process.env.MINIPERF_SIEGE_PATH}, async t => {
   let hits=0;const server=createServer((_req,res)=>{hits++;res.writeHead(hits===1?200:503,{'Content-Length':'2'});res.end('ok');});await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   const dir=await mkdtemp(join(tmpdir(),'siege-'));t.after(()=>rm(dir,{recursive:true,force:true}));const events=[];const ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};

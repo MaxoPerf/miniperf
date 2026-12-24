@@ -61,8 +61,9 @@ const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os','orphan-timeout']};
 const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
-const cloud={keys:['prepare-only','dump-locations','default-location','test-id','data-address',
-  'launch-existing-test','test-type','cloud-mode','delete-test-files','dedicated-ips','send-report-email']};
+const cloud={keys:['prepare-only','dump-locations','default-location','data-address',
+  'launch-existing-test','test-type','cloud-mode','delete-test-files','dedicated-ips','send-report-email',
+  ...providerReport.keys!]};
 export function cloudOptions(input:Row):Row {return normalize(input,cloud) as Row;}
 const prom={items:{keys:['token-env','max-age']}};
 const apm={items:{keys:['query-key-env','max-age','account-id','entity-selector','api-key-env']}};

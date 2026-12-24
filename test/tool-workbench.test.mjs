@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -33,6 +34,7 @@ async function workspace(t){
   return {directory,file,run,called};
 }
 
+// feature: cliFlags/function cliFlags/module cliFlags/write
 test('add previews, writes a restricted declaration and keeps comments',async t=>{
   const {file,run,called}=await workspace(t);
   const add=['add','inventory','--module','stock.mjs','--function','lookup:sku'];
@@ -51,7 +53,6 @@ test('add previews, writes a restricted declaration and keeps comments',async t=
   assert.match(again.stderr,/already exists/);
 });
 
-// feature: cliFlags/function cliFlags/http cliFlags/module cliFlags/package cliFlags/write
 for(const [name,args,message] of [
   ['no method',['--module','stock.mjs'],/--function/],
   ['two sources',['--module','stock.mjs','--package','x','--function','lookup'],/Choose one of/],
@@ -66,6 +67,7 @@ for(const [name,args,message] of [
 });
 
 // feature: cliFlags/args
+// feature: cliFlags/trust-tools
 test('try calls one declared method only after trust',async t=>{
   const {run,called}=await workspace(t);
   assert.equal((await run('add','inventory','--module','stock.mjs','--function','lookup:sku','--write')).status,0);

@@ -1,3 +1,4 @@
+// tier: e2e
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';

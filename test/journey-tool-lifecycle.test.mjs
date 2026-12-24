@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
@@ -189,7 +190,6 @@ test('an exited stdio MCP server is started again by the next call',async t=>{
   assert.notEqual(await tools.call('stock.pid',{},{}),first);
 });
 
-// feature: errorCodes/tool_error
 test('tool failures carry a stable code and tool name, never peer text',async t=>{
   const root=await workspace(t);
   await writeFile(join(root,'local.mjs'),'export function fail(){throw Error("private detail")}');

@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {admitFreeRuntime} from '../dist/journey/free-runtime.js';

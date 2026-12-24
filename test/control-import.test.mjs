@@ -1,3 +1,4 @@
+// tier: integration
 import {Socket} from 'node:net';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

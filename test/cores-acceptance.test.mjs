@@ -1,3 +1,4 @@
+// tier: e2e
 // Several cores through the packed CLI, as an installed user runs it.
 import {test,after} from 'node:test';
 import assert from 'node:assert/strict';

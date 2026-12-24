@@ -277,6 +277,7 @@
       "test/native-authored-flow.test.mjs",
       "test/native-engine-matrix.test.mjs",
       "test/native-load-cli.test.mjs",
+      "test/tier-engines-classic-e2e.test.mjs",
       "test/vegeta-cohort.test.mjs",
       "test/vegeta-evidence.test.mjs",
       "test/vegeta-scenario.test.mjs"
@@ -297,6 +298,7 @@
       "test/native-authored-flow.test.mjs",
       "test/native-engine-matrix.test.mjs",
       "test/native-load-cli.test.mjs",
+      "test/tier-engines-classic-e2e.test.mjs",
       "test/vegeta-cohort.test.mjs",
       "test/vegeta-evidence.test.mjs",
       "test/vegeta-scenario.test.mjs"

@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -11,7 +12,6 @@ const project=(execution={},url='http://127.0.0.1:1/')=>stringify({version:1,
   execution:[{executor:'http',scenario:'books',concurrency:2,iterations:1,...execution}],
   scenarios:{books:{steps:[{id:'lookup',request:{url,status:200}}]}}});
 
-// feature: executionKeys/rampUp
 test('ramp-up is part of the reviewed schedule in either spelling',()=>{
   for(const key of ['rampUp','ramp-up']){
     assert.equal(apiNativePlan(project({[key]:'4s'})).rampUpMs,4000);
@@ -20,7 +20,6 @@ test('ramp-up is part of the reviewed schedule in either spelling',()=>{
   assert.equal(apiNativePlan(project({rampUp:0})).rampUpMs,undefined);
 });
 
-// feature: executionKeys/rampWorkers
 test('schedules an engine cannot keep are rejected, never approximated',async()=>{
   for(const [execution,error] of [
     [{rampUp:'soon'},/rampUp/],[{rampUp:'2h'},/one hour/],[{duration:'30s'},/duration/],

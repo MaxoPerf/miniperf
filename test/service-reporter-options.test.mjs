@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
@@ -32,6 +33,7 @@ async function project(t, config) {
   return {stdout,root};
 }
 
+// feature: modules/junit-xml
 test('run-at selects shell, JUnit and pass/fail using the configured provisioning name',async t=>{
   const provider='workstation';
   const {root}=await project(t,{provisioning:provider,modules:{[provider]:{class:'vendor.modules.provisioning.Local'}},
@@ -42,7 +44,8 @@ test('run-at selects shell, JUnit and pass/fail using the configured provisionin
                {module:'passfail','run-at':'local',criteria:['fail>0']}],
   });
   assert.equal((await readFile(join(root,'selected.txt'),'utf8')).trim(),'selected');
-  assert.match(await readFile(join(root,'selected.xml'),'utf8'),/name="cart"/);
+  const cases=(await readFile(join(root,'selected.xml'),'utf8')).split('<testcase ').slice(1).map(text=>[/ name="([^"]*)"/.exec(text)[1],text.includes('<error')]);
+  assert.deepEqual(cases.sort(),[['cart',true],['read',false]],'only the label with failed samples has an error');
   for (const name of ['wrong.txt','wrong.xml']) await assert.rejects(readFile(join(root,name)),{code:'ENOENT'});
 });
 
@@ -53,6 +56,7 @@ test('an explicitly scoped console can suppress the plain terminal for this prov
   assert.doesNotMatch(stdout,/miniperf completed\. all transactions/);
 });
 
+// feature: modules/final-stats
 test('default final stats show one row per label in sorted order and record duration',async t=>{
   const {stdout}=await project(t,{reporting:[{module:'final-stats','failed-labels':true}]});
   assert.match(stdout,/Test duration: \d+:\d\d:\d\d/);

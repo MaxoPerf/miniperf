@@ -1,3 +1,4 @@
+// tier: unit
 // The normalized plan of every committed project must not change when the journey language grows.
 // Regenerate on purpose with UPDATE_GOLDEN=1.
 import test from 'node:test';

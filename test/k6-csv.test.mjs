@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
@@ -78,6 +79,7 @@ test('k6 shares the iteration cursor across users and labels by the authored tem
   assert.equal(count(rows, template, 'all'), 4);
 });
 
+// feature: workloadKeys/data-offset
 for (const offset of ['data-offset', 'dataOffset']) {
   test('k6 ' + offset + ' reuses one row per iteration without leaking it on HTTP failures', native, async t => {
     const { run, hits } = await fixture(t);

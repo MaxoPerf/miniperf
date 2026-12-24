@@ -1,3 +1,4 @@
+// tier: e2e
 // Proves the "Replay a saved JUnit XML report" walkthrough in site/guides/import-results.md
 // runs exactly as published: the heredoc fixture and the two CLI commands shown in the guide.
 import test from 'node:test';

@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -15,7 +16,6 @@ async function plan(t,steps,top={}){
 }
 
 // covers: step policy defaults stay permissive
-// feature: aiKeys/ai_fallback
 test('omitted ai_fallback and heal default permissively',async t=>{
   const [r]=(await plan(t,[{ai:'Click Buy'}]))();
   assert.equal(r.aiFallback,true);

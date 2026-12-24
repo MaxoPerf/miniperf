@@ -1,0 +1,11 @@
+{
+  "cliFlags/no-correlate": ["e2e", "unit"],
+  "errorCodes/RUNTIME_AI_BROWSER_FAILED": ["e2e"],
+  "errorCodes/RUNTIME_AI_INVALID_RESPONSE": ["e2e", "unit"],
+  "errorCodes/RUNTIME_AI_MASK_OVERLAY_FAILED": ["e2e"],
+  "errorCodes/RUNTIME_AI_OVERLOADED": ["e2e"],
+  "errorCodes/RUNTIME_AI_PAGE_SNAPSHOT_FAILED": ["e2e"],
+  "errorCodes/RUNTIME_AI_QUEUE_TIMEOUT": ["e2e"],
+  "errorCodes/RUNTIME_AI_SCREENSHOT_FAILED": ["e2e"],
+  "errorCodes/deterministic_precheck_failed": ["e2e"]
+}

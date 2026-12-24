@@ -1,3 +1,4 @@
+// tier: e2e
 import {loadInspection} from '../dist/inspect.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

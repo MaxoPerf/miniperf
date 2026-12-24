@@ -1,3 +1,4 @@
+// tier: e2e
 // Lifecycle parity: every fixture runs once with its own runner and once through MiniPerf; hook
 // executions and saved case counts must match. Concurrency cases need both cases in flight at once.
 import { test } from 'node:test';
@@ -69,6 +70,7 @@ async function meetingServer(t) {
   return { origin: `http://127.0.0.1:${server.address().port}`, hits };
 }
 
+// feature: workloadKeys/robot
 test('Robot suite and case hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_ROBOT'), async t => {
   const dir = await workdir(t), robot = env.MINIPERF_TEST_ROBOT;
   await writeFile(join(dir, 'suite.robot'), `*** Settings ***
@@ -118,6 +120,7 @@ Together
   assert.deepEqual([saved.succ, saved.fail], [2, 0], saved.output);
 });
 
+// feature: workloadKeys/newman
 test('Newman collection hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_NEWMAN'), async t => {
   const dir = await workdir(t), peer = await meetingServer(t), newman = env.MINIPERF_TEST_NEWMAN;
   const script = (listen, ...exec) => ({ listen, script: { type: 'text/javascript', exec } });

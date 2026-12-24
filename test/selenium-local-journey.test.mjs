@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -117,7 +118,6 @@ for (const {browser, skip, settings} of bookingBrowsers) test(`${browser}: uncha
   assert.equal(submitted.length, 1);
 });
 
-// feature: stepActions/storeString
 test('generated Selenium accepts only supported action fields and variable initializers', async () => {
   const {seleniumScenario} = await import('../dist/executors/functional/selenium-actions.js');
   const scenario = action => ({requests: [{actions: [action]}]});
@@ -156,8 +156,6 @@ test('generated Safari refuses incompatible hosts and options before launching a
   if (process.platform !== 'darwin') await assert.rejects(create(), /Safari.*macOS.*safaridriver/);
 });
 
-// feature: stepActions/contextClick stepActions/mouseDown stepActions/mouseUp stepActions/mouseOver
-// feature: stepActions/mouseOut stepActions/keys
 for (const {browser,skip,settings} of browsers) test(`${browser}: native pointer, keyboard, pause and submit actions retain the browser transaction`, {skip,timeout:120_000}, async t=>{
   const received=[];
   const server=createServer((req,res)=>{

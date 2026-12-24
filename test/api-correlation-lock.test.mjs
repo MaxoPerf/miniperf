@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -183,7 +184,6 @@ test('explicit extraction names and existing query parameters survive approval i
   assert.deepEqual(consumer.query, { store: '${order}', orderId: '${chosen}', copy: '${chosen}' });
 });
 
-// feature: aiKeys/instruction
 test('implicit consumer IDs count live AI checks and avoid collisions with authored variables', () => {
   const yaml = source
     .replace(
