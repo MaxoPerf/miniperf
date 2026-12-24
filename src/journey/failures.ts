@@ -181,7 +181,9 @@ function shown(value:unknown,mask:(value:string)=>string){
 export function locateFailure(error:unknown,at:string|undefined,step:Record<string,unknown>){
   if(!at||!(error instanceof Error)||!['AssertionError','TimeoutError'].includes(error.name)||error.message.startsWith(at))return error;
   const {action,subject,expected}=authored(step,failureOf(error));
-  error.message=at+': '+clean(action,maskQuery)+' failed'+(expected===undefined||subject!==undefined&&credentialName(subject)?'':', expected '+shown(expected,maskQuery));
+  // A timeout of an AbortSignal is a DOMException, whose message has no setter.
+  Object.defineProperty(error,'message',{configurable:true,writable:true,
+    value:at+': '+clean(action,maskQuery)+' failed'+(expected===undefined||subject!==undefined&&credentialName(subject)?'':', expected '+shown(expected,maskQuery))});
   return error;
 }
 
