@@ -105,7 +105,7 @@ test('cloud settings decide which test runs, where and with which files',{timeou
 
 // feature: workloadKeys/cloud-mode workloadKeys/dedicated-ips workloadKeys/send-report-email workloadKeys/session-id workloadKeys/master-id workloadKeys/calibration-id workloadKeys/calibration-step-id
 test('cloud settings that would change the remote run stop it before any write',{timeout:60000},async t=>{
-  await Promise.all([['cloud-mode','taurusCloud'],['dedicated-ips',true],['send-report-email',true],['session-id','r-1'],['master-id','1'],['calibration-id','1'],['calibration-step-id','1']].map(async([key,value])=>{
+  await Promise.all([['cloud-mode','other'],['dedicated-ips',true],['send-report-email',true],['session-id','r-1'],['master-id','1'],['calibration-id','1'],['calibration-step-id','1']].map(async([key,value])=>{
     const result=await start(t,cloud({[key]:value}));
     assert.equal(result.code,1,key+': '+result.text);
     assert.ok(result.text.includes(`Setting ${key} is not supported with MaxoPerf. Remove it to continue.`),result.text);
