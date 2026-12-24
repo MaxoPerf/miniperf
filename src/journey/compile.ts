@@ -718,7 +718,7 @@ function checkVerification(actions:Entry['actions'],own:string[],inherited:strin
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
     if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
-    if(/^(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
+    if(/^(?:please )?(?:verify|assert)\b/i.test(sentence))throw Error(where+': no assertion checks "'+sentence+'"'+
       (clickLine?'. A click instruction yields one action. Use action: [click, assertText]':''));
     if(/^(?:check|confirm)\b/i.test(sentence))warn?.(where+': no assertion for "'+sentence+'"');
   }
