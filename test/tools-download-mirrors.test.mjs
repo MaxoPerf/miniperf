@@ -54,6 +54,19 @@ test('a host that accepts and never answers is abandoned after its budget, the l
   assert.deepEqual(await readFile(h.file),bytes);
 });
 
+test('the next file skips a host that stalled before, and still reaches it when no other host works',{timeout:20_000},async t=>{
+  let silent=true;
+  const h=await hosts(t,(req,res)=>{if(!silent)good(req,res);},(req,res)=>silent?good(req,res):res.writeHead(404).end());
+  const options={sha256,urls:h.urls,hostBudgetMs:300};
+  await cachedPackageFile(h.file,options);
+  await cachedPackageFile(h.file+'2',options);
+  assert.deepEqual(h.calls,[1,2]);
+  silent=false;
+  await cachedPackageFile(h.file+'3',options);
+  assert.deepEqual(h.calls,[2,3]);
+  assert.deepEqual(await readFile(h.file+'3'),bytes);
+});
+
 test('the caller abort still aborts instead of failing over',async t=>{
   const h=await hosts(t,()=>{},good);
   const controller=new AbortController();

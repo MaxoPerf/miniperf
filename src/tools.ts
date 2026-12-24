@@ -262,6 +262,9 @@ function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(
   return {signal: controller.signal, stop: () => clearInterval(timer)};
 }
 
+/** Hosts that made no progress in this process. The next files try them last, so that only one file waits for the time limit. */
+const stalledHosts = new Set<string>();
+
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
 export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
   checkAbort(opts.signal);
@@ -287,9 +290,11 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
-    for (const [index, url] of opts.urls.entries()) {
+    const stalled = (url: string) => Number(stalledHosts.has(new URL(url).host));
+    const urls = [...opts.urls].sort((a, b) => stalled(a) - stalled(b));
+    for (const [index, url] of urls.entries()) {
       // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
-      const last = index === opts.urls.length - 1;
+      const last = index === urls.length - 1;
       // A slow host that keeps delivering bytes keeps its place; only a host that makes no progress is abandoned.
       // The last host is only watched when the caller asks for it by passing a stall budget.
       const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
@@ -301,6 +306,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
         return file;
       } catch (error) {
         checkAbort(opts.signal);
+        if (stall?.signal.aborted) stalledHosts.add(new URL(url).host);
         cause = error;
         await rm(pending, {force:true});
       } finally { stall?.stop(); }
