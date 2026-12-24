@@ -167,6 +167,21 @@ test('a command leg gets the report variable and an empty report, and passes on 
   assert.deepEqual(report(), []);
 });
 
+test('the toolbox starts a stalled or failed installer again, with everything it started ended', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'toolbox-'));
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const [limited] = /^limited\(\) \{$[^]*?^\}$/m.exec(readFileSync('scripts/ci/install-toolbox.sh', 'utf8'));
+  const run = body => spawnSync('bash', ['-c', `set -euo pipefail\n${limited}\ntool() { echo x >> tries; ${body}; }\nlimited tool`],
+    {cwd: dir, env: {...process.env, TOOLBOX_LIMIT: '1'}, encoding: 'utf8', timeout: 60_000});
+  const stalled = run('if [ ! -e pid ]; then sleep 300 & echo $! > pid; wait; fi; echo installed');
+  assert.equal(stalled.status, 0, stalled.stdout + stalled.stderr);
+  assert.match(stalled.stdout, /tool did not end in time[^]*Attempt 1 of tool failed[^]*installed/);
+  assert.throws(() => process.kill(Number(readFileSync(join(dir, 'pid'), 'utf8')), 0), {code: 'ESRCH'});
+  writeFileSync(join(dir, 'tries'), '');
+  assert.equal(run('false; echo went on').status, 1);
+  assert.equal(readFileSync(join(dir, 'tries'), 'utf8'), 'x\nx\nx\n');
+});
+
 test('a leg with the toolbox has a display', {skip: spawnSync('xvfb-run', ['--help']).error && 'xvfb-run is not installed'}, t => {
   const {run} = leg(t, {toolbox: true, runs: [{files: [a], env: {}, serial: false}]}, {[a]: "test('display', () => assert.ok(process.env.DISPLAY));"});
   const result = run('one');
