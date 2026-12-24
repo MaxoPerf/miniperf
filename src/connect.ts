@@ -613,7 +613,8 @@ function duration(value:string){
   return ms;
 }
 
-export async function connectCommand(args:string[]){
+/** The checked command line. Undefined asks for the help, and without `bridge` it is a preview. */
+export function parseConnectOptions(args:string[]){
   let parsed;
   try{
     parsed=parseArgs({args,allowPositionals:true,options:{allow:{type:'string',multiple:true},publish:{type:'string',multiple:true},
@@ -621,11 +622,32 @@ export async function connectCommand(args:string[]){
       json:{type:'boolean'},help:{type:'boolean',short:'h'}}});
   }catch{throw new CliArgumentError('Unknown or incomplete option.\n'+connectUsage);}
   const {values:v,positionals}=parsed;
-  if(v.help){console.log(connectUsage);return 0;}
+  if(v.help)return;
   if(positionals.length>1)throw new CliArgumentError(connectUsage);
   const file=resolve(positionals[0]??'connect.yaml');
   if(!v.allow){
     if(v.publish||v['publish-token']||v.ttl||v['token-dir']||v.register||v.run)throw new CliArgumentError('Consent to each capability with --allow NAME.');
+    return {v,file};
+  }
+  if(v.project)throw new CliArgumentError('--project applies to a preview, without --allow');
+  if(v.run!==undefined&&!v.register)throw new CliArgumentError('--run requires --register');
+  if(v.run!==undefined&&!/^run-[a-f0-9]{10}$/.test(v.run))throw new CliArgumentError('--run needs a run ID such as run-0123456789');
+  const publishTokens:Record<string,string>={};
+  for(const entry of v['publish-token']??[]){
+    const [label,variable,...extra]=entry.split('=');
+    if(!variable||extra.length||!process.env[variable]||Object.hasOwn(publishTokens,label))
+      throw new CliArgumentError('--publish-token requires one NAME=ENV with a set environment variable per capability');
+    publishTokens[label]=process.env[variable]!;
+  }
+  return {v,file,bridge:{file,allow:v.allow,publish:v.publish,publishTokens,ttlMs:duration(v.ttl??'30m'),
+    tokenDir:v['token-dir']??'.miniperf/connect',managedRun:v.run!==undefined}};
+}
+
+export async function connectCommand(args:string[]){
+  const options=parseConnectOptions(args);
+  if(!options){console.log(connectUsage);return 0;}
+  const {v,file}=options;
+  if(!options.bridge){
     const {capabilities}=await readManifest(file);
     const preview={started:false,capabilities:Object.entries(capabilities).map(([label,c])=>({name:label,requires:'live-connection',...describe(c)})),
       project:v.project?projectNeeds(v.project):undefined};
@@ -639,26 +661,14 @@ export async function connectCommand(args:string[]){
     }
     return 0;
   }
-  if(v.project)throw new CliArgumentError('--project applies to a preview, without --allow');
-  if(v.run!==undefined&&!v.register)throw new CliArgumentError('--run requires --register');
-  if(v.run!==undefined&&!/^run-[a-f0-9]{10}$/.test(v.run))throw new CliArgumentError('--run needs a run ID such as run-0123456789');
   const registry=v.register?(await import('./services/maxoperf-connect.js')).registerConnect:undefined;
-  const publishTokens:Record<string,string>={};
-  for(const entry of v['publish-token']??[]){
-    const [label,variable,...extra]=entry.split('=');
-    if(!variable||extra.length||!process.env[variable]||Object.hasOwn(publishTokens,label))
-      throw new CliArgumentError('--publish-token requires one NAME=ENV with a set environment variable per capability');
-    publishTokens[label]=process.env[variable]!;
-  }
   const controller=new AbortController();
   const stop=()=>controller.abort();
   process.on('SIGINT',stop);
   process.on('SIGTERM',stop);
   process.on('SIGHUP',stop);
   try{
-    const bridge=await startBridge({file,allow:v.allow,publish:v.publish,publishTokens,ttlMs:duration(v.ttl??'30m'),
-      tokenDir:v['token-dir']??'.miniperf/connect',signal:controller.signal,
-      managedRun:v.run!==undefined,
+    const bridge=await startBridge({...options.bridge,signal:controller.signal,
       register:registry&&(info=>registry(info,{runId:v.run})),
       audit:event=>console.log(v.json?JSON.stringify(event):
         [event.time,event.event,event.capability,event.operation,event.status,event.outcome].filter(x=>x!==undefined).join(' · '))});
