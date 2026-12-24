@@ -187,7 +187,7 @@ jobs:
           name: test-results
           path: test-results
           overwrite: true
-      # A red full run has useful durations too.
+      # A red full run has useful durations too, as long as every machine reported.
       - uses: actions/cache/save@v4
         if: ${{ !cancelled() && steps.results.outputs.full == 'true' }}
         with:

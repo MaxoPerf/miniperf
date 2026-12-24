@@ -116,7 +116,9 @@ async function main([reportsDir, planFile]) {
     mcpTools: async () => (await (await import('../agent-tools.mjs')).catalog()).names,
   });
   mkdirSync(join(ROOT, 'test-results'), {recursive: true});
-  writeFileSync(join(ROOT, 'test-results/durations.json'), JSON.stringify(durations, null, 2) + '\n');
+  // A canceled run knows only some durations. The next plan then uses those of an earlier run.
+  if (!problems.some(problem => problem.startsWith('no report')))
+    writeFileSync(join(ROOT, 'test-results/durations.json'), JSON.stringify(durations, null, 2) + '\n');
   writeFileSync(join(ROOT, 'test-results/summary.md'), summary);
   for (const warning of warnings) console.log(`::warning title=Test results::${oneLine(warning)}`);
   for (const problem of problems) console.error(oneLine(problem));

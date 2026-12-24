@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
-import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import test from 'node:test';
@@ -235,9 +235,11 @@ test('two real runs are joined', t => {
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(root, 'test-results/durations.json'), 'utf8'))), [A]);
   assert.equal(leg('strict', [A], {MINIPERF_NO_SKIPS: '1'}).status, 1);
   rmSync(join(root, 'reports/y.ndjson'));
+  rmSync(join(root, 'test-results/durations.json'));
   const missing = node(['scripts/ci/collect-results.mjs', 'reports', 'plan.json']);
   assert.equal(missing.status, 1);
   assert.equal(missing.stderr, `no report from y\nran nowhere: ${A} > works: no tool\n`);
+  assert.equal(existsSync(join(root, 'test-results/durations.json')), false, 'the next plan would use incomplete durations');
   assert.match(readFileSync(join(root, 'test-results/summary.md'), 'utf8'), /ran nowhere: test\/a\.test\.mjs/);
   // The command itself reads the exceptions, today's date and the list of MCP tools.
   writeFileSync(join(root, 'scripts/agent-tools.mjs'), "export const catalog = async () => ({names: ['run_plan']});\n");
