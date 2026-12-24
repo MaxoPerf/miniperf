@@ -177,8 +177,9 @@ async function streamedReply(response:Response,report?:UsageReport) {
       if(stopped||frame.choices.length!==1) throw invalid();
       const choice=frame.choices[0];
       const delta=choice?.delta;
+      if(delta?.refusal) throw new InferenceFailure('refused');
       if(!delta||typeof delta!=='object'||Array.isArray(delta)||
-         (choice.index!==undefined && choice.index!==0)||delta.refusal||delta.tool_calls||delta.function_call||
+         (choice.index!==undefined && choice.index!==0)||delta.tool_calls||delta.function_call||
          (delta.role!==undefined && delta.role!=='assistant')||
          (delta.content!=null && typeof delta.content!=='string')) throw invalid();
       content+=delta.content??'';
@@ -212,8 +213,9 @@ async function bufferedReply(response:Response,requireStop:boolean,report?:Usage
   if(!choice||choice.index!==undefined&&choice.index!==0||
      (requireStop||choice.finish_reason!==undefined)&&choice.finish_reason!=='stop'||
      choice.message?.role!==undefined&&choice.message.role!=='assistant')throw invalid();
+  if(choice.message?.refusal) throw new InferenceFailure('refused');
   const reply=json(choice?.message?.content);
-  if(choice.message.tool_calls || choice.message.function_call || choice.message.refusal) throw invalid();
+  if(choice.message.tool_calls || choice.message.function_call) throw invalid();
   report?.(body.usage);
   return reply;
 }
