@@ -1,0 +1,118 @@
+#!/usr/bin/env node
+// Joins the test reports of all CI machines and fails when a test ran on none of them.
+//   node scripts/ci/collect-results.mjs <reports dir> <plan.json>
+import {execFileSync} from 'node:child_process';
+import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
+import {basename, join, resolve} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {isTest} from '../test-affected.mjs';
+
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const STATUSES = ['pass', 'fail', 'skip', 'todo', 'empty'];
+// Tests can start the reporter on temporary fixtures. Only repository tests, and tests defined in the build, count.
+const own = file => isTest(file) || /^(?:packages\/sdk\/)?dist\//.test(file);
+const isDate = text => /^\d{4}-\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
+const group = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
+
+/**
+ * `reports` maps a leg to the text of its report. `files` are the files of the repository, `mcpFiles` the tests
+ * that together call every MCP tool, and `mcpTools` returns the names of those tools.
+ */
+export async function collect({reports, plan, exceptions, today, files, mcpFiles, mcpTools}) {
+  const problems = new Set(), warnings = new Set();
+  const ran = new Map(), called = new Set(), legs = new Map(), seconds = new Map();
+  // Two tests with the same parents and name in one file count as one.
+  const tests = new Map();
+  for (const [leg, text] of Object.entries(reports)) {
+    const counts = {pass: 0, fail: 0, skip: 0, todo: 0, empty: 0}, times = new Map();
+    legs.set(leg, counts);
+    for (const [index, line] of text.split('\n').entries()) {
+      if (!line) continue;
+      let record;
+      try { record = JSON.parse(line); } catch { /* reported below */ }
+      if (record?.mcpTool) called.add(record.mcpTool);
+      else if (record?.ran) group(ran, record.ran, leg);
+      else if (!record?.file || !STATUSES.includes(record.status)) problems.add(`unreadable report line: ${leg}:${index + 1}`);
+      else if (own(record.file)) {
+        const {file, name, nesting, status, ms} = record, id = `${file} > ${name}`;
+        counts[status]++;
+        group(tests, id, record);
+        if (status === 'fail') problems.add(`failed: ${id} (${leg})`);
+        // The time of a parent contains its children.
+        if (status === 'pass' && nesting === 0) times.set(file, (times.get(file) ?? 0) + ms / 1000);
+      }
+    }
+    for (const [file, time] of times) seconds.set(file, Math.max(time, seconds.get(file) ?? 0));
+  }
+  for (const {name} of plan.legs) if (!legs.has(name)) problems.add(`no report from ${name}`);
+
+  const selected = new Set(plan.selected), judged = file => plan.full || selected.has(file);
+  const records = [...tests.values()].flat();
+  const allowed = new Set(), listed = [];
+  for (const entry of exceptions) {
+    const {file, test, reason, owner, expires} = entry ?? {}, id = `${file} > ${test}`;
+    if (![file, test, reason, owner].every(text => typeof text === 'string' && text.trim()) || !isDate(expires)) {
+      problems.add(`invalid exception: ${JSON.stringify(entry)}`);
+      continue;
+    }
+    allowed.add(id);
+    listed.push(`${id}: ${reason} (${owner}, until ${expires})`);
+    const outdated = plan.full ? problems : warnings;
+    if (expires < today) outdated.add(`exception expired: ${id} (${expires})`);
+    const covered = test === '*' ? records.filter(r => r.file === file) : tests.get(id) ?? [];
+    const gone = test === '*' ? !files.includes(file) : !covered.length && judged(file);
+    if (gone || covered.some(r => r.status === 'pass')) outdated.add(`exception no longer needed: ${id}`);
+  }
+
+  for (const [id, results] of tests) {
+    const [{file, status, reason}] = results;
+    if (judged(file) && results.every(r => r.status === 'skip' || r.status === 'todo') && !allowed.has(id) && !allowed.has(`${file} > *`))
+      problems.add(`ran nowhere: ${id}: ${reason || status}`);
+  }
+  for (const file of selected) {
+    const runs = ran.get(file)?.length ?? 0;
+    // CI does not run qualify-mcp.mjs, because the MCP check below replaces it.
+    if (!runs && file !== 'test/qualify-mcp.mjs' && !allowed.has(`${file} > *`)) problems.add(`no report: ${file}`);
+    if (runs && tests.get(`${file} > ${file}`)?.filter(r => r.status === 'empty').length === runs) problems.add(`no tests in: ${file}`);
+  }
+  if (plan.full) for (const file of files) if (isTest(file) && !selected.has(file)) problems.add(`file not planned: ${file}`);
+  if (mcpFiles.every(file => selected.has(file)))
+    for (const name of await mcpTools()) if (!called.has(name)) problems.add(`MCP tool without a successful client call: ${name}`);
+
+  const slowest = [...seconds].sort((a, b) => b[1] - a[1]).slice(0, 20);
+  const section = (title, items) => items.length ? ['', `## ${title}`, '', ...items.map(item => `- ${oneLine(item)}`)] : [];
+  const summary = ['# Test results', '', '| Leg | Passed | Failed | Skipped | Todo |', '| --- | --- | --- | --- | --- |',
+    ...[...legs].map(([leg, n]) => `| ${leg} | ${n.pass} | ${n.fail} | ${n.skip} | ${n.todo} |`),
+    ...section('Problems', [...problems]), ...section('Warnings', [...warnings]), ...section('Exceptions', listed),
+    '', '## Slowest files', '', '| File | Seconds |', '| --- | --- |',
+    ...slowest.map(([file, time]) => `| ${file} | ${time.toFixed(1)} |`), ''].join('\n');
+  return {problems: [...problems], warnings: [...warnings], summary,
+    durations: Object.fromEntries([...seconds].map(([file, time]) => [file, Math.round(time * 1000) / 1000]))};
+}
+
+const oneLine = text => text.replace(/\s+/g, ' ');
+
+async function main([reportsDir, planFile]) {
+  const read = path => readFileSync(path, 'utf8'), json = path => JSON.parse(read(path));
+  const plan = json(planFile);
+  const found = existsSync(reportsDir) ? readdirSync(reportsDir, {recursive: true}) : [];
+  const reports = {};
+  for (const {name} of plan.legs) {
+    const path = found.find(file => basename(file) === `${name}.ndjson`);
+    if (path) reports[name] = read(join(reportsDir, path));
+  }
+  const {problems, warnings, summary, durations} = await collect({
+    reports, plan, exceptions: json(join(ROOT, 'test/unrun-tests.json')), today: new Date().toISOString().slice(0, 10),
+    files: execFileSync('git', ['ls-files', '-z'], {cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28}).split('\0'),
+    mcpFiles: [...read(join(ROOT, 'test/qualify-mcp.mjs')).matchAll(/^import '\.\/(.+\.test\.mjs)';$/gm)].map(m => `test/${m[1]}`),
+    mcpTools: async () => (await (await import('../agent-tools.mjs')).catalog()).names,
+  });
+  mkdirSync(join(ROOT, 'test-results'), {recursive: true});
+  writeFileSync(join(ROOT, 'test-results/durations.json'), JSON.stringify(durations, null, 2) + '\n');
+  writeFileSync(join(ROOT, 'test-results/summary.md'), summary);
+  for (const warning of warnings) console.log(`::warning title=Test results::${oneLine(warning)}`);
+  for (const problem of problems) console.error(oneLine(problem));
+  if (problems.length) process.exitCode = 1;
+}
+
+if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
