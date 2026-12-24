@@ -89,3 +89,5 @@ test('page repair validates test-id while retaining its spelling and the pinned 
   const {pins}=readSnapshot(dir,repair.snapshot);
   assert.deepEqual(parse(pins['page.yaml'].content).elements,{buy:{'test-id':'second'},other:{css:'keep'}});
 });
+
+// Planner check: a second change after a green run.
