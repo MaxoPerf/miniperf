@@ -7,6 +7,7 @@ import {isQuestion} from './control.js';
 import {browserActions,browserSpecKeys,browserStepKeys,sharedFields} from './declarations.js';
 import {providerKinds} from './gate.js';
 import {checkRequest,requestKeys} from './http.js';
+import {protocolKeys} from './protocols.js';
 import {InvalidJourney,parseProject,sharedAction,type ActionKind,type Fields,type Journey} from './project.js';
 import {checkComments} from './source-actions.js';
 import {aliasFor} from './yaml-keys.js';
@@ -118,7 +119,8 @@ export function stepProblems(row:Fields,kind:ActionKind):StepProblem[] {
   }else if(kind==='browser'&&row.action===undefined){
     const action=Object.keys(row).find(key=>(browserActions as readonly string[]).includes(key));
     if(action)unknown(row[action],browserSpecKeys,[action],' in '+action);
-  }else if(kind==='request')for(const issue of checkRequest(row.request)){
+  }else if(kind==='websocket'||kind==='grpc')unknown(row[kind],protocolKeys[kind],[kind],' in '+kind);
+  else if(kind==='request')for(const issue of checkRequest(row.request)){
     const where=['request',...issue.path.slice(0,-1)].join('.');
     found.push({at:['request',...issue.path],code:'invalid_request',severity:'error',
       message:issue.unknown?unknownMessage(issue.message,requestKeys,' in '+where):issue.message});

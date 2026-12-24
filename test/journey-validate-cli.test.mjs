@@ -321,4 +321,13 @@ test('check refuses an unknown key on every step kind, with its line and column'
   }));
   await found('browser.yaml',browserActions.map(action=>'{'+action+': {css: a}, zzz: 1}'));
   await found('arguments.yaml',browserActions.map(action=>'{'+action+': {css: a, zzz: 1}}'));
+  // A mistake in the settings of a protocol step stops the run before it connects.
+  const steps=['{websocket: {url: "ws://127.0.0.1:1", zzz: 1}}','{grpc: {url: "grpc://127.0.0.1:1", proto: a.proto, method: a.B/C, zzz: 1}}'];
+  await found('protocols.yaml',steps);
+  for(const command of ['plan','compile','run']){
+    const {code,out}=await run([command,'protocols.yaml']);
+    assert.equal(code,1,out);
+    assert.match(out,/protocols\.yaml:6:\d+ Unknown key zzz in websocket/,command);
+    assert.match(out,/protocols\.yaml:7:\d+ Unknown key zzz in grpc/,command);
+  }
 });

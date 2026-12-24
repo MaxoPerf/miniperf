@@ -44,6 +44,7 @@ const schemas={
     status:z.union([z.number().int().min(0).max(16),z.enum(Object.keys(grpc.status).filter(k=>isNaN(Number(k))) as [string,...string[]])]).optional(),
   }),
 };
+export const protocolKeys={websocket:Object.keys(schemas.websocket.shape),grpc:Object.keys(schemas.grpc.shape)};
 type Spec<K extends ProtocolKind>=z.infer<(typeof schemas)[K]>;
 type Common=Spec<'websocket'>|Spec<'grpc'>;
 
