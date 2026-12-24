@@ -2,6 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
+import {createServer as createSocketServer} from 'node:net';
+import {once} from 'node:events';
 import {cpSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -321,13 +323,47 @@ test('check refuses an unknown key on every step kind, with its line and column'
   }));
   await found('browser.yaml',browserActions.map(action=>'{'+action+': {css: a}, zzz: 1}'));
   await found('arguments.yaml',browserActions.map(action=>'{'+action+': {css: a, zzz: 1}}'));
-  // A mistake in the settings of a protocol step stops the run before it connects.
-  const steps=['{websocket: {url: "ws://127.0.0.1:1", zzz: 1}}','{grpc: {url: "grpc://127.0.0.1:1", proto: a.proto, method: a.B/C, zzz: 1}}'];
-  await found('protocols.yaml',steps);
-  for(const command of ['plan','compile','run']){
-    const {code,out}=await run([command,'protocols.yaml']);
-    assert.equal(code,1,out);
-    assert.match(out,/protocols\.yaml:6:\d+ Unknown key zzz in websocket/,command);
-    assert.match(out,/protocols\.yaml:7:\d+ Unknown key zzz in grpc/,command);
+});
+
+test('a protocol step takes every setting of the schema, and an unknown one stops before a connection',{timeout:120000},async t=>{
+  const {dir,run}=await workspace(t);
+  let connections=0;
+  const server=createSocketServer(socket=>{connections++;socket.destroy();}).listen(0,'127.0.0.1');
+  t.after(()=>server.close());
+  await once(server,'listening');
+  const address='127.0.0.1:'+server.address().port;
+  writeFileSync(join(dir,'shop.proto'),'syntax = "proto3";\npackage shop;\nmessage Id { string id = 1; }\nservice Orders { rpc Get(Id) returns (Id); }\n');
+  const judge={judges:[{provider:'openai',model:'gpt-4o-mini'}],criteria:'names the order'};
+  const shared={headers:{'x-a':'b'},timeout:'5s',receive:1,assert:[{contains:'a'}],judge};
+  const jsonpath=[{jsonpath:'$.id'}],extract={order:{jsonpath:'$.id'}},more={other:{jsonpath:'$.id'}};
+  const settings={
+    websocket:{url:'ws://'+address,...shared,protocols:['v1'],send:{id:'7'},status:1000},
+    grpc:{url:'grpc://'+address,...shared,proto:'shop.proto',method:'shop.Orders/Get',message:{id:'7'},status:'OK'},
+  };
+  const file=(name,rows)=>writeFileSync(join(dir,name),'execution: [{scenario: s}]\nscenarios:\n  s:\n    steps:\n'+
+    rows.map(row=>'    - '+JSON.stringify(row)+'\n').join(''));
+  const schema=JSON.parse((await run(['project','schema','project'])).out);
+  for(const [kind,values] of Object.entries(settings)){
+    const kebab={...values,'assert-jsonpath':jsonpath,extract,'extract-jsonpath':more};
+    const camel={...values,assertJsonpath:jsonpath,extract,extractJsonpath:more};
+    // A new setting in the schema needs a value here.
+    const keys=[];
+    (function walk(value){
+      if(!value||typeof value!=='object')return;
+      keys.push(...Object.keys(value.properties?.[kind]?.properties??{}));
+      Object.values(value).forEach(walk);
+    })(schema);
+    assert.deepEqual([...new Set(keys)].sort(),[...new Set([...Object.keys(kebab),...Object.keys(camel)])].sort());
+    file(kind+'.yaml',[{[kind]:kebab},{[kind]:camel}]);
+    const {code,out}=await run(['plan',kind+'.yaml']);
+    assert.equal(code,0,out);
   }
+  file('typo.yaml',Object.entries(settings).map(([kind,values])=>({[kind]:{...values,zzz:1}})));
+  for(const command of ['check','plan','compile','run']){
+    const {code,out}=await run([command,'typo.yaml']);
+    assert.equal(code,1,out);
+    assert.match(out,/typo\.yaml:5:\d+\s+Unknown key zzz in websocket/,command);
+    assert.match(out,/typo\.yaml:6:\d+\s+Unknown key zzz in grpc/,command);
+  }
+  assert.equal(connections,0);
 });
