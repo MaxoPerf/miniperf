@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {execFileSync, spawnSync} from 'node:child_process';
+import {execFileSync, spawn, spawnSync} from 'node:child_process';
+import {once} from 'node:events';
+import {createServer} from 'node:http';
 import {copyFileSync, globSync, readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
@@ -54,6 +56,11 @@ test('runs the full suite for shared, unattributed and deleted files', t => {
   assert.deepEqual(select({root, changed: ['test/gone.test.mjs'], deleted: ['test/gone.test.mjs']}).tests, []);
 });
 
+test('a change of the CI planner, an installer or a leg script runs the full suite', () => {
+  for (const file of ['scripts/ci/plan-tests.mjs', 'scripts/ci/test-plan.json', 'scripts/ci/collect-results.mjs', 'scripts/ci/install-vegeta.sh', 'scripts/ci/legs/classic.sh'])
+    assert.equal(select({changed: [file]}).reason, `${file} is a shared input`);
+});
+
 test('runs the full suite without a usable base or with the marker', t => {
   const {root, write, commit, base} = repository(t);
   const reason = options => { const r = selection({root, env: {}, ...options}); return r.full ? r.reason : r.tests.length; };
@@ -99,6 +106,32 @@ test('a lane is proven only by its own newest success on an ancestor', async () 
   assert.equal(await proof([earlier(1, [job('python:0')], {head_repository: {full_name: 'fork/r'}})]), null);
   assert.equal(await proof([earlier(99, [job('python:0')])]), null, 'the running attempt');
   assert.equal((await proof([earlier(99, [job('python:0')])], {currentAttempt: 2})).run, 99);
+});
+
+// Bug: only the first 100 jobs were read, so after a rerun the result job on page 2 was never found.
+test('a proof on the second page of jobs becomes the base', async t => {
+  const {root, git, write, commit, base} = repository(t);
+  write('src/b.ts', '// edit\n');
+  const tested = commit('edit');
+  const other = Array.from({length: 119}, () => ({conclusion: 'success', run_attempt: 1, steps: []}));
+  const jobs = [...other, {conclusion: 'success', run_attempt: 1, steps: [{name: receiptName('ci-result', tested), conclusion: 'success'}]}];
+  const server = createServer((request, response) => {
+    const {pathname, searchParams} = new URL(request.url, 'http://localhost');
+    const size = Number(searchParams.get('per_page')), start = (Number(searchParams.get('page') ?? 1) - 1) * size;
+    response.end(JSON.stringify(pathname.endsWith('/jobs') ? {total_count: jobs.length, jobs: jobs.slice(start, start + size)}
+      : {workflow_runs: [{id: 1, run_number: 1, head_sha: tested, head_repository: {full_name: 'o/r'}}]}));
+  }).listen(0, '127.0.0.1');
+  t.after(() => server.close());
+  await once(server, 'listening');
+  write('event.json', JSON.stringify({pull_request: {body: '', base: {sha: base}, head: {sha: git('rev-parse', 'HEAD'), ref: 'b', repo: {full_name: 'o/r'}}}}));
+  const child = spawn(process.execPath, ['scripts/test-affected.mjs', 'resolve'], {cwd: root, stdio: ['ignore', 'pipe', 'pipe'], env: {...process.env,
+    GITHUB_EVENT_NAME: 'pull_request', GITHUB_EVENT_PATH: join(root, 'event.json'), GITHUB_ENV: join(root, 'env'),
+    GITHUB_API_URL: `http://127.0.0.1:${server.address().port}`, GITHUB_REPOSITORY: 'o/r', GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/ci.yml@refs/pull/1/merge',
+    GITHUB_RUN_ID: '2', GITHUB_RUN_ATTEMPT: '1', MINIPERF_LANE: 'ci-result', GH_TOKEN: 'unused'}});
+  let output = '';
+  for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => output += chunk);
+  assert.deepEqual(await once(child, 'close'), [0, null], output);
+  assert.equal(readFileSync(join(root, 'env'), 'utf8'), `MINIPERF_TEST_BASE=${tested}\n`, output);
 });
 
 test('the default run leaves the qualification scripts to their own lanes', async () => {

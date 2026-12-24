@@ -13,7 +13,7 @@ export const FULL_MARKER = '[ci full-tests]';
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 export const isTest = file => /^(?:test\/(?:[^/]+\.test\.mjs|qualify-[^/]+\.mjs)|packages\/sdk\/test\/[^/]+\.test\.mjs|examples\/[^/]+\/[^/]+\/verify\.test\.mjs)$/.test(file);
 // Inputs every suite depends on, and test helpers.
-const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-affected\.mjs|scripts\/ci\/require-all-tests\.mjs|\.github\/(?:workflows|actions)\/.*)$/.test(file)
+const shared = file => /^(?:(?:packages\/[^/]+\/)?(?:package|tsconfig[^/]*)\.json|package-lock\.json|scripts\/test-affected\.mjs|scripts\/ci\/(?:(?:require-all-tests|plan-tests|collect-results)\.mjs|test-plan\.json|install-[^/]+|legs\/.+)|\.github\/(?:workflows|actions)\/.*)$/.test(file)
   || (/^test\/[^/]+\.[cm]?js$/.test(file) && !isTest(file));
 
 const git = (root, ...args) => execFileSync('git', ['-c', `safe.directory=${root}`, '-C', root, ...args],
@@ -205,7 +205,14 @@ async function resolveBase(env = process.env, root = ROOT) {
     const proof = await lastProof({
       runs, lane: env.MINIPERF_LANE, head: event.head.sha, repository: event.head.repo.full_name,
       currentRun: Number(env.GITHUB_RUN_ID), currentAttempt: Number(env.GITHUB_RUN_ATTEMPT),
-      jobsFor: async id => (await api(`/actions/runs/${id}/jobs?filter=all&per_page=100`)).jobs,
+      jobsFor: async id => {
+        const jobs = [];
+        for (let page = 1; ; page++) {
+          const next = (await api(`/actions/runs/${id}/jobs?filter=all&per_page=100&page=${page}`)).jobs;
+          jobs.push(...next);
+          if (next.length < 100) return jobs;
+        }
+      },
       isAncestor: (sha, of) => succeeds('merge-base', '--is-ancestor', sha, of),
       has: sha => succeeds('cat-file', '-e', `${sha}^{commit}`) || succeeds('fetch', '--no-tags', 'origin', sha),
     });
