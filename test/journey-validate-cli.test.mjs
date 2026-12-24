@@ -333,7 +333,7 @@ test('a protocol step takes every setting of the schema, and an unknown one stop
   await once(server,'listening');
   const address='127.0.0.1:'+server.address().port;
   writeFileSync(join(dir,'shop.proto'),'syntax = "proto3";\npackage shop;\nmessage Id { string id = 1; }\nservice Orders { rpc Get(Id) returns (Id); }\n');
-  const judge={judges:[{provider:'openai',model:'gpt-4o-mini'}],criteria:'names the order'};
+  const judge={judges:[{provider:'openai',model:'gpt-4o-mini'}],rubric:'names the order',threshold:0.7};
   const shared={headers:{'x-a':'b'},timeout:'5s',receive:1,assert:[{contains:'a'}],judge};
   const jsonpath=[{jsonpath:'$.id'}],extract={order:{jsonpath:'$.id'}},more={other:{jsonpath:'$.id'}};
   const settings={
@@ -356,8 +356,10 @@ test('a protocol step takes every setting of the schema, and an unknown one stop
     assert.deepEqual([...new Set(keys)].sort(),[...new Set([...Object.keys(kebab),...Object.keys(camel)])].sort());
     assert.deepEqual([...protocolFields[kind]].sort(),Object.keys(kebab).sort());
     file(kind+'.yaml',[{[kind]:kebab},{[kind]:camel}]);
-    const {code,out}=await run(['plan',kind+'.yaml']);
-    assert.equal(code,0,out);
+    for(const command of ['check','plan']){
+      const {code,out}=await run([command,kind+'.yaml']);
+      assert.equal(code,0,out);
+    }
   }
   file('typo.yaml',Object.entries(settings).map(([kind,values])=>({[kind]:{...values,zzz:1}})));
   for(const command of ['check','plan','compile','run']){
@@ -365,6 +367,18 @@ test('a protocol step takes every setting of the schema, and an unknown one stop
     assert.equal(code,1,out);
     assert.match(out,/typo\.yaml:5:\d+\s+Unknown key zzz in websocket/,command);
     assert.match(out,/typo\.yaml:6:\d+\s+Unknown key zzz in grpc/,command);
+  }
+  // A run reads the judge block after the answer, so a mistake in it has to stop earlier too.
+  file('judge.yaml',[{request:{url:'http://'+address,judge:{...judge,treshold:1}}},...Object.entries(settings).map(([kind,values])=>
+    ({[kind]:{...values,judge:{judges:[{provider:'openai',modle:'x'}]}}}))]);
+  for(const command of ['check','plan','compile','run']){
+    const {code,out}=await run([command,'judge.yaml']);
+    assert.equal(code,1,out);
+    assert.match(out,/judge\.yaml:5:\d+\s+Unknown key treshold in request\.judge/,command);
+    for(const [line,kind] of [[6,'websocket'],[7,'grpc']]){
+      assert.match(out,new RegExp('judge\\.yaml:'+line+':\\d+\\s+Unknown key modle in '+kind+'\\.judge\\.judges\\.0'),command);
+      assert.match(out,new RegExp('Invalid judge at '+kind+'\\.judge\\.rubric'),command);
+    }
   }
   assert.equal(connections,0);
 });
