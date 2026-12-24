@@ -1,9 +1,10 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {consolidatorPercentiles,defaultPercentiles,histogramPercentiles,percentileKey} from '../dist/consolidator-percentiles.js';
 import {ResultAggregator} from '../dist/results.js';
 import {CriteriaEvaluator} from '../dist/criteria.js';
-// feature: modules/consolidator
+// integration feature: modules/consolidator
 test('consolidation prepares sorted unique levels on the selected instance and preserves fractional precision',()=>{
   const config={settings:{aggregator:'custom'},modules:{custom:{class:'vendor.modules.aggregator.ConsolidatingAggregator',percentiles:[99.95,37.51,37.5,37.5,100]}}};
   assert.deepEqual(consolidatorPercentiles(config,true),[37.5,37.51,99.95,100]);

@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -63,7 +64,7 @@ def test_child():
   assert.deepEqual([...new Set(rows.filter(r=>r.outcome==='passed').map(r=>r.executor))].sort(),['apiritif','selenium']);
 });
 
-// feature: toolKeys/python
+// integration feature: toolKeys/python
 test('concurrent Python sessions cannot import the neighboring artifact packages', async t=>{
   const python=process.platform==='win32'?'python':'python3';
   let version;

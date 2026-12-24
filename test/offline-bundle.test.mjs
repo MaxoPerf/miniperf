@@ -1,3 +1,4 @@
+// tier: e2e
 import {createReadStream} from 'node:fs';
 import {createServer} from 'node:http';
 import {once} from 'node:events';

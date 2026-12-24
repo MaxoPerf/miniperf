@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
@@ -54,7 +55,7 @@ test('reject ambiguous allocations before opening a page and preserve legacy per
   }
 });
 
-// feature: projectKeys/browser executionKeys/browser scenarioKeys/browser
+// integration feature: projectKeys/browser executionKeys/browser scenarioKeys/browser
 test('one AI lock binds every authored browser choice while changes to user counts preserve it',async t=>{
   const {compileJourney}=await import('@maxoperf/miniperf');
   const root=await mkdtemp(join(tmpdir(),'row-lock-'));

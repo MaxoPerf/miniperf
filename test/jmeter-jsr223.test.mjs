@@ -1,3 +1,4 @@
+// tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {jmeterRequestTree} from '../dist/executors/jmeter-dsl.js';

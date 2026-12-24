@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -73,7 +74,7 @@ test('cloud compile creates a separate copy and checks its receipt using the ori
   }
 });
 
-// feature: cliFlags/max-calls
+// integration feature: cliFlags/max-calls
 test('cloud compilation rejects invalid scope, approval, selection and unrelated flags without requests',async t=>{
   const {scope,state}=await fixture(t);
   const {cloudCommand}=await import('../dist/journey/cloud.js');

@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';

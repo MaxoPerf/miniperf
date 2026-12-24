@@ -1,3 +1,4 @@
+// tier: unit
 import { monitorTimeline } from '../dist/monitor-criteria.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// tier: integration
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
 import {mkdtemp,readFile,readdir,rm} from 'node:fs/promises';

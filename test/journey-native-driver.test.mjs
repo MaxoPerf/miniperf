@@ -1,3 +1,4 @@
+// tier: e2e
 import {externalReport} from '../dist/journey/local-report.js';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';

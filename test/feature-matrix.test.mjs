@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync} from 'node:fs';
@@ -27,7 +28,7 @@ test('every feature has an owner, a document that names it and a test marked for
   }
   for(const [file,keys] of marked)for(const key of keys){
     const [area,name]=key.split('/');
-    assert.equal(matrix.areas[area]?.features[name]?.test,file,file+' marks '+key+', which the matrix does not link to it');
+    assert.ok(matrix.areas[area]?.features[name],file+' marks '+key+', which is not a feature');
   }
 });
 

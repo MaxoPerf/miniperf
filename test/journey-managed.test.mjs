@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -211,7 +212,7 @@ test('timed worker rejects missing, stale and invalid release clocks before traf
   assert.deepEqual(traffic,[]);
 });
 
-// feature: stepActions/repeat
+// integration feature: stepActions/repeat
 test('repeat counters write decimal strings, preserve the last value and preflight invalid bounds', async t=>{
   const {project,file,traffic,options,entries,put}=await fixture(t);
   await put([entries[0]]);

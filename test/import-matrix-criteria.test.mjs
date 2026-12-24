@@ -1,3 +1,4 @@
+// tier: e2e
 // Every matrix file keeps its recorded outcomes while a new criterion decides the CI exit code (TASK-1956 AC5).
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';

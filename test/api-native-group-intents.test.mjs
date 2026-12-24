@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {apiNativeGroups,runNativeApiGroups} from '../dist/journey/api-native-groups.js';

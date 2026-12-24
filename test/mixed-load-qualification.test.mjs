@@ -1,3 +1,4 @@
+// tier: integration
 // TASK-1970 SUBTASK-05 qualification: one run of the whole feature, real Chrome and real HTTP, deterministic stub model.
 // MINIPERF_TEST_CHROME=/usr/bin/google-chrome node --test test/mixed-load-qualification.test.mjs
 import test from 'node:test';

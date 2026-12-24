@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -54,7 +55,7 @@ test('cloud sources lists project history newest first including repeated restor
   assert.deepEqual(JSON.parse((await cli('--json')).stdout).sources,[]);
 });
 
-// feature: cliFlags/name
+// integration feature: cliFlags/name
 test('source history rejects name selectors and write options before sending credentials',async t=>{
   const {state,scope,flags}=await fixture(t);
   const {cloudCommand}=await import('../dist/journey/cloud.js');

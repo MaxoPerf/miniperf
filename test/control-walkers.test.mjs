@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {deepStrictEqual} from 'node:assert';
 import {referencedToolNamespaces} from '../dist/journey/tool-pins.js';

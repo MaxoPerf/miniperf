@@ -1,3 +1,4 @@
+// tier: integration
 import { test } from 'node:test';
 import { Readable } from 'node:stream';
 import { readAbExchanges } from '../dist/executors/classic/ab-exchange.js';

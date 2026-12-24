@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import { createHash, randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';

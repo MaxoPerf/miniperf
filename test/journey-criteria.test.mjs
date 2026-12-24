@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
@@ -124,7 +125,7 @@ test('native run evaluates the final criterion verdict',async t=>{
   assert.doesNotMatch(warnings.join(),/absent/);
 });
 
-// feature: errorCodes/criterion_target
+// integration feature: errorCodes/criterion_target
 test('every subject passes and fails a run',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -169,7 +170,7 @@ test('refused rules say what to do',()=>{
     assert.equal(journeyCriteria([{module:'passfail',criteria:[rule]}]).length,1);
 });
 
-// feature: errorCodes/invalid_criterion
+// integration feature: errorCodes/invalid_criterion
 test('every refused rule is reported at its own line, in text and mapping form',()=>{
   const text=`scenarios:
   shop:

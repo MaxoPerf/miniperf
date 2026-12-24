@@ -1,3 +1,4 @@
+// tier: e2e
 // Live-versus-import parity (TASK-1956 AC7): the same native bytes read while the producer runs and after it finished.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

@@ -1,3 +1,4 @@
+// tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,utimes,rm} from 'node:fs/promises';

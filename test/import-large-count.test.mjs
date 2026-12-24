@@ -1,3 +1,4 @@
+// tier: e2e
 // A file with more samples than the result buffer must import completely (TASK-1956 AC6).
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';

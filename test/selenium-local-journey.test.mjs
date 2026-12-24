@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { createServer } from 'node:http';
@@ -117,7 +118,7 @@ for (const {browser, skip, settings} of bookingBrowsers) test(`${browser}: uncha
   assert.equal(submitted.length, 1);
 });
 
-// feature: stepActions/storeString
+// integration feature: stepActions/storeString
 test('generated Selenium accepts only supported action fields and variable initializers', async () => {
   const {seleniumScenario} = await import('../dist/executors/functional/selenium-actions.js');
   const scenario = action => ({requests: [{actions: [action]}]});

@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -293,7 +294,7 @@ test(
   },
 );
 
-// feature: pluginContributions/monitorSources
+// integration feature: pluginContributions/monitorSources
 test('direct sessions enforce host-only monitor grants and close the provider before a failed verdict', async (t) => {
   const { runSession } = await import('../dist/session.js');
   const { compilePlan } = await import('../dist/plan.js');

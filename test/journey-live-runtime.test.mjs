@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -165,7 +166,7 @@ test('a later failed runtime assertion leaves the reviewed lock and emits a fail
   assert.deepEqual(await readFile(lock),before);
 });
 
-// feature: errorCodes/RUNTIME_AI_SOURCE_CHANGED
+// integration feature: errorCodes/RUNTIME_AI_SOURCE_CHANGED
 test('live evaluation gives a runtime step only its own tool grants and rejects a superseded click',native,async t=>{
   const {root,file,save,visits,options,lock}=await fixture(t);
   await writeFile(join(root,'catalog.mjs'),'export const count=()=>({count:1});');

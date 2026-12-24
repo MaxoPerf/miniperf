@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {journeyCommand} from '../dist/journey/cli.js';
@@ -249,7 +250,7 @@ test('authorized frozen HTTP run reports false, skipped arm and unknown charge t
   assert.equal(calls,2);
 });
 
-// feature: errorCodes/RUNTIME_AI_DECISION_INVALID
+// integration feature: errorCodes/RUNTIME_AI_DECISION_INVALID
 test('failed decision keeps a distinct terminal without inventing a value', {timeout:30000},async t=>{
   const {file,hits,options}=await shop(t);
   await compileJourney(file,{signal:t.signal});

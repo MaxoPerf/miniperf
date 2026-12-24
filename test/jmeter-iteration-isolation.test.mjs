@@ -1,3 +1,4 @@
+// tier: unit
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { jmeterApiExport } from '../dist/executors/load/jmeter-api-export.js';

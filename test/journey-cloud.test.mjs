@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -1419,7 +1420,7 @@ test('cloud register, review, launch and receipt bind ordered weighted AWS regio
   assert.deepEqual(state.calls.at(-1).body,{testId,...source,users:11,proof});
 });
 
-// feature: cliFlags/secret-refs
+// integration feature: cliFlags/secret-refs
 test('rejects invalid AWS groups and incompatible registration settings offline',async t=>{
   const {root,origin,state,target}=await fixture(t);
   const {managedJourneys}=await import('../dist/index.js');

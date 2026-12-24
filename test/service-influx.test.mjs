@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -74,7 +75,7 @@ test('Influx omits zero cumulative gauges, disabled percentiles and empty writes
   assert.match(f.calls[1].body,/application=default/);
 });
 
-// feature: modules/influxdb-reporter
+// integration feature: modules/influxdb-reporter
 test('both spellings of disabled Influx reporting prevent all network activity',async t=>{
   const {compileConfig}=await import('../dist/config.js');
   const f=await fixture(t), results=new ResultAggregator();results.add(sample(1));

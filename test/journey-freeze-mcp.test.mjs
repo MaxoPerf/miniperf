@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
@@ -95,7 +96,7 @@ test('freeze preview stays offline and apply binds the reviewed lock and approve
   assert.equal(await readFile(lock,'utf8'),original);
 });
 
-// feature: cliFlags/confirm
+// integration feature: cliFlags/confirm
 test('assistant freeze requires explicit approval and a pinned revision, with no inference options',async t=>{
   const {workspace}=await fixture(t);
   async function run(argv){
@@ -128,7 +129,7 @@ test('assistant freeze requires explicit approval and a pinned revision, with no
   assert.equal((await invoke(...args,'--confirm')).code,1);
 });
 
-// feature: mcpTools/project_freeze_preview mcpTools/project_freeze
+// integration feature: mcpTools/project_freeze_preview mcpTools/project_freeze
 test('freeze approval identifies compiler-only exclusions without disclosing tool configuration',async t=>{
   const {workspace,file}=await fixture(t);
   const doc=JSON.parse(source);
@@ -181,7 +182,7 @@ test('CLI and local MCP report scheduled calls and partial exclusions without ex
   await assert.rejects(readFile(join(workspace,'release','private-locator.mjs')),{code:'ENOENT'});
 });
 
-// feature: mcpTools/project_inspect
+// integration feature: mcpTools/project_inspect
 test('read-only project_inspect previews frozen load workers without exposing or executing source',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'mini-load-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));

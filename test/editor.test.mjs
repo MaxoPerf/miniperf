@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
@@ -126,7 +127,7 @@ test('rename leaves condition string literals alone',()=>{
   assert.equal(projectEditor().rename(counted("- assert: count != 'count'"),count,'total').length,2);
 });
 
-// feature: stepActions/scriptEval
+// integration feature: stepActions/scriptEval
 for(const [name,step] of [
   ['script code','- scriptEval: {code: "use(vars.count)", vars: {read: [count]}}'],
   ['an action script','- {action: assertEval, expression: "count > 0"}'],

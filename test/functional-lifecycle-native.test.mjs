@@ -1,3 +1,4 @@
+// tier: e2e
 // Lifecycle parity: every fixture runs once with its own runner and once through MiniPerf; hook
 // executions and saved case counts must match. Concurrency cases need both cases in flight at once.
 import { test } from 'node:test';

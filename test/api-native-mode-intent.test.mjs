@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {project, serve, skipK6} from './api-intent-fixture.mjs';

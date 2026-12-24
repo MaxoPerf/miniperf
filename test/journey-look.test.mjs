@@ -1,3 +1,4 @@
+// tier: e2e
 // A provider that knows the new replies looks at the page, acts, and says what it did not do.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

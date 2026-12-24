@@ -1,3 +1,4 @@
+// tier: integration
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {request} from 'node:http';

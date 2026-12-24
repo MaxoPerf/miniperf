@@ -1,3 +1,4 @@
+// tier: integration
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {newDeterministicRun,settleMarkers,FROZEN_TIME} from '../dist/journey/deterministic-replay.js';

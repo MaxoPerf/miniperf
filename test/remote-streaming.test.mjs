@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
@@ -639,7 +640,7 @@ test('a long unfinished remote bucket waits for event-time progress; ordered Rob
   assert.equal(marks.cutoff(remote, 60002, 2000), 2000);
 });
 
-// feature: executors/remote-pytest
+// integration feature: executors/remote-pytest
 test('conflicting or incomplete native case journals fail without duplicating the live case', async () => {
   const xml = '<testsuite timestamp="2025-01-01T00:00:00Z"><testcase name="first" time="1"/></testsuite>';
   const bytes = Buffer.from(JSON.stringify(xml) + '\n');

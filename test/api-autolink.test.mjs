@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {once} from 'node:events';
@@ -101,7 +102,7 @@ test('ordinary compilation of fresh HTTP instructions sends no target traffic or
   assert.ok(f.asked.every(call=>!call.evidence));
 });
 
-// feature: cliFlags/no-correlate
+// integration feature: cliFlags/no-correlate
 test('--no-correlate sends nothing while compiling',async t=>{
   const f=await fixture(t);
   await f.compile({provider:f.provider(good),correlation:{off:true}});

@@ -1,3 +1,4 @@
+// tier: e2e
 // A plain HTTP sentence that also checks the answer, or only claims something about it.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

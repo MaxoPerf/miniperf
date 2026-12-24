@@ -1,3 +1,4 @@
+// tier: integration
 // Per-format import matrix (TASK-1956): every registered reader imports a saved native file
 // with the network and process spawning disabled.
 import assert from 'node:assert/strict';

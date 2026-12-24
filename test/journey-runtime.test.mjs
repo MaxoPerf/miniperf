@@ -1,3 +1,4 @@
+// tier: integration
 import {PNG} from 'pngjs';
 import {test} from 'node:test';
 import {once} from 'node:events';

@@ -1,3 +1,4 @@
+// tier: integration
 import {test} from 'node:test';
 import {spawnSync,execFileSync} from 'node:child_process';
 import assert from 'node:assert/strict';

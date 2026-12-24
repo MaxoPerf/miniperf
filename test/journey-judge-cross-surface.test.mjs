@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -35,12 +36,12 @@ for(const [kind,evidence] of Object.entries(surfaces)){
   });
 }
 
-// feature: errorCodes/score_regression
+// integration feature: errorCodes/score_regression
 test('a score drop past the baseline limit is score_regression on every surface',async()=>{
   for(const evidence of Object.values(surfaces))assert.equal(await pipeline(evidence,0.82,0.95),'score_regression');
 });
 
-// feature: errorCodes/deterministic_precheck_failed
+// integration feature: errorCodes/deterministic_precheck_failed
 test('a failed deterministic key returns deterministic_precheck_failed',()=>{
   const pre=runJudgePrecheck(surfaces.api,{status:404});
   assert.equal(pre.ok,false);assert.equal(pre.code,'deterministic_precheck_failed');

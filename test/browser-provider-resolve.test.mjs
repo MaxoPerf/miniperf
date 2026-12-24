@@ -1,3 +1,4 @@
+// tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {launchBrowser,validateBrowser,cloudSessionProviders} from '../dist/journey/browser.js';

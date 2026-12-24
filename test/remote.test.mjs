@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -161,7 +162,7 @@ test('CLI resolves bridge scope in order and refuses missing or failed discovery
   }
 });
 
-// feature: cliFlags/project
+// integration feature: cliFlags/project
 test('remote Playwright startup preserves the suite layout and selects exactly one spec, project and title', async t => {
   const fixture = await serverFixture(), dir = await mkdtemp(join(tmpdir(), 'remote-playwright-'));
   t.after(() => new Promise(resolve => fixture.server.close(resolve)));

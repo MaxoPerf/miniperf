@@ -1,3 +1,4 @@
+// tier: e2e
 // Request plugins on the request path: transports, request hooks, extractors, checks and plugin steps.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -580,7 +581,7 @@ const files=directory=>readdirSync(directory,{recursive:true,withFileTypes:true}
   .filter(entry=>entry.isFile()).map(entry=>readFileSync(join(entry.parentPath,entry.name),'utf8')).join('\n');
 const closed=(log,name)=>log.filter(row=>row[0]===name).length;
 
-// feature: scenarioKeys/transport scenarioKeys/requestHooks stepActions/plugin
+// integration feature: scenarioKeys/transport scenarioKeys/requestHooks stepActions/plugin
 test('a journey uses every request part for 2 users and 3 iterations, and samples agree with the server',async t=>{
   const site=await echo(t);
   const root=folder(t,{'buy.yaml':every(site.url),'plugins/all.mjs':wired});

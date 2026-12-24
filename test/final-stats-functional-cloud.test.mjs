@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
@@ -120,7 +121,7 @@ test(
   },
 );
 
-// feature: modules/final-stats
+// integration feature: modules/final-stats
 test('cloud FinalStatus prints and dumps the totals of a finished run', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'final-cloud-'));
   t.after(() => rm(dir, { recursive: true, force: true }));

@@ -1,3 +1,4 @@
+// tier: e2e
 import {validate} from '../dist/schemas/index.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -98,7 +99,7 @@ test('review model proposals once and replay fresh values without inference', {t
   assert.equal(calls,1);
 });
 
-// feature: cliFlags/accept-ambiguous
+// integration feature: cliFlags/accept-ambiguous
 test('numbered approval rejects duplicate review and visit keys before creating any files',async t=>{
   const {correlationCommand}=await import('../dist/journey/api-correlation-cli.js');
   const {discoverApiCorrelation}=await import('../dist/journey/api-correlation.js');

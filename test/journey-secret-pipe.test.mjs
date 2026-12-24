@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -37,7 +38,7 @@ test('secret bindings require canonical bounded UTF-8 JSON without logging value
   }
 });
 
-// feature: cliFlags/profile cliFlags/secret
+// integration feature: cliFlags/profile cliFlags/secret
 test('secret marker is removed before CLI parsing and never permits alternate inputs', async t => {
   const { journeyCommand } = await import('../dist/journey/cli.js');
   const names = [...Object.keys(managed), 'MAXOPERF_RUNTIME_AI_HANDSHAKE', 'MAXOPERF_RUNTIME_AI_SOCKET'];

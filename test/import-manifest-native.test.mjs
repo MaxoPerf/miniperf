@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
@@ -113,7 +114,7 @@ test('every discoverable file reader accepts completed shards', () => {
   );
 });
 
-// feature: executors/remote-selenium
+// integration feature: executors/remote-selenium
 for (const format of ['remote-pytest', 'remote-selenium', 'remote-playwright']) {
   test(format + ' reconciles its pinned sibling before publishing mixed Phantom results', async (t) => {
     const { save, replay, events } = await fixture(t);

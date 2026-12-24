@@ -1,3 +1,4 @@
+// tier: unit
 import './ai-contribution-policy.test.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';

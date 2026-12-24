@@ -1,5 +1,6 @@
 // The features a user can reach, read from the source that defines them.
 import {readFileSync,readdirSync} from 'node:fs';
+import {posix} from 'node:path';
 import ts from 'typescript';
 import {catalog} from './agent-tools.mjs';
 
@@ -124,16 +125,94 @@ export function documented(area,name,text){
   return spans.some(span=>span.startsWith('#')?headingDocuments(area,name,span):mentions(area,name).test(span));
 }
 
-/** The `feature: area/name` markers that sit directly above a test. */
-export function markers(text){
-  const lines=text.split('\n'),found=new Set();
+/** Each `feature:` marker that sits directly above a test. `integration feature:` lowers its tier in an e2e file. */
+function marked(text){
+  const lines=text.split('\n'),found=[];
   for(let i=0;i<lines.length;i++){
-    const marker=/^\s*\/\/ feature: (.+)$/.exec(lines[i]);
+    const marker=/^\s*\/\/ (integration )?feature: (.+)$/.exec(lines[i]);
     if(!marker)continue;
     let next=i+1;
     while(/^\s*\/\//.test(lines[next]??''))next++;
     if(/^\s*(?:for\s*\(|(?:await )?(?:t\.)?(?:test|live)\()/.test(lines[next]??''))
-      for(const item of marker[1].split(/[ ,]+/))found.add(item);
+      for(const key of marker[2].split(/[ ,]+/))found.push({key,lowered:Boolean(marker[1])});
   }
   return found;
+}
+
+/** The `feature: area/name` markers that sit directly above a test. */
+export const markers=text=>new Set(marked(text).map(({key})=>key));
+
+/** Areas that describe behavior need a proof on every tier. Keys, flags and codes need `unit` and `e2e`. */
+export const behaviorAreas=['commands','mcpTools','stepActions','executors','modules','pluginContributions','hookEvents'];
+const tiers=['unit','integration','e2e'];
+
+/** The `// tier:` label in the first five lines of a test file, or null. */
+export const tier=text=>/^\/\/ tier: (unit|integration|e2e)$/m.exec(text.split('\n',5).join('\n'))?.[1]??null;
+
+// These modules hold the patterns below as text, so they are not read as helpers of a test.
+const own=['scripts/features.mjs','scripts/test-files.mjs','scripts/tier-gaps.mjs'];
+const cliStarts=[
+  /['"`][^'"`\n]*(?:(?<![\w-])cli\.js|\.bin\/miniperf)[^'"`\n]*['"`]/,
+  /['"`]\.bin['"`].*miniperf|\bbin, *['"]miniperf['"]|execPath, *\[cli\b/,
+  /dist\/converters\/|StdioClientTransport\(/,
+];
+// Importing a module of the CLI runs it in this process, which does not start the command.
+const startsCli=text=>{
+  const rest=text.replace(/\b(?:from|import)\s*\(?\s*(['"]).*?\1/g,'');
+  return cliStarts.some(pattern=>pattern.test(rest));
+};
+
+/** What is wrong with the label of one test file. */
+export function labelProblems(file,load=read){
+  const text=load(file),label=tier(text),problems=[];
+  if(!label)problems.push(file+' needs "// tier: unit|integration|e2e" in its first five lines');
+  if(label!=='e2e'&&marked(text).some(({lowered})=>lowered))
+    problems.push(file+' uses "integration feature:" but is not labeled e2e');
+  if(!label||label==='integration')return problems;
+  // The file and the helpers it reaches by relative imports in its own folder, test/ or scripts/.
+  const seen=new Map([[file,text]]);
+  for(const [path,content] of seen){
+    const imports=ts.preProcessFile(content,true,true).importedFiles.map(({fileName})=>fileName);
+    if(label==='unit'){
+      const used=imports.find(name=>/^(?:node:)?(?:child_process|net|http|https|playwright-core)$/.test(name))??
+        (/(?<![\w$])fetch\(/.test(content)?'fetch(':null);
+      if(used)return [...problems,file+' is labeled unit but uses '+used+(path===file?'':' in '+path)];
+    }else if(startsCli(content))return problems;
+    for(const name of imports.filter(name=>/^\.{1,2}\/.*\.[cm]?js$/.test(name))){
+      const helper=posix.join(posix.dirname(path),name);
+      if(!own.includes(helper)&&!seen.has(helper)&&['test/','scripts/',posix.dirname(file)+'/'].some(dir=>helper.startsWith(dir)))
+        seen.set(helper,load(helper));
+    }
+  }
+  return label==='e2e'?[...problems,file+' is labeled e2e but never starts the CLI']:problems;
+}
+
+/** Which files prove each feature on which tier. A file whose tests do not run in CI proves nothing. */
+export function proofs(files=tests,load=read){
+  const optional=file=>{
+    try{return JSON.parse(load(file));}
+    catch(error){if(error.code==='ENOENT')return null;throw error;}
+  };
+  const unproven=new Set([...optional('scripts/ci/test-plan.json')?.commandOnly??[],
+    ...(optional('test/unrun-tests.json')??[]).map(({file})=>file)]);
+  const found=new Map();
+  for(const file of files.filter(file=>!unproven.has(file))){
+    const text=load(file),label=tier(text);
+    if(label)for(const {key,lowered} of marked(text)){
+      if(lowered&&label!=='e2e')continue;
+      if(!found.has(key))found.set(key,{unit:[],integration:[],e2e:[]});
+      const list=found.get(key)[lowered?'integration':label];
+      if(!list.includes(file))list.push(file);
+    }
+  }
+  return found;
+}
+
+/** The tiers each feature still lacks, for features that lack one. */
+export async function gaps(proven=proofs()){
+  const missing=Object.entries(await areas()).flatMap(([area,names])=>names.map(name=>{
+    const key=area+'/'+name;
+    return [key,tiers.filter(tier=>(tier!=='integration'||behaviorAreas.includes(area))&&!proven.get(key)?.[tier].length)];
+  }));
+  return Object.fromEntries(missing.filter(([,lacks])=>lacks.length).sort(([a],[b])=>a<b?-1:1));
 }

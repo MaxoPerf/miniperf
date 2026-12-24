@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import {importDotnet} from '../dist/executors/import-dotnet.js';
 import assert from 'node:assert/strict';

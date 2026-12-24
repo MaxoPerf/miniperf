@@ -1,3 +1,4 @@
+// tier: e2e
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
@@ -17,6 +18,7 @@ function repository(t) {
   git('init', '-q');
   mkdirSync(join(root, 'scripts'));
   copyFileSync(script, join(root, 'scripts/test-affected.mjs'));
+  copyFileSync(new URL('test-files.mjs', script), join(root, 'scripts/test-files.mjs'));
   write('src/a.ts', "import './b.js';\n");
   write('src/b.ts');
   write('src/cli.ts', "await import('./c.js');\n");

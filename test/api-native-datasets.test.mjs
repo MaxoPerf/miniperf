@@ -1,3 +1,4 @@
+// tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -19,7 +20,7 @@ const project=({datasets={items:{rows,allocation:'unique-per-iteration'}},url='h
   execution:[{executor:'http',scenario:'books',concurrency:users,iterations,...execution}],
   scenarios:{books:{steps:steps??[{id:'lookup',request:{url,status:200,query}}]}}});
 
-// feature: projectKeys/datasets aiKeys/data
+// integration feature: projectKeys/datasets aiKeys/data
 test('dataset columns bind into query parameters of the native plan',()=>{
   const plan=apiNativePlan(project());
   assert.deepEqual(plan.datasets,{items:{perIteration:true,rows}});
@@ -88,7 +89,7 @@ test('the CLI plans a CSV dataset with its ramp offline',async t=>{
   assert.deepEqual([summary.requests,summary.users,summary.iterations],[4,2,2]);
 });
 
-// feature: toolKeys/timeoutMs
+// integration feature: toolKeys/timeoutMs
 for(const [engine,binary] of Object.entries({k6:'K6_PATH',jmeter:'JMETER_PATH',gatling:'GATLING_PROJECT',locust:'LOCUST_PATH'})){
   const options={skip:!process.env['MINIPERF_'+binary],timeout:90000};
   test(engine+' sends each dataset row to its own user iteration',options,async t=>{

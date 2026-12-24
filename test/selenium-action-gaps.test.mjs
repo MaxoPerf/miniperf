@@ -1,3 +1,4 @@
+// tier: e2e
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
@@ -28,7 +29,7 @@ test('waitFor byElement compiles the same way in shorthand and structured form',
   assert.throws(()=>compile(['waitForByElement(r, visible)']),/foreach/);
 });
 
-// feature: stepActions/echoString
+// integration feature: stepActions/echoString
 test('locator strategies the browser cannot run are rejected before launch',()=>{
   for(const action of [{foreach:'r',locators:[{shadow:'#host, li'}],do:['echoString(x)']},
     each('switchFrameByElement(r)'),'switchFrameByShadow(#host)'])

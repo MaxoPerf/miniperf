@@ -1,3 +1,4 @@
+// tier: e2e
 // These tests launch native tools. The Chrome-only journey job and the
 // general MCP contract suite still run all engine-independent assertions.
 import assert from 'node:assert/strict';

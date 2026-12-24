@@ -1,3 +1,4 @@
+// tier: e2e
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -74,7 +75,7 @@ test('reports selected result cohort using real aggregation', async t => {
   assert.equal(all.summary.p99Ms,1000); assert.equal(passed.summary.p95Ms,10); assert.equal(passed.summary.count,19);
 });
 
-// feature: mcpTools/evidence_list
+// integration feature: mcpTools/evidence_list
 test('reads explicitly selected failed-exchange metadata without exposing raw bodies', async t => {
   const {dir,client} = await setup(t);
   const side = {headers:{Authorization:'secret'},body_text:'private raw body',body_truncated:false,body_bytes:16,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
@@ -128,7 +129,7 @@ test('declined user elicitation cannot modify a workspace file', async t => {
   assert.equal(await readFile(join(dir,'test.yml'),'utf8'),original);
 });
 
-// feature: mcpTools/evidence_detail
+// integration feature: mcpTools/evidence_detail
 test('body detail is denied by default even if the caller requests it', async t => {
   const {dir,client} = await setup(t);
   const side = {headers:{},body_text:'secret: known',body_truncated:false,body_bytes:13,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
@@ -138,7 +139,7 @@ test('body detail is denied by default even if the caller requests it', async t 
   assert.equal(denied.isError,true); assert.doesNotMatch(JSON.stringify(denied),/secret: known/);
 });
 
-// feature: cliFlags/allow-evidence-details
+// integration feature: cliFlags/allow-evidence-details
 test('explicitly enabled evidence detail returns only a bounded redacted snippet', async t => {
   const {dir,client} = await setup(t,true,true);
   const side = {headers:{Authorization:'secret'},body_text:'token: known\n'+'x'.repeat(3000),body_truncated:false,body_bytes:3013,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
@@ -232,7 +233,7 @@ test('preview explains why a journey is invalid', async t=>{
   assert.deepEqual(preview.diagnostics,[{message:'concurrency must be between 1 and 10000'}]);
 });
 
-// feature: mcpTools/project_create
+// integration feature: mcpTools/project_create
 test('agent creates a new journey with consent and never replaces an existing path',async t=>{
   const {client,dir}=await setup(t);
   const content='scenarios: {smoke: {steps: [{go: "https://example.test/"}]}}';
@@ -252,7 +253,7 @@ test('agent creates a new journey with consent and never replaces an existing pa
   assert.match(invalid.content[0].text,/Shape: version: 1, then scenarios: \{<name>: \{steps: \[\.\.\.\]\}\}/);
 });
 
-// feature: mcpTools/project_manifest mcpTools/results_export_preview
+// integration feature: mcpTools/project_manifest mcpTools/results_export_preview
 test('workspace exchange previews omit contents, raw identifiers and evidence even with write access',async t=>{
   const {client,dir}=await setup(t);
   const {runJourney}=await import('@maxoperf/miniperf');
@@ -277,7 +278,7 @@ test('workspace exchange previews omit contents, raw identifiers and evidence ev
   }
 });
 
-// feature: mcpTools/flow_resolve
+// integration feature: mcpTools/flow_resolve
 test('flow_resolve gives the agent source paths and mode precedence without prompt or directive text',async t=>{
   const {client,dir}=await setup(t);
   await writeFile(join(dir,'shared.yml'),'directives: [Private instruction]\nsteps: [{id: submit, ai: "Choose private product"}]');
@@ -328,7 +329,7 @@ test('agent compares and pins a scenario only with fresh source and consent',asy
   }
 });
 
-// feature: mcpTools/flow_suggest mcpTools/flow_rewrite
+// integration feature: mcpTools/flow_suggest mcpTools/flow_rewrite
 test('agent suggests a flow call and applies it only with a fresh revision and consent',async t=>{
   for(const allow of [false,true]){
     const {client,dir}=await setup(t,allow);
@@ -356,7 +357,7 @@ test('agent suggests a flow call and applies it only with a fresh revision and c
   }
 });
 
-// feature: projectKeys/variablesLifetime scenarioKeys/variablesLifetime
+// integration feature: projectKeys/variablesLifetime scenarioKeys/variablesLifetime
 test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   const {client,dir}=await setup(t,false);
   const path='test.yml',file=join(dir,path);
@@ -370,7 +371,7 @@ test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   assert.equal((await check()).isError,true);
 });
 
-// feature: mcpTools/flow_compare projectKeys/pages
+// integration feature: mcpTools/flow_compare projectKeys/pages
 test('agent refreshes only the reviewed element and sees stamps without locator text',async t=>{
   const {client,dir}=await setup(t,true);
   const page=join(dir,'shop.yaml');
@@ -392,7 +393,7 @@ test('agent refreshes only the reviewed element and sees stamps without locator 
   assert.doesNotMatch(JSON.stringify({before,after,review}),/#private|#stay|#changed|#unapproved/);
 });
 
-// feature: mcpTools/compilation_compare mcpTools/compilation_activate
+// integration feature: mcpTools/compilation_compare mcpTools/compilation_activate
 test('agent activation binds the archive, workspace, client decision and exclusive backup',async t=>{
   const {compileJourney,packJourney,previewJourneyBundle}=await import('@maxoperf/miniperf');
   for(const allow of [false,true]){
@@ -590,7 +591,7 @@ test('planning and authoring reject unknown journey actions before approval with
   assert.equal((await readdir(dir)).some(name=>name.includes('.lock.')),false);
 });
 
-// feature: errorCodes/invalid_runtime_action
+// integration feature: errorCodes/invalid_runtime_action
 test('agent rejects an invalid action in inherited runtime mode before granting a preview',async t=>{
   const {client,dir}=await setup(t);
   const path='test.yml';
@@ -735,7 +736,7 @@ scenarios:
   assert.equal((await call({})).isError,true);
 });
 
-// feature: mcpTools/journey_compile
+// integration feature: mcpTools/journey_compile
 test('journey_compile expands shared HTTP steps for native export and recording review without exposing dependencies',async t=>{
   const {client,dir}=await setup(t);
   const root=join(dir,'private-suite');
@@ -846,7 +847,7 @@ scenarios:
   assert.ok(approved.includes('$.orders[0].id'));
 });
 
-// feature: mcpTools/monitor_replay
+// integration feature: mcpTools/monitor_replay
 test('monitor_replay returns aggregate verdicts only from one local workspace recording', async t => {
   const {client,dir}=await setup(t);
   const tool=(await client.listTools()).tools.find(tool=>tool.name==='monitor_replay');
@@ -952,7 +953,7 @@ test('offline CLI, SDK and MCP report trust and transport effects without runnin
   }
 });
 
-// feature: scenarioKeys/browsers
+// integration feature: scenarioKeys/browsers
 test('MCP preview preserves explicit per-browser concurrency on a repeated scenario',async t=>{
   const {client}=await setup(t);
   const content=`execution:
