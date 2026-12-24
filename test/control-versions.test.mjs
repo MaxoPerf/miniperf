@@ -25,7 +25,7 @@ test('CI covers two distinct pins per control target, including both k6 paths, t
   const primary = {
     k6: /k6-v([0-9.]+)-linux/.exec(toolbox)[1],
     jmeter: /apache-jmeter-([0-9.]+)\.tgz/.exec(toolbox)[1],
-    selenium: /chrome-for-testing-public\/([0-9.]+)\/linux64/.exec(toolbox)[1],
+    selenium: /^ +chrome=([0-9.]+) chrome_arch=linux64$/m.exec(toolbox)[1],
     gatling: /gatling-charts-highcharts-bundle-([0-9.]+)\.zip/.exec(read('scripts/ci/install-jvm-load.sh'))[1],
     locust: /^locust==([0-9.]+)/m.exec(read('scripts/ci/load-python.txt'))[1],
     playwright: JSON.parse(read('package.json')).dependencies['playwright-core'],

@@ -12,10 +12,16 @@ case "$arch" in
   x86_64)
     k6_arch=amd64 k6_sha=c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589
     jdk_arch=x64 jdk_sha=810d3773df7e0d6c4394e4e244b264c8b30e0b05a0acf542d065fd78a6b65c2f
+    chrome=131.0.6778.204 chrome_arch=linux64
+    chrome_sha=fba7d5e87cdcf0dc974c9ac8a0a9dbcf5686c935455d5e6beed337c6ada88bc2
+    chromedriver_sha=7a444e38b944dee838f6063712382c3dff7ccae395821dbb9dbde28ec5d08468
     ;;
   aarch64)
     k6_arch=arm64 k6_sha=6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
     jdk_arch=aarch64 jdk_sha=edf0da4debe7cf475dbe320d174d6eed81479eb363f41e38a2efb740428c603a
+    chrome=159.0.8154.112 chrome_arch=linux-arm64 # Chrome 131 has no build for ARM.
+    chrome_sha=e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d
+    chromedriver_sha=2e8fe68aceaf8dbcb2333ea7340f94e7c1804cbab17cb425b14da5dba5ddf8af
     ;;
   *) echo "Unsupported toolbox architecture: $arch" >&2; exit 1 ;;
 esac
@@ -66,9 +72,9 @@ jmeter() {
 }
 
 chrome() {
-  local base=https://storage.googleapis.com/chrome-for-testing-public/131.0.6778.204/linux64
-  fetch chrome.zip fba7d5e87cdcf0dc974c9ac8a0a9dbcf5686c935455d5e6beed337c6ada88bc2 "$base/chrome-linux64.zip"
-  fetch chromedriver.zip 7a444e38b944dee838f6063712382c3dff7ccae395821dbb9dbde28ec5d08468 "$base/chromedriver-linux64.zip"
+  local base=https://storage.googleapis.com/chrome-for-testing-public/$chrome/$chrome_arch
+  fetch chrome.zip "$chrome_sha" "$base/chrome-$chrome_arch.zip"
+  fetch chromedriver.zip "$chromedriver_sha" "$base/chromedriver-$chrome_arch.zip"
   unzip -qo "$downloads/chrome.zip" -d "$tools"
   unzip -qo "$downloads/chromedriver.zip" -d "$tools"
 }
@@ -145,8 +151,7 @@ JS
 }
 
 source scripts/ci/limited.sh
-names=(k6 jmeter vegeta testng_firefox gatling_grinder functional_python locust_molotov playwright_mocha_newman appium docker_images ubuntu_mqtt_jmeter_plugins)
-[ "$arch" != x86_64 ] || names+=(chrome webdriverio)
+names=(k6 jmeter vegeta testng_firefox gatling_grinder functional_python locust_molotov playwright_mocha_newman appium docker_images ubuntu_mqtt_jmeter_plugins chrome webdriverio)
 pids=()
 for name in "${names[@]}"; do
   limited "$name" > "$logs/$name.log" 2>&1 &
@@ -213,18 +218,18 @@ MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter,locust,gatling
 MINIPERF_QUALIFY_FUNCTIONAL_INSTALL=1
 MINIPERF_ALLOW_UNSIGNED_PLUGINS=1
 MINIPERF_NATIVE_DIAG=1
+MINIPERF_TEST_CHROME=$tools/chrome-$chrome_arch/chrome
+MINIPERF_TEST_CHROMEDRIVER=$tools/chromedriver-$chrome_arch/chromedriver
+MINIPERF_TEST_WDIO=$wdio/.bin/wdio
+MINIPERF_TEST_WDIO_NODE_MODULES=$wdio
 E2
+echo "$tools/chromedriver-$chrome_arch" >> "$GITHUB_PATH"
 if [ "$arch" = x86_64 ]; then
-  # Chrome 131 and its driver are the default pair. SYSTEM_CHROME and MINIPERF_CHROMEDRIVER are the pair of the runner image.
-  echo "$tools/chromedriver-linux64" >> "$GITHUB_PATH"
+  # A second pair, from the runner image.
   cat >> "$GITHUB_ENV" <<E2
-MINIPERF_TEST_CHROME=$tools/chrome-linux64/chrome
-MINIPERF_TEST_CHROMEDRIVER=$tools/chromedriver-linux64/chromedriver
 MINIPERF_CHROMEDRIVER=$CHROMEWEBDRIVER/chromedriver
 SYSTEM_CHROME=$(command -v google-chrome)
 MINIPERF_TEST_EDGE=$(command -v microsoft-edge)
-MINIPERF_TEST_WDIO=$wdio/.bin/wdio
-MINIPERF_TEST_WDIO_NODE_MODULES=$wdio
 E2
 fi
 
@@ -276,11 +281,10 @@ probe Newman '\b6\.2\.1\b' "$MINIPERF_TEST_NEWMAN" --version
 probe Appium '^1\.22\.0$' "$MINIPERF_APPIUM_BINARY" --version
 probe Firefox 'Mozilla Firefox 162\.0[[:space:]]*$' "$MINIPERF_TEST_FIREFOX" --version
 probe geckodriver '^geckodriver 0\.37\.1\b' "$MINIPERF_TEST_GECKODRIVER" --version
-if [ "$arch" = x86_64 ]; then
-  probe Chrome '\b131\.0\.6778\.204\b' "$MINIPERF_TEST_CHROME" --version
-  # The first start reads Chrome from a cold disk and can use up the time limit of a test, so it happens here.
-  probe 'the start of Chrome' '<html>' "$MINIPERF_TEST_CHROME" --headless=new --no-first-run --dump-dom about:blank
+probe Chrome "\b${chrome//./\\.}\b" "$MINIPERF_TEST_CHROME" --version
+probe chromedriver "\b${chrome//./\\.}\b" "$MINIPERF_TEST_CHROMEDRIVER" --version
+probe WebdriverIO '\b9\.32\.0\b' "$MINIPERF_TEST_WDIO" --version
+# The first start reads Chrome from a cold disk and can use up the time limit of a test, so it happens here.
+probe 'the start of Chrome' '<html>' "$MINIPERF_TEST_CHROME" --headless=new --no-first-run --dump-dom about:blank
+[ "$arch" != x86_64 ] ||
   probe 'the start of the installed Chrome' '<html>' "$SYSTEM_CHROME" --headless=new --no-first-run --dump-dom about:blank
-  probe chromedriver '\b131\.0\.6778\.204\b' "$MINIPERF_TEST_CHROMEDRIVER" --version
-  probe WebdriverIO '\b9\.32\.0\b' "$MINIPERF_TEST_WDIO" --version
-fi
