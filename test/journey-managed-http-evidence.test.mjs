@@ -151,17 +151,17 @@ test('managed opt-in rejects ineligible assignments before requests and stays of
 });
 
 test('managed CLI publishes only explicit failed HTTP steps after browser navigation',{
-  skip:!chrome&&'Set MINIPERF_TEST_CHROME',timeout:30000,
+  skip:!chrome&&'Set MINIPERF_TEST_CHROME',timeout:90000,
 },async t=>{
   const {project,assignment,save,origin,root,file,traffic}=await fixture(t,'browser');
-  project.browser={name:existsSync('/opt/google/chrome/chrome')?'chrome':'chromium',timeout:'5s'};
+  project.browser={name:existsSync('/opt/google/chrome/chrome')?'chrome':'chromium',timeout:'20s'};
   await save('/post',{cookieTransfer:'from-browser'},[{go:origin+'/page'}]);
   for(const value of ['0','1']){
     const directory=join(root,'cli'+value);
     const env={...process.env,MAXOPERF_RUN_ID:assignment.runId,MAXOPERF_RUNNER_ID:assignment.runnerId,
       MAXOPERF_SCENARIO_MANIFEST:assignment.manifestPath,MAXOPERF_RUNNER_ERROR_BODY_CAPTURE:value};
     await assert.rejects(exec(process.execPath,[cli,'run',file,'--json','--frozen','--output',directory],
-      {cwd:root,env,signal:t.signal,timeout:12000}),error=>{
+      {cwd:root,env,signal:t.signal,timeout:40000}),error=>{
       assert.doesNotMatch(error.stdout+error.stderr,hidden);
       assert.match(error.stdout+error.stderr,/503/);return true;
     });

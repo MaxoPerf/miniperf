@@ -132,11 +132,21 @@ ubuntu_mqtt_jmeter_plugins() {
   sudo mkdir -p /run/sshd
   node node_modules/playwright-core/cli.js install-deps chromium firefox webkit
   bash scripts/ci/install-mqtt.sh
-  rm -rf "$tools/control-plugins"
+  # A stalled download has no speed limit of its own, so each attempt is short. Finished files stay in the cache.
+  local i
+  for i in 1 2 3 4; do
+    rm -rf "$tools/control-plugins"
+    if jmeter_plugins; then return; fi
+    sleep 5
+  done
+  return 1
+}
+
+jmeter_plugins() {
   node --input-type=module <<'JS'
 import {stageJmeterPlugins,jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin} from './dist/executors/load/jmeter-plugins.js';
 import {resolve} from 'node:path';
-await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin],resolve('.native-tools/control-plugins'),undefined,{'cache-dir':resolve('.native-tools/cache')},process.env,AbortSignal.timeout(600000));
+await stageJmeterPlugins([jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin],resolve('.native-tools/control-plugins'),undefined,{'cache-dir':resolve('.native-tools/cache')},process.env,AbortSignal.timeout(120000));
 JS
 }
 
@@ -214,6 +224,7 @@ if [ "$arch" = x86_64 ]; then
   cat >> "$GITHUB_ENV" <<E2
 MINIPERF_TEST_CHROME=$tools/chrome-linux64/chrome
 MINIPERF_TEST_CHROMEDRIVER=$tools/chromedriver-linux64/chromedriver
+MINIPERF_CHROMEDRIVER=$tools/chromedriver-linux64/chromedriver
 SYSTEM_CHROME=$(command -v google-chrome)
 SYSTEM_CHROMEDRIVER=$CHROMEWEBDRIVER/chromedriver
 MINIPERF_TEST_EDGE=$(command -v microsoft-edge)
