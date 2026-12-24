@@ -30,7 +30,7 @@ function repository(t) {
   write('test/import.test.mjs', "import '../dist/a.js';\n");
   write('test/example.test.mjs', "join(root, 'examples', 'x', 'run.yaml'); read('test/fixtures/data.csv');\n");
   write('test/spawn.test.mjs', "spawn(node, [join(root, 'dist', 'cli.js')]);\n");
-  for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'LICENSE', '.github/workflows/test.yml']) write(path, '{}');
+  for (const path of ['package.json', 'package-lock.json', 'tsconfig.json', 'LICENSE', '.github/workflows/ci.yml']) write(path, '{}');
   return {root, git, write, commit, base: commit('base')};
 }
 const picked = (root, ...changed) => {
@@ -50,7 +50,7 @@ test('selects through imports, spawned entries and non-import references', t => 
 
 test('runs the full suite for shared, unattributed and deleted files', t => {
   const {root} = repository(t);
-  for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'test/helper.mjs', 'scripts/test-affected.mjs', '.github/workflows/test.yml', 'LICENSE'])
+  for (const file of ['package.json', 'package-lock.json', 'tsconfig.json', 'test/helper.mjs', 'scripts/test-affected.mjs', '.github/workflows/ci.yml', 'LICENSE'])
     assert.equal(picked(root, file), 'full', file);
   assert.equal(select({root, changed: ['src/gone.ts'], deleted: ['src/gone.ts']}).full, true);
   assert.deepEqual(select({root, changed: ['test/gone.test.mjs'], deleted: ['test/gone.test.mjs']}).tests, []);
@@ -74,17 +74,21 @@ test('runs the full suite without a usable base or with the marker', t => {
   assert.match(reason({base}), /full-tests/);
 });
 
-test('a lane with nothing affected passes and says so', t => {
-  const {root, write, base} = repository(t);
+test('the command runs only the affected files and passes when there are none', t => {
+  const {root, write, commit} = repository(t);
+  // NODE_TEST_CONTEXT makes a nested test run report to this one and skip its files.
+  const {MINIPERF_TEST_FULL, NODE_TEST_CONTEXT, ...env} = process.env;
+  const run = () => spawnSync(process.execPath, ['scripts/test-affected.mjs', '--base', 'HEAD'], {cwd: root, env, encoding: 'utf8'});
+  write('test/spawn.test.mjs', "throw Error('not affected'); // dist/cli.js\n");
+  write('test/import.test.mjs', "import '../dist/a.js';\n");
+  write('dist/a.js');
+  write('.gitignore', 'dist\n');
+  commit('fixture');
+  assert.match(run().stdout, /Nothing affected/);
   write('src/b.ts', '// edit\n');
-  const env = {...process.env, MINIPERF_TEST_BASE: base};
-  delete env.MINIPERF_TEST_FULL;
-  const run = (...args) => spawnSync(process.execPath, ['scripts/test-affected.mjs', ...args], {cwd: root, env, encoding: 'utf8'});
-  const lane = run('run', 'X=1', 'node', '--test', 'test/spawn.test.mjs');
-  assert.equal(lane.status, 0, lane.stderr);
-  assert.match(lane.stdout, /Nothing affected in this lane/);
-  assert.equal(run('has', 'test/spawn.test.mjs').stdout.trim(), 'no');
-  assert.equal(run('has', 'test/import.test.mjs').stdout.trim(), 'yes');
+  const affected = run();
+  assert.equal(affected.status, 0, affected.stdout + affected.stderr);
+  assert.match(affected.stdout, /run test\/import\.test\.mjs/);
 });
 
 const head = 'a'.repeat(40), tested = 'b'.repeat(40);
@@ -134,7 +138,7 @@ test('a proof on the second page of jobs becomes the base', async t => {
   assert.equal(readFileSync(join(root, 'env'), 'utf8'), `MINIPERF_TEST_BASE=${tested}\n`, output);
 });
 
-test('the default run leaves the qualification scripts to their own lanes', async () => {
+test('the default run leaves out the qualification scripts', async () => {
   const {npmSuite} = await import('../scripts/test-affected.mjs');
   assert.deepEqual(npmSuite(['test/qualify-http-drivers.mjs', 'test/a.test.mjs']), ['test/a.test.mjs']);
 });

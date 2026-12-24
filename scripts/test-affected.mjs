@@ -1,9 +1,7 @@
 #!/usr/bin/env node
 // Runs only the test files a change can affect. Anything it cannot attribute runs the full suite.
 //   node scripts/test-affected.mjs [--base <ref>] [--list]   select, then run (npm run test:affected)
-//   node scripts/test-affected.mjs run [VAR=value ...] <command ... test files>   drop unaffected files from a CI lane
-//   node scripts/test-affected.mjs has <test file>   prints "no" only when that file is not affected
-//   node scripts/test-affected.mjs resolve   PR CI: pick this lane's base (its last success, else the PR base)
+//   node scripts/test-affected.mjs resolve   PR CI: pick the base (the last commit that passed, else the PR base)
 import {execFileSync, spawnSync} from 'node:child_process';
 import {appendFileSync, existsSync, readFileSync, realpathSync} from 'node:fs';
 import {dirname, join, posix, resolve as absolute} from 'node:path';
@@ -120,7 +118,7 @@ export function selection({root = ROOT, base, env = process.env} = {}) {
     return {...result, full: true, reason, tests: result.all};
   };
   if (env.MINIPERF_TEST_FULL) return everything(env.MINIPERF_TEST_FULL);
-  // CI hands an exact commit (the tree this lane last passed, or the PR base). A local --base is a branch: use its fork point.
+  // CI hands an exact commit (the tree that last passed, or the PR base). A local --base is a branch: use its fork point.
   const exact = !base && env.MINIPERF_TEST_BASE;
   const ref = base || env.MINIPERF_TEST_BASE;
   if (!ref) return everything('no base commit');
@@ -144,15 +142,8 @@ export function selection({root = ROOT, base, env = process.env} = {}) {
   return {...select({root, changed, deleted}), base: from};
 }
 
-/** `npm test` does not run the qualification scripts; each needs its own driver environment and lane. */
+/** `npm test` does not run the qualification scripts; each needs its own driver environment. */
 export const npmSuite = tests => tests.filter(test => !/^test\/qualify-/.test(test));
-
-/** For CI scripts that keep their own suite lists. */
-export function affected() {
-  const result = selection();
-  console.log(describe(result));
-  return file => !result.all.includes(file) || result.tests.includes(file);
-}
 
 export function describe(result) {
   const out = [result.full ? `Affected tests: FULL suite (${result.tests.length} files): ${result.reason}`
@@ -231,43 +222,18 @@ async function resolveBase(env = process.env, root = ROOT) {
 }
 
 // ---- command line -----------------------------------------------------------------------------------------------
-const exec = (command, args, env) => {
-  const result = spawnSync(command === 'node' ? process.execPath : command, args, {stdio: 'inherit', env});
-  if (result.error) console.error(result.error.message);
-  process.exitCode = result.status ?? 1;
-};
-
-async function main([mode, ...rest]) {
-  if (mode === 'resolve') return resolveBase();
-  if (mode === 'has') {
-    const result = selection();
-    console.error(describe(result));
-    return console.log(result.tests.includes(rest[0]) || !result.all.includes(rest[0]) ? 'yes' : 'no');
-  }
-  if (rest[0] === '--') rest.shift();
-  if (mode === 'run') {
-    const env = {...process.env};
-    while (/^[A-Z_][A-Z0-9_]*=/.test(rest[0])) {
-      const [name, ...value] = rest.shift().split('=');
-      env[name] = value.join('=');
-    }
-    const result = selection();
-    const known = rest.filter(a => result.all.includes(a));
-    if (!known.length) throw new Error('No known test file in the command');
-    console.log(describe(result));
-    const kept = known.filter(a => result.tests.includes(a));
-    if (!kept.length) return console.log(`Nothing affected in this lane (${known.length} file(s)): passing without running tests.`);
-    console.log(`Lane runs ${kept.length} of ${known.length} file(s).`);
-    return exec(rest[0], rest.slice(1).filter(a => !known.includes(a) || kept.includes(a)), env);
-  }
-  const args = [mode, ...rest].filter(Boolean);
+async function main(args) {
+  if (args[0] === 'resolve') return resolveBase();
   const at = args.indexOf('--base');
   const result = selection({base: at < 0 ? undefined : args[at + 1]});
   console.log(describe(result));
   if (args.includes('--list')) return;
   const tests = npmSuite(result.tests);
   if (!tests.length) return console.log('Nothing affected: no tests run.');
-  exec('node', ['--test', '--test-concurrency=4', ...tests], {MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', ...process.env});
+  const {status, error} = spawnSync(process.execPath, ['--test', '--test-concurrency=4', ...tests],
+    {stdio: 'inherit', env: {MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', ...process.env}});
+  if (error) console.error(error.message);
+  process.exitCode = status ?? 1;
 }
 
 if (process.argv[1] && realpathSync(absolute(process.argv[1])) === fileURLToPath(import.meta.url)) await main(process.argv.slice(2));
