@@ -236,6 +236,16 @@ test('a header is sent when its value is written in the sentence',{timeout:10000
   }
 });
 
+test('a value counts as written between Japanese characters, a part of it does not',{timeout:100000},async t=>{
+  const line='/api/statsを地域northで取得し、地域がnorthであることを確認してください';
+  for(const [region,passes] of [['north',true],['orth',false],['nort',false]]){
+    const s=await setup(t,{line,answer:(data,url)=>reply([{request:{method:'GET',url:url+'/api/stats',headers:{'X-Shop-Region':region}}},expect('$.region',region)])});
+    const result=await s.run(run);
+    assert.equal(result.code===0,passes,result.output);
+    assert.equal(s.hits.includes('GET /api/stats'),passes);
+  }
+});
+
 test('a line that checks something needs a check of what it claims',{timeout:100000},async t=>{
   for(const [line,more] of [['Check that order 7 is cancelled',[]],['Get order 7 and verify it is cancelled',[]],['Check that order 7 is cancelled',[expect('$.id',7)]]]){
     const s=await setup(t,{line,answer:(data,url)=>reply([get(url,'/api/orders/7'),...more],'check')});

@@ -39,9 +39,11 @@ test('natural sentences that name a secret reach the provider with the reference
     ['sign in as mira with password ${secret.PASS} and open the orders page',[pass]],
     ['Set my currency to USD and check that the cookie is remembered',[click]],["Autorise uniquement les cookies d'analyse, pas le marketing, puis enregistre",[click]],
     ['すべてのCookieを許可してから、Classes を開いて',[click]],
+    ['cookies: manage -> analytics yes, marketing no. after that sign up mira@example.org for the news',[click]],
+    ['Erlaube bei den Cookies nur Statistik und melde danach mira@example.org an.',[click]],
     ['Enter ${secret.PASS} into the Contraseña field',[pass]],['Fill the "Passwort" field with ${secret.PASS}',[pass]],
   ])await s.compile(sentence,actions);
-  assert.equal(s.asked.length,24);
+  assert.equal(s.asked.length,26);
   for(const sentence of ['Accept cookies and search for iPhone14','Accept cookies and type SAVE2024 into the coupon field','Accept cookies and check that the total equals 10',
     'Accept cookies, then set it to dark mode','Accept cookies and open flight AB1234','Reject cookies and set the value of the slider to 5',
     'trigger the forgot-password mail for ana@example.com','Check that the Passwort field is visible','Click the Passwort anzeigen link'])assertSafePrompt(sentence,'x');
@@ -55,7 +57,7 @@ test('a literal beside a reference is refused before any provider call',async t=
     'Fill "Username" with mira and "Password" with ${secret.PASS} or password hunter2','Fill "Password" with ${secret.PASS}, then press Go and type hunter2','Accept the cookie session=af31','Send the cookies session=af31',
     'user mira, password ${secret.PASS}, or password sunshine','password ${secret.PASS} sunshine','password ${secret.PASS}, then type sunshine',
     'password ${secret.PASS}, demo-pass','password ${secret.PASS} and use the token abcdef to order','log in with password ${secret.PASS} and send the bearer abcdef','password ${secret.PASS} and pin 1234',
-    'password ${secret.PASS} and create an order with key af31x','password ${secret.PASS} and create order "x=1"','Set the cookie sunshine','Accept cookies, session=abc123def','Accept the cookie, then set it to abc123','Accept the cookie. abc123 is its value','Accept all cookies, sid abc123def456','The session cookie: sunshine','For the session cookie, sunshine','Accept cookies, session is sunshine',
+    'password ${secret.PASS} and create an order with key af31x','password ${secret.PASS} and create order "x=1"','Set the cookie sunshine','Set the cookie to mira@example.org','the cookie mira@example.org','Accept cookies -> sid=abc123def','Allow cookies, session: mira@example.org','Accept cookies, session=abc123def','Accept the cookie, then set it to abc123','Accept the cookie. abc123 is its value','Accept all cookies, sid abc123def456','The session cookie: sunshine','For the session cookie, sunshine','Accept cookies, session is sunshine',
     'Log in with password let me in','Log in with password change me','Sign in: password one long code','The new password is one-time','Log in with password: let me in',
     'Passwort hunter2 eingeben','Gib das Kennwort hunter2 ein','Contraseña hunter2','mot de passe hunter2','Inicia sesión con la contraseña demo-pass','the cookie is sunshine','get a token for sunshine, password: hunter2','Open the page with the cookie sunshine',
     'Check that the cookie equals sunshine','Add sunshine as a cookie af31','the password is wrong-horse','the password is sunshine','Type 482913 as the one-time code','reset password sunshine',

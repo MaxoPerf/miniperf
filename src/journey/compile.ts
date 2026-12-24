@@ -369,7 +369,8 @@ function wordsAfterSecret(text:string){
 }
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
-  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner');
+  // An email address to sign up with, or an arrow between two actions, gives a cookie no value.
+  text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)[\w.+-]+@[\w-]+(?:\.[\w-]+)+(?=[.,;!?]?(?:\s|$))/g,'address').replace(/(?<!\S)(?:->|→)(?!\S)/g,' ');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
@@ -630,18 +631,22 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
   return parsed.data;
 }
 
-/** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
-const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
+/** "Delete my account and confirm it", or "for good", may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
+const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&
+  /(?<!\p{L})(?:confirm|bestätig|conferm|potwierd|permanent|for good(?!\p{L})|forever(?!\p{L})|(?:cannot|can['’]?t|can not) be undone|endgültig|définitiv|definitiv|unwiderruflich)/iu.test(instruction);
 
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
 const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
 
+// Japanese and Chinese write "GBP" without spaces around it.
+const noSpaces=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]/u;
 /** Whether the phrase appears as a whole delimited token or phrase. */
 function quoted(text:string,phrase:string){
+  const start=/^\w/.test(phrase)?noSpaces:/^\b$/,end=/\w$/.test(phrase)?noSpaces:/^\b$/;
   for(let at=text.indexOf(phrase);at>=0;at=text.indexOf(phrase,at+1)){
     const rest=text.slice(at+phrase.length);
-    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)))return true;
+    if((!at||boundary.test(text[at-1])||/[=:]/.test(text[at-1])||start.test(text[at-1]))&&(!rest||boundary.test(rest[0])||closing.test(rest)||end.test(rest[0])))return true;
   }
   return false;
 }
