@@ -51,7 +51,6 @@ test('project freeze previews the locked input and writes only the reviewed froz
   assert.equal(await readFile(lock,'utf8'),before);
 });
 
-// integration feature: cliFlags/only cliFlags/show-source
 test('project freeze rejects unrelated, incomplete or ambiguous options before reading the project',async()=>{
   const revision='a'.repeat(64);
   for(const flags of [

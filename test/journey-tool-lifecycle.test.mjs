@@ -190,7 +190,6 @@ test('an exited stdio MCP server is started again by the next call',async t=>{
   assert.notEqual(await tools.call('stock.pid',{},{}),first);
 });
 
-// integration feature: errorCodes/tool_error
 test('tool failures carry a stable code and tool name, never peer text',async t=>{
   const root=await workspace(t);
   await writeFile(join(root,'local.mjs'),'export function fail(){throw Error("private detail")}');

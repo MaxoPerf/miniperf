@@ -148,7 +148,6 @@ for(const engine of Object.keys(engines)){
   });
 }
 
-// feature: errorCodes/RUNTIME_AI_ASSERTION_FALSE
 test('k6 stops after a broker assertion failure and retains the failed runtime check',native('k6'),async t=>{
   const {run,state,receipts,frames,traffic}=await fixture(t);
   state.verdict='fail';
@@ -161,7 +160,6 @@ test('k6 stops after a broker assertion failure and retains the failed runtime c
   assert.equal(frames.at(-1).body.reasonCode,'RUNTIME_AI_ASSERTION_FALSE');
 });
 
-// feature: errorCodes/RUNTIME_AI_NOT_AUTHORIZED
 test('k6 aborts on broker refusal without retrying or contacting another evaluator',native('k6'),async t=>{
   const {run,state,frames,traffic,receipts}=await fixture(t);
   state.verdict='deny';

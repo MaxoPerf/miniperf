@@ -35,7 +35,6 @@ function setup(t,project){
 
 const stale=/frozen compilation lock (?:is stale|dependency drift)/;
 
-// feature: cliFlags/changed
 for(const [name,change] of Object.entries({
   config:p=>p.config.base='https://example.test/b',
   'parent profile':p=>p.profiles.shared.base='https://example.test/b',

@@ -232,7 +232,6 @@ scenarios:
   ]);
 });
 
-// feature: projectKeys/headerRules scenarioKeys/headerRules
 test('a headerRules change makes compiled steps stale, including variables in keys',()=>{
   const authored=({rule='${config.api}',value='one',api='http://a.test',other='http://b.test',scoped=false}={})=>{
     const rules={[rule]:{'x-rule':value}};

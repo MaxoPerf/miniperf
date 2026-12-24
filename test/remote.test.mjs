@@ -166,7 +166,6 @@ test('CLI resolves bridge scope in order and refuses missing or failed discovery
   }
 });
 
-// integration feature: cliFlags/project
 test('remote Playwright startup preserves the suite layout and selects exactly one spec, project and title', async t => {
   const fixture = await serverFixture(), dir = await mkdtemp(join(tmpdir(), 'remote-playwright-'));
   t.after(() => new Promise(resolve => fixture.server.close(resolve)));

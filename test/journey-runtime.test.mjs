@@ -16,7 +16,6 @@ const step = action => ({instruction:'Use the selected element', action});
 const decision = (e, body) => ({schemaVersion:2, observationId:e.observationId, ...body});
 const select = (e, name) => decision(e,{kind:'action',op:'click',targetRef:e.elements.find(r=>r.name===name).ref});
 
-// feature: errorCodes/RUNTIME_AI_INVALID_STEP
 test('rejects invalid modes, canceled steps and unsupported origins before inference', async () => {
   const page={url:()=> 'file:///local'};
   const decide=async()=>assert.fail();
@@ -140,7 +139,6 @@ test('rejects stale decisions, out-of-mode actions, stale nodes and cancelled di
   assert.equal(await page.evaluate(()=>window.count),undefined);
 });
 
-// feature: errorCodes/RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED
 test('an exhausted free allowance fails the step as RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED',native,async t=>{
   const page=await shop(t);
   const exhausted=async()=>{throw Object.assign(new Error('quota'),{code:'free_exhausted'});};

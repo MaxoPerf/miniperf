@@ -88,7 +88,6 @@ test('reject browser identities, malformed origins and mismatched grants before 
   assert.ok(frames.every(frame=>!frame.operation));
 });
 
-// feature: errorCodes/RUNTIME_AI_BUDGET_EXCEEDED
 test('false assertions retain their KPI category and broker refusal codes survive provider wrapping',linux,async t=>{
   const {state,frames,run,records}=await fixture(t);
   state.reply=frame=>assertion(frame,'fail');
@@ -166,7 +165,6 @@ test('never forwards browser artifacts, headers or a credential as API evidence'
   assert.doesNotMatch(JSON.stringify([frames,records]),/private|ignored/);
 });
 
-// feature: errorCodes/RUNTIME_AI_RECEIPT_UNCONFIRMED
 test('unexpected decision or receipt fields cannot convert a failure to success',linux,async t=>{
   const {state,run,records,frames}=await fixture(t);
   state.reply=frame=>({...assertion(frame),unexpected:'private'});

@@ -38,13 +38,11 @@ test('the CLI appends the deep link to a failure that names a documented code',(
   assert.match(cmd.stderr,/docs\/errors\.md#runtime_ai_timeout\)/);
 });
 
-// integration feature: errorCodes/conflicting_yaml_keys
 test('both spellings of one YAML key are refused as conflicting_yaml_keys',()=>{
   assert.throws(()=>normalizeProjectKeys({browser:{baseURL:'https://a.test','base-url':'https://b.test'}}),
     error=>error.diagnostic.code==='conflicting_yaml_keys');
 });
 
-// integration feature: errorCodes/invalid_action_sequence
 test('an action sequence in runtime mode is refused as invalid_action_sequence',()=>{
   assert.deepEqual(actionSequence({action:['click']},undefined,'step 1'),['click']);
   assert.throws(()=>actionSequence({action:['click']},'runtime','step 1'),

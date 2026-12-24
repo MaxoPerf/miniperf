@@ -251,7 +251,6 @@ test('explicit indicator waits bind the condition and timeout, with no automatic
   await assert.rejects(compileSteps([{ai:'Wait until processing finishes'}],{...options,provider}),/invalid or unsafe/);
 });
 
-// feature: aiKeys/action
 test('low-level compiler rejects a null runtime action before scheduling inference',async t=>{
   const {options,lock}=setup(t);
   let calls=0;

@@ -11,7 +11,6 @@ import {parseMcpOptions,serveMcpHttp} from '../dist/mcp.js';
 
 const token='loopback-test-token-0123456789';
 
-// feature: cliFlags/http-port cliFlags/http-token-env
 test('the MCP server answers over loopback HTTP only with the token, a local Host and no Origin',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'mcp-http-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));

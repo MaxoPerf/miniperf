@@ -369,7 +369,6 @@ live('text-only compilation can return repeated checks without observing or clic
   assert.ok(!traffic.some(([p])=>p==='/cart'));
 });
 
-// integration feature: cliFlags/live
 live('ordered text checks keep page evidence private and two live clicks fail before traffic',async t=>{
   const {file,options,traffic}=await fixture(t,{id:'confirmed',ai:{
     action:['assertText','assert-text'],instruction:'Check the two Duplicate labels in #first and #second'

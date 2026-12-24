@@ -80,6 +80,8 @@ test('invalid_criterion lists every refused rule at its line and stops the run',
   assert.equal(check.code,1);
   assert.deepEqual(JSON.parse(check.stdout).diagnostics.map(({line,message})=>[line,/criterion \d/.exec(message)[0]]),
     [[10,'criterion 1'],[12,'criterion 3']]);
+  const author=await miniperf('assistant','author','--file','rules.yaml');
+  assert.deepEqual(JSON.parse(author.stdout).validation.diagnostics.map(({code,line})=>[code,line]),[['invalid_criterion',10],['invalid_criterion',12]]);
   const run=await miniperf('run','rules.yaml');
   assert.equal(run.code,1);
   assert.match(run.text,/rules\.yaml:10:\d+ Journey criterion 1: bytes is not measured/);

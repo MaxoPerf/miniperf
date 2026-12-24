@@ -57,7 +57,6 @@ test('autodetect order is codex, claude, cursor-agent as provider cursor, agy; o
   assert.equal(resolveAi(input(env,{detect:false})),undefined);
 });
 
-// integration feature: cliFlags/compile-only cliFlags/runtime-only cliFlags/show cliFlags/reset
 test('ai use stores 0600 names only, supports roles, show and reset',async t=>{
   const {env}=await sandbox(t);
   const secret='sk-live-should-never-be-stored';

@@ -141,7 +141,7 @@ test('body detail is denied by default even if the caller requests it', async t 
   assert.equal(denied.isError,true); assert.doesNotMatch(JSON.stringify(denied),/secret: known/);
 });
 
-// integration feature: mcpTools/evidence_detail cliFlags/allow-evidence-details
+// integration feature: mcpTools/evidence_detail
 test('explicitly enabled evidence detail returns only a bounded redacted snippet', async t => {
   const {dir,client} = await setup(t,true,true);
   const side = {headers:{Authorization:'secret'},body_text:'token: known\n'+'x'.repeat(3000),body_truncated:false,body_bytes:3013,body_encoding:'utf-8',body_content_type:'text/plain',body_availability:'captured'};
@@ -360,7 +360,6 @@ test('agent suggests a flow call and applies it only with a fresh revision and c
   }
 });
 
-// integration feature: projectKeys/variablesLifetime
 test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   const {client,dir}=await setup(t,false);
   const path='test.yml',file=join(dir,path);
@@ -374,7 +373,7 @@ test('agent and SDK agree on frozen per-user variable lifetime',async t=>{
   assert.equal((await check()).isError,true);
 });
 
-// integration feature: mcpTools/flow_compare projectKeys/pages
+// integration feature: mcpTools/flow_compare
 test('agent refreshes only the reviewed element and sees stamps without locator text',async t=>{
   const {client,dir}=await setup(t,true);
   const page=join(dir,'shop.yaml');
@@ -595,7 +594,6 @@ test('planning and authoring reject unknown journey actions before approval with
   assert.equal((await readdir(dir)).some(name=>name.includes('.lock.')),false);
 });
 
-// integration feature: errorCodes/invalid_runtime_action
 test('agent rejects an invalid action in inherited runtime mode before granting a preview',async t=>{
   const {client,dir}=await setup(t);
   const path='test.yml';

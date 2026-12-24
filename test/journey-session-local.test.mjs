@@ -137,7 +137,6 @@ if(process.env.MINIPERF_TEST_CHROME&&process.env.DISPLAY) test('headed session: 
   await s.close();
 });
 
-// feature: cliFlags/cdp
 test('a session asked for cdp hands out a DevTools endpoint that pause also holds',{skip:!chrome,timeout:60000},async t=>{
   const m=manager();
   t.after(()=>m.closeAll());
@@ -179,7 +178,6 @@ for(const [name,engine] of [['firefox',firefox],['webkit',webkit]]) {
 }
 
 const driver=process.env.MINIPERF_CHROMEDRIVER;
-// feature: cliFlags/webdriver
 test('a session asked for webdriver attaches a WebDriver client to the same browser, and pause holds it',
   {skip:!(chrome&&driver)&&'Set MINIPERF_TEST_CHROME and MINIPERF_CHROMEDRIVER',timeout:90000},async t=>{
   const {url}=await target(t);

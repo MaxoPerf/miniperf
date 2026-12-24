@@ -21,7 +21,6 @@ test('no provider setting leaves settings untouched and allocates nothing', asyn
   assert.equal(result, undefined);
 });
 
-// feature: workloadKeys/provider workloadKeys/remoteCapabilities workloadKeys/remoteUrl
 test('appium provider allocates against the grid, yields remoteUrl/capabilities and releases once', async () => {
   const g = await grid();
   process.env.MP_TEST_APPIUM_URL = g.url;

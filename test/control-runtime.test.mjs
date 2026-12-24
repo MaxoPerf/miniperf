@@ -208,7 +208,7 @@ test('live compilation respects bounded browser control visits',async t=>{
   assert.deepEqual(values,[]);
 });
 
-// feature: stepActions/while errorCodes/RUNTIME_AI_ATTEMPTS_EXHAUSTED
+// feature: stepActions/while
 test('a true final while observation admits its last body then exhausts',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-while-'));
   t.after(()=>rm(root,{recursive:true,force:true}));
@@ -343,7 +343,6 @@ test('persistent users cannot read an earlier iteration decision before a new vi
   assert.equal(calls,1);
 });
 
-// feature: errorCodes/RUNTIME_AI_UNISOLATED_EVIDENCE
 test('mixed control project refuses unsafe legacy evidence before disclosing secrets',async t=>{
   const root=await mkdtemp(join(tmpdir(),'control-mixed-secret-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

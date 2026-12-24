@@ -12,7 +12,6 @@ const project=(execution={},url='http://127.0.0.1:1/')=>stringify({version:1,
   execution:[{executor:'http',scenario:'books',concurrency:2,iterations:1,...execution}],
   scenarios:{books:{steps:[{id:'lookup',request:{url,status:200}}]}}});
 
-// feature: executionKeys/rampUp
 test('ramp-up is part of the reviewed schedule in either spelling',()=>{
   for(const key of ['rampUp','ramp-up']){
     assert.equal(apiNativePlan(project({[key]:'4s'})).rampUpMs,4000);

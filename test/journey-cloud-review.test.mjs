@@ -78,7 +78,6 @@ test('cloud review recovers the registered review for a separate launch preview 
   }
 });
 
-// integration feature: cliFlags/at cliFlags/authorize-load cliFlags/test
 test('cloud review rejects invalid selectors and unrelated approval flags before sending credentials',async t=>{
   const {scope,flags,state}=await fixture(t);
   for(const args of [[],['--test','bad'],...[

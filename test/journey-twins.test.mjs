@@ -258,7 +258,6 @@ test('generated assertion lists survive frozen locks and reject side effects or 
   assert.deepEqual(value.scenarios.shop.steps[0].actions,output);
 });
 
-// feature: cliFlags/allow-generated
 test('compile-on-run review explains fresh approval and never recommends replaying a stale lock',async t=>{
   const {runJourney}=await import('@maxoperf/miniperf');
   const {file,put,options:{signal}}=await setup(t);

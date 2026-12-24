@@ -20,7 +20,6 @@ const project=({datasets={items:{rows,allocation:'unique-per-iteration'}},url='h
   execution:[{executor:'http',scenario:'books',concurrency:users,iterations,...execution}],
   scenarios:{books:{steps:steps??[{id:'lookup',request:{url,status:200,query}}]}}});
 
-// integration feature: projectKeys/datasets
 test('dataset columns bind into query parameters of the native plan',()=>{
   const plan=apiNativePlan(project());
   assert.deepEqual(plan.datasets,{items:{perIteration:true,rows}});

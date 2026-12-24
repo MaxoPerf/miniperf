@@ -96,7 +96,6 @@ test('freeze preview stays offline and apply binds the reviewed lock and approve
   assert.equal(await readFile(lock,'utf8'),original);
 });
 
-// integration feature: cliFlags/confirm
 test('assistant freeze requires explicit approval and a pinned revision, with no inference options',async t=>{
   const {workspace}=await fixture(t);
   async function run(argv){

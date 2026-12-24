@@ -135,7 +135,6 @@ test('flow parameters cannot substitute into a public form input before authoriz
   await assert.rejects(compileJourney(file,{signal:t.signal,compileProvider:{compile:async()=>[city]}}),/formInputs/);
 });
 
-// feature: aiKeys/input
 for(const generated of [[city],actions])test('freezes '+generated.length+' action(s) without carrying generation grants into the pin',async t=>{
   const inputs=generated.length===1?{'#checkout-city':'Portland'}:formInputs;
   const {file,output}=await setup(t,{instruction,mode:'compile-on-run','form-inputs':inputs});

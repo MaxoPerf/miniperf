@@ -403,7 +403,7 @@
    "features": {
     "driverVersion": {
      "doc": "site/guides/http-decisions.md",
-     "test": "test/api-driver-pin.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "instructions": {
      "doc": "site/guides/pinned-flows.md",
@@ -419,11 +419,11 @@
     },
     "variablesLifetime": {
      "doc": "site/guides/user-data.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "variables": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-variables.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headers": {
      "doc": "site/guides/login-session.md",
@@ -443,7 +443,7 @@
     },
     "workspace": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/journey-guidance.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "config": {
      "doc": "packages/sdk/README.md",
@@ -451,15 +451,15 @@
     },
     "profiles": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-variables.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "datasets": {
      "doc": "site/guides/performance.md",
-     "test": "test/api-native-datasets.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "pages": {
      "doc": "site/guides/page-map.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "tools": {
      "doc": "docs/native-tools.md",
@@ -471,7 +471,7 @@
     },
     "hooks": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-hooks.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "execution": {
      "doc": "site/ref/utilities.md",
@@ -483,7 +483,7 @@
     },
     "headerRules": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-header-rules.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "reporting": {
      "doc": "site/ref/journey.md",
@@ -491,7 +491,7 @@
     },
     "baseURL": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-base-url.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "monitors": {
      "doc": "docs/journeys.md",
@@ -499,11 +499,11 @@
     },
     "plugins": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "outputs": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture project compiles; an unknown key is rejected with the key name in the diagnostic."
@@ -543,7 +543,7 @@
     },
     "rampUp": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-ramp.test.mjs"
+     "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
     },
     "holdFor": {
      "doc": "agent-skill/SKILL.md",
@@ -567,11 +567,11 @@
     },
     "browser": {
      "doc": "site/ref/browser.md",
-     "test": "test/journey-browser-allocation.test.mjs"
+     "test": "test/tier-journey-keys-browser-e2e.test.mjs"
     },
     "scheduler": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-load.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture execution compiles; an unsupported value is rejected before any traffic."
@@ -631,15 +631,15 @@
     },
     "hooks": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-hooks.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "headerRules": {
      "doc": "site/guides/login-session.md",
-     "test": "test/journey-header-rules.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "thinkTime": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-think-time.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "load": {
      "doc": "docs/cli-reference.md",
@@ -647,7 +647,7 @@
     },
     "runtimeAi": {
      "doc": "docs/cli-reference.md",
-     "test": "test/mixed-load-qualification.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "recordedResponses": {
      "doc": "README.md",
@@ -655,11 +655,11 @@
     },
     "transport": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-request.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     },
     "requestHooks": {
      "doc": "site/guides/engine-plugins.md",
-     "test": "test/engine-plugin-request.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture scenario compiles; a misspelled key is rejected with the accepted spellings."
@@ -683,7 +683,7 @@
     },
     "directives": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "mode": {
      "doc": "site/guides/frozen-replay.md",
@@ -695,7 +695,7 @@
     },
     "action": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/journey-compile.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "compiled": {
      "doc": "docs/journey-internals.md",
@@ -703,7 +703,7 @@
     },
     "input": {
      "doc": "site/guides/frozen-replay.md",
-     "test": "test/journey-form-inputs.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "tools": {
      "doc": "docs/native-tools.md",
@@ -711,7 +711,7 @@
     },
     "formInputs": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/http-journey-compile.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "data": {
      "doc": "site/guides/user-data.md",
@@ -719,11 +719,11 @@
     },
     "allow": {
      "doc": "agent-skill/SKILL.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-journey-keys-ai-e2e.test.mjs"
     },
     "ai_fallback": {
      "doc": "docs/ai-compiler.md",
-     "test": "test/journey-heal-policy.test.mjs"
+     "test": "test/tier-journey-keys-schema-unit.test.mjs"
     },
     "heal": {
      "doc": "docs/ai-compiler.md",
@@ -800,7 +800,7 @@
     },
     "functions": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-journey-keys-http-e2e.test.mjs"
     }
    },
    "expected": "The fixture tool declaration compiles; an undeclared tool call is refused at run time."
@@ -2406,11 +2406,11 @@
     },
     "remoteCapabilities": {
      "doc": "site/ref/workload.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
+     "test": "test/tier-workload-keys-browser-e2e.test.mjs"
     },
     "remoteUrl": {
      "doc": "docs/cloud-providers.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
+     "test": "test/tier-workload-keys-browser-e2e.test.mjs"
     }
    }
   },
@@ -2544,7 +2544,7 @@
     },
     "evidence": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "no-quarantine": {
      "doc": "docs/ci.md",
@@ -2552,27 +2552,27 @@
     },
     "quarantine": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "unquarantine": {
      "doc": "docs/ci.md",
-     "test": "test/ci-quarantine.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "since": {
      "doc": "docs/ci.md",
-     "test": "test/ci-selection.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "tests": {
      "doc": "docs/ci.md",
-     "test": "test/ci-selection.test.mjs"
+     "test": "test/ci-end-to-end.test.mjs"
     },
     "http-port": {
      "doc": "docs/assistants.md",
-     "test": "test/mcp-http.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "http-token-env": {
      "doc": "docs/assistants.md",
-     "test": "test/mcp-http.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "headed": {
      "doc": "site/guides/browser-sessions.md",
@@ -2588,7 +2588,7 @@
     },
     "accept-ambiguous": {
      "doc": "site/guides/correlation.md",
-     "test": "test/api-correlation-cli.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "accept-correlation": {
      "doc": "site/guides/correlation.md",
@@ -2628,7 +2628,7 @@
     },
     "allow-evidence-details": {
      "doc": "docs/assistants.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-flags-connect-e2e.test.mjs"
     },
     "allow-free-check": {
      "doc": "docs/assistants.md",
@@ -2636,7 +2636,7 @@
     },
     "allow-generated": {
      "doc": "site/guides/correlation.md",
-     "test": "test/journey-twins.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "allow-http-ai": {
      "doc": "docs/assistants.md",
@@ -2692,7 +2692,7 @@
     },
     "at": {
      "doc": "site/guides/exchange.md",
-     "test": "test/journey-cloud-review.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "authorize-generation": {
      "doc": "site/guides/exchange.md",
@@ -2700,7 +2700,7 @@
     },
     "authorize-load": {
      "doc": "docs/cli-boundaries.md",
-     "test": "test/journey-cloud-review.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "backup": {
      "doc": "site/guides/frozen-replay.md",
@@ -2736,15 +2736,15 @@
     },
     "cdp": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-session-local.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "webdriver": {
      "doc": "site/guides/browser-sessions.md",
-     "test": "test/journey-session-local.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "changed": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/journey-input-drift.test.mjs"
+     "test": "test/journey-installed-replay.test.mjs"
     },
     "check": {
      "doc": "site/guides/compile-review.md",
@@ -2784,7 +2784,7 @@
     },
     "compile-only": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "compile-provider": {
      "doc": "site/guides/choose-provider.md",
@@ -2796,7 +2796,7 @@
     },
     "confirm": {
      "doc": "docs/assistants.md",
-     "test": "test/journey-freeze-mcp.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "connect": {
      "doc": "site/guides/project-tools.md",
@@ -2876,7 +2876,7 @@
     },
     "explain": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/http-journey-compile.test.mjs"
+     "test": "test/journey-variables.test.mjs"
     },
     "expose": {
      "doc": "docs/assistants.md",
@@ -2884,7 +2884,7 @@
     },
     "frame-origin": {
      "doc": "site/guides/record-browser.md",
-     "test": "test/journey-record-boundaries.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "from": {
      "doc": "site/guides/project-tools.md",
@@ -2924,7 +2924,7 @@
     },
     "live": {
      "doc": "site/guides/compile-review.md",
-     "test": "test/journey-live-compile.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "max-calls": {
      "doc": "site/guides/exchange.md",
@@ -2952,7 +2952,7 @@
     },
     "name": {
      "doc": "site/guides/exchange.md",
-     "test": "test/journey-cloud-sources.test.mjs"
+     "test": "test/editor.test.mjs"
     },
     "offline": {
      "doc": "site/guides/services.md",
@@ -2960,7 +2960,7 @@
     },
     "only": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/journey-freeze-cli.test.mjs"
+     "test": "test/api-recompile.test.mjs"
     },
     "origin": {
      "doc": "site/guides/launch.md",
@@ -3000,7 +3000,7 @@
     },
     "profile": {
      "doc": "site/ref/journey.md",
-     "test": "test/journey-secret-pipe.test.mjs"
+     "test": "test/journey-variables.test.mjs"
     },
     "progress": {
      "doc": "site/guides/loop-items.md",
@@ -3008,7 +3008,7 @@
     },
     "project": {
      "doc": "site/guides/exchange.md",
-     "test": "test/remote.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "project-revision": {
      "doc": "site/guides/exchange.md",
@@ -3048,11 +3048,11 @@
     },
     "reset": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "resource-sha256": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-resource-cloud.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "restore": {
      "doc": "site/guides/pinned-flows.md",
@@ -3092,7 +3092,7 @@
     },
     "runtime-only": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "runtime-origin": {
      "doc": "site/guides/approve-runtime.md",
@@ -3116,7 +3116,7 @@
     },
     "secret": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-secret-pipe.test.mjs"
+     "test": "test/ci-action.test.mjs"
     },
     "secret-refs": {
      "doc": "site/guides/bind-project.md",
@@ -3140,7 +3140,7 @@
     },
     "show": {
      "doc": "site/guides/choose-provider.md",
-     "test": "test/ai-provider-defaults.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "show-guidance": {
      "doc": "site/guides/pinned-flows.md",
@@ -3148,7 +3148,7 @@
     },
     "show-source": {
      "doc": "site/guides/pinned-flows.md",
-     "test": "test/journey-freeze-cli.test.mjs"
+     "test": "test/journey-installed-replay.test.mjs"
     },
     "step": {
      "doc": "site/guides/compile-review.md",
@@ -3192,7 +3192,7 @@
     },
     "tunnel-refs": {
      "doc": "site/guides/bind-project.md",
-     "test": "test/journey-resource-cloud.test.mjs"
+     "test": "test/journey-cloud.test.mjs"
     },
     "tunnel-token": {
      "doc": "docs/connect.md",
@@ -3248,7 +3248,7 @@
     },
     "deterministic": {
      "doc": "README.md",
-     "test": "test/journey-deterministic-network.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     },
     "example": {
      "doc": "docs/assistants.md",
@@ -3256,7 +3256,7 @@
     },
     "judge-api-key-env": {
      "doc": "docs/judge-assertions.md",
-     "test": "test/journey-judge-runtime.test.mjs"
+     "test": "test/tier-flags-journey-e2e.test.mjs"
     },
     "judge-endpoint": {
      "doc": "docs/judge-assertions.md",
@@ -3272,7 +3272,7 @@
     },
     "update-baseline": {
      "doc": "README.md",
-     "test": "test/journey-deterministic-network.test.mjs"
+     "test": "test/tier-flags-browser-e2e.test.mjs"
     }
    },
    "expected": "The flag changes the documented output or exit behaviour on the fixture; an unknown flag is rejected with the closest spelling."
@@ -3290,31 +3290,31 @@
    "features": {
     "tool_error": {
      "doc": "site/guides/project-tools.md",
-     "test": "test/journey-tool-lifecycle.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "RUNTIME_AI_ACTION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_ASSERTION_FALSE": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_ASSERTION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_BUDGET_EXCEEDED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CALL_BUDGET_EXCEEDED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CANCELLED": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-bridge.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_LIMIT": {
      "doc": "docs/errors.md",
@@ -3322,83 +3322,83 @@
     },
     "RUNTIME_AI_EVIDENCE_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_HOOK_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_INVALID_STEP": {
      "doc": "docs/errors.md",
-     "test": "test/journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_NOT_AUTHORIZED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-broker.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_OVERLOADED": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-unit.test.mjs"
     },
     "RUNTIME_AI_PROVIDER_REFUSED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_PROVIDER_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_QUEUE_TIMEOUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-unit.test.mjs"
     },
     "RUNTIME_AI_RECEIPT_UNCONFIRMED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-api-broker.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_REQUEST_DENIED": {
      "doc": "docs/errors.md",
-     "test": "test/api-native-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_REQUEST_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_SAMPLED_OUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-queue.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_SOURCE_CHANGED": {
      "doc": "docs/errors.md",
-     "test": "test/journey-live-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_TARGET_CHANGED": {
      "doc": "docs/errors.md",
-     "test": "test/http-journey-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_TARGET_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_TIMEOUT": {
      "doc": "docs/errors.md",
-     "test": "test/api-runtime-bridge.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_VALUE_UNAVAILABLE": {
      "doc": "docs/errors.md",
-     "test": "test/http-runtime-actions.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "conflicting_yaml_keys": {
      "doc": "docs/errors.md",
-     "test": "test/error-docs.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "deterministic_precheck_failed": {
      "doc": "docs/errors.md",
-     "test": "test/journey-judge-cross-surface.test.mjs"
+     "test": "test/journey-judge-precheck.test.mjs"
     },
     "dataset_exhausted": {
      "doc": "docs/errors.md",
@@ -3406,15 +3406,15 @@
     },
     "free_exhausted": {
      "doc": "docs/errors.md",
-     "test": "test/free-api-runtime.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "invalid_action_sequence": {
      "doc": "docs/errors.md",
-     "test": "test/error-docs.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "invalid_runtime_action": {
      "doc": "docs/errors.md",
-     "test": "test/assistant-mcp.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "criterion_target": {
      "doc": "docs/errors.md",
@@ -3422,7 +3422,7 @@
     },
     "invalid_criterion": {
      "doc": "docs/errors.md",
-     "test": "test/journey-criteria.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     },
     "unknown_key": {
      "doc": "docs/errors.md",
@@ -3446,19 +3446,19 @@
     },
     "RUNTIME_AI_ATTEMPTS_EXHAUSTED": {
      "doc": "docs/errors.md",
-     "test": "test/control-runtime.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_UNISOLATED_EVIDENCE": {
      "doc": "docs/errors.md",
-     "test": "test/control-runtime.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_INVALID": {
      "doc": "docs/errors.md",
-     "test": "test/control-clients.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_DECISION_UNCERTAIN": {
      "doc": "docs/errors.md",
-     "test": "test/control-uncertainty.test.mjs"
+     "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
     "RUNTIME_AI_CONTROL_PASSED": {
      "doc": "docs/errors.md",
@@ -3490,7 +3490,7 @@
     },
     "score_regression": {
      "doc": "docs/errors.md",
-     "test": "test/journey-judge-cross-surface.test.mjs"
+     "test": "test/tier-errors-diagnostics-e2e.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."

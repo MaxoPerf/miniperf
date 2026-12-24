@@ -95,7 +95,6 @@ test('authorization, input limits and budgets fail closed before dispatch',async
   assert.equal(calls,0);
 });
 
-// feature: errorCodes/RUNTIME_AI_PROVIDER_REFUSED
 test('one reservation per attempted call, including uncertainty, stale output and provider errors',async()=>{
   for(const [reply,code] of [
     [e=>decision(e,'uncertain'),'RUNTIME_AI_ASSERTION_UNCERTAIN'],

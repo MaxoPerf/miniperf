@@ -101,8 +101,6 @@ const engines={
   gatling:process.env.MINIPERF_GATLING_PROJECT||
     (process.env.MINIPERF_GATLING_PATH&&process.env.MINIPERF_GATLING_MAVEN_REPOSITORY),
 };
-// feature: aiKeys/allow toolKeys/functions errorCodes/RUNTIME_AI_CALL_BUDGET_EXCEEDED
-// feature: errorCodes/RUNTIME_AI_REQUEST_DENIED
 for(const [engine,available] of Object.entries(engines)){
   if(selected&&!selected.includes(engine))continue;
   const real={skip:!selected&&!available,timeout:300000};

@@ -48,7 +48,6 @@ const run=async(t,base,yaml,dir)=>{
 };
 const dirFor=async t=>{const d=await mkdtemp(join(tmpdir(),'judge-rt-'));t.after(()=>rm(d,{recursive:true,force:true}));return d;};
 
-// integration feature: cliFlags/judge-api-key-env cliFlags/judge-endpoint cliFlags/judge-model cliFlags/judge-provider
 test('a journey judge step passes on a high score and writes the score row',async t=>{
   const s=await stub(t,{value:0.9}),dir=await dirFor(t);
   const result=await run(t,s.base,journey(s.base),dir);

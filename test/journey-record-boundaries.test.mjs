@@ -39,7 +39,6 @@ async function setup(t,name,options,artifacts) {
   return {dir,launch};
 }
 
-// feature: cliFlags/frame-origin
 test('record rejects a frame origin that is not a bare HTTP(S) origin',async()=>{
   for(const origin of ['*','file:///x','https://example.test/','https://user@example.test'])
     await assert.rejects(recordCommand(['https://example.org','--output','unused.yaml','--frame-origin',origin]),/origin/);

@@ -28,7 +28,6 @@ async function fixture(t,steps,hooks) {
   return {run,result,file,root};
 }
 
-// feature: projectKeys/hooks scenarioKeys/hooks
 test('project lifecycle surrounds transaction and local hooks in declaration order',async t=>{
   const hooks=events('beforeRun beforeUser beforeIteration beforeTransaction beforeStep beforeTool afterTool afterStep afterTransaction afterIteration afterUser afterRun teardown');
   const {run,result}=await fixture(t,[{transaction:'Shop',hooks:events('before after teardown'),steps:[

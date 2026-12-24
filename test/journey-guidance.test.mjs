@@ -74,7 +74,6 @@ test('plan and SDK expose nested origins, final mode and effective provider orde
   await assert.rejects(cli('compile','--frozen'),/stale/);
 });
 
-// integration feature: projectKeys/workspace
 test('workspace defaults and explicit step overrides are explained and invalid inputs fail before inference',async t=>{
   const {file,write,project,cli}=await fixture(t);
   delete project.ai;

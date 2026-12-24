@@ -55,7 +55,6 @@ test('reject ambiguous allocations before opening a page and preserve legacy per
   }
 });
 
-// integration feature: executionKeys/browser
 test('one AI lock binds every authored browser choice while changes to user counts preserve it',async t=>{
   const {compileJourney}=await import('@maxoperf/miniperf');
   const root=await mkdtemp(join(tmpdir(),'row-lock-'));

@@ -169,7 +169,6 @@ test('refused rules say what to do',()=>{
     assert.equal(journeyCriteria([{module:'passfail',criteria:[rule]}]).length,1);
 });
 
-// integration feature: errorCodes/invalid_criterion
 test('every refused rule is reported at its own line, in text and mapping form',()=>{
   const text=`scenarios:
   shop:

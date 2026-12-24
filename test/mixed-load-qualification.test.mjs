@@ -54,7 +54,6 @@ async function bridge(t,options){
   return {b,calls,receipts,warnings,send};
 }
 
-// feature: scenarioKeys/runtimeAi
 test('1 healthy mixed run: both pools, shared state, AI decisions and budget in one result',native,async t=>{
   const {seen,base}=await target(t);
   const {dir,file}=await project(t,`version: 1
