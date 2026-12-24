@@ -123,6 +123,9 @@ jobs:
           path: ${{ env.MINIPERF_CI_CACHE }}
           key: ci-${{ matrix.name }}-${{ hashFiles('scripts/ci/**') }}
           restore-keys: ci-${{ matrix.name }}-
+      - name: Plant a wrong k6 checksum
+        if: matrix.name == 'controls-http'
+        run: sed -i 's/k6_sha=c7f0/k6_sha=0000/' scripts/ci/install-toolbox.sh
       - uses: ./.github/actions/toolbox
         if: matrix.toolbox
       - name: Prepare this machine
@@ -131,6 +134,9 @@ jobs:
         env:
           PREPARE: ${{ matrix.prepare }}
           DEBIAN_FRONTEND: noninteractive
+      - name: Take k6 away from the shards
+        if: startsWith(matrix.name, 'linux-')
+        run: printf 'MINIPERF_K6_PATH=\nMINIPERF_NATIVE_K6_BINARY=\n' >> "$GITHUB_ENV"
       - name: Run the tests
         run: node scripts/ci/plan-tests.mjs run "$LEG"
         env:
