@@ -177,7 +177,7 @@ CI finds a new `test/NAME.test.mjs` by itself. Always define your test, and skip
 | A test file that runs alone | Add it to `serial` in `test-plan.json`. |
 | A test file on ARM as well | Add it to `files` of `linux-arm64` in `test-plan.json`. |
 | A full run of a pull request | Put `[ci full-tests]` in a commit message or the pull request body. |
-| An exception | Add the test to [unrun-tests.json](test/unrun-tests.json) with a reason, an owner and an expiry date. This is only for tests that need a live AI model, a signed-in agent, a paid account or a tool that has no build for one platform. For the last case, name its `runner`. A full run fails when an entry has expired or its test passes. |
+| An exception | Add the test to [unrun-tests.json](test/unrun-tests.json) with a reason, an owner and an expiry date. This is only for tests that need a live AI model, a signed-in agent or a paid account. Name a `runner` to limit the exception to one kind of machine. A full run fails when an entry has expired or its test passes. |
 | A machine that must not skip | Set `MINIPERF_NO_SKIPS` in its `env` in `test-plan.json`. The machines that qualify one platform or engine do this. |
 
 When CI is red, open the summary of the run. `ci-result` lists the test problems there.
