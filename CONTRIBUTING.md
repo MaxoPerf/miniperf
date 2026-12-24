@@ -78,8 +78,9 @@ A comment directly above a test says which features the test proves on the tier 
 - When a MaxoPerf test finds a MiniPerf bug, the MiniPerf test comes first, then the fix.
 - A MaxoPerf test never counts as proof here. Both repositories may test the same behavior.
 - [test/tier-gaps.json](test/tier-gaps.json) lists the known gaps. The list can only get shorter, so a new feature is complete when it merges.
+- A file with a test in [unrun-tests.json](test/unrun-tests.json) that runs on no machine proves nothing, also with its other tests. Put such a test in a file of its own.
 
-`node scripts/tier-gaps.mjs` counts the gaps, and `--area cliFlags` lists those of one area. After you close one, run it with `--write`. CI runs `node scripts/tier-gaps.mjs --check --base origin/main`.
+`node scripts/tier-gaps.mjs` counts the gaps, and `--area cliFlags` lists those of one area. After you close one, run it with `--write`. CI runs `node scripts/tier-gaps.mjs --check --base COMMIT` with the commit that your change started from.
 
 ### Evidence and rollout
 
