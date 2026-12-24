@@ -35,6 +35,9 @@ test('the real plan keeps the engines on ARM and refuses skips where one machine
     assert.ok(arm.includes(`test/${name}.test.mjs`), name);
   for (const leg of legs.filter(leg => /^(controls|install|desktop|docs-commands)-|^phantom$/.test(leg.name)))
     assert.equal(leg.env.MINIPERF_NO_SKIPS, '1', leg.name);
+  const firefox = legs.flatMap(leg => leg.runs ?? []).filter(run => run.env.MINIPERF_WAIT_BROWSER === 'firefox');
+  assert.ok(firefox.length && firefox.every(run => run.env.MINIPERF_NO_SKIPS === '1'));
+  assert.match(readFileSync(new URL('../scripts/ci/legs/server-agent.sh', import.meta.url), 'utf8'), / MINIPERF_NO_SKIPS=1 /);
 });
 
 test('the real plan fits the runner limits', () => {

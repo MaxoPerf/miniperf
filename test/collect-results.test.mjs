@@ -56,7 +56,7 @@ test('a skip on the only machine of a kind is named, also when another kind pass
   const legs = {x: [ran(A), record(A, 'works')], arm: [ran(A), skipped(A, 'works')]};
   const arm = exception({runner: 'arm'});
   await check(run(legs), [`ran nowhere on arm: ${A} > works: no k6`]);
-  await check(run(legs, {exceptions: [arm]}), []);
+  for (const test of ['works', '*']) await check(run(legs, {exceptions: [{...arm, test}]}), []);
   await check(run({...legs, arm2: [ran(A), record(A, 'works')]}, {exceptions: [arm]}), [`exception no longer needed: ${A} > works on arm`]);
   await check(run({x: legs.arm, arm: legs.arm}, {exceptions: [arm]}), [`ran nowhere: ${A} > works: no k6`]);
   await check(run(legs, {exceptions: [exception({runner: 7})]}), [`invalid exception: ${JSON.stringify(exception({runner: 7}))}`, `ran nowhere on arm: ${A} > works: no k6`]);

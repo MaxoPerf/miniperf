@@ -73,7 +73,7 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
     const nowhere = results.every(skips);
     for (const runner of new Set(results.map(r => r.runner))) {
       const here = results.filter(r => r.runner === runner);
-      if (here.every(skips) && !allowed.has(`${id} on ${runner}`))
+      if (here.every(skips) && !allowed.has(`${id} on ${runner}`) && !allowed.has(`${file} > * on ${runner}`))
         problems.add(`ran nowhere${nowhere ? '' : ` on ${runner}`}: ${id}: ${here[0].reason || here[0].status}`);
     }
   }
