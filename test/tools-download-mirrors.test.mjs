@@ -66,6 +66,9 @@ test('the next file skips a host that stalled before, and still reaches it when 
   await cachedPackageFile(h.file+'3',options);
   assert.deepEqual(h.calls,[2,3]);
   assert.deepEqual(await readFile(h.file+'3'),bytes);
+  t.mock.method(Date,'now',()=>performance.timeOrigin+performance.now()+600_000);
+  await cachedPackageFile(h.file+'4',options);
+  assert.deepEqual(h.calls,[3,3]);
 });
 
 test('the caller abort still aborts instead of failing over',async t=>{
