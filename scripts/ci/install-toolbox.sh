@@ -284,6 +284,9 @@ probe Firefox 'Mozilla Firefox 162\.0[[:space:]]*$' "$MINIPERF_TEST_FIREFOX" --v
 probe geckodriver '^geckodriver 0\.37\.1\b' "$MINIPERF_TEST_GECKODRIVER" --version
 if [ "$arch" = x86_64 ]; then
   probe Chrome '\b131\.0\.6778\.204\b' "$MINIPERF_TEST_CHROME" --version
+  # The first start reads Chrome from a cold disk and can use up the time limit of a test, so it happens here.
+  probe 'the start of Chrome' '<html>' "$MINIPERF_TEST_CHROME" --headless=new --no-first-run --dump-dom about:blank
+  probe 'the start of the installed Chrome' '<html>' "$SYSTEM_CHROME" --headless=new --no-first-run --dump-dom about:blank
   probe chromedriver '\b131\.0\.6778\.204\b' "$MINIPERF_TEST_CHROMEDRIVER" --version
   probe WebdriverIO '\b9\.32\.0\b' "$MINIPERF_TEST_WDIO" --version
 fi
