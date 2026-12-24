@@ -25,7 +25,7 @@ test('the MCP server answers over loopback HTTP only with the token, a local Hos
   await client.connect(new StreamableHTTPClientTransport(new URL(served.url),{requestInit:{headers:{authorization:'Bearer '+token}}}));
   t.after(()=>client.close());
   assert.ok((await client.listTools()).tools.some(tool=>tool.name==='project_validate'));
-  assert.match((await client.readResource({uri:'miniperf://errors'})).contents[0].text,/safe retries/i);
+  assert.match((await client.readResource({uri:'miniperf://errors'})).contents[0].text,/^# Error codes[\s\S]*Before you retry/);
 
   const status=headers=>new Promise((resolve,reject)=>request(served.url,{method:'POST',headers},response=>{response.resume();resolve(response.statusCode);}).on('error',reject).end('{}'));
   const authorization='Bearer '+token;

@@ -1,4 +1,4 @@
-# Build a queue monitor with the MiniPerf SDK
+# Tutorial: build a monitor plugin
 
 A checkout request can succeed while orders wait too long in a queue. Build a local plugin that reads queue lag in milliseconds, then make the same successful request pass or fail a one-second limit. You’ll use two small files in place of a live queue so the result is repeatable.
 

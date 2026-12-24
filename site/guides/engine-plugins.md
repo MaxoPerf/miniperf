@@ -1,5 +1,5 @@
-# Engine plugins
-<!-- navigation {"group":"extending","short":"Engine plugins"} -->
+# Write an HTTP engine plugin
+<!-- navigation {"group":"extending"} -->
 
 Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file or a package that the journey names runs only after you allow it with `--trust-tools`.
 

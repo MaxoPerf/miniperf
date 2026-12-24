@@ -1,4 +1,4 @@
-# MiniPerf in CI
+# Run MiniPerf in CI
 
 `miniperf ci` runs the project files a change could affect and reports failures in the formats CI systems read. It needs no MaxoPerf account and makes no MaxoPerf backend call.
 
@@ -7,6 +7,34 @@ miniperf ci --since origin/main --format junit,sarif --output artifacts/
 miniperf ci --frozen --baseline main --quarantine .miniperf/quarantine.json
 miniperf ci --unquarantine checkout.yml::login --evidence 5
 ```
+
+## Add a check to your pipeline
+
+Commit a test and run it in your pipeline. The file `shop.yaml`, from the [first API test](../site/guides/first-api.md#edit-the-file), loads one page of a local app. Point its addresses at your app.
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+baseURL: http://127.0.0.1:41417
+execution:
+  - {scenario: quick, executor: http, concurrency: 10, duration: 30s}
+scenarios:
+  quick:
+    steps:
+      - request: {url: /record, status: 200}
+        label: Home
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+      - p95 of Home > 500ms
+```
+
+```sh
+npx @maxoperf/miniperf ci --tests shop.yaml
+```
+
+The app must be reachable from the CI job. The [GitHub Actions](#github-actions) and [GitLab CI](#gitlab-ci) sections show complete jobs.
 
 ## Flags
 
@@ -55,6 +83,25 @@ done
 ```
 
 A test refused before any traffic has no results folder, so it has no page. The JUnit file names it.
+
+## Separate test cases from CI criteria
+
+Add this reporting section to a functional workload, such as the [repeated Mocha suite](mocha.md#repeat-a-mocha-suite). The two XML files answer different questions. Open `cases.xml` to see which tests failed or skipped. Open `gates.xml` to see which criteria failed CI.
+
+```yaml
+reporting:
+  - module: final-stats
+    dumpCsv: stats.csv # Summarize measured transactions.
+  - module: passfail
+    criteria: [fail>0] # Exit with code 3 for a failed assertion.
+  - module: junit-xml
+    filename: cases.xml # One row per functional case.
+  - module: junit-xml
+    filename: gates.xml
+    dataSource: pass-fail # Only CI criteria go in this file.
+```
+
+With two passes over one success, one failed assertion and one pending test, expect six cases, four measured transactions and one triggered criterion. A triggered criterion appears as a JUnit error. A case with an unknown verdict also produces an error. When a case has no measured duration, MiniPerf omits its `time` attribute and the suite duration. A measured zero still appears as zero.
 
 ## GitHub Actions
 

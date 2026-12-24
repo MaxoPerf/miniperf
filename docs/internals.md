@@ -51,7 +51,7 @@ MCP ─┘        │
 | Reporting | `artifacts.ts`, `results.ts`, `journey/local-report.ts`, `ldjson.ts`, `inspect.ts` | The saved run directory is the source of truth. Upload is optional |
 | Distributed coordination | `journey/coordinator.ts`, `journey/worker-relay.ts`, `journey/shared-tls.ts` | One ordered stream per worker. Uncertain increments and dequeues are never replayed |
 | Compatibility | `schemas/`, `scripts/check-schemas.mjs`, `cli-aliases.ts` | Schemas are additive. Old spellings and old documents keep working |
-| Release qualification | `docs/distribution.md`, `docs/feature-matrix.json`, `.github/workflows/` | A passing local test is not a release qualification for another platform |
+| Release qualification | `docs/releasing.md`, `docs/feature-matrix.json`, `.github/workflows/` | A passing local test is not a release qualification for another platform |
 
 ## Built-in plugin
 
@@ -65,7 +65,7 @@ Journey code registers only `journey/builtin-parts.ts` and `journey/builtin-prov
 
 ## Precedence
 
-Later sources win: built-in defaults, then configuration files in the order given, then `-o path=value` overrides (`config.ts`). Mappings merge key by key and lists append. A key prefixed with `^` deletes, `~` replaces and `$` merges list items by position. `test/config-precedence.test.mjs` checks the order of defaults, files and overrides. Field defaults and schema version changes are listed in [schema fields](schema-fields.md). AI mode settings have their own scope order, described in [journeys](journeys.md).
+Later sources win: built-in defaults, then configuration files in the order given, then `-o path=value` overrides (`config.ts`). Mappings merge key by key and lists append. A key prefixed with `^` deletes, `~` replaces and `$` merges list items by position. `test/config-precedence.test.mjs` checks the order of defaults, files and overrides. Field defaults and schema version changes are listed in [schema fields](schema-fields.md). AI mode settings have their own scope order, described in [flows](../site/guides/flows.md#trace-shared-instructions-and-ai-mode).
 
 ## Hook order
 
@@ -82,7 +82,7 @@ MiniPerf run process
  └── coordinator socket ── other worker machines (distributed runs only)
 ```
 
-Only public package exports are interfaces: `@maxoperf/miniperf`, `/sdk`, `/schemas` and `/editor`. File paths in this table are for contributors and can move between versions.
+Only public package exports are interfaces: `@maxoperf/miniperf`, `/sdk`, `/schemas` and `/editor`. File paths in [Where each concern lives](#where-each-concern-lives) are for contributors and can move between versions.
 
 ## Rules a change must keep
 
@@ -91,3 +91,31 @@ Only public package exports are interfaces: `@maxoperf/miniperf`, `/sdk`, `/sche
 3. A new CLI command must match its published help: `node scripts/ci/docs-commands.mjs dist/cli.js`.
 4. CLI, SDK and MCP must stay in step: `npm run check:parity`.
 5. Run `npm test` before opening a pull request. See `CONTRIBUTING.md` in the repository root.
+
+## From native records to the wire
+
+The k6 reader uses native HTTP duration points. The JMeter reader reads timings, response codes, assertion failures and success flags from JTL. Each adapter associates the native result with a scenario and emits an observation with its elapsed time and verdict. Generated k6 requests and supported JMeter results can also supply a failed exchange. Original-body availability depends on the native format and capture configuration.
+
+For example, consider 19 successful transactions at 10 ms and one HTTP 503 at 800 ms in a single second. The first 19 could come from k6 and the last from JMeter. The writer emits separate rows per executor and scenario. The following is the blended JMeter label row for this illustrative population.
+
+```json
+{"schema_version":1,"timestamp":1700000000,"scenario_id":"cart","scenario_ref":"checkout","executor":"jmeter","source_kind":"kpi","label":"GET checkout","sample_kind":"transaction","step_label":"","outcome":"all","count":1,"sum_rt_ms":800,"sumsq_rt_ms":640000,"min_rt_ms":800,"max_rt_ms":800,"rt_hist":{"800":1},"throughput":1,"succ":0,"fail":1,"avg_rt":0.8,"stdev_rt":0,"elapsed":800}
+```
+
+The same population also has an outcome-specific row with `outcome: "failed_error_code"`. The writer produces a `COMBINED` label for consumers that need scenario totals. Adding blended rows to outcome rows, or `COMBINED` to its request labels, would count the same work twice. Transaction, request and step populations are independently selectable.
+
+A failed operation can have a measured duration and a known verdict even when its cause is unknown. The blended row includes that failure in `fail`. When every verdict in the bucket is known, the writer can emit the complete `passed` histogram. Filtering by a failure class requires a complete classification in that bucket. A saved report still retains the known part of each class. For example, if three Selenium transactions with the same label in one second record a pass, an assertion failure and a runtime error, the summary counts two failures. One is an assertion failure and one remains unclassified. A sample with an unknown verdict makes the passed-only selection unavailable for its scope.
+
+Local saved reports use the optional `outcome_segments` field from `scenario-kpi@1.1.0` for a partially classified, measured bucket. The blended row keeps numeric `schema_version: 1`. Each embedded segment carries its outcome, count, moments and weighted millisecond histogram. A reader that understands only 1.0.0 can inspect the complete blended result and report the segmented selection as unavailable. Copying that KPI line preserves the denominator and the measured segments together. Fully classified buckets keep the original version 1 rows.
+
+Managed transport uses ordinary version 1 blended and outcome rows. Replaying a saved report for a managed run materializes complete measured outcome populations. A managed transport capture with partial classification needs a current standalone reader. Replaying that capture locally writes the backwards-compatible saved representation. A historical subset that does not cover its outcome can be retained locally. A managed export of that subset reports an explicit error because a v1 transport row denotes the whole outcome.
+
+During inspection, matching blended `succ` and `fail` counts can prove an empty passed population or identify a wholly passed bucket. Inspection can also recover a mixed bucket’s passed histogram by subtracting complete failure histograms when they account for every failure. An exact success count can survive without any retained distribution for those successes. Inspection then shows the count and an unavailable percentile. Runner, label, scenario, tier and time boundaries are kept separate during this check.
+
+A native input that uses the literal label `COMBINED` can represent a standalone population. A named label and a literal `COMBINED` in the same one-second scope collide with the rollup key. The writer rejects that collision.
+
+## Mixed native and replayed samples
+
+A reporter counts each live sample and each independent retained population once. Influx points identify a transaction by label and second, so matching observations from different executors share one weighted point. An independent retained `COMBINED`-only partition contributes its own interval.
+
+A pending replay row reserves its executor, scenario and second. Other partitions can publish while criteria wait for the complete second. When newly measured and replayed KPI rows share that scope, the local writer records the current runner's existing identity on its measurements and preserves the replayed identity. The optional `runner_id` is cataloged in `scenario-kpi@1.2.0` and `scenario-error@1.1.0`. Absent or null means unpartitioned history. The numeric wire discriminator stays 1. A supervised managed run has one outer runner identity, so complete compatible histograms, counts and moments are merged before forwarding. The writer reports an explicit error for overlapping rows that claim the same runner, ambiguous combined-only and named managed partitions, or managed metrics whose aggregation is unknown. The version 1 timing-unavailable sidecar cannot distinguish independent runners at the same marker identity, so the writer rejects that collision before writing the affected population.

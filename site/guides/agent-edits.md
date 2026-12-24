@@ -1,5 +1,5 @@
-# Review changes from an editor agent
-<!-- navigation {"short":"Review changes from an editor agent","group":"agents","destination":"Integrations"} -->
+# Review edits made by an agent
+<!-- navigation {"group":"agents"} -->
 
 Connect your editor with limited access. Review the proposed change against the on-disk revision before granting writes.
 
@@ -20,9 +20,9 @@ scenarios:
 
 Call `journey_debug` with `{"schemaVersion":"1.0.0","path":"check.yaml"}`. Review the exact requests in the approval prompt. The second request should fail because it lacks the required reader header. Change its expected status to 401 to test access denial, then run again. The report lists each attempt in order with its outcome and elapsed milliseconds. It excludes response bodies.
 
-For API extraction and Chrome actions in the same session, [step through a mixed journey](../../docs/assistants.md#step-through-a-mixed-journey). This uses a separate permission and an offline browser.
+For API extraction and Chrome actions in the same session, [step through a mixed journey](agent-debugging.md#step-through-a-mixed-journey). This uses a separate permission and an offline browser.
 
-The debug command accepts one scenario with up to ten literal GET attempts to the configured origin, including [retries](protocols.md#retry-a-busy-http-endpoint). Review `maxRequests` and each retry policy before accepting. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. To evaluate the status and masked body with a local model, use [the separately approved HTTP assertion tool](../../docs/assistants.md#check-a-local-api-response-with-a-model). For custom headers or project tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
+The debug command accepts one scenario with up to ten literal GET attempts to the configured origin, including [retries](protocols.md#retry-a-busy-http-endpoint). Review `maxRequests` and each retry policy before accepting. It disables redirects and cookies, caps each response at 1 MiB and allows 15 seconds for execution. To evaluate the status and masked body with a local model, use [the separately approved HTTP assertion tool](agent-debugging.md#check-a-local-api-response-with-a-model). For custom headers or project tools, use the CLI or Node API. The MCP run operator has a separate local workload contract.
 
 ## Keep edits reviewable
 

@@ -1,5 +1,5 @@
-# Pass a result between services
-<!-- navigation {"short":"Pass a result between services","group":"data"} -->
+# Retry HTTP and call WebSocket or gRPC
+<!-- navigation {"group":"data"} -->
 
 Use one response in a second call. Start with a local HTTP read, then switch to services you control for gRPC and WebSocket.
 
@@ -98,4 +98,4 @@ miniperf run examples/api/journey/retry.yaml --json
 
 The local readiness check passes. The fixture returns HTTP 200 on the first attempt.
 
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)

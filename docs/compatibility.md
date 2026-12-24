@@ -1,4 +1,4 @@
-# Compatibility and migration
+# Compatibility and upgrades
 
 Each row below is reproduced by `test/compatibility-guide.test.mjs` against the built CLI. Field-by-field version changes are in [schema fields](schema-fields.md).
 
@@ -33,4 +33,4 @@ Run `miniperf check` on each file first. These changes can stop a run or change 
 | A lock that no longer matches its source | Run `miniperf compile project.yaml`, review the lock diff, then run with `--frozen`. |
 | A lock of another format version | Remove the lock, compile, and review the new one as a new file. |
 | `compile --live` that compiled one scenario | It now runs a browser pass for every selected scenario, one after another. Select with `--scenario` to limit it. |
-| JMeter, SoapUI or Swagger files | Use the [converters](converters.md). |
+| JMeter, SoapUI or Swagger files | Use the [converters](https://miniperf.io/library/ref-utilities.html#what-each-converter-reads). |

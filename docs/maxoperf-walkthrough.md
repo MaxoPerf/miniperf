@@ -1,4 +1,4 @@
-# From a local project to a MaxoPerf run
+# Tutorial: from laptop to MaxoPerf
 
 This guide takes one sample, [`examples/integrations/maxoperf-walkthrough/miniperf.yaml`](../examples/integrations/maxoperf-walkthrough/miniperf.yaml), through the whole path: write and check it locally, push it to a MaxoPerf project, bind a secret, launch it, steer and edit it in the console, pull a teammate's change, resolve a conflict and rerun. Steps marked **offline** run without a network and are verified by `examples/integrations/maxoperf-walkthrough/verify.test.mjs`. Steps marked **hosted** need your MaxoPerf project and are checked there on a PR preview; their command lines are checked against `miniperf cloud --help`.
 

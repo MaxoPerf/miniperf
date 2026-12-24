@@ -5,6 +5,8 @@ alwaysApply: true
 
 For every change, load the [MiniPerf docs maintainer skill](../skills/miniperf-docs/SKILL.md) and [documentation placement checklist](../../CONTRIBUTING.md#documentation-placement) at design, implementation and review. Reviewers must request corrections for missing updates or unsupported exceptions.
 
+Keep all documentation current in the same change. Structure it with the [Diátaxis skill](../skills/diataxis/SKILL.md) and [our documentation rules](../../CONTRIBUTING.md#keep-the-documentation-current). Every built-in part of every category keeps its own reference page with a checked YAML example, and every published address keeps working. Request corrections for outdated or missing pages.
+
 Every MiniPerf.io change requires [SEO and Google Search review](../skills/miniperf-docs/SKILL.md#seo-and-google-search), including additions, edits, moves and removals. Check the rendered build and record the live follow-up after publication.
 
 Apply [AGENTS.md](../../AGENTS.md) and [CONTRIBUTING.md](../../CONTRIBUTING.md) to every change. Check each interface in the [delivery checklist](../../.github/pull_request_template.md), including the local MCP server, assistant and agent skill. Verify docs, examples and behavior before completion.

@@ -310,7 +310,7 @@ test('trusted publishing stages only the reviewed scoped tarball and keeps the S
   assert.match(commands,/sha256sum --check SHA256SUMS/);
   assert.ok(commands.includes('npm stage publish "./maxoperf-miniperf-$VERSION.tgz" --access public'));
   assert.doesNotMatch(commands,/npm publish|NPM_TOKEN|NODE_AUTH_TOKEN/);
-  for(const path of ['README.md','packages/sdk/README.md','docs/journeys.md','agent-skill/SKILL.md']){
+  for(const path of ['README.md','packages/sdk/README.md','site/guides/extending.md','agent-skill/SKILL.md']){
     const guide=await read(path);
     assert.doesNotMatch(guide,/npx miniperf-sdk|npm install .*@maxoperf\/miniperf-sdk/);
     assert.ok(guide.includes('miniperf sdk scaffold'),path);

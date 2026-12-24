@@ -1,4 +1,4 @@
-# Native browser actions and page objects
+# Browser actions
 
 Use these actions in a MiniPerf journey under `scenarios.<name>.steps`. The native driver uses Playwright. Each virtual user opens an isolated browser context on demand and keeps it across iterations. A browser matrix gives **each** browser the configured concurrency. Two users on two browsers can open four sessions.
 

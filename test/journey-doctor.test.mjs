@@ -224,7 +224,7 @@ test('a missing browser names the matching Playwright version and video requires
 
 test('documented Playwright install commands pin the shipped release',async()=>{
   const {version}=createRequire(import.meta.url)('playwright-core/package.json');
-  const documented=[...(await readFile(resolve('docs/journeys.md'),'utf8')).matchAll(/playwright-core@(\d+\.\d+\.\d+)/g)].map(m=>m[1]);
+  const documented=[...(await readFile(resolve('site/guides/browser-sessions.md'),'utf8')).matchAll(/playwright-core@(\d+\.\d+\.\d+)/g)].map(m=>m[1]);
   assert.ok(documented.length);
   assert.deepEqual([...new Set(documented)],[version]);
 });

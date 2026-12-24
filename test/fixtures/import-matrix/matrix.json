@@ -247,7 +247,7 @@
      "password: ********"
     ]
    },
-   "produce": "mocha --reporter json (one selected case)",
+   "produce": "miniperf -n mocha.yaml (one isolated case)",
    "unavailable": "Per-case start time, HTTP metrics"
   },
   {

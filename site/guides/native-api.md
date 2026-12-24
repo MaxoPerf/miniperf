@@ -1,4 +1,4 @@
-# Compile one API test for four load engines
+# Export one API test to four engines
 
 Plan a two-user test, inspect the files for k6, JMeter, Locust and Gatling, then run k6 against a local bookstore. You’ll see how six successful HTTP requests can still fail a business assertion. Choose your own model or use a local decision fixture for a free, repeatable exercise.
 
@@ -120,23 +120,6 @@ miniperf run api.yaml --frozen --runtime-provider local \
 Look for **six initial decisions and six at peak demand**. The lock pins the steps. Each run checks fresh responses. No browser opens. To use an accountless evaluator instead, run `miniperf plan api.yaml --check-free` first. If capacity and data sharing are acceptable, run `miniperf run api.yaml --frozen --runtime-provider maxoperf`.
 
 Place each assertion directly after the request or another assertion about that response. Keep both in the same loop, branch or transaction. This prevents a check from reading an earlier iteration’s response. HTTP checks accept plain text or JSON. Use a separate browser scenario for screenshots, actions and visual checks.
-
-## Check a response without an account
-
-Use the same bookstore and YAML. With a MaxoPerf API that offers free evaluation, first check whether its daily allowance covers all six calls.
-
-```sh
-miniperf plan api.yaml --executor k6 --check-free --json
-```
-
-Look for `freeRuntime.code` equal to `available` and `freeRemaining` of at least six; the [allowance rules](choose-provider.md#use-maxoperf-runtime-ai-without-an-account) apply. Review the target and use only public test data. The evaluator receives the instruction, HTTP status and masked response body. Masking cannot guarantee that every sensitive value is removed.
-
-```sh
-miniperf run api.yaml --executor k6 --allow-generated \
-  --runtime-provider maxoperf --runtime-budget 6
-```
-
-Pick the same engine for both commands. An `--executor` plan does not read saved or environment settings: for a self-hosted API, pass `--runtime-endpoint ORIGIN` (or the same `--runtime-provider` profile) to both `plan --check-free` and `run`. The default origin is `https://app.maxoperf.com`. This path needs no API key or workspace. The test runs locally and shares its daily decision allowance with visual checks. A free run can request at most 30 decisions ([budget rule](choose-provider.md#check-http-responses-with-the-same-free-allowance)). For larger loads, select a provider explicitly or use compiled checks.
 
 ## Build a custom host or test offline
 
@@ -265,154 +248,6 @@ miniperf compile generated/reviewed.yaml --executor jmeter --output jmeter-revie
 ```
 
 Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. MiniPerf rejects changes to those values. The last two commands work offline. For another engine, change `jmeter` to `locust` or `gatling` and choose a new directory. A runtime assertion still needs a runtime provider at execution time.
-
-## Read a public ID from a response header
-
-For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](correlation.md) for an example that discovers `header:x-order-id` from two visits.
-
-For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](correlation.md) shows how to compare and approve `location:orderId` before native or portable export.
-
-## Reuse form and plain text fields
-
-Use `order: {form: orderId}` under `request.extract` for an `application/x-www-form-urlencoded` response or `book: {text: sku}` for a `text/plain` response. Both require the matching `Content-Type`. Send the captured strings in a later same-origin `request.query`. The [correlation guide](correlation.md) includes a loopback recorder and approval example for both formats.
-
-## Package a deterministic JMeter test
-
-Choose the output for the program that will read it. Standard native export writes `main.jmx` for direct use with JMeter and adds `correlation.groovy` when needed. Portable export writes one MiniPerf workload, `load.yaml`. Each compatible worker generates the JMX locally and stages its pinned helper for correlation.
-
-Start with resolved HTTP requests and explicit statuses. Save this example as `reviewed.yaml`. Compilation and package inspection work offline. For runtime AI assertions, use the standard export and bridge instead.
-
-```yaml
-version: 1
-execution:
-  - executor: http
-    scenario: orders
-    concurrency: 2
-    iterations: 3  # Three full visits per user
-scenarios:
-  orders:
-    steps:
-      - id: reserve
-        request:
-          method: POST
-          url: http://127.0.0.1:8787/reserve
-          status: 201
-          extract:
-            order: '$.orders[0].id'  # First order in this response
-      - id: lookup
-        request:
-          url: http://127.0.0.1:8787/lookup
-          query:
-            ref: '${order}'  # Same origin, same visit
-          status: 200
-```
-
-```sh
-miniperf compile reviewed.yaml --executor jmeter --portable --output load-jmeter
-cat load-jmeter/load.yaml
-miniperf project pack load-jmeter/load.yaml --json
-```
-
-Review the schedule, destinations and extraction rule. For existing `extract-jsonpath`, `extractJsonpath` or `params` mappings, see the [correlation rules](correlation.md). Two users × three iterations × two requests gives a budget of 12 requests. To check the CLI output against the SDK, install `@maxoperf/miniperf` locally and run the following from the same directory.
-
-```sh
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {compilePortableJmeter} from '@maxoperf/miniperf';
-
-const yaml = await readFile('reviewed.yaml', 'utf8');
-const {files, summary} = compilePortableJmeter(yaml);
-assert.deepEqual(Object.keys(files), ['load.yaml']);
-assert.equal(files['load.yaml'], await readFile('load-jmeter/load.yaml', 'utf8'));
-console.log(summary.requests, 'planned requests');
-JS
-```
-
-For a local run with JMeter and Java installed, start the modified store from the [array correlation exercise](correlation.md). Confirm that `/reserve` returns an `orders` array before running `miniperf -n load-jmeter/load.yaml`.
-
-For MaxoPerf, replace the loopback URLs in the source with an authorized service reachable by every worker. Recompile to a fresh directory and check the new revision. Follow the [managed project handoff](cloud-scale.md) with the new `load.yaml` as the entry point. Push the reviewed revision, register it, then preview and authorize the run separately. Confirm that your deployment and worker release support portable JMeter API plans before launch. Local packaging alone cannot establish that support.
-
-## Package the same test for Locust
-
-Reuse `reviewed.yaml` from the JMeter example. Keep `executor: http` in the source and choose Locust at export. The fixed schedule gives each user three full visits. With two users and two requests per visit, the plan budgets 12 requests. Ordinary Locust `requests` lists count individual request slots instead.
-
-```sh
-miniperf plan reviewed.yaml --executor locust --portable
-miniperf compile reviewed.yaml --executor locust --portable --output load-locust
-cat load-locust/load.yaml
-miniperf project pack load-locust/load.yaml --json
-```
-
-The SDK produces the same single file. Run this from the directory containing `reviewed.yaml` with the package installed locally.
-
-```sh
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {compilePortableLocust} from '@maxoperf/miniperf';
-
-const yaml = await readFile('reviewed.yaml', 'utf8');
-const {files, summary} = compilePortableLocust(yaml);
-assert.deepEqual(Object.keys(files), ['load.yaml']);
-assert.equal(files['load.yaml'], await readFile('load-locust/load.yaml', 'utf8'));
-console.log(summary.requests, 'planned requests');
-JS
-```
-
-With Locust installed and the same modified store running, use `miniperf -n load-locust/load.yaml`. The worker generates the Python script, request data and correlation helper locally. Each lookup uses the first order ID from its own visit. Keep the fixed schedule free of overrides. To change it, edit the source and compile to a fresh directory.
-
-For MaxoPerf, repeat the target and revision checks above with `load-locust/load.yaml`. Verify that the deployment supports portable Locust steps before registration. For a direct Python export or runtime AI assertions, omit `--portable` and follow the native instructions above.
-
-## Package the same test for Gatling
-
-Use the JMeter example’s `reviewed.yaml` unchanged. The portable export writes one `load.yaml` with the resolved requests, indexed extraction and same-origin query. These commands work offline.
-
-```sh
-miniperf plan reviewed.yaml --executor gatling --portable
-miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling
-cat load-gatling/load.yaml
-miniperf project pack load-gatling/load.yaml --json
-```
-
-With the SDK installed locally, compare the CLI and SDK output before running.
-
-```sh
-node --input-type=module <<'JS'
-import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {compilePortableGatling} from '@maxoperf/miniperf';
-
-const yaml = await readFile('reviewed.yaml', 'utf8');
-const {files, summary} = compilePortableGatling(yaml);
-assert.deepEqual(Object.keys(files), ['load.yaml']);
-assert.equal(files['load.yaml'], await readFile('load-gatling/load.yaml', 'utf8'));
-console.log(summary.requests, 'planned requests');
-JS
-```
-
-For local execution, start the modified store from the [array correlation exercise](correlation.md). Use a trusted JDK with `javac` and an already bootstrapped Maven wrapper with its populated offline repository. For example, set `GATLING_HOME` to an absolute path to the Gatling 3.13.5 Maven bundle and `JAVA_HOME` to a JDK 21 installation.
-
-```sh
-export MINIPERF_GATLING_PATH="${GATLING_HOME:?Set GATLING_HOME}/mvnw"
-export MINIPERF_GATLING_MAVEN_REPOSITORY="$GATLING_HOME/.m2/repository"
-export MINIPERF_GATLING_JAVA_HOME="${JAVA_HOME:?Set JAVA_HOME}"
-miniperf -n load-gatling/load.yaml
-```
-
-MiniPerf generates the Java simulation and correlation helper locally. Two users repeat the two requests three times each, for a budget of 12 requests. Keep the fixed schedule free of overrides. Edit the source and recompile to change it. For direct Java export or runtime AI assertions, omit `--portable`. A successful package check establishes local validity only.
-
-## Package a deterministic k6 test
-
-Use `generated/reviewed.yaml` from the HTTP instruction example. The portable export puts the load schedule in `load.yaml` and embeds the correlation helper in `main.js` when needed. Keep both files together.
-
-```sh
-miniperf compile generated/reviewed.yaml --executor k6 --portable --output load
-cat load/load.yaml
-cat load/main.js
-```
-
-Use a target you control before running `miniperf load/load.yaml`. Each user runs the configured number of iterations. With three users and two iterations, a two-worker deployment assigns four iterations to one worker and two to the other. A slow user keeps its own two iterations. Change the source and recompile to adjust this schedule. Older portable v1 scripts retain their shared budget until recompiled. This export rejects runtime AI checks. Use the native runtime bridge above for those tests. Creating the files does not upload them or launch a MaxoPerf run.
 
 ## Verify request headers and bodies on loopback
 
@@ -589,3 +424,13 @@ node shelf.mjs
 ```
 
 Edit `stock.yaml` and run `node shelf.mjs` again. The questions stay unchanged. Frozen expansion rejects missing pins and mismatched digests. Protect `snapshot.json` as source code. It contains the file contents, and anyone who can edit it can replace both the content and its digest.
+
+## Native API decisions and request timings
+
+The native host generates each engine script from the reviewed API plan. For each assertion it accepts one observation per virtual user and iteration. The plugin presents a temporary loopback grant and a unique attempt ID. The host checks both before evaluation. Each successful reply must echo the same attempt ID exactly once.
+
+The worker adapter derives the supervisor step ID from the scenario and expanded step position. It takes the origin from the preceding request. Two steps can share identical instructions and still receive separate decisions. The supervisor must acknowledge each receipt before the plugin can receive a verdict. A missing acknowledgment fails the run. The adapter does not authorize runtime steps in portable load archives.
+
+When a supervisor partitions a fixed native API plan, each worker generates its own script after computing its share of the users. The first worker receives users 1 and 3 in a three-user, two-worker run. The second receives user 2. With two assertions and two iterations per user, their exact decision budgets are eight and four. The worker rejects an incorrect budget and waits for the shared release time before starting the engine. A canceled start sends no requests.
+
+See the [loopback example](#verify-request-headers-and-bodies-on-loopback) for SDK measurements. Application samples come from k6 JSON, JMeter XML, Gatling binary results or the Locust request listener. The Locust collector uses 21 bytes per sample and rejects a planned capture larger than 64 MiB before launch. Application timings exclude the model call. Use decision receipts to measure inference separately.

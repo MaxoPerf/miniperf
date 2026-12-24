@@ -104,7 +104,7 @@ test('documented YAML runs via the CLI and a rejected ping prevents startup',asy
   const {promisify}=await import('node:util');
   const f=await fixture(t),dir=await mkdtemp(join(tmpdir(),'influx-cli-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const guide=await readFile(new URL('../docs/services.md',import.meta.url),'utf8');
+  const guide=await readFile(new URL('../docs/influxdb-reporter.md',import.meta.url),'utf8');
   const yaml=guide.split('## Send transaction metrics to InfluxDB')[1].split('```yaml')[1].split('```')[0];
   await writeFile(join(dir,'data.jtl'),'timeStamp,label,responseCode,elapsed,bytes,Latency,Connect,allThreads,success,responseMessage\n1700000000000,pay,200,100,10,5,0,1,true,OK\n');
   const config=yaml.replace('port: 8086','port: '+f.port);

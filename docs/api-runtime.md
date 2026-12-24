@@ -1,4 +1,4 @@
-# Evaluate one API response at runtime
+# Host API: evaluate a response
 
 Use `evaluateApiRuntime` inside a MiniPerf executor to check a completed HTTP response against a reviewed instruction. For example, an order endpoint may return HTTP 202 both when it schedules delivery and when it queues a manual review. Ask which state the message describes. Keep status checks and exact field comparisons deterministic.
 
@@ -116,3 +116,11 @@ A custom `runtimeProvider` implements `decideControl(instruction, evidence, sign
 ```
 
 When evidence is insufficient, the built-in Chat Completions adapter also recognizes `{"decision":{"schemaVersion":3,"kind":"uncertain","observationId":"obs-17"}}` with the current ID and no value. It stops with `RUNTIME_AI_DECISION_UNCERTAIN` before either branch. This is a model reply only. A declared case named `uncertain` still requires `"kind":"decision"` and `"value":"uncertain"`.
+
+## Assert over a private socket
+
+`evaluateRuntimeAssertion` is an explicit host API for a version 1 assertion decision over an already-authorized local socket. It does not start a provider or browser, capture a page, redact evidence, or grant access. A trusted host must bind the run, runner, browser and authored step IDs; enforce the exact allowed origin; capture and redact its observation before calling; and explicitly authorize that observation. The API snapshots the observation before authorization so it cannot change while the request is in flight. Do not pass an unredacted screenshot, cookies, secrets or page data from an untrusted source.
+
+The host supplies a fresh invocation and attempt ID, a bounded observation and a private socket handshake. The API supports only `assert` on version 1, sends at most one decision request, validates the response and sends one completion. A failed assertion returns `assertion_failed`; unavailable, denied, interrupted, malformed or unacknowledged decisions never return a pass. It never retries an uncertain operation. The function throws a safe error when transport or completion cannot be confirmed.
+
+[`examples/extensions/read-only-assertion/read-only-assertion.mjs`](../examples/extensions/read-only-assertion/read-only-assertion.mjs) shows the explicit integration seam. It expects a previously redacted 320×240 PNG and policy values supplied by the host. This example does not validate or redact the image; adapting it for a browser requires a trusted capture and masking implementation. Ordinary runs make no model requests through this API unless a host explicitly calls it.

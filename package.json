@@ -58,6 +58,8 @@
     "LICENSE",
     "third-party-licenses",
     "docs",
+    "!docs/evidence",
+    "!docs/design",
     "site/guides/*.md",
     "site/assets/monitoring.svg",
     "agent-skill",

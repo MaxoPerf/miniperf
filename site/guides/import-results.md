@@ -1,4 +1,4 @@
-# Import saved test results and try a new failure rule
+# Import results from another tool
 
 Use `miniperf inspect DIR` to read a saved MiniPerf run with its original verdict. Use `external-results-loader` to import measurements from a file, evaluate new criteria and save a separate report. The loader reads local files. It does not launch JMeter or k6, contact the original application or need a MaxoPerf account.
 
@@ -243,11 +243,11 @@ The first run counts two samples. Checkout takes 22 ms of cumulative request tim
 
 ## Import a finished native report
 
-For each format in this table, set `dataFormat` explicitly and point `dataFile` at **one complete local file up to 16 MiB**. The loader accepts up to 100,000 events per file. One test case can produce several events. Omit `tail`, globs, `dataFilePattern` and sidecars such as `errorsFile` or `phantomFullLog`. Wait for the writer to finish before importing. `locust-requests`, `vegeta-json` and `grinder-log` may be larger. MiniPerf reads such a file in blocks up to 4 GiB, with no event limit and each record within 16 MiB. It reads the file twice so that an invalid record near the end publishes nothing. The report supplies measurements. Your MiniPerf criteria determine the new verdict.
+For each format in this table, set `dataFormat` explicitly and point `dataFile` at **one complete local file up to 16 MiB**. The loader accepts up to 100,000 events per file. One test case can produce several events. To import several files as separate workers, use `dataFilePattern` in place of `dataFile`. Omit `tail` and sidecars such as `errorsFile` or `phantomFullLog`. Wait for the writer to finish before importing. The line formats may be larger: `apiritif-ldjson`, `dotnet-ndjson`, `grinder-log`, `locust-requests`, `molotov-json`, `selenium-ldjson`, `siege-csv`, `testng-tsv`, `tsung-log` and `vegeta-json`. MiniPerf reads such a file in blocks up to 4 GiB, with no event limit and each record within 16 MiB. Some readers accept only shorter records, as their pages say. It reads the file twice so that an invalid record near the end publishes nothing. The report supplies measurements. Your MiniPerf criteria determine the new verdict.
 
 | Required `dataFormat` | File to use | What to check |
 | --- | --- | --- |
-| `gatling-binary` | Gatling 3.13 binary `simulation.log` | Request labels, groups and durations. A failed request does not identify the failure category. |
+| `gatling-binary` | Gatling 3.13 and 3.14 binary `simulation.log` | Request labels, groups and durations. A message from a failed check is a failed assertion. Other failures are errors. |
 | `vegeta-json` | One result per line from `vegeta encode -to=json` | Request latency is in nanoseconds. A summary or raw binary attack file lacks the required JSON records. |
 | `grinder-log` | One worker’s CSV `-data.log` | Keep the `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors` columns. Transactions use the test number as their label. |
 | `tsung-log` | Tsung HTTP protocol `.dump` | Use newline-terminated records with 13 semicolon-separated fields. The interval statistics in `tsung.log` lack individual requests. |
@@ -291,7 +291,7 @@ miniperf -n -q -o settings.artifactsDir=locust-results locust.yaml &&
 miniperf inspect locust-results --tier=request --plain
 ```
 
-Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the master reader below.
+Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the [master reader](merge-results.md#replay-locust-master-reports).
 
 ## Replay remote test cases
 
@@ -341,33 +341,6 @@ scenarios:
 
 Keep each journal record on one newline-terminated line of at most 1 MiB. Use ISO 8601 timestamps with a time zone. The pair must fit within 16 MiB and produce at most 100,000 events. Omit `tail`, file patterns and additional sidecars. In a manifest, use one entry such as `{"worker":"west","format":"remote-pytest","file":"west/cases.ndjson"}`. MiniPerf reads the sibling report automatically.
 
-## Replay Locust master reports
-
-MiniPerf’s Locust master writes a single `samples.jsonl` with batches of worker statistics. Wait for the run to finish. Each batch adds new counts, so copying a line twice counts the same work twice. Use `locust-workers` for this file and `locust-requests` for individual requests recorded by a local runner.
-
-Try this synthetic example in a fresh directory. East reports two requests and west reports one in the same second.
-
-```bash
-cat > samples.jsonl <<'DATA'
-{"kind":"worker","worker":"east","users":1,"stats":[{"name":"Checkout","method":"GET","num_requests":2,"num_none_requests":0,"num_failures":0,"num_reqs_per_sec":{"1710000000":2},"num_fail_per_sec":{},"total_content_length":200,"total_response_time":80}],"errors":{}}
-{"kind":"worker","worker":"west","users":1,"stats":[{"name":"Checkout","method":"GET","num_requests":1,"num_none_requests":0,"num_failures":0,"num_reqs_per_sec":{"1710000000":1},"num_fail_per_sec":{},"total_content_length":100,"total_response_time":70}],"errors":{}}
-DATA
-cat > master.yaml <<'YAML'
-execution:
-  - executor: external-results-loader
-    dataFormat: locust-workers
-    dataFile: samples.jsonl  # One completed master file
-YAML
-miniperf -n -q -o settings.artifactsDir=master-results master.yaml &&
-miniperf inspect master-results --tier=request
-```
-
-Check `summary.count` (3), `knownFailures` (0) and `avgRtSeconds` (0.05, or 50 ms). The reports contain no individual durations or histogram, so p95 and p99 remain unavailable.
-
-MiniPerf adds each batch to the counts for its label and worker-reported epoch second, including late updates. It cannot correct clock skew between workers. For batches spanning multiple seconds, MiniPerf divides total response time and bytes across seconds in proportion to the request counts. If the batch includes requests without timing, affected seconds have no average. The user count reflects the reporting instant and may reach zero at shutdown.
-
-Use one file up to 64 MiB with lines up to 8 MiB. After aggregation, the emitted KPI and error rows together must fit within 100,000 rows and 64 MiB. Omit `tail`, patterns and sidecars. For multiple masters, use an aggregate manifest within the smaller shared limits below.
-
 ## Replay a saved TestNG report
 
 Start with a saved copy of `testng-results.tsv` from MiniPerf’s TestNG listener. Selenium runs with `runner: testng` also use this listener. Use a separate artifacts directory for the original run. Each completed listener run saves `testng-*/testng-results.tsv` there. It keeps case names, timestamps, durations and assertion outcomes and omits exception messages and traces. Run the example in that file’s directory. TestNG suite XML and HTML reports use different formats.
@@ -387,63 +360,7 @@ miniperf inspect testng-replay --tier=transaction --plain
 
 Check one transaction per passed or failed case. Skipped cases produce no transaction. A missing `complete` line means the snapshot is incomplete. Retrieve the finished file instead of adding the marker yourself.
 
-For several independent suites, use one entry per worker in the manifest below, such as `{"worker":"east","file":"east.tsv","format":"testng-tsv"}`.
-
-## Replay two worker snapshots together
-
-Use one manifest when multiple workers measured the same scenario. In this example the east clock was 200 ms slow. Create two finished Locust files and the manifest in a fresh directory.
-
-```bash
-mkdir results
-cat > results/east.jsonl <<'DATA'
-{"kind":"request","label":"Checkout","timestampMs":1710000000000,"elapsedMs":40,"outcome":"passed","code":"200","message":"","status":200}
-DATA
-cat > results/west.jsonl <<'DATA'
-{"kind":"request","label":"Checkout","timestampMs":1710000000100,"elapsedMs":60,"outcome":"passed","code":"200","message":"","status":200}
-DATA
-cat > results/index.json <<'DATA'
-{
-  "version": 1,
-  "format": "locust-requests",
-  "shards": [
-    {"worker":"east","file":"east.jsonl","offsetMs":200},
-    {"worker":"west","file":"west.jsonl"}
-  ]
-}
-DATA
-```
-
-Save this as `manifest.yaml` beside the `results` directory.
-
-<!-- file: manifest.yaml -->
-```yaml
-settings:
-  artifactsDir: merged-results  # Keep replay output separate from the inputs.
-execution:
-  - executor: external-results-loader
-    dataFormat: manifest-v1
-    dataFile: results/index.json  # Project-relative. Shard paths start beside index.json.
-```
-
-```bash
-miniperf -n -q manifest.yaml &&
-miniperf inspect merged-results --tier=request --plain
-```
-
-Expect two requests and zero failures. MiniPerf adds each clock offset before sorting events by timestamp. West comes first at `1710000000100`, then east at `1710000000200`. Durations stay unchanged. Both events share a scenario and carry their worker name in `event.workerId`.
-
-- List 1–64 unique workers. Each shard needs a `format`, either its own or the top-level default. MiniPerf never guesses a shard’s format.
-- Choose a snapshot format from the table above or use `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
-- Add `phantom-phout` for completed Phantom transactions without HTTP evidence. Use `file` for remote case journals. Their required final reports count toward the segment and byte limits. Omit nested manifests, optional sidecars, `tail` and execution-level `dataFilePattern`.
-- Use a separate manifest for `locust-workers` and timed `miniperf-ldjson`. Each worker needs KPI data. To include a matching nonempty error stream, use `{"worker":"east","format":"miniperf-ldjson","files":["east/maxoperf-kpis.ldjson","east/maxoperf-errors.ldjson"]}`. Keep the newline between files. Replay untimed markers separately with their sidecar.
-- Keep each recorded runner in one worker and each measured population in one input. Aggregate clocks can move only by whole seconds, such as `offsetMs: 1000`. An offset of 500 would split a bucket whose individual request times are unknown, so MiniPerf rejects it.
-- Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
-- Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files. See [skip retried reports](#skip-retried-reports) if they are copies.
-- Keep the manifest within 256 KiB. All workers together can have up to 256 file segments and 100,000 events.
-
-For large reports, check `manifest.streaming.formats` in `miniperf inspect --formats --json`. JMeter CSV and XML, k6 JSON and CSV, ApacheBench TSV, Gatling text and functional LDJSON share a 4 GiB input limit. Keep each non-XML record within 16 MiB including the line ending. All other formats in a manifest or result directory share a separate 16 MiB input limit.
-
-MiniPerf reads large files in blocks. It retains the events to sort them across workers, so expect a delay before the first result. Events from streamed inputs may total up to 64 MiB as UTF-8 JSON. A report with many long labels or failure messages can reach this limit before the event count limit. A malformed final record fails the import before any event is published.
+For several independent suites, use one entry per worker in a [manifest](merge-results.md#replay-two-worker-snapshots-together), such as `{"worker":"east","file":"east.tsv","format":"testng-tsv"}`.
 
 ## Import a result directory
 
@@ -456,7 +373,7 @@ execution:
     dataFile: results  # A directory of finished reports.
 ```
 
-A directory may hold up to 64 reports. Files starting with a dot are ignored. Subdirectories, links and filenames with spaces or other punctuation besides `.`, `_` and `-` stop the import. The size and event limits of a manifest apply. Clock offsets and split reports need a manifest.
+A directory may hold up to 64 reports. Files starting with a dot are ignored. Subdirectories, links and filenames with spaces or other punctuation besides `.`, `_` and `-` stop the import. The size and event limits of a manifest apply. Clock offsets and split reports need a [manifest](merge-results.md).
 
 ## Skip retried reports
 
@@ -483,162 +400,6 @@ Stream-only producers, such as SDK events, remote case journals or an external c
 Import logs progress every 4,096 samples. An SDK caller can pass an `importProgress` function in the execution settings to receive `{phase, events, done}`. Cancellation stops the import between samples, and each sample is awaited before the next.
 
 An imported KPI stream keeps the verdict of the run that wrote it. `miniperf inspect --plain` prints `Source run FAILED · exit 3` under the import's own verdict, and the import's exit code still follows its own criteria.
-
-## Read your own format with a plugin
-
-An installed [SDK](../../packages/sdk/README.md) plugin can register a reader under `contributions.readers`. Select it with `dataFormat: <plugin id>:<reader id>`.
-
-```js
-import {createReadStream} from 'node:fs';
-import {createInterface} from 'node:readline';
-
-const csv = {
-  create(config) {
-    return {
-      async check(context) {
-        for await (const line of createInterface({input: createReadStream(config['data-file'])})) {
-          const [timestamp, label, elapsedMs, outcome] = line.split(',');
-          await context.emit({kind: 'observation', timestamp: Number(timestamp), label,
-            elapsedMs: Number(elapsedMs), outcome});
-        }
-        return true;  // The file is finished.
-      },
-    };
-  },
-};
-
-export default {
-  manifest: {id: 'acme', packageVersion: '1.0.0', sdkVersion: '^0.1.0', configSchema: {type: 'object'},
-    hooks: [], sampleKinds: ['observation'], controls: [], capabilities: []},
-  contributions: {readers: {csv}},
-};
-```
-
-```yaml
-settings:
-  plugins: [acme-reader]
-execution:
-  - executor: external-results-loader
-    dataFormat: acme:csv
-    dataFile: results.csv
-```
-
-`create` receives the absolute `data-file` path plus any settings under `modules.acme:csv`. Await each `emit` so that a large file stays in bounded memory. Each event needs `kind: 'observation'`, an epoch `timestamp` in milliseconds, a `label`, `elapsedMs` or `null`, and an `outcome` of `passed`, `failed_assertion` or `failed_error_code`. Optional fields are `sampleKind`, `bytes`, `latencyMs`, `connectMs`, `concurrency`, `responseCode` and `error`. MiniPerf assigns the scenario and executor, redacts text and drops other fields. An invalid event, or a reader that emits nothing, fails the run. Events published before the failure remain in its results. A plugin runs with your permissions, so install only code you trust.
-
-Check the reader against a sample file before you run it:
-
-```sh
-miniperf sdk check ./index.js --check-reader acme:csv --data-file results.csv
-```
-
-The check runs the reader to the end and fails if it emits an invalid event, more than 8 events without awaiting them, or nothing at all.
-
-## Replay a split report
-
-Choose exactly one input per worker. Use `file` for one complete report, `files` for parts in the order you list them, or `pattern` when filenames determine the order. The paths start in the directory containing the JSON index.
-
-Run this example in a fresh directory. East has one file. West splits a CSV row in the middle of the word `Checkout`. North stores its header and data in numbered files.
-
-```bash
-mkdir nested
-header='timeStamp,elapsed,label,responseCode,success'
-printf '%s\n' "$header" '1710000000000,40,Checkout,200,true' > east.csv
-printf '%s\n%s' "$header" '1710000000100,50,Check' > west-start.csv
-printf '%s\n' 'out,200,true' > west-end.csv
-printf '%s\n' "$header" > nested/part-01.csv
-printf '%s\n' '1710000000200,60,Checkout,200,true' > nested/part-02.csv
-
-cat > split.json <<'DATA'
-{"version":1,"format":"jmeter-csv","shards":[
-  {"worker":"east","file":"east.csv"},
-  {"worker":"west","files":["west-start.csv","west-end.csv"]},
-  {"worker":"north","pattern":"nested/part-*.csv"}
-]}
-DATA
-cat > split.yaml <<'YAML'
-settings:
-  artifactsDir: split-results
-execution:
-  - executor: external-results-loader
-    dataFormat: manifest-v1
-    dataFile: split.json  # Each worker contributes one report.
-YAML
-miniperf -n -q split.yaml &&
-miniperf inspect split-results --tier=transaction --plain
-```
-
-Expect three transactions, zero failures and p95 of 60 ms. MiniPerf joins each worker’s raw bytes before parsing. It inserts no newlines, removes no repeated headers and counts duplicate samples. Include the CSV header only once per worker.
-
-If you know which parts to expect, list them in `files`. MiniPerf stops if a listed part is missing. A pattern can match `part-01.csv` and `part-03.csv` without detecting that `part-02.csv` was already missing when the scan began.
-
-Use `*` only in the filename. Patterns skip hidden names and must match at least one file. A matching name containing anything outside ASCII letters, digits, dots, underscores and hyphens stops the import. Matches sort in ASCII order, so pad numbers with zeros to keep `part-02.csv` before `part-10.csv`. Keep each scanned directory within 4,096 entries, including unrelated files.
-
-## Combine JMeter CSV and k6 JSON
-
-In a fresh directory, create two completed reports for the same checkout scenario. The first worker uses the manifest default. The second overrides it with `k6-json`.
-
-```bash
-# One JMeter transaction at 16:00 UTC, timed in milliseconds.
-cat > checkout.jtl <<'DATA'
-timeStamp,elapsed,label,responseCode,success
-1710000000000,40,Checkout,200,true
-DATA
-# One independent k6 transaction in the same second.
-cat > points.json <<'DATA'
-{"metric":"http_req_duration","type":"Point","data":{"time":"2024-03-09T16:00:00.100Z","value":60,"tags":{"name":"Checkout","status":"200","expected_response":"true"}}}
-DATA
-cat > workers.json <<'DATA'
-{"version":1,"format":"jmeter-csv","shards":[
-  {"worker":"east","file":"checkout.jtl"},
-  {"worker":"west","file":"points.json","format":"k6-json"}
-]}
-DATA
-```
-
-Save this as `mixed.yaml` alongside the three files.
-
-<!-- file: mixed.yaml -->
-```yaml
-settings:
-  artifactsDir: mixed-results  # Keep the original files untouched.
-execution:
-  - executor: external-results-loader
-    dataFormat: manifest-v1
-    dataFile: workers.json  # Both workers contribute to one scenario.
-```
-
-```bash
-miniperf -n -q mixed.yaml &&
-miniperf inspect mixed-results --tier=transaction --plain
-```
-
-Expect two transactions, zero failures and p95 of 60 ms. Both readers put these measurements on the transaction tier. If either worker file is malformed, fix the source before retrying. MiniPerf validates all workers before publishing any samples.
-
-## Share results with MaxoPerf
-
-Create a local report from the completed JMeter import above. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.
-
-```bash
-miniperf project report failed --output checkout-report.json --json
-```
-
-Open the file and check the totals. A replay report carries `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Request-only sources stay request-only. Missing outcomes, inconsistent counts or unmeasured timings can prevent export. Use `miniperf inspect` to investigate those files.
-
-For a matching project already in MaxoPerf, set the API origin, account, project ID, source name and token in your environment. Use Bash for the array below. First inspect the destination and the report digest.
-
-```bash
-target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID"
-        --name "$SOURCE_NAME" --token-env MAXOPERF_TOKEN)
-miniperf cloud upload-results failed "${target[@]}"
-```
-
-Check the project revision against the actual source of the measurements. Set `REVISION` and `DIGEST` to the reviewed SHA-256 values before applying.
-
-```bash
-miniperf cloud upload-results failed "${target[@]}" --apply --revision "$REVISION" --digest "$DIGEST"
-```
-
-Open **Local results** on the project. Repeating the same upload returns the saved report. Uploading evidence starts no load generators.
 
 ## Troubleshoot an import
 

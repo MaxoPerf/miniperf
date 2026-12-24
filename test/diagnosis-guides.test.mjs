@@ -34,9 +34,9 @@ test('the LDJSON replay in the diagnosis guide yields a skipped, failed and brok
 });
 
 test('the capture switch the guide teaches is a documented setting',()=>{
-  const results=readFileSync(join(root,'docs/results.md'),'utf8');
+  const reference=readFileSync(join(root,'site/ref/workload.md'),'utf8');
   const guide=readFileSync(join(root,'docs/result-diagnosis.md'),'utf8');
   assert.match(guide,/settings\.capture-error-bodies=false/);
-  assert.match(results,/settings\.capture-error-bodies=false/);
+  assert.match(reference,/`capture-error-bodies`/);
   assert.match(guide,/evidence_retained: false/);
 });

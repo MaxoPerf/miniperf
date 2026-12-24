@@ -25,7 +25,7 @@ class Navigation(unittest.TestCase):
     def test_split_links_to_exact_section_and_rejects_stale_destinations(self):
         articles={'original.html':dict(body='',plain=''),'guide.html':dict(body='<h2 id="new">New</h2>')}
         split_links({'original':{'old':'guide.html#new'}},articles)
-        self.assertIn('id="old"><a href="guide.html#new"',articles['original.html']['body'])
+        self.assertIn('id="old"><a href="guide.html#new" data-moved',articles['original.html']['body'])
         self.assertIn('](guide.html#new)',articles['original.html']['plain'])
         for target in ['missing.html','guide.html#missing']:
             with self.assertRaisesRegex(ValueError,'Stale split'):

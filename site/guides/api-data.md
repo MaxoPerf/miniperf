@@ -1,8 +1,8 @@
-# Carry data between API requests
+# Pass data between API requests
 
 Look up a book once and reuse the extracted ID. Then compare a value that survives the next visit with a queue shared across workers. All HTTP requests in this lesson stay on loopback.
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip) in a fresh directory. In one terminal run the library server. Use the same starting directory for the commands in your other terminal.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html) and unpack the [projects](https://miniperf.io/assets/miniperf-examples.zip) in a fresh directory. In one terminal run the library server. Use the same starting directory for the commands in your other terminal.
 
 ```sh
 node examples/api/journey/server.mjs

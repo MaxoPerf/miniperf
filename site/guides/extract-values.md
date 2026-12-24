@@ -1,5 +1,5 @@
-# Extract and protect response values
-<!-- navigation {"short":"Extract and protect response values","group":"data"} -->
+# Extract values from a response (regex, XPath, CSS, cookies)
+<!-- navigation {"group":"data"} -->
 
 Pick a selector that matches the response. Review which values can appear in diagnostics before sending them to another request.
 
@@ -10,16 +10,16 @@ Pick a selector that matches the response. Review which values can appear in dia
 ```yaml
 extract:
   nonce: {regex: 'nonce="(\w+)"'}               # template: '$1$', subject: body, headers, http-code or url
-  sku: {xpath: '//item/@sku', match-no: 2}
+  sku: {xpath: '//item/@sku', matchNo: 2}
   csrf: {css: 'input[name=csrf]', attribute: value}
   sid: {cookie: sid}                             # set by this request or one of its redirects
 ```
 
-`match-no` starts at 1, and 0 picks a random match. A miss fails the request unless the selector has a `default`.
+`matchNo` starts at 1, and 0 picks a random match. A miss fails the request unless the selector has a `default`.
 
-The keys `extract-regexp`, `extract-xpath` and `extract-css-jquery` keep the JMeter behavior. A miss stores `NOT_FOUND` or the `default` string. A negative `match-no` also stores `name_1`, `name_2` and `name_matchNr`. The default `match-no` is 1 for a regex, -1 for XPath and 0 for CSS. Extractor `scope`, XML validation and the tolerant parser are not supported.
+The keys `extract-regexp`, `extract-xpath` and `extract-css-jquery` keep the JMeter behavior. A miss stores `NOT_FOUND` or the `default` string. A negative `matchNo` also stores `name_1`, `name_2` and `name_matchNr`. The default `matchNo` is 1 for a regex, -1 for XPath and 0 for CSS. Extractor `scope`, XML validation and the tolerant parser are not supported.
 
-Regex patterns use JavaScript syntax with an optional leading `(?ims)` group. These three selector types read at most 1 MiB and stop after one second. XML namespaces declared on the root element can be used as prefixes. Set `use-namespaces: true` to keep the default namespace.
+Regex patterns use JavaScript syntax with an optional leading `(?ims)` group. These three selector types read at most 1 MiB and stop after one second. XML namespaces declared on the root element can be used as prefixes. Set `useNamespaces: true` to keep the default namespace.
 
 ### Keep extracted credentials private
 
@@ -122,5 +122,4 @@ scenarios:
 miniperf run examples/api/journey/quoted-fields.yaml
 ```
 
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)

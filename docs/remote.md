@@ -29,7 +29,7 @@ settings:
   bridgeUrl: http://127.0.0.1:8000
 ```
 
-Install pytest-xdist on the Linux worker for parallel runs. [Worker counts and selectors](executors.md#run-pytest-with-multiple-workers) follow the same rules as local pytest. Fixed counts use the controller’s CPU ceiling. With `concurrency: auto`, xdist chooses on the remote host. The remote plugin tracks the peak number of tests in progress for each case from setup through teardown. Two overlapping tests can each report two, even though together they used just two workers. Older XML-only journals leave concurrency unavailable.
+Install pytest-xdist on the Linux worker for parallel runs. [Worker counts and selectors](pytest.md#run-pytest-with-multiple-workers) follow the same rules as local pytest. Fixed counts use the controller’s CPU ceiling. With `concurrency: auto`, xdist chooses on the remote host. The remote plugin tracks the peak number of tests in progress for each case from setup through teardown. Two overlapping tests can each report two, even though together they used just two workers. Older XML-only journals leave concurrency unavailable.
 
 The module settings also accept `bridge-url`, `bridge-token` and `remote-os`. Keep tokens out of checked-in files. Use one spelling per setting in each mapping.
 

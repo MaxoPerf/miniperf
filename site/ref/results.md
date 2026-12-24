@@ -1,4 +1,4 @@
-# Results, failure criteria and exit codes
+# Results and exit codes
 
 Use the run exit code to gate CI. Use `miniperf inspect` to investigate saved measurements. A successful inspection can describe a failed run. A completed load run can include failed samples unless a criterion or the executor makes them fatal.
 
@@ -253,7 +253,9 @@ The local store keeps first, last and up to five recent samples per runner, scen
 | 1 | Run, configuration, executor, journey or inspection error. A local load keyboard interrupt records `interrupted` with reason `interrupt`. |
 | 2 | CLI argument error classified by the top-level option parser. Subcommand validation can instead return 1. |
 | 3 | A load, journey or monitor criterion failed. The saved reason is `criterion_failed`. |
-| 130, 143 | Interactive saved inspection interrupted by SIGINT or SIGTERM, respectively. |
+| 4 | `miniperf ci --frozen` found a missing or outdated lock and sent no traffic. `miniperf run --frozen` returns 1 for the same problem. |
+| 130 | A second interrupt forced a run to stop, or SIGINT ended an interactive inspection of saved results. |
+| 143 | SIGTERM ended an interactive inspection of saved results. |
 
 A terminated load can retain partial measurements with `status: interrupted`, `reason: termination`, `signal: SIGTERM` and a null saved exit code. For automation, record the run process result separately and check the requested tier has samples before interpreting a zero failure count.
 
@@ -264,3 +266,69 @@ For a frozen, single-worker journey, MaxoPerf can collect failed explicit HTTP s
 The worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML.
 
 This path excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.
+
+## Failure criteria by sample tier
+
+Text rules read `>`, `>=`, `<`, `<=`, `=`, `==` and `!=`, with or without spaces. Quote a label with `'` or `"`; a quoted label may hold `:` and `,`, as in `"p97 of 'Login, step 2'>=500ms"`. A rule may name any percentile from `p0` to `p100`.
+
+A rule whose label never appeared fails a local workload run with exit 3 and names the label. `optional: true` on a mapping rule skips it. A rule with `fail: false`, a run that another rule stopped early and a managed worker only warn, because one worker of several can miss a label. A `hits` rule that a count of zero breaches, such as `hits!=5`, still fails.
+
+String criteria and mappings without a `tier` evaluate transactions. Use a mapping to evaluate requests or steps. For example, a request-only Vegeta workload can fail the run when a checkout request fails.
+
+```yaml
+reporting:
+  - module: passfail
+    criteria:
+      - subject: fail
+        condition: ">"
+        threshold: 0
+        tier: request
+        label: checkout
+        message: Checkout request failed
+```
+
+The supported tiers are `transaction`, `step` and `request`. Each rule counts its selected tier once across the matching KPI labels. A `label` selects the recorded KPI label. Execution and scenario criteria also select the scenario ID. The same selection applies to cumulative rules and closed-second windows during a run or replay. Display filters do not change these populations. Locust measures requests only, so a transaction rule, including one without a `tier`, judges each Locust request as its own transaction. A missing tier or missing measurement is unavailable. A measured population with zero matching failures has a failure count of zero.
+
+## Native response codes in saved results
+
+`scenario-kpi@1.5.0` adds optional `response_code_counts` to a blended or outcome row when every sample in that population supplied a native code. Counts sum to the row count. The keys preserve native strings, including non-HTTP JMeter codes, with the same sensitive-text redaction as grouped errors. A successful response may have status 418 when the native client explicitly accepts it.
+
+During replay, `rc503` is zero when a complete distribution contains no 503. It is unavailable when any contributing population lacks a distribution, including historical rows through 1.4 and timing-unavailable sidecars. Independent runner counts add within a selected sample tier. Grouped errors alone cannot establish the codes of successful samples.
+
+### Local consolidator labels and ramp-up
+
+The local performance consolidator applies case-sensitive `ignore-labels` prefixes before grouping transaction samples. The default prefix is `ignore`. An empty list retains every prefix. `generalize-labels` sets the per-reader label limit (default 500). Labels become eligible for fuzzy matching as the number of distinct labels approaches that limit. For a single CSV JTL input, the reader chooses representatives in released interval order and preserves the file order within each second. A reader starts with a 1 MiB read budget and adapts it to the input. A later batch cannot rename a group whose interval already closed, even when both batches came from one existing file. Raw reporter events retain their file order. Set it to zero to preserve distinct names. Steps, request-tier data and raw SDK reporter events keep their own labels.
+
+Set `settings.ramp-up-exclude: true` to omit the ramp from cumulative transaction summaries and unwindowed criteria on native JMeter and external results. The window starts at the first included transaction second and uses the longest configured execution ramp. Per-second criteria and saved interval rows include the ramp. Inspecting the complete artifact directory restores the cumulative window from its effective configuration. For standalone LDJSON replay, specify the same ramp and exclusion setting in the replay configuration. Saved labels have already been consolidated.
+
+## Compare outcome rates in the SDK
+
+Give `snapshotWindow` the same start and end for each outcome. The window includes the starting second and excludes the ending second. Both bounds are Unix milliseconds aligned to whole seconds. A four-second window containing one pass and one failure has 0.5 transactions per second overall and 0.25 passed transactions per second, even when two seconds were quiet.
+
+```js
+import {ResultAggregator} from '@maxoperf/miniperf';
+
+const results = new ResultAggregator();
+const scope = {scenarioId: 'cart', scenarioRef: 'checkout', executor: 'jmeter',
+  sampleKind: 'transaction', label: 'pay'};
+results.add({...scope, timestampMs: 1000, elapsedMs: 10, outcome: 'passed'});
+results.add({...scope, timestampMs: 4000, elapsedMs: 500, outcome: 'failed_assertion'});
+for (const outcome of ['all', 'passed', 'failed_assertion']) {
+  const view = results.snapshotWindow({fromMs: 1000, toMs: 5000, outcome});
+  console.log(outcome, view.samplesPerSecond, view.p95Ms);
+}
+```
+
+An empty selection returns a zero rate. A historical report missing the requested outcome breakdown returns `null` for the rate. Read `selectionUnavailable` before using a filtered rate in a threshold.
+
+## Journey outcomes
+
+For native TypeScript execution, `journey-outcome` version `1.0.0` records exceptions to ordinary completion. The SDK calls `onJourneyOutcome` once per event. With `run --progress --json`, stderr wraps the event in `journeyOutcome`. Read the same records directly from `journey-outcomes.jsonl` after completion or rejection. The file follows the numeric suffix of its KPI file if the directory already contains a run. External reports exclude this diagnostic stream.
+
+`execution` counts from zero in the selected execution list. User and iteration IDs start at one. `position` uses one-based indexes in the expanded step tree, including branch names. The implicit transaction uses `root`. Loop visits share a position. A skipped branch, an empty loop or the unvisited remainder of a failed list contributes one skip per nested action and tier. A skipped request therefore has both step and request records. MiniPerf never evaluates skipped inputs or guesses how many iterations would have run.
+
+Timed out and uncertain actions still count as failures in each enclosing measured tier. A selector wait can time out before a click. If the driver loses the reply after accepting the click, MiniPerf records uncertainty instead. An AI assertion can also be uncertain when the evidence is inconclusive. Use its runtime receipt to distinguish that case from lost delivery. Inspect the target before replaying a mutation.
+
+Transaction, step and request samples describe overlapping work. Adding the three elapsed times double counts nested actions. The writer finalizes results during cleanup. AI decisions can also produce a separate receipt file. Read [result semantics](../../docs/results.md) before comparing populations.
+
+[The report reader](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/local-report.ts) reconciles local counts and removes raw messages from the external summary. [Project exchange](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/exchange.ts) handles source bundles separately. [Cloud commands](https://github.com/MaxoPerf/miniperf/blob/9b1138eba53107e7a4128ab3c779d31a034d54c3/src/journey/cloud.ts) use explicit previews and reviewed digests. A report upload associates external observations with a revision. It cannot certify which code ran. See [the MaxoPerf walkthrough](../guides/exchange.md#exchange-projects-with-maxoperf) for conflict recovery.

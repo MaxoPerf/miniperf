@@ -1,4 +1,4 @@
-# Classic workload YAML
+# Workload YAML
 
 Use a classic workload to run a native test script, generate HTTP requests or replay saved results. Each entry in `execution` selects an engine, a scenario and a load profile. The engine determines what an iteration counts. For a versioned journey with `scenarios.<name>.steps`, use the journey format in a separate file.
 
@@ -70,7 +70,7 @@ On an interactive terminal, press `f` to change the displayed outcome population
 
 | Key | Shape | Purpose and default |
 | --- | --- | --- |
-| `execution` | List of mappings | Define one entry per workload. [Choose an executor](executors.html) and set [execution fields](#execution-fields). With bundled defaults, omitting `executor` selects JMeter. Use an explicit executor when skipping defaults. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
+| `execution` | List of mappings | Define one entry per workload. [Choose an executor](ref-executors.html) and set [execution fields](#execution-fields). With bundled defaults, omitting `executor` selects JMeter. Use an explicit executor when skipping defaults. A single mapping works locally with a lint warning. Use a list for indexed overrides and mixed runs. |
 | `scenarios` | Name to mapping | Reuse the same script or request list across executions. Names are literal and case sensitive. |
 | `settings` | Mapping | Set run-wide defaults, output, environment and result processing. |
 | `modules` | Module ID to mapping | Configure tools, providers, services and reporters. Use `modules.jmeter.path` for a binary or `modules.local.capacity` to cap active executions. |
@@ -213,7 +213,7 @@ For a saved MiniPerf TestNG listener report, set `dataFormat: testng-tsv` and `d
 
 For a completed MiniPerf Locust master `samples.jsonl`, set `dataFormat: locust-workers` with one `dataFile`. Limits are 64 MiB per file, 8 MiB per line and 100,000 emitted KPI and error rows totaling up to 64 MiB. Omit `tail`, `dataFilePattern` and sidecars. For a manifest use the shared limits below.
 
-Inspect the request tier. Counts use worker-reported epoch seconds without clock correction. Response time and byte totals are apportioned by count across those seconds. Individual timings and percentiles are unavailable. See [Replay Locust master reports](guide-import-results.html#replay-locust-master-reports).
+Inspect the request tier. Counts use worker-reported epoch seconds without clock correction. Response time and byte totals are apportioned by count across those seconds. Individual timings and percentiles are unavailable. See [Replay Locust master reports](guide-merge-results.html#replay-locust-master-reports).
 
 For completed remote runs, set the scenario’s `dataFile` to `cases.ndjson`. Keep the final report beside it. Both files together may contain up to 16 MiB, with up to 1 MiB per journal line and 100,000 emitted events. Each journal occurrence must match the final report. Omit `tail` and file patterns. See [Replay remote test cases](guide-import-results.html#replay-remote-test-cases).
 
@@ -235,9 +235,9 @@ Each worker needs exactly one input relative to the index directory.
 | `files` | `["start.csv","end.csv"]` | Nonempty list in the given order. |
 | `pattern` | `"nested/part-*.csv"` | ASCII lexical order. Use `*` only in the filename. Match visible names using `[A-Za-z0-9._-]`. A directory scan permits up to 4,096 entries. |
 
-Segments form one byte stream per worker and may split a record. MiniPerf neither inserts separators nor removes duplicate rows or headers. Include only one header per CSV stream. See [Replay a split report](guide-import-results.html#replay-a-split-report).
+Segments form one byte stream per worker and may split a record. MiniPerf neither inserts separators nor removes duplicate rows or headers. Include only one header per CSV stream. See [Replay a split report](guide-merge-results.html#replay-a-split-report).
 
-Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include native snapshot formats such as `testng-tsv` plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-import-results.html#combine-jmeter-csv-and-k6-json).
+Choose a format from `manifest.formats` in `miniperf inspect --formats --json`. These include native snapshot formats such as `testng-tsv` plus `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` and `functional-ldjson`. See the [mixed JMeter and k6 example](guide-merge-results.html#combine-jmeter-csv-and-k6-json).
 
 Include `phantom-phout` without full-log evidence. For `remote-pytest`, `remote-selenium` and `remote-playwright`, point `file` to `cases.ndjson`. Its required sibling counts as a second segment. Omit `tail`, `dataFilePattern`, optional sidecars and nested manifests.
 
@@ -299,13 +299,13 @@ miniperf project inspect weighted.json --revision REVISION --frozen --worker-gro
 
 Supply 1–100 groups with only `count` and `weight`. For each execution, MiniPerf rounds group shares down, then assigns leftover users in order of largest fractional remainder. Ties go to earlier groups. Within a group, workers split users evenly and earlier workers take the extras. Inspection fails if any worker would get zero users for any execution. Reduce that group’s worker count or increase its weight.
 
-Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. To register the same distribution, [add an AWS region](guide-cloud-scale.html#upload-and-register-without-sending-traffic) to each group and pass the ordered array to `cloud register --regions`.
+Use `previewLoadWorkers(plan, groups)` in the SDK with the same array of objects. The [11-reader example](guide-k6.html#compare-weighted-worker-groups-offline) shows how grouping changes rounding. Inspection is local and offline. To register the same distribution, [add an AWS region](guide-launch.html#register-load-across-aws-regions) to each group and pass the ordered array to `cloud register --regions`.
 
 ## Timed JMeter packages
 
 Use an explicit `executor: jmeter` with HTTP `requests` and a positive integer `concurrency`. Choose `holdFor` instead of `iterations`. Omit `loadSource`. The optional `rampUp` precedes the hold and may be longer than it. Use whole-second strings. The hold must be at least one second, the ramp at most 86,400 seconds and the sum at most 864,000 seconds. The managed run deadline must cover the total plus startup and reporting time.
 
-Frozen inspection shows the **sum** in `durationMs` and the ramp alone in `rampMs`. Each worker runs the entire schedule with its assigned users. See the [two-worker example](guide-cloud-scale.html#budget-time-for-jmeter). Use fixed iteration counts for portable steps and terminal plans. Keep terminal scenarios out of packages containing timed JMeter requests.
+Frozen inspection shows the **sum** in `durationMs` and the ramp alone in `rampMs`. Each worker runs the entire schedule with its assigned users. See the [two-worker example](guide-time-package.html#budget-time-for-jmeter). Use fixed iteration counts for portable steps and terminal plans. Keep terminal scenarios out of packages containing timed JMeter requests.
 
 ## Timed Locust and Gatling packages
 
@@ -313,7 +313,7 @@ Use an explicit `executor: locust` or `executor: gatling` with a flat list of HT
 
 Use `holdFor: 3s` and optionally `rampUp: 1s` for a four-second run. As with JMeter, the hold follows the ramp. Write whole seconds with an `s` suffix and no leading zeroes. The hold is 1–864,000 seconds, the ramp 0–86,400 seconds and the sum at most 864,000 seconds. The aliases `hold-for` and `ramp-up` also work.
 
-Even and weighted splits divide the users. Every worker runs the full schedule with `totalIterations: null`. A CSV is optional. Each worker starts at the first row and wraps independently. See the [timed CSV example](guide-cloud-scale.html#time-a-locust-or-gatling-request-list).
+Even and weighted splits divide the users. Every worker runs the full schedule with `totalIterations: null`. A CSV is optional. Each worker starts at the first row and wraps independently. See the [timed CSV example](guide-time-package.html#time-a-locust-or-gatling-request-list).
 
 ## Timed native k6 packages
 
@@ -329,7 +329,7 @@ Use `executor: k6` and a scenario containing only `script`, naming an adjacent `
 
 Use `60s` for one minute. Bare numbers, fractions, leading zeroes and other units fail packaging. The aliases `load-source`, `hold-for` and `ramp-up` also work. Choose one spelling per key.
 
-Frozen inspection gives each worker the full `durationMs` and `rampMs`, a share of the users and `totalIterations: null`. A 6s hold with a 2s ramp leaves 4s at target load. The [managed time limit](guide-cloud-scale.html#budget-time-for-a-native-k6-script) includes overhead and tops out at 24 hours. See the [timed example](guide-k6.html#run-a-timed-native-k6-script).
+Frozen inspection gives each worker the full `durationMs` and `rampMs`, a share of the users and `totalIterations: null`. A 6s hold with a 2s ramp leaves 4s at target load. The [managed time limit](guide-time-package.html#budget-time-for-a-native-k6-script) includes overhead and tops out at 24 hours. See the [timed example](guide-k6.html#run-a-timed-native-k6-script).
 
 ## Scenario fields
 
@@ -491,7 +491,7 @@ For JMeter CSV, use `dataSources` entries with `path`, optional `delimiter`, com
 
 ## JMeter terminal requests
 
-Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `executor: jmeter`. Set `protocol: rte` on the scenario. The [loopback walkthrough](docs-executors.html#jmeter-terminal-sessions) uses the installed CLI with synthetic screens.
+Register `modules.jmeter.protocolHandlers: {rte: rte}` explicitly and use `executor: jmeter`. Set `protocol: rte` on the scenario. The [loopback walkthrough](docs-jmeter-protocols.html#jmeter-terminal-sessions) uses the installed CLI with synthetic screens.
 
 | Location | Field | Usage |
 | --- | --- | --- |
@@ -545,7 +545,7 @@ Alongside `execution` and `scenarios` the root must contain exactly `modules: {j
 | `waitFor.text` | Optional on CONNECT and SEND_INPUT. Include both `regex` and `timeout`. The screen text must be 1–256 literal letters, numbers, spaces or characters from `_:/-`. |
 | Timeouts | A positive integer followed by `ms`, `s` or `m`, up to five minutes. Examples include `300ms` and `4s`. |
 
-Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../site/guides/pack-requests.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
+Exclude other waits, extractors, scripts and failed-exchange capture. [Pack and inspect](../../docs/jmeter-protocols.md#package-a-jmeter-terminal-session) the frozen revision and verify `plan.jmeterRte: true` before registration on a compatible MaxoPerf deployment.
 
 ## CSV input for generated request lists
 
@@ -584,7 +584,7 @@ Use `miniperf compile reviewed.yaml --executor locust --portable --output load-l
 
 ## Portable Gatling API projects
 
-Use `miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling` or `compilePortableGatling(yaml)`. The single `load.yaml` contains a scenario with resolved HTTP `steps`. The execution row contains `executor: gatling`, `scenario` and positive integer `concurrency` and `iterations`. Keep the default module settings and avoid schedule or execution environment overrides. Local execution generates Java and requires a trusted JDK, ready Maven executable and populated offline repository. See the [portable Gatling example](guide-native-api.html#package-the-same-test-for-gatling).
+Use `miniperf compile reviewed.yaml --executor gatling --portable --output load-gatling` or `compilePortableGatling(yaml)`. The single `load.yaml` contains a scenario with resolved HTTP `steps`. The execution row contains `executor: gatling`, `scenario` and positive integer `concurrency` and `iterations`. Keep the default module settings and avoid schedule or execution environment overrides. Local execution generates Java and requires a trusted JDK, ready Maven executable and populated offline repository. See the [portable Gatling example](guide-portable-export.html#package-the-same-test-for-gatling).
 
 ## Module and setting fields
 
@@ -687,3 +687,13 @@ miniperf project pack catalog.yaml --json
 ```
 
 The isolated lint command uses the file's explicit executor. The pack command checks the narrower portable format for MaxoPerf and returns a revision and asset list. The catalog example packs successfully. A cloud worker resolves `127.0.0.1` on its own machine. Replace the loopback address with an authorized, reachable target and review the new revision and planned traffic before a cloud launch.
+
+## Share a target across generated requests
+
+For a portable JMeter, k6 or Locust request list, set `default-address` on the scenario to a lowercase HTTP or HTTPS origin with an optional port, such as `https://library.example:8443`. Leave off the trailing slash. Use paths like `/api/books` or absolute URLs on that same origin. Omit the setting for standalone absolute URLs and for portable script scenarios. See the [URL rules and loopback example](../guides/pack-requests.md#share-an-origin-across-requests).
+
+## Built-in configuration
+
+A normal CLI run loads the bundled module classes and CLI aliases before the machine, personal, and project configuration. The default executor is JMeter. Linux monitoring collects CPU, memory, network, disk, engine-loop and connection metrics. Use `-lint` to inspect the effective configuration in the artifact directory. Use `-n` to start with project inputs alone.
+
+Local JMeter runs load four default properties into the JVM. The values for `jmeter.save.saveservice.autoflush`, `jmeter.save.saveservice.connect_time`, and `jmeterengine.force.system.exit` are `true`. The value for `summariser.name` is an empty string. Set these names as literal keys under `modules.jmeter.properties` to override them. The native adapter stages supported plugins selected by the workload or explicitly listed under `modules.jmeter.plugins`.

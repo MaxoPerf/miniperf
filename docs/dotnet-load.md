@@ -1,4 +1,4 @@
-# Scheduled .NET test assemblies
+# Run .NET test assemblies under load
 
 Use a compiled .NET 8 test assembly with the `nunit` or `xunit` executor. The native load host uses NUnit Engine 3.17 with NUnit 4.1 or xUnit v2 2.7 runner APIs. It builds with the installed .NET SDK and restores its packages against the shipped NuGet lock file. Configure the normal NuGet cache and sources for your environment.
 

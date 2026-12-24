@@ -1,6 +1,6 @@
-# Journey syntax
+# Journey cheat sheet
 
-Every key of a journey file, one line each, with an example. A journey is a YAML file with `version: 1` and `scenarios`.
+The keys that most journey files use, one line each, with an example. The [journey reference](https://miniperf.io/library/ref-journey.html) has every key. A journey is a YAML file with `version: 1` and `scenarios`.
 
 For editor help, put this comment on the first line:
 

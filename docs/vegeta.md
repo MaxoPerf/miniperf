@@ -1,4 +1,4 @@
-# Vegeta request evidence
+# Run Vegeta targets
 
 ## Prepare Vegeta without sending traffic
 

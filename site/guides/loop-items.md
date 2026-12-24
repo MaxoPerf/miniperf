@@ -1,5 +1,5 @@
-# Repeat steps over rows and elements
-<!-- navigation {"short":"Repeat steps over rows and elements","group":"data"} -->
+# Loop over rows and page elements
+<!-- navigation {"group":"data"} -->
 
 Check the loop counter before trying a CSV file or a live collection of browser elements.
 
@@ -39,7 +39,7 @@ miniperf run examples/api/journey/counter.yaml --frozen --progress --json --outp
 
 Expect one completed iteration with zero failures on stdout. The unselected assertion produces one `journeyOutcome` on stderr per pass. Look for `skipped` at `1.1.then.1`, `1.1.else.1` and `1.1.then.1`, in that order. Only the four assertions that ran contribute to step counts.
 
-For built-in journeys, the SDK option `onJourneyOutcome` and the file `journey-outcomes.jsonl` in a fresh results directory carry the same events. MiniPerf creates that file only for runs with skips or interruptions. A `timed_out` read reached its deadline. An `uncertain` action may have taken effect, for example when a connection closes before the reply to a POST. Check the target before repeating it. Both failures retain `failed_error_code` in measured samples, with `TIMED_OUT` or `UNCERTAIN` in `sample.error.code` and the error file. See [how the engine records outcomes](../../docs/journey-internals.md#journey-outcomes).
+For built-in journeys, the SDK option `onJourneyOutcome` and the file `journey-outcomes.jsonl` in a fresh results directory carry the same events. MiniPerf creates that file only for runs with skips or interruptions. A `timed_out` read reached its deadline. An `uncertain` action may have taken effect, for example when a connection closes before the reply to a POST. Check the target before repeating it. Both failures retain `failed_error_code` in measured samples, with `TIMED_OUT` or `UNCERTAIN` in `sample.error.code` and the error file. See [how the engine records outcomes](https://miniperf.io/library/ref-results.html#journey-outcomes).
 
 ```yaml
 # In counter.yaml, only the middle pass takes the then branch.
@@ -271,6 +271,4 @@ Run [counter.yaml](../../examples/api/journey/counter.yaml) from the directory c
 miniperf run examples/api/journey/counter.yaml --frozen --output counter-results
 ```
 
-Run counter.yaml from the folder above.
-
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html)
