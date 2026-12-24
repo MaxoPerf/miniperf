@@ -229,7 +229,7 @@ test('every local refusal happens before any request',async t=>{
     /shop\.yaml:7 "Open the cart" is not compiled\.\nshop\.yaml:8 "Click Sign in" is not compiled\.\nCompile first: miniperf compile shop\.yaml/);
   await refused(shop({steps:'      - ai: {mode: runtime, instruction: Check the cart}\n'}),2,
     /Runtime AI needs its own review: miniperf cloud register --help/);
-  const missing=await refused(shop({load:'concurrency: 1, iterations: 2'}),2,/shop\.yaml has no duration\. Give the longest time to pay for: --seconds 600/,[],
+  const missing=await refused(shop({load:'concurrency: 1, iterations: 2'}),2,/shop\.yaml has no duration\. Give a time limit that also covers the start of the machine: --seconds 600/,[],
     {MAXOPERF_API_KEY:'',MAXOPERF_REGION:''});
   assert.match(missing.stderr,/^Set MAXOPERF_API_KEY\. Create a key in the console under Settings, API keys\.$/m);
   assert.match(missing.stderr,/^Choose a region with --region or MAXOPERF_REGION, for example us-east-1\.$/m);

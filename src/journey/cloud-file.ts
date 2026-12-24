@@ -202,7 +202,7 @@ export async function previewFile(path:string,v:FileOptions,env=process.env){
   else if(!headerSafe(token))missing.push(tokenEnv+' is not a key: it has spaces, line breaks or other characters. Copy it again.');
   if(!region)missing.push('Choose a region with --region or MAXOPERF_REGION, for example us-east-1.');
   else if(!/^[a-z][a-z0-9-]{1,61}[a-z0-9]$/.test(region))missing.push('Regions look like us-east-1 or eu-west-1. Choose another with --region.');
-  if(seconds===undefined)missing.push(shown+' has no duration. Give the longest time to pay for: --seconds 600');
+  if(seconds===undefined)missing.push(shown+' has no duration. Give a time limit that also covers the start of the machine: --seconds 600');
   const bound=(names:string[],refs:object|undefined,kind:string,need:string)=>{
     for(const name of names)if(!refs||!Object.hasOwn(refs,name))missing.push(shown+' uses '+kind+' '+name+'. '+need);
   };

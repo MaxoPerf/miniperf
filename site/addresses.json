@@ -1828,7 +1828,7 @@
 "library/topic-tools.html": ["section-1", "section-2"],
 "llms-full.txt": [],
 "llms.txt": [],
-"releases/index.html": ["heading-0.1.0", "heading-0.1.1", "heading-0.1.10", "heading-0.1.11", "heading-0.1.12", "heading-0.1.14", "heading-0.1.16", "heading-0.1.17", "heading-0.1.19", "heading-0.1.20", "heading-0.1.21", "heading-0.1.22", "heading-0.1.23", "heading-0.1.24", "heading-0.1.25", "heading-0.1.26", "heading-0.1.27", "heading-0.1.28", "heading-0.1.4", "heading-0.1.5", "heading-0.1.6", "heading-0.1.8", "heading-0.1.9", "v0.1.0", "v0.1.1", "v0.1.10", "v0.1.11", "v0.1.12", "v0.1.14", "v0.1.16", "v0.1.17", "v0.1.19", "v0.1.20", "v0.1.21", "v0.1.22", "v0.1.23", "v0.1.24", "v0.1.25", "v0.1.26", "v0.1.27", "v0.1.28", "v0.1.4", "v0.1.5", "v0.1.6", "v0.1.8", "v0.1.9"],
+"releases/index.html": ["heading-0.1.0", "heading-0.1.1", "heading-0.1.10", "heading-0.1.11", "heading-0.1.12", "heading-0.1.14", "heading-0.1.16", "heading-0.1.17", "heading-0.1.19", "heading-0.1.20", "heading-0.1.21", "heading-0.1.22", "heading-0.1.23", "heading-0.1.24", "heading-0.1.25", "heading-0.1.26", "heading-0.1.27", "heading-0.1.28", "heading-0.1.29", "heading-0.1.30", "heading-0.1.31", "heading-0.1.4", "heading-0.1.5", "heading-0.1.6", "heading-0.1.8", "heading-0.1.9", "v0.1.0", "v0.1.1", "v0.1.10", "v0.1.11", "v0.1.12", "v0.1.14", "v0.1.16", "v0.1.17", "v0.1.19", "v0.1.20", "v0.1.21", "v0.1.22", "v0.1.23", "v0.1.24", "v0.1.25", "v0.1.26", "v0.1.27", "v0.1.28", "v0.1.29", "v0.1.30", "v0.1.31", "v0.1.4", "v0.1.5", "v0.1.6", "v0.1.8", "v0.1.9"],
 "robots.txt": [],
 "schemas/journey-v1.json": [],
 "signal/index.html": ["aura", "faq", "faq-title", "glow", "headline", "hero-video", "lab", "playground", "traces", "workflow"],
