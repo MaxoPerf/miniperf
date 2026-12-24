@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Joins the test reports of all CI machines and fails when a test ran on none of them.
+// Joins the test reports of all CI machines and fails when a test ran on none of them, or only skipped on one kind of machine.
 //   node scripts/ci/collect-results.mjs <reports dir> <plan.json>
 import {execFileSync} from 'node:child_process';
 import {existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync} from 'node:fs';
@@ -9,8 +9,8 @@ import {isTest} from '../test-affected.mjs';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const STATUSES = ['pass', 'fail', 'skip', 'todo', 'empty'];
-// Tests can start the reporter on temporary fixtures. Only repository tests, and tests defined in the build, count.
-const own = file => isTest(file) || /^(?:packages\/sdk\/)?dist\//.test(file);
+// Tests can start the reporter on temporary fixtures. Only repository tests, and tests defined in a helper or the build, count.
+const own = file => isTest(file) || /^(?:test|(?:packages\/sdk\/)?dist)\//.test(file);
 const isDate = text => /^\d{4}-\d\d-\d\d$/.test(text) && !Number.isNaN(Date.parse(text)) && new Date(text).toISOString().startsWith(text);
 const group = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).push(value);
 
@@ -22,7 +22,7 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
   const problems = new Set(), warnings = new Set();
   const ran = new Map(), called = new Set(), legs = new Map(), seconds = new Map();
   // Two tests with the same parents and name in one file count as one.
-  const tests = new Map();
+  const tests = new Map(), runners = new Map(plan.legs.map(leg => [leg.name, leg.runner]));
   for (const [leg, text] of Object.entries(reports)) {
     const counts = {pass: 0, fail: 0, skip: 0, todo: 0, empty: 0}, times = new Map();
     legs.set(leg, counts);
@@ -36,7 +36,7 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
       else if (own(record.file)) {
         const {file, name, nesting, status, ms} = record, id = `${file} > ${name}`;
         counts[status]++;
-        group(tests, id, record);
+        group(tests, id, {...record, runner: runners.get(leg)});
         if (status === 'fail') problems.add(`failed: ${id} (${leg})`);
         // The time of a parent contains its children.
         if (status === 'pass' && nesting === 0) times.set(file, (times.get(file) ?? 0) + ms / 1000);
@@ -46,28 +46,36 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
   }
   for (const {name} of plan.legs) if (!legs.has(name)) problems.add(`no report from ${name}`);
 
-  const selected = new Set(plan.selected), judged = file => plan.full || selected.has(file);
+  const selected = new Set(plan.selected), judged = file => plan.full || selected.has(file) || !isTest(file);
   const records = [...tests.values()].flat();
   const allowed = new Set(), listed = [];
   for (const entry of exceptions) {
-    const {file, test, reason, owner, expires} = entry ?? {}, id = `${file} > ${test}`;
-    if (![file, test, reason, owner].every(text => typeof text === 'string' && text.trim()) || !isDate(expires)) {
+    const {file, test, runner, reason, owner, expires} = entry ?? {}, id = `${file} > ${test}`;
+    if (![file, test, reason, owner, runner ?? 'any'].every(text => typeof text === 'string' && text.trim()) || !isDate(expires)) {
       problems.add(`invalid exception: ${JSON.stringify(entry)}`);
       continue;
     }
-    allowed.add(id);
-    listed.push(`${id}: ${reason} (${owner}, until ${expires})`);
+    const shown = runner ? `${id} on ${runner}` : id;
+    allowed.add(shown);
+    listed.push(`${shown}: ${reason} (${owner}, until ${expires})`);
     const outdated = plan.full ? problems : warnings;
-    if (expires < today) outdated.add(`exception expired: ${id} (${expires})`);
-    const covered = test === '*' ? records.filter(r => r.file === file) : tests.get(id) ?? [];
+    if (expires < today) outdated.add(`exception expired: ${shown} (${expires})`);
+    const covered = (test === '*' ? records.filter(r => r.file === file) : tests.get(id) ?? []).filter(r => !runner || r.runner === runner);
     const gone = test === '*' ? !files.includes(file) : !covered.length && judged(file);
-    if (gone || covered.some(r => r.status === 'pass')) outdated.add(`exception no longer needed: ${id}`);
+    if (gone || covered.some(r => r.status === 'pass')) outdated.add(`exception no longer needed: ${shown}`);
   }
 
+  // A pass on x64 proves nothing about ARM, so a test has to pass on every kind of machine that started it.
+  const skips = record => record.status === 'skip' || record.status === 'todo';
   for (const [id, results] of tests) {
-    const [{file, status, reason}] = results;
-    if (judged(file) && results.every(r => r.status === 'skip' || r.status === 'todo') && !allowed.has(id) && !allowed.has(`${file} > *`))
-      problems.add(`ran nowhere: ${id}: ${reason || status}`);
+    const [{file}] = results;
+    if (!judged(file) || allowed.has(id) || allowed.has(`${file} > *`)) continue;
+    const nowhere = results.every(skips);
+    for (const runner of new Set(results.map(r => r.runner))) {
+      const here = results.filter(r => r.runner === runner);
+      if (here.every(skips) && !allowed.has(`${id} on ${runner}`))
+        problems.add(`ran nowhere${nowhere ? '' : ` on ${runner}`}: ${id}: ${here[0].reason || here[0].status}`);
+    }
   }
   for (const file of selected) {
     const runs = ran.get(file)?.length ?? 0;

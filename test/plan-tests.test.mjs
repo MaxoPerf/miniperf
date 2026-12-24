@@ -27,6 +27,16 @@ test('a full plan runs every test file once on Linux x64 or in a command leg', (
   assert.deepEqual([...filesOf(x64), ...real.commandOnly].sort(), [...all, ...extra].sort());
 });
 
+test('the real plan keeps the engines on ARM and refuses skips where one machine is the only proof', () => {
+  const {legs} = plan({selection: selection({env: {}}), config: real, durations: {}});
+  const arm = filesOf(legs.filter(leg => leg.runs && leg.runner === 'ubuntu-24.04-arm'));
+  for (const name of ['adapter-outcome-matrix', 'functional-outcome-matrix', 'functional-native', 'native-engine-matrix', 'native-tools', 'load',
+    'load-jmeter-cli', 'load-molotov', 'native-load-cli', 'timed-k6-native', 'control-native-run', 'control-native-script', 'control-native-jmeter', 'control-native-gatling'])
+    assert.ok(arm.includes(`test/${name}.test.mjs`), name);
+  for (const leg of legs.filter(leg => /^(controls|install|desktop|docs-commands)-|^phantom$/.test(leg.name)))
+    assert.equal(leg.env.MINIPERF_NO_SKIPS, '1', leg.name);
+});
+
 test('the real plan fits the runner limits', () => {
   const {legs} = plan({selection: selection({env: {}}), config: real, durations: Object.fromEntries(selection({env: {}}).all.map(file => [file, 600]))});
   assert.ok(legs.length <= 60, `${legs.length} legs`);
@@ -107,11 +117,25 @@ function leg(t, machine, tests, env = {}) {
   const child = {...process.env, RUNNER_TEMP: root, ...env};
   delete child.NODE_TEST_CONTEXT;
   delete child.DISPLAY;
+  const node = (mode, own) => spawnSync(process.execPath, ['scripts/ci/plan-tests.mjs', ...mode.split(' ')], {cwd: root, env: {...child, ...own}, encoding: 'utf8', timeout: 60_000});
   return {
-    run: name => spawnSync(process.execPath, ['scripts/ci/plan-tests.mjs', 'run', name], {cwd: root, env: child, encoding: 'utf8', timeout: 60_000}),
+    root, node, run: name => node('run ' + name),
     report: () => readFileSync(join(root, 'reports/one.ndjson'), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line)),
   };
 }
+
+test('the plan command gives the workflow every field of a machine', t => {
+  const {root, node} = leg(t, {}, {[a]: "test('passes', () => {});"});
+  const groups = JSON.parse(readFileSync(join(root, 'scripts/ci/test-plan.json'), 'utf8')).groups.map(group => group.files && group.files !== '*' ? {...group, files: [a]} : group);
+  writeFileSync(join(root, 'scripts/ci/test-plan.json'), JSON.stringify({shardSeconds: 600, groups, environments: [], serial: [], commandOnly: []}));
+  for (const args of [['init', '-q'], ['add', '.']]) execFileSync('git', args, {cwd: root});
+  const result = node('plan', {GITHUB_OUTPUT: join(root, 'output'), MINIPERF_TEST_FULL: 'test'});
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const {include} = JSON.parse(readFileSync(join(root, 'output'), 'utf8').replace(/^matrix=/, ''));
+  const fields = ['runner', 'node', 'java', 'python', 'toolbox', 'container', 'prepare'];
+  const machine = (name, from) => [name, ...fields.map(field => from[field])];
+  assert.deepEqual(include.map(row => machine(row.name, row)), groups.map(group => machine(group.command ? group.name : group.name + '-01', group)));
+});
 
 test('a leg runs everything after a failure, reports it and fails', t => {
   const {run, report} = leg(t, {env: {FROM_LEG: '$SOURCE', MISSING: '$NOT_SET'}, runs: [

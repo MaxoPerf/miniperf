@@ -156,7 +156,7 @@ export MINIPERF_JMETER_PATH="$(command -v jmeter)"
 MINIPERF_TEST_HTTP_DRIVERS=k6,jmeter node --test --test-reporter=./scripts/ci/require-all-tests.mjs test/qualify-http-drivers.mjs
 ```
 
-Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
+Ordinary tests may skip unavailable dependencies. With the full prerequisites installed, `npm run test:qualification` fails on skipped or unfinished tests. On Linux without a display, start it with `xvfb-run -a`. Report commands, versions, failures and skips. Identify fixtures and simulations separately from real provider and managed runs. Request maintainer verification when a restricted environment is needed.
 
 Update user guides, internals, command help and runnable examples alongside behavior changes. Include prerequisites, expected output, a failure and how to recover. Run the examples you changed and link the results in the PR.
 
@@ -177,12 +177,13 @@ CI finds a new `test/NAME.test.mjs` by itself. Always define your test, and skip
 | A test file that runs alone | Add it to `serial` in `test-plan.json`. |
 | A test file on ARM as well | Add it to `files` of `linux-arm64` in `test-plan.json`. |
 | A full run of a pull request | Put `[ci full-tests]` in a commit message or the pull request body. |
-| An exception | Add the test to [unrun-tests.json](test/unrun-tests.json) with a reason, an owner and an expiry date. This is only for tests that need a live AI model, a signed-in agent or a paid account. A full run fails when an entry has expired or its test passes. |
+| An exception | Add the test to [unrun-tests.json](test/unrun-tests.json) with a reason, an owner and an expiry date. This is only for tests that need a live AI model, a signed-in agent, a paid account or a tool that has no build for one platform. For the last case, name its `runner`. A full run fails when an entry has expired or its test passes. |
+| A machine that must not skip | Set `MINIPERF_NO_SKIPS` in its `env` in `test-plan.json`. The machines that qualify one platform or engine do this. |
 
 When CI is red, open the summary of the run. `ci-result` lists the test problems there.
 
 - `failed: TEST (MACHINE)`: open the log of `test (MACHINE)`.
-- `ran nowhere: TEST: REASON`: the test was skipped on every machine. The reason names what is missing.
+- `ran nowhere: TEST: REASON`: the test was skipped on every machine. The reason names what is missing. With `on RUNNER`, it only passed on other kinds of machines.
 - `no report from MACHINE` or `no report: FILE`: the machine stopped early. Its log shows why, for example a tool that could not be installed.
 - No problem is listed, but `test (MACHINE)` is red: a command that is not a test failed. Its log shows which one.
 

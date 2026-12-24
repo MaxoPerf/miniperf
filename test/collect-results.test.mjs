@@ -15,7 +15,7 @@ const skipped = (file, name, reason = 'no k6') => record(file, name, 'skip', {re
 const exception = (extra = {}) => ({file: A, test: 'works', reason: 'Needs a paid model', owner: 'someone', expires: '2027-03-31', ...extra});
 const run = (legs, {selected = [A], full = true, names = Object.keys(legs), ...rest} = {}) => collect({
   reports: Object.fromEntries(Object.entries(legs).map(([leg, records]) => [leg, records.map(r => JSON.stringify(r) + '\n').join('')])),
-  plan: {full, selected, legs: names.map(name => ({name}))},
+  plan: {full, selected, legs: names.map(name => ({name, runner: name.startsWith('arm') ? 'arm' : 'x64'}))},
   exceptions: [], today: '2027-01-01', files: selected, mcpFiles: ['test/mcp.test.mjs'], mcpTools: () => assert.fail('not needed'), ...rest,
 });
 const check = async (result, problems, warnings = []) => {
@@ -50,6 +50,20 @@ test('R3 a valid exception allows the skip and is listed', async () => {
 
 test('R4 a skip in one leg and a pass in another is fine', async () => {
   await check(run({x: [ran(A), skipped(A, 'works')], y: [ran(A), record(A, 'works')]}), []);
+});
+
+test('a skip on the only machine of a kind is named, also when another kind passed', async () => {
+  const legs = {x: [ran(A), record(A, 'works')], arm: [ran(A), skipped(A, 'works')]};
+  const arm = exception({runner: 'arm'});
+  await check(run(legs), [`ran nowhere on arm: ${A} > works: no k6`]);
+  await check(run(legs, {exceptions: [arm]}), []);
+  await check(run({...legs, arm2: [ran(A), record(A, 'works')]}, {exceptions: [arm]}), [`exception no longer needed: ${A} > works on arm`]);
+  await check(run({x: legs.arm, arm: legs.arm}, {exceptions: [arm]}), [`ran nowhere: ${A} > works: no k6`]);
+  await check(run(legs, {exceptions: [exception({runner: 7})]}), [`invalid exception: ${JSON.stringify(exception({runner: 7}))}`, `ran nowhere on arm: ${A} > works: no k6`]);
+});
+
+test('a skipped test that a helper defines is named', async () => {
+  await check(run({x: [ran(A), skipped('test/helper.mjs', 'shared')]}, {full: false}), ['ran nowhere: test/helper.mjs > shared: no k6']);
 });
 
 test('R5 a selected file that no leg started has no report', async () => {
@@ -120,7 +134,7 @@ test('R13 a selected file that defines no test anywhere fails', async () => {
 
 test('foreign records are ignored and an unreadable line fails', async () => {
   await check(run({x: [ran(A), record(A, 'works'), ran('../../tmp/f/case.test.mjs'), record('../../tmp/f/case.test.mjs', 'planted', 'fail'),
-    record('C:/tmp/case.test.mjs', 'planted', 'skip'), record('test/helper.mjs', 'planted', 'fail')]}), []);
+    record('C:/tmp/case.test.mjs', 'planted', 'skip'), record('scripts/helper.mjs', 'planted', 'fail')]}), []);
   const plan = {full: true, selected: [A], legs: [{name: 'x'}]};
   for (const line of ['{"file":"test/a.te', 'null', '{"file":"test/a.test.mjs","name":"works"}']) {
     const reports = {x: [ran(A), record(A, 'works')].map(r => JSON.stringify(r)).join('\n') + '\n' + line + '\n'};
@@ -219,9 +233,17 @@ test('two real runs are joined', t => {
   const joined = node(['scripts/ci/collect-results.mjs', 'reports', 'plan.json']);
   assert.equal(joined.status, 0, joined.stdout + joined.stderr);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(root, 'test-results/durations.json'), 'utf8'))), [A]);
+  assert.equal(leg('strict', [A], {MINIPERF_NO_SKIPS: '1'}).status, 1);
   rmSync(join(root, 'reports/y.ndjson'));
   const missing = node(['scripts/ci/collect-results.mjs', 'reports', 'plan.json']);
   assert.equal(missing.status, 1);
   assert.equal(missing.stderr, `no report from y\nran nowhere: ${A} > works: no tool\n`);
   assert.match(readFileSync(join(root, 'test-results/summary.md'), 'utf8'), /ran nowhere: test\/a\.test\.mjs/);
+  // The command itself reads the exceptions, today's date and the list of MCP tools.
+  writeFileSync(join(root, 'scripts/agent-tools.mjs'), "export const catalog = async () => ({names: ['run_plan']});\n");
+  writeFileSync(join(root, 'test/qualify-mcp.mjs'), "import './a.test.mjs';\n");
+  writeFileSync(join(root, 'test/unrun-tests.json'), JSON.stringify([exception({expires: '2020-01-01'})]));
+  writeFileSync(join(root, 'plan.json'), JSON.stringify({full: true, reason: '', selected: [A, 'test/qualify-mcp.mjs'], legs: [{name: 'x'}]}));
+  assert.equal(node(['scripts/ci/collect-results.mjs', 'reports', 'plan.json']).stderr,
+    `exception expired: ${A} > works (2020-01-01)\nMCP tool without a successful client call: run_plan\n`);
 });

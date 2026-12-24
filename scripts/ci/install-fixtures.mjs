@@ -41,6 +41,7 @@ for(const jar of new Map(files.map(file=>[file.file,file])).values()) {
   if(published!==path) await copyFile(path,published);
 }
 env.MINIPERF_TEST_JMETER_BASELINE_DIR=jars;
+env.MINIPERF_JMETER_PLUGINS=jars;
 env.MINIPERF_JMETER_RANDOM_CSV_JAR=join(jars,randomCsv.file);
 if(process.env.JAVA_HOME) env.MINIPERF_NATIVE_JAVA=join(process.env.JAVA_HOME,'bin',windows?'java.exe':'java');
 

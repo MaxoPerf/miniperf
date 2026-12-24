@@ -7,6 +7,7 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
 // Ordinary contributor tests can skip an unavailable engine. A qualification run must exercise it.
 // With MINIPERF_TEST_REPORT every test is recorded there instead, and collect-results.mjs judges the skips of all machines.
+// A machine that qualifies one platform or engine sets MINIPERF_NO_SKIPS, because another machine cannot prove it.
 export default async function* requireAllTests(events) {
   const report = process.env.MINIPERF_TEST_REPORT;
   const write = record => appendFileSync(report, JSON.stringify(record) + '\n');
@@ -47,6 +48,6 @@ export default async function* requireAllTests(events) {
   yield* tap(inspect());
   if (incomplete > 0) {
     yield `# Qualification incomplete: ${incomplete} skipped or todo.\n`;
-    if (!report) process.exitCode = 1;
+    if (!report || process.env.MINIPERF_NO_SKIPS) process.exitCode = 1;
   }
 }

@@ -15,7 +15,7 @@ git rev-parse HEAD > "$receipt/candidate-commit"
 sudo unshare --net bash -ceu '
   ip link set lo up
   exec setpriv --reuid "$1" --regid "$2" --clear-groups --no-new-privs \
-    env HOME="$3" MINIPERF_TEST_SERVERAGENT_DIR="$4" MINIPERF_TEST_JAVA="$5" MINIPERF_TEST_REPORT="$7" \
+    env HOME="$3" MINIPERF_TEST_SERVERAGENT_DIR="$4" MINIPERF_TEST_JAVA="$5" MINIPERF_TEST_REPORT="$7" MINIPERF_NO_SKIPS=1 \
     "$6" --test --test-reporter=./scripts/ci/require-all-tests.mjs test/service-server-agent.test.mjs
 ' bash "$(id -u)" "$(id -g)" "$HOME" "$RUNNER_TEMP/serveragent/ServerAgent-2.2.3" "$JAVA_HOME/bin/java" "$(command -v node)" "$MINIPERF_TEST_REPORT" \
   | tee "$receipt/native.tap"
