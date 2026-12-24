@@ -1,6 +1,6 @@
 // tier: e2e
 import assert from 'node:assert/strict';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {mkdtempSync,readdirSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -39,6 +39,39 @@ test('every command and option of 0.1.15 is still in the help',()=>{
   for(const option of options)assert.ok(all.includes(option),'option '+option);
   const run=help('run','--help');
   for(const option of runOptions)assert.ok(run.includes(option),'run option '+option);
+});
+
+// Each command of 0.1.15 once, with harmless arguments. A lost command answers like `frobnicate` in its place.
+const target=['--origin','https://127.0.0.1:1','--account','a','--project','p','--token-env','NOT_SET'],named=[...target,'--name','n'];
+const compile=[...named,'--revision','0'.repeat(64),'--test','t','--output','o','--max-calls','1','--key','k'];
+const invocations=[
+  ...['push','pull','diff','sync','cancel','status','register','run','compile-status','compile'].map(name=>
+    [['cloud',name],name.startsWith('compile')?compile:named]),
+  ...['upload-results','share','unshare','claim','evidence'].map(name=>[['cloud',name],['x',...named]]),
+  [['cloud','review'],[...named,'--test','t']],[['cloud','sources'],target],
+  ...[['schema'],['import-ai'],['import-mcp'],['tools'],['pin-flows','--scenario','s'],['freeze'],['pack'],['inspect','x'],['diff','x','y'],['unpack']]
+    .map(([name,...args])=>[['project',name],args]),
+  [['sdk','scaffold'],['extension']],[['sdk','check'],['x.js']],[['ai','discover']],[['ai','probe']],
+  [['browser','list']],[['browser','install'],['nosuchbrowser']],[['browser','serve'],['nosuchbrowser']],[['browser','sessions'],['fleet','list']],
+  [['secret','set']],[['secret','list']],[['secret','rm']],[['flow','extract'],['x.yaml','--scenario','s','--steps','1-2','--name','f']],
+  [['runtime','serve'],['--frozen','x.yaml','--export','d','--allow-generated']],[['monitor','replay'],['x.json']],
+  ...['init','doctor','record','plan','compile','run','connect','check','watch','lsp','inspect','assistant','tool','mcp'].map(name=>[[name],['--help']]),
+  [['inspect','--formats'],['--help']],
+];
+
+test('every command of 0.1.15 still exists',{timeout:120000},async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'commands-'));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const run=args=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env:{PATH:'',HOME:dir,XDG_CONFIG_HOME:dir},timeout:30000},
+    (error,stdout,stderr)=>done({killed:error?.killed,output:stdout+stderr})));
+  const check=async([command,args=[]])=>{
+    const label=[...command,...args].join(' ');
+    const [lost,result]=[await run([...command.slice(0,-1),'frobnicate',...args]),await run([...command,...args])];
+    assert.ok(!result.killed,label);
+    assert.doesNotMatch(result.output,/Unknown command|Error reading configuration/i,label);
+    assert.notEqual(result.output,lost.output.replaceAll('frobnicate',command.at(-1)),label+'\n'+result.output);
+  };
+  for(let at=0;at<invocations.length;at+=6)await Promise.all(invocations.slice(at,at+6).map(check));
 });
 
 test('alone and with --help: six commands, and nothing is created',t=>{

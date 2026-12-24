@@ -12,6 +12,8 @@ import {validate} from '../dist/schemas/index.js';
 import {compileJourney,runJourney} from '../dist/journey/api.js';
 import {reader,readerEnv} from './helpers-reader.mjs';
 
+import {browserActions,controlHandlers,sharedFields} from '../dist/journey/declarations.js';
+
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 const invalid=fileURLToPath(new URL('./fixtures/invalid-journeys',import.meta.url));
 const expected=JSON.parse(readFileSync(join(invalid,'expected.json'),'utf8'));
@@ -281,4 +283,42 @@ test('a problem in a flow file carries that file and position, and does not unde
   assert.match(readFileSync(new URL('../schemas/catalog.d.ts',import.meta.url),'utf8'),
     /EditorCheckV1_1_0 = \{ "schemaVersion": "1\.0\.0" \| "1\.1\.0"/);
   assert.ok(dir);
+});
+
+// One valid step of every kind, each with the key zzz. A new kind without a sample here fails the test.
+const stepSamples={
+  transaction:'{transaction: t, zzz: 1, steps: [{go: /a}]}',if:"{if: '1 == 1', zzz: 1, then: [{go: /a}]}",
+  switch:"{switch: {ai: 'Size?'}, zzz: 1, cases: {s: [{go: /a}], l: [{go: /a}]}}",
+  while:"{while: {ai: 'More?'}, zzz: 1, maxAttempts: 2, timeout: 1s, interval: 1ms, steps: [{go: /a}]}",
+  decide:"{decide: {ai: 'Size?', choices: [s, l]}, save: size, zzz: 1}",repeat:'{repeat: 2, zzz: 1, steps: [{go: /a}]}',
+  'for-each':'{for-each: [a], as: x, zzz: 1, steps: [{go: /a}]}',use:'{use: shop, zzz: 1}',call:'{call: shop.price, zzz: 1}',
+  plugin:"{plugin: 'store:publish', zzz: 1}",ai:'{ai: The cart is empty, zzz: 1}',request:'{request: /a, zzz: 1}',
+  websocket:'{websocket: {url: /live, send: x}, zzz: 1}',
+  grpc:"{grpc: {url: 'grpc://a:1', proto: a.proto, method: a.B/C, message: {}}, zzz: 1}",
+  assert:"{assert: '1 > 0', zzz: 1}",resetVariables:'{reset-variables: [a], zzz: 1}',
+  publish:'{publish: {name: a, value: b}, zzz: 1}',await:'{await: {variable: a}, zzz: 1}',increment:'{increment: {name: a}, zzz: 1}',
+  push:'{push: {queue: a, value: b}, zzz: 1}',pop:'{pop: {queue: a}, zzz: 1}',barrier:'{barrier: {name: a, count: 2}, zzz: 1}',
+};
+
+// feature: errorCodes/unknown_key
+test('check refuses an unknown key on every step kind, with its line and column',{timeout:120000},async t=>{
+  const {dir,run}=await workspace(t);
+  const found=async(name,steps)=>{
+    const head='baseURL: http://127.0.0.1:1\nexecution: [{scenario: s}]\nscenarios:\n  s:\n    steps:\n';
+    writeFileSync(join(dir,name),head+steps.map(step=>'    - '+step+'\n').join(''));
+    const result=await run(['check',name,'--json']);
+    assert.equal(result.code,1,name+'\n'+result.out);
+    const json=result.out.split("\n").find(line=>line.startsWith("{"));
+    assert.ok(json,name+'\n'+result.out);
+    const {diagnostics:problems}=JSON.parse(json);
+    steps.forEach((step,index)=>assert.ok(problems.some(problem=>problem.line===index+6&&
+      problem.column===step.indexOf('zzz')+7&&/zzz/.test(problem.message)),step+'\n'+result.out));
+  };
+  // These stop the load at the first one, so each has a file of its own.
+  await Promise.all([...Object.keys(controlHandlers),...Object.keys(sharedFields)].map(kind=>{
+    assert.ok(stepSamples[kind],'no sample for '+kind);
+    return found(kind+'.yaml',[stepSamples[kind]]);
+  }));
+  await found('browser.yaml',browserActions.map(action=>'{'+action+': {css: a}, zzz: 1}'));
+  await found('arguments.yaml',browserActions.map(action=>'{'+action+': {css: a, zzz: 1}}'));
 });

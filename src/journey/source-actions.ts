@@ -151,6 +151,12 @@ export function checkScenarioFormat(node: unknown, file: string, lines: LineCoun
   checkConflicts(node, scenarioFormats, file, lines, 'project');
 }
 
+// These two step kinds stop the load themselves, so the position is added here.
+export const closedSteps:[string,string[],(key:string,keys:string[])=>string][]=[
+  ['use',['use','with','mode','directives','instructions','id','sha256','save'],key=>'Unsupported use option '+key],
+  ['plugin',['id','label','plugin','with','save','sensitive','timeout','hooks'],(key,keys)=>'unsupported option '+key+'. Supported here: '+keys.join(', ')],
+];
+
 // Only walk lists owned by step containers. A request body, tool argument or
 // compiled AI twin can have arbitrary keys, including "steps" and action names.
 export function checkSourceActions(
@@ -192,6 +198,13 @@ export function checkSourceActions(
           {problems:[{line,column:col,severity:'error',code:'unknown_key',message}]});
       }
       checkConflicts(step, actionKeys, file, lines, origin);
+      for(const [kind,keys,say] of closedSteps)if(step.has(kind))for(const {key} of step.items){
+        if(!isScalar(key)||keys.includes(String(key.value)))continue;
+        const {line,col}=lines.linePos(key.range?.[0]??0);
+        const message=say(String(key.value),keys);
+        throw Object.assign(Error(`${file}:${line}:${col} ${message}`),
+          {problems:[{line,column:col,severity:'error',code:'unknown_key',message}]});
+      }
       const saved=resolve(step.get('save',true));
       const save=isScalar(saved)?saved.value:undefined;
       if(step.has('decide')&&typeof save==='string'&&/^flow\._\d+(?:\.|$)/.test(save)){

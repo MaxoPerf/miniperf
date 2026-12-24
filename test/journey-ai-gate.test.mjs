@@ -22,7 +22,7 @@ async function listen(t,handler){
   return 'http://127.0.0.1:'+server.address().port;
 }
 /** A project, a counted target, a scripted model on loopback and an empty PATH and home. */
-async function setup(t,{steps,executor='http',saved=true,reply=()=>({predicate:status200}),page='{"ok":true}',users=1}={}){
+async function setup(t,{steps,executor='http',saved=true,reply=()=>({predicate:status200}),page='{"ok":true}',users=1,iterations=1}={}){
   const dir=await mkdtemp(join(tmpdir(),'ai gate '));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const hits=[],asked=[];
@@ -43,7 +43,7 @@ async function setup(t,{steps,executor='http',saved=true,reply=()=>({predicate:s
   }
   const file=join(dir,'shop.yaml'),lock=join(dir,'shop.lock.yaml');
   steps??=[{request:{url:url+'/order'}},{ai:'Expect status 200'}];
-  await writeFile(file,stringify({version:1,execution:[{...(executor&&{executor}),scenario:'shop',iterations:1,concurrency:users}],
+  await writeFile(file,stringify({version:1,execution:[{...(executor&&{executor}),scenario:'shop',iterations,concurrency:users}],
     scenarios:{shop:{steps:typeof steps==='function'?steps(url):steps}}}));
   const run=(args,extra={})=>new Promise(done=>execFile(process.execPath,[cli,...args],{cwd:dir,env:{...env,...extra},timeout:60000},
     (error,stdout,stderr)=>done({code:error?error.code:0,output:stdout+stderr})));
@@ -195,6 +195,30 @@ test('on a terminal a line that needs the page is asked about once; No opens not
   assert.equal(yes.code,0,yes.output);
   assert.doesNotMatch(yes.output,/Run these actions/);
   assert.match(await readFile(s.lock,'utf8'),/name: Sign in/);
+});
+
+// feature: cliFlags/no-share-page
+test('run says what goes to which provider before it sends the page, and --no-share-page sends none of it',async t=>{
+  const s=await setup(t,browser),page=()=>s.asked.filter(body=>body.includes('\\"view\\"'));
+  const no=await s.terminal(['run','shop.yaml','--plain'],[['Continue? [y/N]','n\r']]);
+  assert.match(no.output,/send what the page shows, as text and if needed as a screenshot, to local\. Passwords and field values are left out\./);
+  assert.deepEqual(page(),[]);
+  const off=await s.terminal(['run','shop.yaml','--plain','--no-share-page']);
+  assert.equal(off.code,1,off.output);
+  assert.match(off.output,/needs to see the page\./);
+  assert.deepEqual([page(),s.hits],[[],[]]);
+});
+
+test('for more than one user or iteration a second question comes before the load, and No runs none',async t=>{
+  for(const load of [{users:2},{iterations:2}]){
+    const s=await setup(t,{...browser,...load});
+    const result=await s.terminal(['run','shop.yaml','--plain'],[['Continue? [y/N]','y\r'],['Run these actions? [y/N]','n\r']]);
+    assert.equal(result.code,1,result.output);
+    assert.match(result.output,/Nothing was run\. The lock is unchanged\./);
+    // The one press is the compile pass. A load would add two.
+    assert.equal(s.hits.filter(hit=>hit==='/bought').length,1,s.hits.join());
+    assert.equal(existsSync(s.lock),false);
+  }
 });
 
 test('a run that may ask about the page asks that before any secret',async t=>{
