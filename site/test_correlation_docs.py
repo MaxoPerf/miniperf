@@ -31,10 +31,11 @@ class CorrelationGuide(unittest.TestCase):
         self.assertIn('miniperf run '+project+' --frozen', section)
 
     def test_recording_privacy_is_visible_before_probing(self):
-        guide = (root / 'site/guides/correlation-sentences.md').read_text()
+        guide = (root / 'site/guides/correlation.md').read_text()
         before = guide.split('node record.mjs')[0]
         self.assertIn('without redaction', before)
         self.assertIn('configured provider', before)
+        guide = (root / 'site/guides/correlation-sentences.md').read_text()
         before = prose(guide.split('## Write sentences and let compile link the responses')[1]).split('node examples/')[0]
         for term in ('--save-recordings FILE', 'overwrite', '[redacted]', 'non-JSON',
                      'original bodies', 'provider evidence', 'source control'):

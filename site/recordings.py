@@ -178,6 +178,8 @@ def hero_clip(root):
 def inline(body,key):
     if key=='start':
         body=body.replace('<!--hero-->',hero_clip('../'))
+    if key=='installation':
+        body=insert(body,'version','--version','Verify the installed version')
     if key=='import-results':
         body=insert(body,'import-formats','miniperf inspect --formats --plain',captures['import-formats']['caption'])
         body=insert(body,'import-locust','miniperf inspect locust-results',captures['import-locust']['caption'])
