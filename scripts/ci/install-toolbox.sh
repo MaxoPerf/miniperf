@@ -119,13 +119,19 @@ docker_images() {
 
 # Everything that uses apt is in this one job, because apt cannot run twice at the same time.
 ubuntu_mqtt_jmeter_plugins() {
-  echo 'Acquire::Retries "5"; Acquire::http::Timeout "30";' | sudo tee /etc/apt/apt.conf.d/80retries >/dev/null
+  # The packages of the browsers have over 200 MB, so they are kept in the cache too.
+  mkdir -p "$tools/apt/partial"
+  echo "Acquire::Retries \"5\"; Acquire::http::Timeout \"30\"; Dir::Cache::archives \"$tools/apt\";" | sudo tee /etc/apt/apt.conf.d/80toolbox >/dev/null
+  # The mirror of the runner's cloud can be very slow. Try again without it when the list has another one.
+  if [ "$attempt" != 1 ] && grep -q 'priority:2' /etc/apt/apt-mirrors.txt; then sudo sed -i '/priority:1$/d' /etc/apt/apt-mirrors.txt; fi
   # Playwright runs apt-get update itself; a 403 from the Microsoft repo is not retryable, so drop that source first.
   { grep -rlE '^(deb|URIs:).*packages\.microsoft\.com' /etc/apt/sources.list.d || true; } | xargs -r sudo rm -f
   bash scripts/ci/install-ubuntu.sh openssh-server libnss3-tools xvfb x11-utils python3-pytest
   sudo mkdir -p /run/sshd
   node node_modules/playwright-core/cli.js install-deps chromium firefox webkit
   bash scripts/ci/install-mqtt.sh
+  # Only root can read these, and the cache is saved without root.
+  sudo rm -rf "$tools/apt/partial" "$tools/apt/lock"
   rm -rf "$tools/control-plugins"
   node --input-type=module <<'JS'
 import {stageJmeterPlugins,jmeterConcurrencyPlugin,jmeterCommonPlugin,jmeterThroughputPlugin} from './dist/executors/load/jmeter-plugins.js';
@@ -135,7 +141,7 @@ JS
 }
 
 # limited <name>: a stalled download can wait for a very long time. Stop an installer after 4 minutes and start it again.
-# Finished downloads stay in the cache. sudo reaches the package manager, which runs as root.
+# Finished downloads stay in the cache. An installer can read `attempt`. sudo reaches the package manager, which runs as root.
 limited() {
   local attempt pid guard code
   set -m # gives each installer a process group of its own
