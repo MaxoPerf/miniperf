@@ -262,7 +262,7 @@ function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(
   return {signal: controller.signal, stop: () => clearInterval(timer)};
 }
 
-/** Hosts that made no progress, until when. Other files try them last for ten minutes, so that only one file waits for the time limit. */
+/** Hosts that made no progress or were too busy, until when. Other files try them last for ten minutes, so that only one file waits for them. */
 const stalledHosts = new Map<string, number>();
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
@@ -306,7 +306,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
         return file;
       } catch (error) {
         checkAbort(opts.signal);
-        if (stall?.signal.aborted) stalledHosts.set(new URL(url).host, Date.now() + 600_000);
+        if (stall?.signal.aborted || downloadRetryDelay(error, 0) !== undefined) stalledHosts.set(new URL(url).host, Date.now() + 600_000);
         cause = error;
         await rm(pending, {force:true});
       } finally { stall?.stop(); }

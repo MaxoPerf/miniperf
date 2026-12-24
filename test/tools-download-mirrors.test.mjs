@@ -70,6 +70,15 @@ test('the next file skips a host that stalled before, and still reaches it when 
   assert.deepEqual(h.calls,[3,3]);
 });
 
+test('the next file skips a host that was too busy, but not a host that lacked one file',{timeout:20_000},async t=>{
+  const busy=await hosts(t,(_req,res)=>res.writeHead(429,{'Retry-After':'0'}).end(),good);
+  for(const file of ['a','b'])await cachedPackageFile(busy.file+file,{sha256,urls:busy.urls});
+  assert.deepEqual(busy.calls,[6,2]);
+  const lacking=await hosts(t,(_req,res)=>res.writeHead(404).end(),good);
+  for(const file of ['a','b'])await cachedPackageFile(lacking.file+file,{sha256,urls:lacking.urls});
+  assert.deepEqual(lacking.calls,[2,2]);
+});
+
 test('the caller abort still aborts instead of failing over',async t=>{
   const h=await hosts(t,()=>{},good);
   const controller=new AbortController();
