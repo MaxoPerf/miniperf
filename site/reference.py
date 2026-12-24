@@ -7,6 +7,53 @@ sections={
     'journey':'data','browser':'browser','intent':'ai','results':'results',
     'workload':'load','utilities':'setup','modules':'tools','operator':'agents'
 }
+# Registry category: page of the category, address of its parts, topic group, name in the menu. `miniperf plugin list --built-in` prints the parts.
+categories={
+    'executors':('executors','executor','engines','All engines'),
+    'schedulers':('schedulers','scheduler','load','Schedulers'),
+    'provisioners':('provisioners','provisioner','cloud','Provisioners'),
+    'services':('services','service','tools','Services'),
+    'monitorSources':('monitors','monitor','monitoring','Monitoring sources'),
+    'reporters':('reporters','reporter','results','Reporters'),
+    'aggregators':('aggregators','aggregator','results','Aggregators'),
+    'readers':('readers','reader','results','Result readers'),
+    'steps':('steps','step','data','Journey steps'),
+    'transports':('transports','transport','data','Transports'),
+    'dataSources':('data-sources','data-source','data','Data sources'),
+    'extractors':('extractors','extractor','data','Extractors'),
+    'checks':('checks','check','data','Response checks'),
+    'sessionProviders':('sessions','session','browser','Browser sessions'),
+    'inferenceProviders':('providers','provider','ai','AI providers'),
+    'mcpTools':('mcp-tools','mcp','agents','MCP tools'),
+}
+# The registry names plugin parts. These ship too, under names the engine reads directly.
+# Parts without a registry entry have no recording of their own.
+unlisted={'executors':{'http','browser'},'monitorSources':{'local','graphite','server-agent'}}
+synonyms={'final_stats'}
+
+def modules(executors):
+    """One page per built-in part and one page per category that lists every part with its YAML."""
+    listed=json.loads(subprocess.check_output(['node','../dist/cli.js','plugin','list','--built-in','--json'],text=True))
+    registry={}
+    for row in listed:registry.setdefault(row['kind'],set()).add(row['id'].removeprefix('miniperf:'))
+    if set(registry)!=set(categories):raise ValueError(f'Give each built-in category a page: {sorted(set(registry)^set(categories))}')
+    for kind,(page,slug,group,label) in categories.items():
+        folder=Path('ref/modules')/page
+        texts={file.stem:file.read_text() for file in folder.glob('*.md')}
+        if kind=='executors':texts={**{name:f'# {name} executor\n\n{text}\n' for name,text in executors.items()},**texts}
+        expected=(registry[kind]-synonyms)|unlisted.get(kind,set())
+        if set(texts)!=expected:
+            raise ValueError(f'site/ref/modules/{page}: write a page for {sorted(expected-set(texts))}, remove {sorted(set(texts)-expected)}')
+        overview=Path(f'ref/modules/{page}.md').read_text().rstrip()+'\n'
+        for name,text in sorted(texts.items()):
+            title,body=text.strip().split('\n',1)
+            sample=re.search(r'```(?:yaml|json|sh)\n.*?```',body,re.S)
+            if not sample:raise ValueError(f'site/ref/modules/{page}/{name}.md needs an example')
+            summary=body.strip().split('\n\n')[0]
+            overview+=f'\n## {name}\n\n{summary}\n\n{sample[0]}\n\n[Settings and limits of {name}](ref-{slug}-{name}.html)\n'
+            yield kind,f'{slug}-{name}',group,text.rstrip()+f'\n\n[Compare all {page.replace("-"," ")}](ref-{page}.html)\n',name
+        yield kind,page,group,overview,label
+
 launch={
     'project':('Inspect or package a project. The project file defaults to `miniperf.yaml`. Fetching flows or adding a library can download files','miniperf project pack examples/performance/mixed-load/group.yaml --json'),
     'cloud':('Review the exact revision, region, bindings and cost before applying. A launch can generate billable traffic. Check an uncertain receipt using its original key','miniperf cloud --help'),
@@ -150,7 +197,7 @@ def document_entries(name,text):
             anchor='sdk-'+key
             field='`hooks` contributions' if key=='hooks' else '`contributions.'+key+'`'
             text=text.replace(field,f'<a id="{anchor}"></a>'+field,1)
-            items.append(entry('sdk',anchor,key,'SDK','Plugin contributions',['contributions.'+key],['guide.sdk']))
+            items.append(entry('sdk',anchor,key,'SDK','Plugin contributions',['contributions.'+key],['guide.extending']))
     return text,items
 
 
@@ -609,7 +656,6 @@ def references(*,include_commands=True):
     schema=json.loads(Path('../schemas/journey-v1.schema.json').read_text())
     executors=json.loads(Path('ref/executors.json').read_text())
     registered={e for group in data['executors'].values() for e in group}
-    assert registered==set(executors),registered.symmetric_difference(executors)
     data['registered']=registered
     if include_commands:yield from commands(data,glossary)
     texts={key:Path('ref/'+key+'.md').read_text() for key in sections}
@@ -649,13 +695,10 @@ def references(*,include_commands=True):
             text=text.replace('`'+var+'`',marker(anchor)+'`'+var+'`',1)
             items.append(entry(key,anchor,var,'Environment','Environment variables'))
         yield key,group,text,dict(entries=items,**meta)
-    for group,names in data['executors'].items():
-        for name in names:
-            text=f'# {name} executor\n\n'+executors[name]
-            text+='\n\nCheck [workload execution fields](ref-workload.html#execution-fields) and [compare engines](executors.html). Verify the engine prerequisites locally before requesting a managed run.\n'
-            modes=[]
-            if name=='k6':
-                for mode in ('HTTP','browser'):
-                    modes.append(entry('executor','k6-'+mode.lower(),'k6 '+mode,'Workload YAML',
-                                       'k6 scripts',['k6/'+mode.lower()]))
-            yield 'executor-'+name,'engines',text,dict(aliases=[name],format='Workload YAML',related=['ref.workload'],entries=modes)
+    pages={page for page,*_ in categories.values()}
+    for kind,key,group,text,name in modules(executors):
+        modes=[]
+        if key=='executor-k6':
+            for mode in ('HTTP','browser'):
+                modes.append(entry('executor','k6-'+mode.lower(),'k6 '+mode,'Workload YAML','k6 scripts',['k6/'+mode.lower()]))
+        yield key,group,text,dict(label=name,aliases=[name,'miniperf:'+name] if key not in pages else [],entries=modes)

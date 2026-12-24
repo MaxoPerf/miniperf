@@ -67,7 +67,7 @@ test('scoped monitors cannot contain other imports, change the executable or int
 
 test('the published queue template and workload bind profiles without contacting Prometheus', async () => {
   const { readFile } = await import('node:fs/promises');
-  const guide = await readFile(new URL('../site/guides/monitoring.md', import.meta.url), 'utf8');
+  const guide = await readFile(new URL('../site/guides/monitor-criteria.md', import.meta.url), 'utf8');
   const section = guide.split('### Check two queues from one file')[1].split('### Handle spikes')[0];
   const blocks = [...section.matchAll(/\x60{3}yaml\n([\s\S]*?)\x60{3}/g)].map((match) => match[1]);
   assert.equal(blocks.length, 2);

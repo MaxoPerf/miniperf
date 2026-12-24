@@ -79,8 +79,13 @@ function placed(names:string[],specific:Record<string,Rule>):Rule {
   return {byModule:Object.fromEntries(names.map(name=>
     [name,{...specific[name],keys:['run-at',...(specific[name]?.keys??[])]}]))};
 }
+// A stage holds one command or a list. Names under `env` are literal.
+const shellTask:Rule={keys:['ignore-failure']};
+const shellStage:Rule={...shellTask,items:shellTask};
+const shell:Rule={keys:['post-process'],fields:Object.fromEntries(
+  ['prepare','startup','check','shutdown','post-process'].map(stage=>[stage,shellStage]))};
 const service=placed([...singleInstanceModules.services,'unpacker','pip-install','android-emulator',
-  'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder,monitoring});
+  'appium','screenshoter','capturehar','shellexec','passfail'],{proxy2jmx:recorder,monitoring,shellexec:shell});
 const finalStats={keys:['summary-labels','test-duration','failed-labels','dump-csv','dump-xml','report-tests','print-stacktrace']};
 const reporter=placed([...singleInstanceModules.reporting,'passfail','final-stats','final_stats',
   'junit-xml','maxoperf_aggregate_ldjson'],{maxoperf:providerReport,'influxdb-reporter':{keys:['send-data']},
@@ -94,6 +99,7 @@ const modules:Rule={fields:{
   cloud,
   maxoperf:{keys:cloud.keys},
   proxy2jmx:recorder,
+  shellexec:{keys:['default-cwd']},
   'remote-pytest':bridge,'remote-selenium':bridge,'remote-jmeter':bridge,'remote-playwright':bridge,'remote-junit':bridge,
   gatling:{keys:['java-home','maven-repository','additional-classpath','miniperf-read-body-files']},
   vegeta:cachedTool,

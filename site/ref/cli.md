@@ -1,4 +1,4 @@
-# MiniPerf CLI options and aliases
+# Command line
 
 Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf/miniperf` to install the executable used below. Commands that use the shared parser also accept one-dash long options. Use double dashes for `browser serve`, `secret` and the unsigned plugin override.
 
@@ -28,7 +28,7 @@ Use `npx @maxoperf/miniperf --help` for one command or `npm install -g @maxoperf
 | Integrate agents | `assistant`, `assistant hosted`, `mcp` |
 | Extend MiniPerf | `sdk scaffold`, `sdk check`, `tool` |
 
-For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` or `--regions @regions.json` for [ordered AWS placements](../guides/cloud-scale.md#upload-and-register-without-sending-traffic) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
+For `cloud register`, choose `--region REGION --workers N` for one managed region or `--regions JSON` or `--regions @regions.json` for [ordered AWS placements](../guides/launch.md#register-load-across-aws-regions) on a version 2 load plan. Registration only saves a test with `--apply`. Review the exact load with `cloud run` before authorizing a launch.
 
 ### Project and session commands
 
@@ -77,9 +77,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `plugin update [NAME] [--yes]` | Move to the latest compatible version. A new capability needs `--yes`. |
 | `plugin remove NAME` | Uninstall a plugin. |
 
-`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/extending.md#find-and-install-a-published-plugin).
-
-For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
+`MINIPERF_PLUGIN_REGISTRY_URL` replaces the default registry index URL. Unsigned packages never install. See [Find and install a published plugin](../guides/install-plugins.md#find-and-install-a-published-plugin).
 
 ## Native AI control exports
 
@@ -141,6 +139,8 @@ Expect one completed iteration and a single notification on a fresh shop. Check 
 
 For any [AI flow control](journey.md#ai-flow-control) journey, `miniperf run journey.yaml --frozen --strict-replay` refuses live questions before traffic. Use `--strict-replay` or `-strict-replay` with a frozen journey when inference is forbidden.
 
+For a compiled decision with strict replay, follow the [compiled order example](../../examples/ai/flow-control/compiled-branch.yaml) and its [setup and replay instructions](../../examples/ai/flow-control/README.md#compile-the-decision-once).
+
 ## Choose a YAML format
 
 | If your test contains | Use | Keep out of this format |
@@ -187,31 +187,6 @@ miniperf --install-tools -o modules.install-checker.include=k6
 
 To run the [Books k6 HTTP example](../../examples/engines/load-lab/README.md#k6-http), start `node server.mjs` from `examples/engines/load-lab` in another terminal. Wait for `Books ready`, then run these commands from the same directory with a fresh `k6-out` path.
 
-<!-- file: examples/engines/load-lab/k6.yaml -->
-```yaml
-# Drive a k6 script with YAML load settings
-# The loadSource field gives YAML control of concurrency and iterations. One user
-# makes two passes through k6.js. The script indexes items.csv with the current
-# iteration number and checks the response body.
-execution:
-  - executor: k6
-    scenario: books
-    loadSource: yaml  # MiniPerf passes the load settings to the script.
-    concurrency: 1
-    iterations: 2     # One reader makes two lookups.
-    # Timed alternative: remove iterations, set concurrency to 4 and uncomment both lines.
-    # holdFor: 6s     # Total time, including the ramp.
-    # rampUp: 2s      # Four seconds remain at the target load.
-    files: [items.csv]  # Include the CSV when packaging this script.
-scenarios:
-  books:
-    script: k6.js     # The script reads items.csv beside it.
-reporting:
-  - module: passfail
-    criteria:
-      - fail > 0%
-```
-
 ```sh
 miniperf -n -o settings.artifactsDir=k6-out k6.yaml
 miniperf inspect k6-out --plain
@@ -235,10 +210,11 @@ Look for two transactions with zero known failures and both book names in the se
 
 ## Inspect options
 
-- `miniperf inspect` opens the local run with saved results that ended last from the current folder.
+- `miniperf inspect` without `DIR` opens the local run with saved results that ended last from the current folder (`.miniperf/last-run`). It exits 2 when there is none.
 - `miniperf inspect DIR --plain` prints text with failed steps and criteria. Redirected output without `--plain` is JSON.
 - `miniperf inspect --compare` shows count, failure rate, average, p50, p95 and p99 per label against the run before. `--compare DIR` names the other run. The exit code does not change.
 - `miniperf inspect --html report.html` writes one offline page with no scripts. Add `--force` to replace the file.
+- Use one of `--compare` and `--html` at a time. Both are described in [why did my run fail](https://miniperf.io/library/docs-result-diagnosis.html#why-did-my-run-fail).
 
 `miniperf check` exits 1 for any error, including a lint error in a workload file, and 0 when a file has warnings only. A problem inside a flow names the flow file and line.
 
@@ -287,12 +263,12 @@ The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to 
 
 Inspect every source and included file before granting access. A grant covers **all entries of that kind** in the workload. It belongs to the invocation. A workload cannot grant itself access by setting a YAML field.
 
-- Journey runs accept the same flag. See [journey monitors](../guides/monitoring.md#check-a-queue-from-a-journey).
+- Journey runs accept the same flag. See [journey monitors](../guides/monitor-criteria.md#check-a-queue-from-a-journey).
 - Use `--allow-monitor command` for local diagnostics and `--allow-monitor ssh` for remote ones. Each needs its own grant.
 - For a query that references credentials such as `tokenEnv` or `queryKeyEnv`, authorize the source kind. The YAML key `newRelic` uses the CLI name `new-relic`. Grant a custom collector by its registered name.
 - An unauthenticated loopback query needs no grant. Review endpoints and query text even when no credentials are required.
 
-For example, after preparing the [queue lag workload](../guides/monitoring.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
+For example, after preparing the [queue lag workload](../guides/monitor-criteria.md#fail-a-run-when-queue-lag-exceeds-one-second), run one boundary check. This executes the included local diagnostic and writes a new artifacts directory. The one-dash spelling `-allow-monitor` has the same effect as `--allow-monitor`.
 
 <!-- file: run.yaml -->
 ```yaml
@@ -331,3 +307,7 @@ Select a preset with either dash count. For example, `-install-tools` and `--ins
 | `-nolint` | Set the compatibility disable field. The current linter still runs. |
 
 A preset supplies configuration. Support for the selected setting depends on the executor or provider.
+
+## Spell long options either way
+
+`miniperf -install-tools prewarm.yaml` and `miniperf --install-tools prewarm.yaml` select the same built-in alias. The rule covers all built-in aliases and full long option names. For example, `miniperf plan project.yaml -explain` also accepts `--explain`. Keep short flags such as `-n` and `-o` unchanged. The standalone `--` separator ends option parsing where supported. Arguments after a plugin command ID follow the plugin's own syntax.

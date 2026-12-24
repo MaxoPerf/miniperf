@@ -1,4 +1,4 @@
-# Check test data with a service and call a tool from YAML
+# Run a plugin as a service, command or hook
 
 Two performance runs are hard to compare if the input catalog changed. Use a command tool to fingerprint the catalog you reviewed, then let a service verify it before the executor starts. For a functional check, call the same package from a journey hook and assert the quantity for each book.
 
@@ -187,3 +187,33 @@ node --test verify.test.mjs
 ```
 
 One iteration checks both books. Expect `completed: 1` and `failed: 0` in the run summary. The [tests](../../examples/extensions/extension/verify.test.mjs) also cover a missing SKU, cancellation and a stale service digest. The journey does not load `guard.yaml`. Review the catalog separately before replaying it.
+
+## Run a service, a command or a whole workload
+
+The sections above run one [stock plugin](../../examples/extensions/extension/plugin/index.mjs) on demand, before a workload and inside a journey. The `--offline` option tells a tool to avoid downloads. The plugin still runs with your permissions.
+
+For a service that owns temporary state, the [shared counter](../../examples/extensions/shared-state-provider/index.mjs) uses `module: example-shared-state:counter` with `namespace: orders`. Its instances share state only inside one process. Its `check` returns `true`, which can end the session. Use [coordinated state](coordinate-workers.md) for multiple workers. To run a reviewed shell command at a lifecycle event, see the built-in [`shellexec` service](../../docs/services.md).
+
+### Replace local execution with a provisioner
+
+A `provisioners` contribution takes responsibility for the workload. MiniPerf calls `create({plan, config}, context)` and skips local executors. The [secret provider example](../../examples/extensions/secret-provider/index.mjs) demonstrates the lifecycle with a single check. It looks up an environment variable, emits its name and length and drops the value on shutdown. It supplies no credentials to another executor.
+
+Save this as `vault.yaml`. Put only the variable name in YAML. Use dummy data since even the length can disclose information.
+
+<!-- file: vault.yaml -->
+```yaml
+settings:
+  plugins: [local-secret-provider]
+provisioning: example-secret:vault
+modules:
+  example-secret:vault: {env: DEMO_TOKEN}
+```
+
+```sh
+npm install --ignore-scripts --install-links ./examples/extensions/secret-provider
+DEMO_TOKEN=sample miniperf -n --allow-unsigned-plugin vault.yaml
+```
+
+Expect one sample and exit 0. With `DEMO_TOKEN` unset, preparation fails with `Secret DEMO_TOKEN is not set`. A provisioner that allocates workers must stop them on cancellation and release resources even after a failed start.
+
+For a bearer token in a request, use a [Journey secret binding](../../examples/ai/secret-binding/catalog.yaml). It keeps the token out of YAML while the built-in executor sends the request.

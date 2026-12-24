@@ -158,7 +158,7 @@ The saved sample `test/fixtures/import-matrix/miniperf-report.json` imports as 4
 
 ### mocha-isolated-json
 
-Produce the file: `mocha --reporter json (one selected case)`
+Produce the file: `miniperf -n mocha.yaml (one isolated case)`
 
 Import it: `miniperf import mocha-isolated-json.json --format mocha-isolated-json --output results`
 

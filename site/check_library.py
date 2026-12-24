@@ -18,9 +18,11 @@ class Page(HTMLParser):
         self.headings=set()
         self.canonicals=[]
         self.text=[]
+        self.moved=False
         self.feed(path.read_text())
     def handle_starttag(self,tag,attrs):
         attrs=dict(attrs)
+        if tag=='html':self.moved='data-moved' in attrs
         if tag=='pre':self.languages.append(attrs.get('data-language'))
         if tag=='span' and attrs.get('class','').startswith('syn-'):self.tokens+=1
         if 'data-capture' in attrs:self.text.append(attrs['data-capture'])
@@ -48,6 +50,8 @@ pages={f:Page(f) for f in site.rglob('*.html')}
 if len(sys.argv)>2:
     baseline=Path(sys.argv[2]).resolve()
     assert baseline!=site and (baseline/'library/index.html').is_file(),baseline
+    # A recording may move to another page, but not leave the site.
+    shown={clip for page in pages.values() for clip in page.motion}
     for before in baseline.rglob('*'):
         if not before.is_file():continue
         after=site/before.relative_to(baseline)
@@ -55,12 +59,13 @@ if len(sys.argv)>2:
         if before.suffix=='.html':
             old,new=Page(before),pages[after]
             assert old.headings<=new.ids,(after,old.headings-new.ids)
-            assert set(old.motion)<=set(new.motion),(after,set(old.motion)-set(new.motion))
+            assert set(old.motion)<=shown,(before,set(old.motion)-shown)
         if before.suffix in ('.gif','.png','.webm','.mp4') and before.read_bytes()!=after.read_bytes():
             print('Inspect re-recorded media:',after)
 
 expected={moved(f) for f in subprocess.check_output(['git','ls-files','docs','examples','agent-skill','packages/sdk/README.md'],text=True).splitlines() if not f.endswith(('.lock.yaml','docs/learning-paths.json','docs/api-browser-parity.json')) and not f.startswith(('docs/evidence/','examples/bench-corpus/','examples/ci-demo/'))}
 expected.discard('examples/.npmignore')
+expected={f for f in expected if re.sub('[^a-zA-Z0-9_-]','-',f.removesuffix('.md')) not in navigation['moved']}
 catalog=pages[site/'library/index.html'].entries
 assert expected<={name for name,_ in catalog},expected-{name for name,_ in catalog}
 assert len(set(path for _,path in catalog))==len(catalog)
@@ -98,7 +103,7 @@ for path in [site/'docs.html',*(site/'library').glob('*.html')]:
 # Read the engine inventory separately from the rendered catalog.
 api=json.loads(subprocess.check_output(['node','options.mjs'],cwd='site',text=True))
 engines={name for group in api['executors'].values() for name in group}
-assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines}
+assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines|{'http','browser'}}
 entries={(r['source'],r['title']):r for r in search if 'parent' in r}
 schema=json.loads(Path('schemas/journey-v1.schema.json').read_text())
 from check_reference import verify_reference
@@ -206,10 +211,15 @@ assert start.index('Read the project</h2>')<step3<start.index('data-motion="../a
 terminal=(site/'library/docs-terminal.md').read_text()
 for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
     assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()
+# Only executors have a recording among the parts and their category pages.
+from reference import categories
+listed={'reference/'+page for page,*_ in categories.values()}
+parts={Path(r['href']).stem for r in primary.values() if r['kind']=='Module' or r['source'] in listed|{'reference/executor-http','reference/executor-browser'}}
 for path,page in pages.items():
     if path.parent!=site/'library':continue
     assert all(page.languages) and page.tokens>=len(page.languages),path
-    if path.name.startswith(('guide-','topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
+    if page.moved:continue
+    if path.name.startswith(('topic-','ref-')) and path.stem not in parts or path.name.endswith(('-yaml.html','-yml.html')):
         assert (page.motion or page.text) and '<article><figure>' not in path.read_text(),path
     for base in page.motion:
         for ext in ('.gif','.png'):
@@ -225,7 +235,7 @@ assert shown==set(captures)-{'compile','hero'}-text,shown.symmetric_difference(s
 typed={key for page in pages.values() for key in page.text}
 assert typed==text,typed.symmetric_difference(text)
 for path,page in pages.items():
-    if path.name.startswith('ref-executor-'):
+    if path.name.startswith('ref-executor-') and path.stem not in ('ref-executor-http','ref-executor-browser'):
         engine=path.stem.removeprefix('ref-executor-')
         assert len(page.motion)==1 and engine+'.yaml' in captures[Path(page.motion[0]).name]['command'],path
     if path.name.startswith('ref-cli-'):

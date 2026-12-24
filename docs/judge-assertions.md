@@ -1,4 +1,4 @@
-# Judge assertions
+# Check answers with an AI judge
 
 A `judge` block scores an API response against a rubric you write in plain language. It runs only after every deterministic key on the same step passed, so a status, `assert` or schema failure is always reported as such and never reaches a model. Use it for checks a fixed rule cannot make, such as "the summary names the order and a delivery date".
 
@@ -35,4 +35,4 @@ Each result records the provider and model, the SHA-256 of the rubric, the sampl
 
 ## What this does not do
 
-It does not replace deterministic checks, grant access to a page, or redact evidence. The caller redacts evidence before it reaches a judge. A baseline compares scores only. It never reads a stored response. For model decisions made during a run, see [runtime assertions](runtime-assertion.md).
+It does not replace deterministic checks, grant access to a page, or redact evidence. The caller redacts evidence before it reaches a judge. A baseline compares scores only. It never reads a stored response. For model decisions made during a run, see [runtime assertions](api-runtime.md#assert-over-a-private-socket).

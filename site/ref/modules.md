@@ -1,6 +1,8 @@
-# Services, reporters, aggregators and provisioning
+# Services, monitors and reporters
 
 Use this reference for workload files with an `execution` list. A service prepares or monitors the run. An aggregator combines samples. A reporter displays results, writes a file or sends data to another system. Provisioning selects where the workload runs. Native journey files use a separate `version: 1` grammar with steps, tools and hooks.
+
+Each module has a page with an example, its settings and its limits: [services](ref-services.html), [monitoring sources](ref-monitors.html), [reporters](ref-reporters.html), [aggregators](ref-aggregators.html), [provisioners](ref-provisioners.html) and [engines](ref-executors.html).
 
 ## Select modules and understand defaults
 
@@ -53,7 +55,7 @@ Use a service entry for options marked **Entry**. Put **Module** options under `
 
 | Service | Purpose and configuration | Defaults and limits |
 | --- | --- | --- |
-| `shellexec` | Run trusted shell commands at `prepare`, `startup`, `check`, `shutdown` or `post-process`. **Entry** accepts a command string, a mapping with `command`, or a list per stage. Task options are `cwd`, `env`, `out`, `err`, `background` and `ignore-failure`. **Module** supplies `default-cwd` and `env`. | Explicit local configuration required. Foreground execution and failure propagation by default. Working directory defaults to the project. Set `cwd: artifacts-dir` to work in the artifacts directory. Background output goes to separate files by default. Commands read `MINIPERF_ARTIFACTS_DIR`. `shutdown` and `post-process` commands also read `MINIPERF_EXIT_CODE` and `MINIPERF_STOPPING_REASON`. A check command can run repeatedly. |
+| `shellexec` | Run trusted shell commands at `prepare`, `startup`, `check`, `shutdown` or `postProcess`. **Entry** accepts a command string, a mapping with `command`, or a list per stage. Task options are `cwd`, `env`, `out`, `err`, `background` and `ignoreFailure`. **Module** supplies `defaultCwd` and `env`. | Explicit local configuration required. Foreground execution and failure propagation by default. Working directory defaults to the project. Set `cwd: artifacts-dir` to work in the artifacts directory. Background output goes to separate files by default. Commands read `MINIPERF_ARTIFACTS_DIR`. `shutdown` and `post-process` commands also read `MINIPERF_EXIT_CODE` and `MINIPERF_STOPPING_REASON`. A check command can run repeatedly. |
 | `unpacker` | Extract ZIP archives during preparation. **Entry** lists `files`, including local paths and HTTP(S) URLs. Exact matching configuration values become archive basenames without the ZIP extension. | Local by default. Downloads time out after 30s. Per invocation, at most 256 archives, 100,000 entries, 2 GiB input and 2 GiB expanded. Rejects unsafe paths, symlinks, duplicate files and file collisions. |
 | `pip-install` | Prepare Python dependencies. **Entry** lists `packages` as requirements, wheel paths or name/version mappings. Entry `temp` overrides module `temp`. | Explicit local config. Uses `python3` on POSIX and `python` on Windows. Temporary by default, with versioned packages under artifacts. Set `temp: false` for reuse under `~/.miniperf/python-packages`. Missing pip or inventory failure stops preparation. A failed pip install warns and continues. Use pip's own offline settings. |
 | `install-checker` | Verify tools before a run. **Module** accepts `include` and `exclude` as lists or comma-separated names, plus `offline`. Configure each tool in its own module. | Checks all registered installers by default. Exclusions win. Select a configured alias by its own name to check its path and cache. Built-ins are `vegeta`, `k6`, `jmeter`, `java`, `mocha`, `newman`, `pytest`, `robot`, `locust` and `molotov`. Downloads may occur unless disabled. Unknown selections, an empty selection or failed checks fail preparation. **Success exits without starting the workload.** |
@@ -78,7 +80,7 @@ The three sources in this table use a nonempty `metrics` list. The query and com
 
 ### Query and command monitors
 
-In a workload, put a **list** under each source key in the `monitoring` service. A list item defines one scalar signal. For a reusable example, see [Check queue lag](guide-monitoring.html#fail-a-run-when-queue-lag-exceeds-one-second).
+In a workload, put a **list** under each source key in the `monitoring` service. A list item defines one scalar signal. For a reusable example, see [Check queue lag](guide-monitor-criteria.html#fail-a-run-when-queue-lag-exceeds-one-second).
 
 | Common key | Contract |
 | --- | --- |
@@ -86,7 +88,7 @@ In a workload, put a **list** under each source key in the `monitoring` service.
 | `unit` | `count`, `seconds`, `milliseconds`, `percent`, `ratio`, `bytes/s` or `unspecified` (default). Describes the returned number. MiniPerf does not rescale the query result. |
 | `interval`, `timeout` | Each defaults to 5s. Interval ranges from 1ms to 24h and timeout from 1ms to 120s. The first poll runs at startup. Each signal waits one interval after its poll finishes, independently of virtual users. Polls of the same signal never overlap. |
 | `logging` | Defaults to `false`. Set `true` for `monitor-LABEL-METRIC.csv` with `ts,value,unit`. The timestamp is the local observation time in epoch seconds. Use a fresh artifacts directory. The file contains successful measurements only. |
-| `reducer` | Query sources only. Choose `min`, `max`, `sum` or `mean` to combine multiple series in a poll. Without it, a multi-series answer is unavailable. Prometheus, Mimir and Loki also accept `each`, as do command and SSH sources: every series is checked on its own, up to 100. See [judge each series](guide-monitoring.html#judge-each-series). |
+| `reducer` | Query sources only. Choose `min`, `max`, `sum` or `mean` to combine multiple series in a poll. Without it, a multi-series answer is unavailable. Prometheus, Mimir, Loki, Datadog, Dynatrace and New Relic also accept `each`, as do command and SSH sources: every series is checked on its own, up to 100. See [judge each series](guide-monitor-criteria.html#judge-each-series). |
 
 Use an HTTPS `endpoint` without credentials, query parameters or fragments. HTTP is accepted for `127.0.0.1`, `localhost` and `[::1]`. Redirects are refused. Fields ending in `Env` name process environment variables. Pass names only. Put secret values in the launching environment, outside YAML, query text and CLI overrides. [Grant each trusted kind](ref-cli.html#authorize-monitoring) that uses a credential binding, a command, SSH or a custom collector.
 
@@ -118,7 +120,7 @@ Elasticsearch accepts one Query DSL filter object under `query`, for example `{t
 
 #### Datadog, Dynatrace and New Relic
 
-Each requires `queryKeyEnv` and either a `query` (up to 8,192 characters) or a [`preset` with `service`](../../docs/monitoring-sources.md#apm-presets). Use a provider `site` or override the API base with `endpoint`. Never specify both. The `window` defaults to 5m and accepts 1s through 24h. `maxAge` defaults to the window and can be shortened to 1ms. MiniPerf takes the latest numeric point from **each** series before reducing. A missing or stale series invalidates the poll. The complete poll shares a 15s ceiling, 2 MiB response budget, 1,024 series and 50,000 points.
+Each requires `queryKeyEnv` and either a `query` (up to 8,192 characters) or a [`preset` with `service`](#apm-presets). Use a provider `site` or override the API base with `endpoint`. Never specify both. The `window` defaults to 5m and accepts 1s through 24h. `maxAge` defaults to the window and can be shortened to 1ms. MiniPerf takes the latest numeric point from **each** series before reducing. A missing or stale series invalidates the poll. The complete poll shares a 15s ceiling, 2 MiB response budget, 1,024 series and 50,000 points.
 
 | Source | Settings | Protocol |
 | --- | --- | --- |
@@ -135,11 +137,72 @@ Both sources require POSIX and a trusted `command` array of 1–128 strings, up 
 | `command` | Absolute executable path or a command name on `/usr/bin:/bin`. Runs locally without shell expansion, in `/` with `LC_ALL=C`, the fixed PATH and no inherited application variables. |
 | `ssh` | Requires `host`, `user`, an absolute local `knownHosts` file and an absolute remote executable. `port` defaults to 22. Supply an absolute local `identity` file or use the agent socket in `SSH_AUTH_SOCK`. MiniPerf invokes `/usr/bin/ssh` in batch mode with strict host key checks and no forwarding. The remote host needs a POSIX login shell, `/bin/sh` and GNU `/usr/bin/timeout`. The client keeps the channel open so disconnection signals cancellation. The remote timeout also bounds a lost connection. Connections can be reused with a 15s idle limit. A `bastion` mapping (`host`, optional `port`, `user`, `knownHosts`, `identity`) routes through one jump host with the same strict checks. It defaults to the target's user and key files, needs TCP forwarding, and holds a shared connection with `/bin/cat` on the target until the monitor closes. No user SSH config or local fallback. |
 
-Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error never supplies a measurement.
+Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error is discarded and never supplies a measurement. A nonzero exit, output that is not the expected number and a run past `timeout` are all failed polls, and the process group is killed. MiniPerf cannot tell whether a command changes anything, so allow only commands you know to be read-only. Planning and packing a project run no monitor.
+
+### Read all nine local counters
+
+| Counter | Unit | Scope |
+| --- | --- | --- |
+| cpu | Percent | Non-idle CPU time across visible cores since the last reading |
+| mem | Percent | Memory used relative to a smaller readable cgroup v2 limit, otherwise system memory |
+| disk-space | Percent | Space unavailable on the filesystem holding the artifacts |
+| engine-loop | Ratio | Node event loop utilization since the last measurement |
+| bytes-recv, bytes-sent | Bytes per second | All visible Linux network interfaces, including loopback |
+| disk-read, disk-write | Bytes per second | Linux block devices listed under /sys/block |
+| conn-all | Count | TCP, UDP and Unix socket entries, including listeners |
+
+Local values include unrelated machine activity. Use one local entry with the metrics you need. Multiple local entries merge their settings and later fields win. Keep a positive interval and allow time for engine checks between samples. Rate counters require readable Linux system files. Remove the last three rows of metrics on other platforms. CSV headers use sorted metric names and timestamps round to the nearest second.
+
+### Graphite series
+
+Add a Graphite source to a performance test to poll its HTTP render endpoint alongside the workload. Each entry has its own address, polling interval and metrics. Local counters and multiple Graphite sources can run together.
+
+```yaml
+services:
+  - module: monitoring
+    graphite:
+      - address: http://127.0.0.1:8080
+        label: application
+        metrics:
+          - app.checkout.queue
+          - workers.*.load
+        interval: 5s
+        from: 1m
+        until: 0s
+        timeout: 5s
+        logging: true
+```
+
+Set `address` to an HTTP or HTTPS base URL. A bare host and port use HTTP. A path prefix such as `http://127.0.0.1:8080/graphite` selects `/graphite/render`. Each metric expression is a separate `target` query parameter.
+
+The polling interval and request timeout both default to five seconds. The client converts durations to whole seconds. A zero-second interval polls on every engine check. The timeout must be at least one second. The default `from` lookback follows the bundled client’s convention of 1,000 times the interval in seconds, or 5,000 seconds at the default interval. The default `until` is the current time.
+
+Monitoring listeners receive the last non-null value in each returned series, the returned target name, the configured source label and the wall time of the poll. The default label derives from the address. The render response supplies no unit, so samples use `unspecified`. A series with no measured values produces no sample. Checks between polls can return the same cached sample with its original timestamp. A failed poll clears the cache, emits a warning and retries on the next interval. Render responses are limited to 8 MiB per poll.
+
+CSV logging is off by default. With `logging: true`, `Graphite_logs_<label>.csv` contains one row per poll and one column per configured target. Missing values leave empty cells. If an expression returns different names, such as a wildcard matching several workers, `Graphite_series_<label>.csv` records those returned names and values in separate rows with columns `ts,target,value`. The latter file is created when an expanded series first returns a value.
+
+### ServerAgent peers
+
+The `monitoring` service can subscribe to metrics from a running PerfMon ServerAgent over TCP. Each `server-agent` entry opens its own connection. The default destination port is 4444. `label` names the sample source and defaults to `host:port`.
+
+```yaml
+services:
+  - module: monitoring
+    server-agent:
+      - address: 127.0.0.1:4444
+        label: worker-a
+        interval: 1s
+        metrics: [memory:total, cpu]
+        logging: true
+```
+
+Preparation sends the protocol's `test` probe and requires the four-byte `Yep\n` reply. Startup sends the interval in whole seconds, truncating fractional seconds, then subscribes to the metrics in configuration order. The client delivers each complete row once and timestamps it when read. Values retain the peer's numeric scale. Metric options can change the unit, so the shared monitoring event reports the unit as `unspecified`.
+
+With `logging: true`, the artifacts directory contains `SAlogs_<host>_<port>.csv` with epoch seconds and columns sorted by metric name. Additional connections to the same endpoint receive separate numbered files. A disconnected peer or invalid frame fails the run. The connect and handshake timeout defaults to 10 seconds and can be set with `timeout` on that entry. A quiet subscription simply waits for the next measurement. A service with criteria waits for one more reading after the workload, up to the interval plus 2 seconds and at most 60 seconds. Without one, each metric is a collection gap, so a required check is unavailable and the run exits 3. Shutdown sends `exit` and closes the client socket.
 
 ### Monitor templates
 
-An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](guide-monitoring.html#check-two-queues-from-one-file) shows both files.
+An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](guide-monitor-criteria.html#check-two-queues-from-one-file) shows both files.
 
 | Field | Contract |
 | --- | --- |
@@ -176,12 +239,84 @@ Put `criteria` beside the source lists under the same `monitoring` service. Matc
 
 The ten query and command sources report a gap on a failed poll and warn. Three in a row raise a collector alert. Ordinary polling resumes at the next interval unless the run stops. A valid zero counts as evidence. A source reducer combines series within one poll. A criterion reducer combines observations across polls. Duplicate JSON keys invalidate the poll. MiniPerf checks provider responses for errors, warnings and partial or truncated data before reducing series. A gap in a recording preserves the affected signal and omits the private provider response. The `for` duration spans local observations across polls.
 
+## Collection limits
+
+A query source that answers HTTP 429 (or 503 with `Retry-After`) is left alone for that long, at most 24 hours,
+including the final poll after the work, so the check can end without fresh evidence. `monitor-results.json`
+counts polls, failures, drops and `rateLimited` answers per source.
+
+Distributed runs poll from worker 0 only, once for the whole run. There is no replacement owner: if that
+worker is lost, the run fails, so treat it as failed. One run never has two timelines or duplicate collectors.
+No other worker samples, so two owners never write the same signal and clocks are never merged across workers.
+A repeated reading with the same timestamp and value counts once. An earlier timestamp makes the check fail as
+late evidence. Ages and timestamps are compared with the clock of the polling worker, and a plugin sample dated
+more than 5 s ahead of it is refused. A `label.metric` pair can be defined once.
+
+A monitoring block accepts up to 256 signals. Each has at most one poll in flight, a `timeout` of at most
+2 minutes and no queue: a poll that is still running is counted as `dropped`. A replay recording stops at
+16 MiB or 100,000 observations and then fails the run. In one local measurement, 20 one-second Prometheus
+signals beside 5,000 requests added about 0.5 CPU seconds to 6.7 and dropped no polls.
+
+## APM presets
+
+Datadog, Dynatrace and New Relic support four presets with a service name. Choose `latency_p95`, `error_rate`, `cpu` or `memory` to use the provider query from the MaxoPerf console.
+
+For a custom signal, replace both `preset` and `service` with `query`. Set `metric`, `unit` and the matching criterion for the new signal. These examples assume a queue lag metric in milliseconds.
+
+| Provider | Custom query |
+| --- | --- |
+| Datadog | `max:queue.lag{queue:orders}` |
+| Dynatrace with a classic token | `custom.queue.lag:max` |
+| New Relic | `SELECT max(lag) FROM Queue` |
+
+`reducer: each` keeps every series apart, named as the MaxoPerf chart names it (`host:web-1`, a New Relic
+facet, or Dynatrace dimensions). Characters outside letters, digits and `_.:/@=;-` become `_`, and a criterion
+applies to each series on its own. `min`, `max`, `sum` and `mean` return one number without a label.
+
+The preset sets the unit. Latency is `seconds` (Datadog, New Relic) or `milliseconds` (Dynatrace, converted
+from microseconds, so a number you compare with it is 1000 times smaller than in the console).
+`error_rate` and `cpu` are `percent`. Datadog and Dynatrace `memory` are bytes, reported as `unspecified`.
+
+## Breaches and timeline
+
+Each entry of `checks` in `monitor-results.json` names its `source`, `metric` and `policy`. A failed check
+adds `breach` with `observed`, `unit`, `comparison`, `threshold`, `ts`, `since` and `reason`
+(`threshold` or `unavailable`). `timeline` lists the breaches in time order. To read it as text:
+
+```sh
+miniperf monitor replay out/monitor-replay.json --timeline
+```
+
+## Discovery, versions and isolation
+
+```sh
+miniperf monitor sources --plugin lag-reader
+```
+
+prints every source with its `version`, settings `schema` and `permission` (`explicit` needs
+`--allow-monitor`; `credential` needs it once a `*-env` setting is used). Nothing is polled or run.
+A plugin whose manifest `sdkVersion` does not include this SDK is refused. An error a plugin monitor throws
+from its own timer, or a rejection it drops, fails a poll of that signal and leaves the load running.
+A plugin that calls `process.exit` or blocks the event loop is not contained.
+
+## Tested versions and limitations
+
+| Source | Tested against | Limitations |
+| --- | --- | --- |
+| Prometheus | 3.17.0 | Instant or range queries with numeric samples. Native histograms are unsupported. |
+| Grafana Mimir | 3.2.7 | one tenant per source |
+| Grafana Loki | 3.7.11 | metric queries only; raw log lines are not stored |
+| InfluxDB | 1.8 (InfluxQL), 2.7 (Flux) | InfluxDB 3 is not supported |
+| Elasticsearch | 8.15.3 | Use whole seconds for `window`. OpenSearch is unverified. |
+| Datadog, Dynatrace, New Relic | simulated responses only | not yet verified against a live vendor account |
+| Command, SSH | POSIX, OpenSSH 10.2 | not available on Windows |
+
 ## Aggregation and pass criteria
 
 | Aggregator | Behavior | Settings and limits |
 | --- | --- | --- |
 | `consolidator` | Groups performance observations by time, scenario, label, sample kind and outcome. | **Module** `percentiles` defaults to `[0, 50, 90, 95, 99, 99.9, 100]`. Values must be numbers from 0 to 100. Duplicate ranks collapse. Missing distributions cannot supply percentiles. |
-| `functional-consolidator` | Selects functional case handling for compatible adapters and reports. The `-func` alias also disables the console. | Counts passed, failed, broken and skipped cases. A completed suite with failed cases may still exit successfully. Configure explicit criteria for a failing CI verdict. Unsupported performance-only adapters do not gain case reporting. |
+| `functional-consolidator` | Selects functional case handling for compatible adapters and reports. The `-func` alias also disables the console. | Counts passed, failed, broken and skipped cases. A completed suite with failed cases may still exit successfully. Configure explicit criteria for a failing CI verdict of a live run. Criteria do not read replayed functional cases. Unsupported performance-only adapters do not gain case reporting. |
 
 For the performance consolidator, `ignore-labels` defaults to the prefix list `[ignore]`. Use a list even for one prefix. `generalize-labels` defaults to 500 and groups similar transaction labels per reader. Set it to 0 to turn off folding. Set `settings.rampUpExclude: true` to exclude the longest configured ramp-up. JTL buffering uses `min-buffer-len` of 2s, unbounded `max-buffer-len`, `buffer-multiplier` of 2 and `buffer-scale-choice` of 0.5, which selects the middle position among the sorted percentile ranks.
 
@@ -225,6 +360,31 @@ Configure these keys under `modules.maxoperf`. They use the workload provider's 
 | Existing test | Supply `project-id`, `workspace-id` and `test-id`. Review placement, load and the file comparison. Changed inputs invalidate the review. |
 | New test | Supply `project-id`, `workspace-id`, `name`, `engine-kind`, a `load-profile` mapping and either a `location-plan` mapping or `private-datacenter-id`. Creation needs a separate confirmation. |
 | Files | `assets` is an optional list of project-relative files. Automatic discovery follows supported includes, scenario scripts and data sources. Use distinct flat names. Dynamic or unverifiable references fail review. |
+
+### Provisioning scope and final statistics
+
+Set `runAt` or `run-at` on a built-in service or reporter entry to select the provisioning name written in the project. This includes custom names mapped to a built-in provisioning class. The runner checks the scope before starting shell commands, applying pass/fail criteria, or writing reports. An explicitly scoped console reporter also controls whether this run opens the terminal display.
+
+```yaml
+provisioning: local
+services:
+  - module: shellexec
+    runAt: local
+    prepare: echo preparing
+reporting:
+  - module: final-stats
+    runAt: local
+    summary-labels: true
+    failed-labels: true
+    test-duration: true
+    dump-xml: stats.xml
+```
+
+Local performance runs show elapsed run time and a sorted summary of request labels by default. Each label includes its status, success percentage, mean response time in seconds and recorded error messages. `failed-labels: true` also prints a count for each label with failures. A historical sample with an unavailable verdict or timing retains that uncertainty in the summary. Set `summary-labels: false` or `test-duration: false` to suppress the corresponding log output. The XML export records the interval between the first and last observed transaction seconds independently of wall-clock duration.
+
+With `settings.aggregator: functional-consolidator`, FinalStatus counts functional cases, including skips and setup errors. The default `report-tests: failed` prints failed and broken cases with the available native diagnostics. Use `report-tests: all` for one status line per case and `print-stacktrace: false` to suppress the reporter’s stacktrace blocks in that mode. The bundled local pytest executor records native exit 1 alongside reported failed or broken cases in functional mode. With no failing criterion, that completed run exits 0. A triggered failure criterion exits 3. Collection failures, missing results and abnormal process exits still fail the run. Native case events carry up to 16,384 characters of redacted stacktrace when their result source supplies one.
+
+A `cloud` run prints the totals, verdict and console link of its MaxoPerf run. Set `modules.maxoperf.generate-failed-transactions` to write `failed_transactions.json` for a local run. See [MaxoPerf runs](../../docs/maxoperf.md) for cloud runs, location listing and preflight.
 
 ## Placement, aliases and extensions
 

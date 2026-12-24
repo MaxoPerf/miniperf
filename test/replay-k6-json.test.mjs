@@ -286,8 +286,8 @@ test('native k6 JSON and CSV keep a user lookup sharing the runtime label and dr
 
 test('the documented offline replay accepts both YAML spellings and fails closed on a truncated point',async t=>{
   const {dir}=await fixture(t);
-  const docs=await readFile(new URL('../docs/executors.md',import.meta.url),'utf8');
-  const yaml=docs.split('### Replay native k6 JSON')[1].split('```yaml')[1].split('```')[0];
+  const docs=await readFile(new URL('../docs/native-reports.md',import.meta.url),'utf8');
+  const yaml=docs.split('## Replay native k6 JSON')[1].split('```yaml')[1].split('```')[0];
   const cli=resolve('dist/cli.js');
   const failed=point(duration,25,{name:'lookup',status:'503',expected_response:'false'});
   for(const name of ['camel','kebab','corrupt']){

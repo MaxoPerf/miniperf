@@ -74,6 +74,29 @@ test('every section of a workload file takes part in one run',async t=>{
   }));
 });
 
+// feature: workloadKeys/shellexec workloadKeys/default-cwd workloadKeys/ignore-failure workloadKeys/prepare workloadKeys/startup workloadKeys/check workloadKeys/shutdown workloadKeys/post-process
+test('shell commands run at their stage, in the folder of the module, and stop the run unless their failure is ignored',{skip:process.platform==='win32'},async t=>{
+  const {run}=await folder(t,{'work/keep.txt':''});
+  const note=stage=>`echo ${stage} >> order.txt`;
+  const shell=(service,settings={'default-cwd':'work'},execution=[replay({'data-file':'data.jtl'})])=>
+    run({modules:{shellexec:settings},execution,services:[{module:'shellexec',...service}]});
+  // A check runs while the workload does, so this one takes a moment.
+  const slow=[{executor:'external',cmdline:'sleep 3',iterations:1}];
+  const stages=await shell({'post-process':note('post-process'),shutdown:note('shutdown'),check:note('check'),startup:note('startup'),prepare:note('prepare')},undefined,slow);
+  assert.equal(stages.code,0,stages.text);
+  assert.deepEqual([...new Set((await stages.read('work/order.txt')).trim().split('\n'))],['prepare','startup','check','shutdown','post-process']);
+  const [ignored,failed,lost]=await Promise.all([
+    shell({prepare:{command:'exit 7','ignore-failure':true}}),shell({prepare:{command:'exit 7','ignore-failure':false}}),
+    shell({prepare:'true'},{'default-cwd':'absent'}),
+  ]);
+  assert.equal(ignored.code,0,ignored.text);
+  assert.equal(ignored.totals.cart,2);
+  assert.equal(failed.code,1,failed.text);
+  assert.match(failed.text,/Shell prepare command exited 7/);
+  assert.deepEqual(failed.totals,{});
+  assert.equal(lost.code,1,lost.text);
+});
+
 // feature: workloadKeys/cli workloadKeys/linter workloadKeys/lint-and-exit workloadKeys/ignored-warnings workloadKeys/install-id workloadKeys/cli-aliases workloadKeys/included-configs
 test('command line sections lint, select an alias and include files',async t=>{
   const {run}=await folder(t,{'more.yml':JSON.stringify({reporting:[{module:'passfail',criteria:['fail>0']}]})});

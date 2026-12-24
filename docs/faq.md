@@ -1,4 +1,4 @@
-# Frequently asked questions
+# FAQ
 
 ## Can I use my own AI for compilation and runtime evaluation?
 
@@ -22,7 +22,7 @@ Yes. Start `miniperf mcp` and connect Codex, Claude Code, Cursor or Antigravity.
 
 ## Which protocols are supported?
 
-HTTP, HTTPS, WebSocket, gRPC and browser journeys in Chrome. Anything else needs a plugin.
+HTTP, HTTPS, WebSocket, gRPC and browser journeys in Chrome, Chromium, Edge, Firefox and WebKit. Anything else needs a plugin.
 
 ## Can I convert between functional and performance tests?
 

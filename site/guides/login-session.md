@@ -1,5 +1,5 @@
-# Reuse a login across API and browser steps
-<!-- navigation {"short":"Reuse a login across API and browser steps","group":"data"} -->
+# Log in once and reuse the session
+<!-- navigation {"group":"data"} -->
 
 Share cookies only with the intended destination. Restrict signed requests and headers to trusted origins.
 

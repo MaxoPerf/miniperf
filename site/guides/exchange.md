@@ -1,5 +1,5 @@
-# Exchange a project with MaxoPerf
-<!-- navigation {"short":"Exchange a project with MaxoPerf","group":"cloud","destination":"Integrations"} -->
+# Push, pull and version projects
+<!-- navigation {"group":"cloud"} -->
 
 Compare revisions before uploading files. Preserve the local result and the exact source that produced it.
 
@@ -109,6 +109,32 @@ miniperf cloud upload-results RESULTS_DIRECTORY "${target[@]}" --apply --revisio
 
 Open **Local results** on the MaxoPerf project page to inspect totals, failures and percentile timings. Anyone with project viewing access can inspect these external summaries. The revision associates a report with a snapshot. It cannot prove which code produced the samples. Transfers never start a managed test or allocate runners.
 
+## Share results with MaxoPerf
+
+Create a local report from the `failed` directory that the [JMeter import](import-results.md#inspect-a-failed-assertion) saved. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.
+
+```bash
+miniperf project report failed --output checkout-report.json --json
+```
+
+Open the file and check the totals. A replay report carries `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Request-only sources stay request-only. Missing outcomes, inconsistent counts or unmeasured timings can prevent export. Use `miniperf inspect` to investigate those files.
+
+For a matching project already in MaxoPerf, set the API origin, account, project ID, source name and token in your environment. Use Bash for the array below. First inspect the destination and the report digest.
+
+```bash
+target=(--origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID"
+        --name "$SOURCE_NAME" --token-env MAXOPERF_TOKEN)
+miniperf cloud upload-results failed "${target[@]}"
+```
+
+Check the project revision against the actual source of the measurements. Set `REVISION` and `DIGEST` to the reviewed SHA-256 values before applying.
+
+```bash
+miniperf cloud upload-results failed "${target[@]}" --apply --revision "$REVISION" --digest "$DIGEST"
+```
+
+Open **Local results** on the project. Repeating the same upload returns the saved report. Uploading evidence starts no load generators.
+
 ## Compile an uploaded source into a separate copy
 
 Project editors can list uploads and restores without downloading files. Unlike the name-scoped local MCP tool `cloud_sources`, the CLI lists the whole project. Results are newest first. Restoring an older revision creates a new sequence and preserves its hash.
@@ -117,7 +143,7 @@ Project editors can list uploads and restores without downloading files. Unlike 
 miniperf cloud sources --origin "$MAXOPERF_ORIGIN" --account "$ACCOUNT_ID" --project "$PROJECT_ID" --token-env MAXOPERF_TOKEN --json
 ```
 
-Use the Bash target above with a project containing unpinned AI steps. Auto and compiled steps can reuse valid locks. Choose [compile-on-run](frozen-replay.md#compile-an-instruction-on-every-run) for fresh resolution. Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
+Use the Bash target above with a project containing unpinned AI steps. Auto and compiled steps can reuse valid locks. Choose [compile-on-run](switch-modes.md#compile-an-instruction-on-every-run) for fresh resolution. Supply its uploaded SHA256 revision and an existing test ID in the same project. Choose an unused output name and a fresh request key. Preview works offline.
 
 ```bash
 selection=("${target[@]}" --revision "$SOURCE_SHA" --test "$TEST_ID"

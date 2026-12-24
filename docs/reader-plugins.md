@@ -1,4 +1,4 @@
-# Reader plugins
+# Reader plugin contract
 
 A reader plugin teaches MiniPerf to import a result format it does not read natively. It runs through the same import path as the built-in readers, so identity, aggregation, criteria and exit codes behave identically for live and imported runs.
 

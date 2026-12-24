@@ -12,6 +12,11 @@ miniperf bench compare --base baseline.json --head DIR/summary.json [--max-regre
 `--suite` defaults to all four suites. A provider is discovered like `miniperf compile` does (environment, then `miniperf ai use`);
 without one, scripted answers that ship with the corpus stand in, no model is called and `aiDecisions` is `null`.
 
+| command | flags |
+| --- | --- |
+| `miniperf bench run` | `--suite browser,api,load,runtime-ai` (default all), `--out DIR` (required), `--repeats N` (default 5), `--pricing FILE` |
+| `miniperf bench compare` | `--base FILE` and `--head FILE` (required), `--max-regression PERCENT` (default 20); exit 0 no regression, 1 regression |
+
 ## Corpus
 
 Every case directory holds its fixture and `expected.json`. `corpusHash` is a hash over the selected suites' files, so a

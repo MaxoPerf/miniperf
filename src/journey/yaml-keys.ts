@@ -21,10 +21,13 @@ const server:Rule={aliases:aliases('expectedVersion')};
 const browser:Rule={aliases:aliases('executablePath','baseURL','wsEndpoint','frameOrigin','credentialsRef')};
 const hooks:Rule={aliases:aliases(...projectEvents,...addedProjectEvents,...loopEvents)};
 const condition:Rule={aliases:aliases('notEquals')};
+// Destination names are user data. Only the options of one selector have two spellings.
+const selectorOptions:Rule={values:{aliases:aliases('match-no','use-namespaces','ignore-whitespace','validate-xml','use-tolerant-parser')}};
 const request:Rule={
   aliases:aliases('thinkTime','cookieTransfer','followRedirects','extract-jsonpath','extract-regexp','extract-xpath',
     'extract-css-jquery','assert-jsonpath'),
-  fields:{retry:{aliases:aliases('delayMs')},upload:{aliases:aliases('contentType')},'assert-jsonpath':{items:{aliases:aliases('expected-value')}}},
+  fields:{extract:selectorOptions,'extract-regexp':selectorOptions,'extract-xpath':selectorOptions,'extract-css-jquery':selectorOptions,
+    retry:{aliases:aliases('delayMs')},upload:{aliases:aliases('contentType')},'assert-jsonpath':{items:{aliases:aliases('expected-value')}}},
 };
 const protocol:Rule={
   aliases:aliases('extract-jsonpath','assert-jsonpath'),

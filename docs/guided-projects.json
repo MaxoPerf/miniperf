@@ -111,7 +111,7 @@
    ]
   },
   "secrets": {
-   "guide": "site/guides/bind-project.md#Store local secrets",
+   "guide": "site/guides/secrets.md#Store local secrets",
    "projects": [
     "examples/browser/guided/secrets.yaml",
     "examples/api/journey/sign-in.yaml"
@@ -168,7 +168,7 @@
    ]
   },
   "error-body-diagnosis": {
-   "guide": "docs/result-diagnosis.md#Find out why a request failed",
+   "guide": "docs/result-diagnosis.md#Failure evidence",
    "projects": [
     "examples/performance/functional-replay/replay.yml"
    ],

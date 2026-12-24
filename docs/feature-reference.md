@@ -23,24 +23,24 @@ Failure recovery: `docs/errors.md`.
 | `connect` | `docs/connect.md` | `test/connect.test.mjs` | a journey runs through connect with scoped credentials and fails closed without them |
 | `doctor` | `agent-skill/SKILL.md` | `test/journey-doctor.test.mjs` | doctor catches nested browser, provider and credential requirements before traffic |
 | `flow` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
-| `import` | `docs/executors.md` | `test/import-version-capture.test.mjs` | miniperf import records results, exports a portable report and re-imports it with equal outcomes |
+| `import` | `docs/native-reports.md` | `test/import-version-capture.test.mjs` | miniperf import records results, exports a portable report and re-imports it with equal outcomes |
 | `init` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |
 | `inspect` | `site/ref/results.md` | `test/inspect-tier.test.mjs` | saved mixed tiers select exactly one histogram and keep retained exchanges in transaction scope |
-| `jmx2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts an observed JMX thread group and dumps input |
+| `jmx2yaml` | `site/ref/utilities.md` | `test/converters.test.mjs` | converts an observed JMX thread group and dumps input |
 | `judge` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | miniperf judge calibrate prints the disagreement report through the CLI |
 | `lsp` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | language server diagnostics for  |
 | `mcp` | `site/guides/mcp.md` | `test/assistant-comparison.test.mjs` | library and stdio MCP return the same opt-in aggregate comparison, retaining existing defaults |
 | `monitor` | `site/guides/monitor-extension.md` | `test/monitor-extension-guide.test.mjs` | monitor extension guide installs the documented plugin and enforces a strict one-second limit |
 | `plan` | `agent-skill/SKILL.md` | `test/journey-free-plan.test.mjs` | plan stays offline by default and --check-free sends one anonymous GET while summing local demand |
-| `plugin` | `site/guides/extending.md` | `test/plugin-registry-cli.test.mjs` | search matches name and summary case-insensitively, and --kind filters |
+| `plugin` | `site/guides/install-plugins.md` | `test/plugin-registry-cli.test.mjs` | search matches name and summary case-insensitively, and --kind filters |
 | `project` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze previews the locked input and writes only the reviewed frozen copy |
 | `record` | `agent-skill/SKILL.md` | `test/tier-commands-and-mcp-commands-e2e.test.mjs` | record turns a HAR into a project that repeats its requests |
 | `run` | `packages/sdk/README.md` | `test/journey-cli.test.mjs` | native run ramps a finite cohort, bounds admission rate and drains users |
 | `runtime` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | standalone k6 executes a compiled decision with no provider credentials |
 | `sdk` | `packages/sdk/README.md` | `packages/sdk/test/monitor-conformance.test.mjs` | monitor checks enforce the selected grant, schema, version and bounded lifecycle |
 | `secret` | `site/guides/bind-project.md` | `test/journey-secret-defaults.test.mjs` | secret set stores 0600, never prints, and a run uses it without --secret |
-| `soapui2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts a SoapUI interface and writes default output |
-| `swagger2yaml` | `docs/converters.md` | `test/converters.test.mjs` | converts Swagger 2 parameters with variables and rejects unknown versions |
+| `soapui2yaml` | `site/ref/utilities.md` | `test/converters.test.mjs` | converts a SoapUI interface and writes default output |
+| `swagger2yaml` | `site/ref/utilities.md` | `test/converters.test.mjs` | converts Swagger 2 parameters with variables and rejects unknown versions |
 | `tool` | `packages/sdk/README.md` | `test/plugin-tools.test.mjs` | packed CLI selects external installers in YAML and invokes namespaced commands with exact arguments |
 | `watch` | `docs/editor.md` | `test/editor.test.mjs` | watch repeats the offline check after a save and stops on interrupt |
 
@@ -48,7 +48,7 @@ Failure recovery: `docs/errors.md`.
 
 The fixture server answers each tool with the output shape in the tool schema; unknown input returns an error code from docs/errors.md.
 
-Concepts: `docs/assistants.md#Local assistant and MCP`. Reference: `agent-skill/references/tools.md`.
+Concepts: `docs/assistants.md#Set up the MCP server and assistant`. Reference: `agent-skill/references/tools.md`.
 
 Failure recovery: `docs/errors.md`.
 
@@ -74,8 +74,8 @@ Failure recovery: `docs/errors.md`.
 | `flow_rewrite` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | agent suggests a flow call and applies it only with a fresh revision and consent |
 | `flow_suggest` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | agent suggests a flow call and applies it only with a fresh revision and consent |
 | `free_runtime_allowance` | `agent-skill/SKILL.md` | `test/mcp-free-allowance.test.mjs` | allowance discovery is offline and each explicit call sends only an anonymous GET |
-| `inspect_heal` | `docs/ai-compiler.md` | `test/cli-inspect-policy.test.mjs` | MCP inspect_policy and inspect_heal mirror the CLI and stay in the workspace |
-| `inspect_policy` | `docs/ai-compiler.md` | `test/cli-inspect-policy.test.mjs` | MCP inspect_policy and inspect_heal mirror the CLI and stay in the workspace |
+| `inspect_heal` | `site/ref/intent.md` | `test/cli-inspect-policy.test.mjs` | MCP inspect_policy and inspect_heal mirror the CLI and stay in the workspace |
+| `inspect_policy` | `site/ref/intent.md` | `test/cli-inspect-policy.test.mjs` | MCP inspect_policy and inspect_heal mirror the CLI and stay in the workspace |
 | `journey_ai_debug_control` | `agent-skill/SKILL.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
 | `journey_ai_debug_start` | `agent-skill/SKILL.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
 | `journey_ai_debug_status` | `agent-skill/SKILL.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
@@ -127,10 +127,10 @@ Failure recovery: `docs/errors.md`.
 | `headerRules` | `site/guides/login-session.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `headers` | `site/guides/login-session.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `hooks` | `site/ref/journey.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
-| `instructions` | `site/guides/pinned-flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
+| `instructions` | `site/guides/flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
 | `mcp` | `site/guides/mcp.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `monitors` | `docs/journeys.md` | `test/journey-monitors.test.mjs` | command monitors need a grant and a stop policy ends the run before load |
-| `name` | `site/guides/correlation.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
+| `name` | `site/guides/correlation-cases.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `outputs` | `site/guides/engine-plugins.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `pages` | `site/guides/page-map.md` | `test/tier-journey-keys-browser-e2e.test.mjs` | a page map names the element to click |
 | `plugins` | `site/guides/engine-plugins.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
@@ -141,7 +141,7 @@ Failure recovery: `docs/errors.md`.
 | `variables` | `site/ref/journey.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `variablesLifetime` | `site/guides/user-data.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `version` | `docs/journeys.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
-| `workspace` | `site/guides/pinned-flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
+| `workspace` | `site/guides/flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
 
 ## executionKeys
 
@@ -185,11 +185,11 @@ Failure recovery: `docs/errors.md`.
 | `headerRules` | `site/guides/login-session.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `headers` | `site/guides/login-session.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `hooks` | `site/ref/journey.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
-| `instructions` | `site/guides/pinned-flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
-| `load` | `docs/cli-reference.md` | `test/tier-journey-keys-browser-e2e.test.mjs` | load splits one scenario into HTTP users and browser users |
+| `instructions` | `site/guides/flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
+| `load` | `docs/bench.md` | `test/tier-journey-keys-browser-e2e.test.mjs` | load splits one scenario into HTTP users and browser users |
 | `recordedResponses` | `README.md` | `test/tier-journey-keys-browser-e2e.test.mjs` | recordedResponses answer a deterministic run and a changed recording stops it |
 | `requestHooks` | `site/guides/engine-plugins.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
-| `runtimeAi` | `docs/cli-reference.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | runtimeAi asks the model for the first users only |
+| `runtimeAi` | `docs/bench.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | runtimeAi asks the model for the first users only |
 | `steps` | `docs/journeys.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `thinkTime` | `agent-skill/SKILL.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `transport` | `site/guides/engine-plugins.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
@@ -207,16 +207,16 @@ Failure recovery: `docs/errors.md`.
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `action` | `agent-skill/SKILL.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | an action list is an order for the model |
-| `ai_fallback` | `docs/ai-compiler.md` | `test/tier-journey-keys-schema-unit.test.mjs` | <area>/ |
+| `ai_fallback` | `site/ref/intent.md` | `test/tier-journey-keys-schema-unit.test.mjs` | <area>/ |
 | `allow` | `agent-skill/SKILL.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | allow limits the request that the model may make |
-| `compiled` | `docs/journey-internals.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | compiled steps run without a model |
+| `compiled` | `site/ref/journey.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | compiled steps run without a model |
 | `data` | `site/guides/user-data.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | data: synthetic lets the model invent the value |
 | `directives` | `agent-skill/SKILL.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
 | `formInputs` | `agent-skill/SKILL.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | formInputs and input reach the form but not the model |
-| `heal` | `docs/ai-compiler.md` | `test/journey-heal-e2e.test.mjs` | renamed element: the second locator heals, receipt and inspect heal agree, assert has no heal |
-| `input` | `site/guides/frozen-replay.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | formInputs and input reach the form but not the model |
+| `heal` | `site/ref/intent.md` | `test/journey-heal-e2e.test.mjs` | renamed element: the second locator heals, receipt and inspect heal agree, assert has no heal |
+| `input` | `site/guides/switch-modes.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | formInputs and input reach the form but not the model |
 | `instruction` | `agent-skill/SKILL.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the narrowest ai mode decides which model gets the instruction |
-| `instructions` | `site/guides/pinned-flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
+| `instructions` | `site/guides/flows.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the model gets the guidance of every scope, broadest first |
 | `mode` | `site/guides/frozen-replay.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | the narrowest ai mode decides which model gets the instruction |
 | `tools` | `docs/native-tools.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | a required lookup is in the evidence and an optional tool is offered with its description |
 
@@ -236,7 +236,7 @@ Failure recovery: `docs/errors.md`.
 | `description` | `site/ref/journey.md` | `test/tier-journey-keys-ai-e2e.test.mjs` | a required lookup is in the evidence and an optional tool is offered with its description |
 | `functions` | `site/guides/project-tools.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `headers` | `site/guides/login-session.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
-| `http` | `site/guides/native-api.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
+| `http` | `site/guides/portable-export.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `inject` | `site/ref/journey.md` | `test/assistant-mcp.test.mjs` | project_tools exposes offline signatures without importing code or forwarding project details |
 | `interpreter` | `site/ref/journey.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
 | `mcp` | `site/guides/mcp.md` | `test/tier-journey-keys-http-e2e.test.mjs` | <feature> fails the command |
@@ -256,40 +256,40 @@ Failure recovery: `docs/errors.md`.
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
 | `ai` | `agent-skill/SKILL.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
-| `assert` | `docs/runtime-assertion.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
+| `assert` | `docs/api-runtime.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `assertEval` | `agent-skill/SKILL.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `assertPageContains` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `assertPageContains` | `site/guides/switch-modes.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `assertText` | `agent-skill/SKILL.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `assertTitle` | `site/ref/browser.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `assertValue` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `assertValue` | `site/guides/switch-modes.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `back` | `site/guides/request-hooks.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
 | `call` | `site/guides/project-tools.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `check` | `site/guides/native-api.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
-| `clearCookies` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `clearCookies` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `click` | `agent-skill/SKILL.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `closeWindow` | `site/ref/browser.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
-| `contextClick` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `contextClick` | `docs/errors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `decide` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | a false decision survives a nested flow return and repeated reads |
 | `dialog` | `site/ref/browser.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
-| `doubleClick` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `doubleClick` | `docs/errors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `download` | `site/guides/browser-sessions.md` | `test/tier-step-actions-browser-e2e.test.mjs` | screenshot and download leave private files, and no secret reaches the output |
 | `drag` | `agent-skill/SKILL.md` | `test/journey-nested-map.test.mjs` | nested drag resolves both endpoints and scroll keeps its action options |
-| `echoString` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `editContent` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `echoString` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `editContent` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `for-each` | `site/guides/request-hooks.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `forward` | `site/guides/request-hooks.md` | `test/journey-check-title-actions.test.mjs` | check ticks a box, dialog answers the next prompt and back and forward move through history |
-| `go` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `go` | `site/guides/switch-modes.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `grpc` | `docs/jmeter-grpc.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `hover` | `site/ref/browser.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `if` | `site/guides/loop-items.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `keys` | `site/ref/browser.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `maximizeWindow` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `mouseDown` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `mouseOut` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `mouseOver` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `mouseUp` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `openWindow` | `docs/executors.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
-| `pauseFor` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `maximizeWindow` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `mouseDown` | `docs/journey-syntax.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `mouseOut` | `docs/journey-syntax.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `mouseOver` | `docs/journey-syntax.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `mouseUp` | `docs/journey-syntax.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `openWindow` | `docs/selenium-options.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
+| `pauseFor` | `docs/journey-syntax.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `plugin` | `site/guides/engine-plugins.md` | `test/engine-plugin-request.test.mjs` | a journey uses every request part for 2 users and 3 iterations, and samples agree with the server |
 | `press` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `read` | `packages/sdk/README.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
@@ -297,33 +297,33 @@ Failure recovery: `docs/errors.md`.
 | `repeat` | `site/guides/extract-values.md` | `test/journey-managed.test.mjs` | repeat counters write decimal strings, preserve the last value and preflight invalid bounds |
 | `request` | `packages/sdk/README.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
 | `resetVariables` | `site/guides/user-data.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
-| `resizeWindow` | `docs/executors.md` | `test/tier-step-actions-browser-integration.test.mjs` | each browser action changes or reads the page and refuses what it cannot do |
-| `screenshot` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | screenshot and download leave private files, and no secret reaches the output |
+| `resizeWindow` | `docs/selenium-options.md` | `test/tier-step-actions-browser-integration.test.mjs` | each browser action changes or reads the page and refuses what it cannot do |
+| `screenshot` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | screenshot and download leave private files, and no secret reaches the output |
 | `scriptEval` | `agent-skill/SKILL.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `scroll` | `site/ref/browser.md` | `test/journey-nested-map.test.mjs` | nested drag resolves both endpoints and scroll keeps its action options |
 | `select` | `site/ref/browser.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `setCookie` | `docs/executors.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
-| `storeAttribute` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `setCookie` | `docs/selenium-options.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
+| `storeAttribute` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `storeCookie` | `agent-skill/SKILL.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `storeEval` | `agent-skill/SKILL.md` | `test/journey-script-vars.test.mjs` | page script reads, changes, stores and resets named values with literal JavaScript |
-| `storeStorage` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `storeStorage` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `storeString` | `site/ref/browser.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `storeText` | `docs/assistants.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
+| `storeText` | `site/guides/agent-debugging.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `storeTitle` | `site/ref/browser.md` | `test/journey-check-title-actions.test.mjs` | uncheck clears a box and storeTitle keeps the page title |
-| `storeUrl` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `storeValue` | `site/guides/frozen-replay.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
+| `storeUrl` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `storeValue` | `site/guides/switch-modes.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
 | `submit` | `site/guides/pinned-flows.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `switch` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | HTTP switch chooses exactly each named case |
-| `switchFrame` | `docs/executors.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
-| `switchWindow` | `docs/executors.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `transaction` | `docs/services.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
-| `type` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `switchFrame` | `docs/selenium-options.md` | `test/journey-browser.test.mjs` | native actions share a page, isolate contexts, support frames, fallback and flush recording |
+| `switchWindow` | `docs/selenium-options.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `transaction` | `docs/influxdb-reporter.md` | `test/tier-step-actions-control-e2e.test.mjs` | every control and request step reaches the server as written, and a failing one ends only its user |
+| `type` | `site/guides/switch-modes.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `typeSecret` | `agent-skill/SKILL.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `uncheck` | `site/ref/browser.md` | `test/journey-check-title-actions.test.mjs` | uncheck clears a box and storeTitle keeps the page title |
-| `upload` | `docs/executors.md` | `test/journey-cli.test.mjs` | upload resolves relative to YAML in a different directory |
+| `upload` | `docs/jmeter-options.md` | `test/journey-cli.test.mjs` | upload resolves relative to YAML in a different directory |
 | `use` | `site/guides/choose-provider.md` | `test/journey-flows.test.mjs` | scoped variable escapes are not interpreted as parameters and Use does not consume natural AI instructions |
 | `wait` | `site/guides/frozen-replay.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
-| `waitFor` | `site/guides/pack-requests.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
+| `waitFor` | `docs/jmeter-protocols.md` | `test/tier-step-actions-browser-e2e.test.mjs` | every browser action has its effect on the page, and a step that cannot act fails alone |
 | `websocket` | `agent-skill/SKILL.md` | `test/journey-protocols.test.mjs` | journey steps run both protocols with variables, outcomes, bundles and the 1.20.0 schema |
 | `while` | `site/ref/journey.md` | `test/control-runtime.test.mjs` | a true final while observation admits its last body then exhausts |
 
@@ -378,8 +378,8 @@ Failure recovery: `docs/errors.md`.
 | `nunit` | `docs/dotnet-load.md` | `test/dotnet-control.test.mjs` | native  |
 | `playwright` | `site/guides/playwright.md` | `test/functional-readers.test.mjs` | native XML and Playwright JSON share case and observation semantics |
 | `pytest` | `docs/executors.md` | `test/pytest-options.test.mjs` | local pytest CLI runs only the selected keyword and marker across automatic workers |
-| `remote-jmeter` | `docs/executors.md` | `test/remote.test.mjs` | remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once |
-| `remote-junit` | `docs/executors.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
+| `remote-jmeter` | `docs/native-reports.md` | `test/remote.test.mjs` | remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once |
+| `remote-junit` | `docs/native-reports.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `remote-playwright` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `remote-pytest` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
 | `remote-selenium` | `agent-skill/SKILL.md` | `test/remote-outcome-matrix.test.mjs` | ${name} and its replay: pass, assertion and HTTP 500 cases survive into LDJSON, bins, merged percentiles and the passed view |
@@ -493,11 +493,12 @@ Failure recovery: `docs/errors.md`.
 | `calibration-step-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
 | `captureErrorBodies` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | captureErrorBodies decides whether failed exchanges are kept |
 | `caseIsolation` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | caseIsolation dispatches single cases and needs the identity of the run |
+| `check` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `check-interval` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a run waits, gives up and finds its bridge by its settings |
 | `chromeBinary` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
 | `cli` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
 | `cli-aliases` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | aliases, included files and the output folder apply when a file is loaded |
-| `cloud` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `cloud` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
 | `cloud-mode` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
 | `cohort-control` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | cohort-control limits its users and disable-native-api takes a boolean |
 | `compile-target-java` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
@@ -518,6 +519,7 @@ Failure recovery: `docs/errors.md`.
 | `datadog` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `dedicated-ips` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
 | `default-address` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `default-cwd` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `default-empty` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `default-executor` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
 | `default-location` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
@@ -550,6 +552,7 @@ Failure recovery: `docs/errors.md`.
 | `group-by` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `hold-for` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
 | `http-defaults` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
+| `ignore-failure` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `ignored-warnings` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the linter follows its own settings and knows every top-level key |
 | `include-categories` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | run-items, categories, junit-version and additional-classpath select the JUnit tests |
 | `include-timers` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
@@ -580,7 +583,7 @@ Failure recovery: `docs/errors.md`.
 | `max-age` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | max-age decides how old a measurement may be |
 | `max-gap` | `site/ref/modules.md` | `test/monitor-verdict.test.mjs` | a reading already stale when the work ended still fails |
 | `max-vus` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | live-control and max-vus reserve users in the generated k6 script |
-| `maxoperf` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `maxoperf` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
 | `maxoperf-auto-wait` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
 | `maxoperf-sensitive-variables` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
 | `maxoperf-start-variable-names` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | maxoperf- keys set the wait, private values and start variables of a Selenium journey |
@@ -601,13 +604,15 @@ Failure recovery: `docs/errors.md`.
 | `playwright` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
 | `plugin-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a run waits, gives up and finds its bridge by its settings |
 | `plugins-dir` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | plugins-dir supplies the JMeter control plugins |
+| `post-process` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
+| `prepare` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `prepare-only` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
 | `print-stacktrace` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | final-stats options list failed labels, write totals and hide traces |
 | `private-datacenter` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
 | `prometheus` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `protocol-handlers` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | protocol-handlers and java-path configure the JMeter module |
-| `provider` | `docs/ai-compiler.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
-| `proxy2jmx` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider and of the recorder come from their own section only |
+| `provider` | `site/ref/intent.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `proxy2jmx` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
 | `public-report` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
 | `pytest` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
 | `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
@@ -652,12 +657,15 @@ Failure recovery: `docs/errors.md`.
 | `services` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
 | `session-id` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | settings that would change the remote run are found in an existing section and refused |
 | `settings` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
+| `shellexec` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
+| `shutdown` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `simple-output` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
 | `skip-on-failure` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | skip-on-failure ends a Selenium journey after its first failure |
 | `smart-output` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
 | `ssh` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | ssh needs a permission, a host and a file of known host keys |
 | `start-at` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | scenario, scenario-id and start-at decide what the plan runs, under which ID and when |
 | `start-timeout` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | recorder settings choose the recorder, its site and the saved plans |
+| `startup` | `site/ref/modules.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each stage of shellexec takes its commands, and their options are checked |
 | `store-cache` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `store-cookie` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `summary-labels` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
@@ -696,18 +704,18 @@ Failure recovery: `docs/errors.md`.
 | `android-emulator` | `docs/services.md` | `test/service-android-emulator.test.mjs` | Android emulator releases its owned processes on  |
 | `appium` | `docs/services.md` | `test/service-appium.test.mjs` | real pinned Appium serves status and stops |
 | `capturehar` | `docs/services.md` | `test/service-virtual-display.test.mjs` | registered local service aliases start real display and cloud-only services warn |
-| `cloud` | `docs/journey-internals.md` | `test/cloud-cli-results.test.mjs` | attached cloud CLI retains the provider reports and refuses unsupported local evaluation before sending |
+| `cloud` | `docs/managed-worker.md` | `test/cloud-cli-results.test.mjs` | attached cloud CLI retains the provider reports and refuses unsupported local evaluation before sending |
 | `console` | `site/guides/compile-review.md` | `test/terminal-plain.test.mjs` | a normal plain YAML run emits append-only results, its real verdict, and no TUI commands |
 | `consolidator` | `docs/results.md` | `test/consolidator-percentiles.test.mjs` | normal replay publishes configured percentile columns, XML, effective config, and a matching criterion |
 | `final-stats` | `site/ref/modules.md` | `test/service-reporter-options.test.mjs` | default final stats show one row per label in sorted order and record duration |
-| `functional-consolidator` | `docs/results.md` | `test/final-stats-functional-cloud.test.mjs` | real pytest FinalStatus honors functional selection, case modes and available diagnostic traces |
+| `functional-consolidator` | `docs/native-reports.md` | `test/final-stats-functional-cloud.test.mjs` | real pytest FinalStatus honors functional selection, case modes and available diagnostic traces |
 | `influxdb-reporter` | `docs/services.md` | `test/service-influx.test.mjs` | Influx pings before execution, drains closed seconds, corrects late arrivals and flushes once |
 | `install-checker` | `docs/services.md` | `test/install-preflight.test.mjs` | --install-tools runs only the installer even after shell and plugin services |
 | `jmx-rampup` | `docs/services.md` | `test/service-jmx-rampup.test.mjs` | an authenticated property change grows a native JMX group from one to three only when it is property-bound |
-| `junit-xml` | `docs/executors.md` | `test/service-reporter-options.test.mjs` | run-at selects shell, JUnit and pass/fail using the configured provisioning name |
+| `junit-xml` | `docs/native-reports.md` | `test/service-reporter-options.test.mjs` | run-at selects shell, JUnit and pass/fail using the configured provisioning name |
 | `local` | `docs/connect.md` | `test/tier-modules-and-plugins-modules-e2e.test.mjs` | local runs entries side by side, or one after another when a setting or flag says so |
 | `maxoperf` | `site/guides/native-api.md` | `test/maxoperf-provider.test.mjs` | a class naming an uploader selects the upload under any package prefix |
-| `monitoring` | `docs/monitoring-server-agent.md` | `test/services.test.mjs` | local monitoring emits measured data and CSV without inventing unsupported metrics |
+| `monitoring` | `docs/native-reports.md` | `test/services.test.mjs` | local monitoring emits measured data and CSV without inventing unsupported metrics |
 | `passfail` | `site/ref/modules.md` | `test/shell-verdict.test.mjs` | shell post-process inherits the cumulative verdict for  |
 | `pip-install` | `docs/services-pip-install.md` | `test/pip-requirements.test.mjs` | pip-install checks installed distributions and delegates remaining literal arguments to real offline pip |
 | `proxy2jmx` | `docs/services-proxy-recorder.md` | `test/proxy-recorder.test.mjs` | proxy2jmx creates a recorder, relays the workload with credentials and writes both plans |
@@ -726,26 +734,26 @@ Failure recovery: `docs/errors.md`.
 
 | Feature | How-to | Fixture | Expected result |
 | --- | --- | --- | --- |
-| `accept-ambiguous` | `site/guides/correlation.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
+| `accept-ambiguous` | `site/guides/correlation-cases.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
 | `accept-correlation` | `site/guides/correlation.md` | `test/assistant-mcp.test.mjs` | indexed correlation metadata from stdio can be approved by CLI without exposing recorded orders |
-| `account` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
+| `account` | `site/guides/agent-cloud.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
 | `allow` | `docs/connect.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
-| `allow-browser-ai` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
-| `allow-browser-debug` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | browser debug binds consent and revisions, pauses in a mixed native journey, and closes on EOF |
-| `allow-browser-scripts` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |
+| `allow-browser-ai` | `site/guides/agent-debugging.md` | `test/mcp-local-operator.test.mjs` | AI browser debug binds approval to the local vision model, isolates controls and limits decisions |
+| `allow-browser-debug` | `site/guides/agent-debugging.md` | `test/mcp-local-operator.test.mjs` | browser debug binds consent and revisions, pauses in a mixed native journey, and closes on EOF |
+| `allow-browser-scripts` | `site/guides/agent-debugging.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |
 | `allow-cloud` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | MCP cloud access requires a startup destination and independent write permission |
-| `allow-cloud-cancel` | `docs/assistants.md` | `test/journey-cloud.test.mjs` | cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP |
-| `allow-cloud-run` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | MCP cloud_run requires a separate digest, exact CLI review and human approval for one billable submission |
+| `allow-cloud-cancel` | `site/guides/agent-cloud.md` | `test/journey-cloud.test.mjs` | cancel rechecks the approved receipt and mode in CLI, SDK and opt-in MCP |
+| `allow-cloud-run` | `site/guides/agent-cloud.md` | `test/journey-cloud.test.mjs` | MCP cloud_run requires a separate digest, exact CLI review and human approval for one billable submission |
 | `allow-evidence-details` | `docs/assistants.md` | `test/tier-flags-connect-e2e.test.mjs` | mcp serves HTTP on the chosen port, asks for the token and keeps evidence closed without its flag |
 | `allow-free-check` | `docs/assistants.md` | `test/mcp-free-allowance.test.mjs` | allowance discovery is offline and each explicit call sends only an anonymous GET |
 | `allow-generated` | `site/guides/correlation.md` | `test/tier-flags-journey-e2e.test.mjs` | live compilation, generated steps and a pinned resource each need their option |
-| `allow-http-ai` | `docs/assistants.md` | `test/mcp-http-ai-debug.test.mjs` | approved HTTP AI debug sends only masked evidence and returns counts to the client |
+| `allow-http-ai` | `site/guides/agent-debugging.md` | `test/mcp-http-ai-debug.test.mjs` | approved HTTP AI debug sends only masked evidence and returns counts to the client |
 | `allow-local-run` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | operator tools require explicit stdio opt-in and publish versioned tool inputs and outputs |
 | `allow-monitor` | `site/ref/cli.md` | `test/journey-monitors.test.mjs` | command monitors need a grant and a stop policy ends the run before load |
 | `allow-token` | `site/guides/pinned-flows.md` | `test/journey-flow-sources.test.mjs` | workspace flow versions and their nested pins are acquired with a bearer token |
 | `allow-writes` | `docs/assistants.md` | `test/assistant-includes.test.mjs` | CLI author and external stdio MCP compile nested workspace inputs and bind approval to their contents |
 | `api-key-env` | `site/guides/compile-review.md` | `test/journey-probe.test.mjs` | probe previews send nothing, explicit parallel probes bind both fresh responses |
-| `api-key-header` | `site/guides/compile-review.md` | `test/journey-provider-plugin.test.mjs` | CLI compiles a journey lock through an installed plugin with a gateway header |
+| `api-key-header` | `site/guides/check-model.md` | `test/journey-provider-plugin.test.mjs` | CLI compiles a journey lock through an installed plugin with a gateway header |
 | `apply` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
 | `approve-correlation` | `site/guides/correlation.md` | `test/assistant-mcp.test.mjs` | indexed correlation metadata from stdio can be approved by CLI without exposing recorded orders |
 | `arg` | `site/guides/project-tools.md` | `test/journey-tool-add.test.mjs` | project tools add repeats --arg into the command argument list in order |
@@ -760,48 +768,48 @@ Failure recovery: `docs/errors.md`.
 | `base-sequence` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
 | `baseline` | `docs/ci.md` | `test/ci-report.test.mjs` | baseline comparison tolerates a missing baseline |
 | `break` | `docs/editor.md` | `test/editor-debug.test.mjs` | --break pauses on the nested step  |
-| `browser` | `docs/assistants.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
+| `browser` | `site/guides/agent-debugging.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `browser-cdp` | `docs/connect.md` | `test/tier-flags-browser-e2e.test.mjs` | journeys share the visible browser that browser serve opened, over both transports |
 | `browser-endpoint` | `docs/connect.md` | `test/tier-flags-browser-e2e.test.mjs` | journeys share the visible browser that browser serve opened, over both transports |
-| `browsers` | `docs/journeys.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
+| `browsers` | `site/guides/browser-sessions.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
 | `cdp` | `site/guides/browser-sessions.md` | `test/tier-flags-browser-e2e.test.mjs` | journeys share the visible browser that browser serve opened, over both transports |
 | `changed` | `site/guides/compile-review.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
-| `check` | `site/guides/compile-review.md` | `test/journey-streaming.test.mjs` | streaming CLI check previews offline and requires exact generated steps over SSE |
+| `check` | `site/guides/check-model.md` | `test/journey-streaming.test.mjs` | streaming CLI check previews offline and requires exact generated steps over SSE |
 | `check-free` | `site/guides/native-api.md` | `test/journey-free-plan.test.mjs` | plan stays offline by default and --check-free sends one anonymous GET while summing local demand |
 | `check-updates` | `site/guides/pinned-flows.md` | `test/journey-flow-sources.test.mjs` | workspace flows keep their default mode and report newer versions |
 | `command` | `site/guides/project-tools.md` | `test/journey-tool-add.test.mjs` | project tools add --command declares a command tool |
 | `commit` | `site/guides/project-tools.md` | `test/journey-libraries.test.mjs` | a Git library is reviewed, vendored at its pinned commit and runs as an ordinary tool |
 | `compile-api-key-env` | `site/guides/local-agents.md` | `test/journey-cli.test.mjs` | installed compiler uses only explicitly bound keys in split mode |
-| `compile-api-key-header` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | --compile-api-key-header sends the compile key in that header instead of bearer authorization |
+| `compile-api-key-header` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | --compile-api-key-header sends the compile key in that header instead of bearer authorization |
 | `compile-endpoint` | `site/guides/http-decisions.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `compile-model` | `site/guides/local-agents.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `compile-only` | `site/guides/choose-provider.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
 | `compile-provider` | `site/guides/choose-provider.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
-| `compile-stream` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
+| `compile-stream` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `confirm` | `docs/assistants.md` | `test/journey-cloud.test.mjs` | cloud secret references bind IDs to registration, approval and receipt without resolving credentials |
 | `connect` | `site/guides/project-tools.md` | `test/journey-import-editor-mcp.test.mjs` | import a workspace servers map and connect to the reviewed local script only on request |
 | `cores` | `site/guides/pace-users.md` | `test/cores-acceptance.test.mjs` | S04: the same journey on 1, 2 and 4 cores, with fixed iterations, timed and at an arrival rate |
 | `correlate` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | the CLI compiles sentences against a chat endpoint, links them and saves the recordings |
-| `cost-per-request` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | doctor bounds runtime requests and cost, warns about agent capacity and validates plugin selection |
-| `debug-asset` | `docs/assistants.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |
+| `cost-per-request` | `site/guides/check-model.md` | `test/journey-doctor.test.mjs` | doctor bounds runtime requests and cost, warns about agent capacity and validates plugin selection |
+| `debug-asset` | `site/guides/agent-debugging.md` | `test/mcp-local-operator.test.mjs` | scripted browser debug executes reviewed assets offline and blocks unlisted traffic |
 | `descriptions` | `site/guides/project-tools.md` | `test/journey-tool-lifecycle.test.mjs` | the catalog shows declared descriptions and advertised output names |
 | `deterministic` | `README.md` | `test/tier-flags-browser-e2e.test.mjs` | a deterministic run freezes the clock and fails on a page that left its baseline |
 | `digest` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | report preview and upload pin approved project and content, excluding private local evidence |
 | `direction` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
-| `directive` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | plan and SDK expose nested origins, final mode and effective provider order without sending project data |
+| `directive` | `site/guides/flows.md` | `test/journey-guidance.test.mjs` | plan and SDK expose nested origins, final mode and effective provider order without sending project data |
 | `duration` | `docs/journeys.md` | `test/quick-run.test.mjs` | --users and --duration replace the load of a file |
 | `element` | `site/guides/page-map.md` | `test/journey-flow-snapshots.test.mjs` | repair one referenced element inside a nested flow without adopting unrelated locator or page changes |
 | `endpoint` | `site/guides/compile-review.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `env` | `site/guides/bind-project.md` | `test/tier-flags-journey-e2e.test.mjs` | a run takes only the values that its options name, and ci compares it with the named baseline |
 | `evaluate-runtime` | `site/guides/loop-items.md` | `test/journey-live-runtime.test.mjs` | CLI separates visual evaluator from compiler and free admission contains only runtime steps |
 | `evidence` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 6 + 7 quarantine: failure reported but exit 0; unquarantine refused below evidence, allowed at threshold |
-| `example` | `docs/assistants.md` | `test/journey-record-openapi.test.mjs` | record --from openapi turns the named example into one request step with intent |
+| `example` | `docs/terminal-assistant.md` | `test/journey-record-openapi.test.mjs` | record --from openapi turns the named example into one request step with intent |
 | `executable` | `site/guides/record-browser.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `executor` | `site/guides/native-api.md` | `test/api-intent-cli.test.mjs` | documented HTTP intent compiles once and travels to all four exports offline |
 | `expiry` | `docs/maxoperf.md` | `test/journey-cloud-review.test.mjs` | cloud share --expiry sets the lifetime of the public link and rejects an unknown one |
 | `explain` | `site/guides/pinned-flows.md` | `test/journey-variables.test.mjs` | plan --explain names the layer that set each config key and prints no value |
 | `export` | `site/ref/cli.md` | `test/control-runtime-serve.test.mjs` | standalone k6 executes a compiled decision with no provider credentials |
-| `expose` | `docs/assistants.md` | `test/tier-flags-connect-e2e.test.mjs` | run --expose publishes the local port and sends the journey through its address |
+| `expose` | `site/guides/agent-cloud.md` | `test/tier-flags-connect-e2e.test.mjs` | run --expose publishes the local port and sends the journey through its address |
 | `format` | `docs/ci.md` | `test/ci-report.test.mjs` | JUnit counts match children and a quarantined failure is skipped with its real failure kept |
 | `frame-origin` | `site/guides/record-browser.md` | `test/tier-flags-browser-e2e.test.mjs` | record --frame-origin keeps what was typed in that frame |
 | `from` | `site/guides/project-tools.md` | `test/journey-import-codex-mcp.test.mjs` | imports a Codex config.toml server and leaves credential settings for review |
@@ -825,29 +833,29 @@ Failure recovery: `docs/errors.md`.
 | `max-calls` | `site/guides/exchange.md` | `test/journey-cloud-compile.test.mjs` | cloud compile creates a separate copy and checks its receipt using the original key |
 | `max-decisions` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `method` | `site/guides/project-tools.md` | `test/journey-import-mcp.test.mjs` | reject unsafe imports, credential forwarding, duplicate declarations and file aliases |
-| `mode` | `docs/assistants.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
+| `mode` | `docs/terminal-assistant.md` | `test/assistant-hosted-cli.test.mjs` | BYO CLI sends a pinned preview only to the reviewed TLS endpoint |
 | `model` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | HTTP runtime checks require a model without requiring any browser installation |
 | `module` | `site/guides/project-tools.md` | `test/tool-workbench.test.mjs` | add previews, writes a restricted declaration and keeps comments |
 | `name` | `site/guides/exchange.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
-| `no-correlate` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
+| `no-correlate` | `site/guides/correlation-sentences.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
 | `no-quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | ci writes reports, history and baseline; quarantine keeps exit 0; a failing run leaves the baseline alone |
 | `no-share-page` | `site/guides/compile-review.md` | `test/journey-ai-gate.test.mjs` | a line that needs the page: without a terminal it stops with the command that compiles it |
 | `offline` | `site/guides/services.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `only` | `site/guides/pinned-flows.md` | `test/api-recompile.test.mjs` | compile --only and --frozen use the lock beside the project |
-| `origin` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
+| `origin` | `site/guides/agent-cloud.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
 | `output` | `site/guides/native-api.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
 | `package` | `site/guides/project-tools.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
 | `path` | `site/guides/project-tools.md` | `test/journey-libraries.test.mjs` | a Git library is reviewed, vendored at its pinned commit and runs as an ordinary tool |
 | `plain` | `site/guides/import-results.md` | `test/terminal-plain.test.mjs` | a normal plain YAML run emits append-only results, its real verdict, and no TUI commands |
 | `plugin` | `docs/assistants.md` | `test/mcp-plugins.test.mjs` | installed developer package is opt-in and its stdio tool receives the selected result cohort |
-| `portable` | `docs/executors.md` | `test/api-intent-cli.test.mjs` | documented HTTP intent compiles once and travels to all four exports offline |
+| `portable` | `docs/k6-options.md` | `test/api-intent-cli.test.mjs` | documented HTTP intent compiles once and travels to all four exports offline |
 | `preview` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
 | `private` | `site/guides/record-browser.md` | `test/journey-record.test.mjs` | record --browser and --executable choose the browser and --private keeps typed values out of the file |
 | `profile` | `site/ref/journey.md` | `test/journey-variables.test.mjs` | plan --explain names the layer that set each config key and prints no value |
 | `progress` | `site/guides/loop-items.md` | `test/journey-progress.test.mjs` | SDK and CLI explain compile decisions without echoing instructions |
 | `project` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
 | `project-revision` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | frozen run pins the full project for CLI and agent uploads after a workspace edit |
-| `provider` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | HTTP runtime checks require a model without requiring any browser installation |
+| `provider` | `site/guides/check-model.md` | `test/journey-doctor.test.mjs` | HTTP runtime checks require a model without requiring any browser installation |
 | `public-env` | `site/guides/bind-project.md` | `test/journey-cloud.test.mjs` | register and review exact public bindings, then use them for launch and receipt lookup |
 | `publish` | `docs/connect.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
 | `publish-token` | `docs/connect.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
@@ -855,15 +863,15 @@ Failure recovery: `docs/errors.md`.
 | `quarantine` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 6 + 7 quarantine: failure reported but exit 0; unquarantine refused below evidence, allowed at threshold |
 | `region` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `regions` | `site/guides/launch.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
-| `register` | `docs/connect.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
+| `register` | `docs/connect-manifest.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
 | `repair` | `site/guides/correlation.md` | `test/api-correlation-drift.test.mjs` | plan --correlate FILE --repair prints the diff, exits 1 on drift and never writes the project |
 | `reset` | `site/guides/choose-provider.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
-| `resource-sha256` | `site/guides/bind-project.md` | `test/tier-flags-journey-e2e.test.mjs` | live compilation, generated steps and a pinned resource each need their option |
+| `resource-sha256` | `site/guides/secrets.md` | `test/tier-flags-journey-e2e.test.mjs` | live compilation, generated steps and a pinned resource each need their option |
 | `restore` | `site/guides/pinned-flows.md` | `test/journey-flow-snapshots.test.mjs` | restore nested workspace sources, repair a local page for one consumer and replay the packed project offline |
 | `revision` | `site/guides/exchange.md` | `test/journey-cloud.test.mjs` | preview, push, pull and sync preserve files, bind by name and reject overwrites |
-| `run` | `docs/connect.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
+| `run` | `docs/connect-manifest.md` | `test/tier-flags-connect-e2e.test.mjs` | connect opens, publishes and registers only the capability that was named |
 | `runtime-api-key-env` | `site/guides/local-agents.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
-| `runtime-api-key-header` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | --runtime-api-key-header sends the runtime key in that header instead of bearer authorization |
+| `runtime-api-key-header` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | --runtime-api-key-header sends the runtime key in that header instead of bearer authorization |
 | `runtime-budget` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | k6 runtime receives the same scoped instructions before and after removing source flows |
 | `runtime-endpoint` | `site/guides/choose-provider.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `runtime-mode` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
@@ -871,23 +879,23 @@ Failure recovery: `docs/errors.md`.
 | `runtime-only` | `site/guides/choose-provider.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
 | `runtime-origin` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `runtime-provider` | `site/guides/choose-provider.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
-| `runtime-stream` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
-| `save-recordings` | `site/guides/correlation.md` | `test/api-autolink.test.mjs` | the CLI compiles sentences against a chat endpoint, links them and saves the recordings |
+| `runtime-stream` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
+| `save-recordings` | `site/guides/correlation-sentences.md` | `test/api-autolink.test.mjs` | the CLI compiles sentences against a chat endpoint, links them and saves the recordings |
 | `scenario` | `site/guides/pinned-flows.md` | `test/journey-activation.test.mjs` | preview, activate one scenario, verify its backup and roll back without inference |
 | `seconds` | `site/guides/bind-project.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
-| `secret` | `site/guides/bind-project.md` | `test/ci-action.test.mjs` | ci fills a secret that is named and says which one is missing |
+| `secret` | `site/guides/secrets.md` | `test/ci-action.test.mjs` | ci fills a secret that is named and says which one is missing |
 | `secret-refs` | `site/guides/bind-project.md` | `test/journey-cloud.test.mjs` | cloud secret references bind IDs to registration, approval and receipt without resolving credentials |
-| `send` | `site/guides/compile-review.md` | `test/journey-probe.test.mjs` | probe previews send nothing, explicit parallel probes bind both fresh responses |
+| `send` | `site/guides/check-model.md` | `test/journey-probe.test.mjs` | probe previews send nothing, explicit parallel probes bind both fresh responses |
 | `server` | `site/guides/project-tools.md` | `test/journey-import-codex-mcp.test.mjs` | imports a Codex config.toml server and leaves credential settings for review |
 | `share-evidence` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `share-page` | `site/guides/compile-review.md` | `test/journey-live-compile.test.mjs` | CLI compiles a fresh click and two checks with one local provider request |
 | `show` | `site/guides/choose-provider.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
-| `show-guidance` | `site/guides/pinned-flows.md` | `test/journey-guidance.test.mjs` | plan and SDK expose nested origins, final mode and effective provider order without sending project data |
+| `show-guidance` | `site/guides/flows.md` | `test/journey-guidance.test.mjs` | plan and SDK expose nested origins, final mode and effective provider order without sending project data |
 | `show-source` | `site/guides/pinned-flows.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `since` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 4 + 5 selection: attributable change runs one file, unattributable change forces a full run with its reason |
 | `step` | `site/guides/compile-review.md` | `test/journey-flow-rewrite.test.mjs` | detaching the last pinned call removes the snapshot, and unpreservable calls fail |
 | `steps` | `docs/editor.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
-| `stream` | `site/guides/compile-review.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
+| `stream` | `site/guides/check-model.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
 | `strict-replay` | `site/ref/cli.md` | `test/control-clients.test.mjs` | strict replay identifies a nested flow without starting the target, driver or provider |
 | `suggest-pages` | `site/guides/page-map.md` | `test/journey-live-compile.test.mjs` | live review matches declared page maps by URL, literal title and selector before label |
 | `test` | `docs/journey-internals.md` | `test/journey-cloud-review.test.mjs` | cloud review recovers the registered review for a separate launch preview without starting load |
@@ -908,7 +916,7 @@ Failure recovery: `docs/errors.md`.
 | `version` | `docs/journeys.md` | `test/journey-session-cli.test.mjs` | a requested version or headless option is refused, never ignored |
 | `webdriver` | `site/guides/browser-sessions.md` | `test/tier-flags-browser-e2e.test.mjs` | browser serve --webdriver starts the named driver and stops when it cannot |
 | `worker-groups` | `site/guides/k6.md` | `test/journey-worker-groups-cli.test.mjs` | inspects the same ordered placement used for registration without printing private regions |
-| `worker-partition` | `docs/journey-internals.md` | `test/journey-managed.test.mjs` | two managed workers stripe global IDs and unique rows over odd plans without doubling traffic |
+| `worker-partition` | `site/guides/coordinate-workers.md` | `test/journey-managed.test.mjs` | two managed workers stripe global IDs and unique rows over odd plans without doubling traffic |
 | `workers` | `site/guides/pack-requests.md` | `test/journey-locust-csv.test.mjs` | Locust CLI packs data-sources, inspects uneven workers and unpacks without disclosing CSV cells |
 | `workspace` | `docs/assistants.md` | `test/assistant-comparison.test.mjs` | library and stdio MCP return the same opt-in aggregate comparison, retaining existing defaults |
 | `write` | `docs/editor.md` | `test/tool-workbench.test.mjs` | add previews, writes a restricted declaration and keeps comments |
@@ -917,7 +925,7 @@ Failure recovery: `docs/errors.md`.
 
 The code appears with its retry guidance in docs/errors.md.
 
-Concepts: `docs/errors.md#Error codes and safe retries`. Reference: `docs/errors.md`.
+Concepts: `docs/errors.md#Error codes`. Reference: `docs/errors.md`.
 
 Failure recovery: `docs/errors.md`.
 

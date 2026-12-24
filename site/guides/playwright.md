@@ -1,10 +1,10 @@
-# Run independent Playwright cases in Chromium
+# Run Playwright tests
 
 Use Playwright Test to check a local Books page with two CSV values. MiniPerf discovers two tests and starts each in its own process. You can let them run in sequence or start the second while the first is still active.
 
 ## Prepare the lab
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-install.html) and Node.js 22.12 or later. Use a POSIX shell on a system supported by Playwright Test 1.59.1. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep these files together under `examples/engines/load-lab/`.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html) and Node.js 22.12 or later. Use a POSIX shell on a system supported by Playwright Test 1.59.1. Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) and start both terminals in the directory containing `examples`, or keep these files together under `examples/engines/load-lab/`.
 
 - [playwright.yaml](../../examples/engines/load-lab/playwright.yaml) sets the initial concurrency and selects the local Playwright binary.
 - [books.spec.cjs](../../examples/engines/load-lab/books.spec.cjs) reads two unquoted item names from [items.csv](../../examples/engines/load-lab/items.csv).

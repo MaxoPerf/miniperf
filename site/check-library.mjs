@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 
 const base=process.argv[2];
 const rows=await (await fetch(new URL('/assets/search.json',base))).json();
-const destinations=['Get started','Guides','Reference','Examples','Integrations'];
+const destinations=['Get started','Guides','Concepts','Reference','Examples','Extend'];
 const sections=new Map(rows.map(row=>['/'+row.href,row.destination]));
 const local=route=>new URL(route.request().url()).origin===new URL(base).origin?route.continue():route.abort();
 const focused=locator=>locator.evaluate(el=>el===document.activeElement);
@@ -99,11 +99,11 @@ async function staticNavigation(browser,width,delayed){
 async function discovery(page,visit){
   for(const hub of ['guides','examples','reference']){
     await visit('/library/'+hub+'.html');
-    // Examples exposes Extending in the collapsed menu on narrow screens.
-    if(hub==='examples')await openMenu(page);
+    // Narrow screens keep the Extend tab in the collapsed menu.
+    await openMenu(page);
     await page.locator('a[href$="guide-extending.html"]:visible').first().press('Enter');
     await page.waitForURL(/guide-extending.html$/);
-    assert.equal(await page.locator('h1').textContent(),'Extending MiniPerf');
+    assert.equal(await page.locator('h1').textContent(),'Extend MiniPerf');
     assert.ok(await page.locator('article a[href*="packages-sdk-README"]').first().isVisible());
   }
   // A 70ch article cap used to squeeze tables, code and recordings even on large displays.
@@ -584,6 +584,28 @@ async function tagManager(browser){
   await page.close();
 }
 
+// A bookmark to a merged page, a moved section or an old group of a hub opens the new home.
+async function forwards(browser){
+  for(const javaScriptEnabled of [true,false]){
+    const page=await browser.newPage({javaScriptEnabled});
+    page.setDefaultTimeout(5000);
+    await page.route('**/*',local);
+    const moved=[['guide-install.html','guide-installation.html'],['docs-converters.html','ref-utilities.html#what-each-converter-reads'],
+      ['integrations.html','guides.html'],['guide-resize.html','guide-performance.html#resize-without-restarting']];
+    if(javaScriptEnabled)moved.push(['docs-converters.html#jmx-elements','ref-utilities.html#jmx-elements'],
+      ['integrations.html#section-3','topic-agents.html'],['reference.html#section-7','topic-engines.html'],
+      ['docs-executors.html#mqtt-with-jmeter','docs-jmeter-protocols.html#mqtt-with-jmeter'],
+      ['guide-correlation.html#reuse-form-and-plain-text-response-fields','guide-correlation-cases.html#reuse-form-and-plain-text-response-fields']);
+    for(const [from,to] of moved){
+      await page.goto('about:blank');
+      await page.goto(new URL('/library/'+from,base).href,{waitUntil:'commit'});
+      await page.waitForURL(new URL('/library/'+to,base).href);
+      if(to.includes('#'))assert.ok(await page.locator('#'+to.split('#')[1]).isVisible(),to);
+    }
+    await page.close();
+  }
+}
+
 async function verify(browser,reduced){
   for(const width of [1440,390,320,360,400]){
     const page=await browser.newPage({viewport:{width,height:930},reducedMotion:reduced?'reduce':'no-preference'});
@@ -696,9 +718,9 @@ async function verify(browser,reduced){
     await page.locator('.destinations:visible').getByText('Guides',{exact:true}).click();
     if(width<=850)await page.locator('.navToggle').click();
     await page.locator('#topics summary').filter({hasText:'Monitoring'}).click();
-    await page.locator('#topics').getByText('Monitor a slowdown',{exact:true}).click();
+    await page.locator('#topics').getByText('Find a slowdown with server metrics',{exact:true}).click();
     assert.match(page.url(),/guide-monitoring.html$/);
-    for(const [file,lang] of [['guide-start','bash'],['docs-monitoring-graphite','yaml'],['examples-load-lab-k6-js','js']]){
+    for(const [file,lang] of [['guide-start','bash'],['docs-monitoring-sources','yaml'],['examples-load-lab-k6-js','js']]){
       await visit('/library/'+file+'.html');
       assert.ok(await page.locator('pre[data-language="'+lang+'"] .syn-'+(lang==='yaml'?'name':'keyword')).count());
       assert.equal(await page.locator('.code figure').count(),0);
@@ -719,10 +741,16 @@ async function verify(browser,reduced){
     const menu=page.locator('#rail nav[aria-label="Reference"]');
     await openReference();
     const links=await menu.locator('a').evaluateAll(nodes=>nodes.map(a=>a.href));
-    const entries=await page.locator('[data-source]').evaluateAll(nodes=>nodes.map(a=>a.href));
+    // The parts of a category appear in the menu only inside that category.
+    const parts=new Set(rows.filter(r=>r.category).map(r=>r.href));
+    const entries=(await page.locator('[data-source]').evaluateAll(nodes=>nodes.map(a=>a.href))).filter(href=>!parts.has(new URL(href).pathname.slice(1)));
+    assert.ok(links.every(href=>!parts.has(new URL(href).pathname.slice(1))));
     assert.ok(entries.length>0&&entries.every(href=>links.includes(href)));
     assert.equal(new Set(links).size,links.length);
-    await menu.locator('summary').filter({hasText:'Executor directory'}).click();
+    await menu.locator('summary').filter({hasText:/^All modules$/}).click();
+    await menu.locator('a[href$="ref-executors.html"]').click();
+    await page.waitForURL(/ref-executors.html$/);
+    await openReference();
     await menu.locator('a[href$="ref-executor-external-results-loader.html"]').click();
     await page.waitForURL(/ref-executor-external-results-loader.html$/);
     await openReference();
@@ -741,8 +769,11 @@ async function verify(browser,reduced){
     }
     await search.fill('--authorize-load');
     await checkResults('reference/cli-cloud');
-    await visit('/library/executors.html');
-    assert.equal(await page.locator('[data-source^="reference/executor-"]').count(),rows.filter(r=>!r.parent&&r.kind==='Executor').length);
+    await visit('/library/ref-executors.html');
+    // One page shows every engine with its YAML and a link to its settings.
+    const engines=rows.filter(r=>!r.parent&&r.kind==='Executor').length;
+    assert.equal(await page.locator('article a[href^="ref-executor-"]').count(),engines);
+    assert.ok(await page.locator('article pre[data-language="yaml"]').count()>=engines);
     await visit('/library/ref-cli-ai-discover.html');
     // Nothing runs after this command, so the command and its output are shown in the open without a GIF.
     const capture=page.locator('figure.text-capture');
@@ -800,6 +831,7 @@ const runs=await Promise.allSettled([false,true].map(async reduced=>{
     // Split the delayed-script and script-free cases between the two browsers.
     for(const width of [390,850,900])await staticNavigation(browser,width,reduced);
     if(reduced)await tagManager(browser);
+    else await forwards(browser);
     await verify(browser,reduced);
   }finally{await browser.close()}
 }));

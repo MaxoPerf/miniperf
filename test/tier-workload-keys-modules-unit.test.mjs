@@ -53,7 +53,7 @@ function requests(t,reply) {
   return calls;
 }
 const run=(dir,config)=>message(()=>runSession(compilePlan(config),config,
-  {projectDir:dir,artifactsDir:join(dir,'out'),entrypoint:join(dir,'run.yml'),runId:'r',sessionId:'s',runnerId:'r'}));
+  {projectDir:dir,artifactsDir:join(dir,'out'),entrypoint:join(dir,'run.yml'),explicitUserConfig:true,runId:'r',sessionId:'s',runnerId:'r'}));
 
 const script=file=>({script:file});
 const command=[{command:7},'command must be a string'],bridge=[{'bridge-url':'http://127.0.0.1:1','bridge-token':7},'bridge-token must be a string'];
@@ -104,8 +104,8 @@ test('the settings of an executor come from its own section only',async t=>{
   });
 });
 
-// feature: workloadKeys/cloud workloadKeys/maxoperf workloadKeys/proxy2jmx
-test('the settings of a provider and of the recorder come from their own section only',async t=>{
+// feature: workloadKeys/cloud workloadKeys/maxoperf workloadKeys/proxy2jmx workloadKeys/shellexec
+test('the settings of a provider, the recorder and shell commands come from their own section only',async t=>{
   const dir=await folder(t);
   const execution=[{executor:'k6',scenario:{requests:[url]}}];
   for(const [name,config,bad,refusal,accepted] of [
@@ -114,11 +114,25 @@ test('the settings of a provider and of the recorder come from their own section
     ['maxoperf',{provisioning:'maxoperf',execution},{assets:7},'Hosted assets must be a list of project-relative paths',/Hosted API origin, API key and account ID are required/],
     // A run creates its services first, then the wrong setting of the executor stops it.
     ['proxy2jmx',{services:['proxy2jmx'],execution:[{executor:'pytest',scenario:script('a.py')}]},{'simple-output':7},'Recorder simple-output must be a path',/^command must be a string$/],
+    ['shellexec',{services:[{module:'shellexec',prepare:'exit 1'}],execution:[{executor:'pytest',scenario:script('a.py')}]},{'default-cwd':7},'default-cwd must be a path',/^command must be a string$/],
   ])await t.test(name,async()=>{
     const rest=name==='cloud'?others(name,'maxoperf'):others(name);
     assert.equal(await run(dir,{...config,modules:{...rest,[name]:bad}}),refusal);
     assert.match(await run(dir,{...config,modules:rest}),accepted);
   });
+});
+
+// feature: workloadKeys/prepare workloadKeys/startup workloadKeys/check workloadKeys/shutdown workloadKeys/post-process
+// feature: workloadKeys/ignore-failure workloadKeys/default-cwd
+test('each stage of shellexec takes its commands, and their options are checked',async t=>{
+  const create=(spec,moduleSettings={})=>message(()=>{createBuiltinService('shellexec',{module:'shellexec',...spec},
+    {projectDir:tmpdir(),artifactsDir:tmpdir(),explicitUserConfig:true,moduleSettings,output(){},stopReason:()=>({exitCode:0})});});
+  assert.equal(await create({startup:['a',{command:'b','ignore-failure':true}]},{'default-cwd':'artifacts-dir'}),'accepted');
+  await rows(t,[
+    ...['prepare','startup','check','shutdown','post-process'].map(stage=>[stage,key=>create({[key]:' '}),`Invalid ${stage} shell command`]),
+    ['ignore-failure',key=>create({prepare:{command:'a',[key]:1}}),'ignore-failure must be boolean'],
+    ['default-cwd',key=>create({prepare:'a'},{[key]:7}),'default-cwd must be a path'],
+  ]);
 });
 
 const executor='external-results-loader',scenario={'data-file':'a.jtl'};

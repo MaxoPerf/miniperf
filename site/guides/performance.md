@@ -1,4 +1,4 @@
-# Measure API and browser performance with MiniPerf
+# Design a load test
 
 Start with one question. Can the catalog serve five correct lookups per second while a reader reserves a book? Measure the API alone, check the browser alone, then run them together. Keep the results in separate directories so you can tell which experience changed.
 

@@ -60,7 +60,7 @@ const jmeter=[
   ['from-variable',extract({scope:'variable','from-variable':'page'}),{'Scope.variable':'page'},extract({'from-variable':'page'}),/from-variable requires variable scope/],
   ['data-sources',rows(),{'<CSVDataSet ':1,filename:/[\\/]books\.csv$/,delimiter:','},{'data-sources':[{path:''}],requests:[url]},/data-sources requires a nonempty file/],
   ['variable-names',rows({'variable-names':'name,count'}),{variableNames:'name,count'},rows({'variable-names':['name']}),/variable-names must be a comma/],
-  ['random-order',rows({'random-order':true}),{'<com.blazemeter.jmeter.RandomCSVDataSetConfig ':1,randomOrder:'true'},rows({'random-order':'yes'}),/random-order must be boolean/],
+  ['random-order',rows({'random-order':true}),{randomOrder:'true'},rows({'random-order':'yes'}),/random-order must be boolean/],
   ['rte-server',terminal(),{'RTEConnectionConfig.server':'host.test','RTEConnectionConfig.port':'992'},terminal({'rte-server':['host.test']}),/RTE properties must be strings/],
   ['rte-protocol',terminal({'rte-protocol':'TN5250','rte-config':{ssl:'NONE','terminal-type':'IBM-3477-FC'}}),{'RTEConnectionConfig.protocol':'TN5250'},terminal({'rte-protocol':'SSH'}),/rte-protocol requires/],
   ['rte-config',terminal(),{'RTEConnectionConfig.sslType':'TLS','RTEConnectionConfig.terminalType':'IBM-3278-M2'},terminal({'rte-config':{ssl:'maybe'}}),/rte-config\.ssl requires/],

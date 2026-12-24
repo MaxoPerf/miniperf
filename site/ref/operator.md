@@ -1,4 +1,4 @@
-# Inspect results, connect an agent and extend MiniPerf
+# inspect, mcp, assistant and plugin commands
 
 Use these commands at the terminal. The value after a flag belongs to that flag. Use either one or two dashes on long options. Leave plugin arguments in the spelling required by the plugin.
 

@@ -1,5 +1,5 @@
-# Assign data to virtual users
-<!-- navigation {"short":"Assign data to virtual users","group":"data"} -->
+# Give each virtual user its own data
+<!-- navigation {"group":"data"} -->
 
 Choose which values follow a user into the next iteration. Test with synthetic readers on the Books server before using your own data.
 

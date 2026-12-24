@@ -1,4 +1,4 @@
-# Replay retained JMeter HTTP failures
+# How JMeter files are replayed
 
 Run `miniperf` with `external-results-loader` and select the JTL as `data-file`. A load test that saved a KPI CSV and a separate errors XML can use both files.
 
@@ -25,6 +25,10 @@ The normal evidence writer masks sensitive headers, query parameters and recogni
 For a JMeter CSV replay, the final CSV and XML reports and transaction concurrency criteria use the highest consolidated thread count observed. Within a second each input reader takes the maximum `allThreads` for the label, and separately for all labels. Independent readers contribute concurrently. When a reader has no samples in a later observed second, its previous point contributes to labels observed by the active readers. A new point replaces that reader’s previous set of labels. A point with a missing thread count makes the corresponding peak unavailable.
 
 This report calculation follows the local CSV results loader even when the file contains `Hostname` or `grpThreads`. Saved KPI rows and SDK snapshots retain the latest measured readings for each original host and reader. Those readings also support interval metrics sent to external reporters. A report population that mixes CSV replay with other observations has no comparable consolidated peak. The duration histogram always counts the actual samples.
+
+## Concurrency from a replayed JMeter CSV
+
+A JMeter CSV replay reads the measured `allThreads` value as an absolute concurrency gauge. Labels and thread groups in the same source share the most recent reading in each second. Distinct named hosts in a CSV and independently configured inputs contribute separate gauges. A missing reading, or an empty host in a CSV that explicitly declares `Hostname`, leaves the interval’s gauge unavailable. Result reports require known sample verdicts. A recorded failure contributes to failed counts even when the JTL does not identify its failure subclass.
 
 ## Late rows in a tailed JMeter CSV
 

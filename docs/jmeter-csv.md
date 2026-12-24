@@ -1,4 +1,4 @@
-# Feed generated JMeter requests from CSV
+# Feed JMeter from CSV
 
 Put `data-sources` on a named HTTP scenario. JMeter assigns a row to the virtual user at the beginning of each iteration. All samplers in that iteration can use its columns in request paths, headers and bodies. An included scenario can declare its own data source.
 

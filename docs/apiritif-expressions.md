@@ -1,4 +1,4 @@
-# Expressions in generated Apiritif HTTP requests
+# Generated Apiritif requests
 
 A scenario can use `${name}` and `${object.key}` in request URLs, headers and bodies. Define values under `scenario.variables`. A virtual user evaluates these definitions once at the beginning of each iteration. Expressions written directly in a request run when that user reaches the request. Setting positive integer `execution.concurrency` and `execution.iterations` starts that many native users and runs that many iterations per user.
 

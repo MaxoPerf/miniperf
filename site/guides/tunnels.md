@@ -1,8 +1,8 @@
-# Test a private service from your laptop and MaxoPerf
+# Reach a private service with a tunnel
 
-A local binding can point straight at a service on your laptop. A workspace tunnel gives managed workers an HTTPS route to that service. The journey keeps the same alias, `library`, in both cases.
+A local binding can point straight at a service on your laptop. A workspace tunnel gives managed workers an HTTPS route to that service. The journey keeps the same alias, `library`, in both cases. To register public values or secrets with a tunnel, see [register workspace tunnels](bind-project.md#register-workspace-tunnels).
 
-Use the [MiniPerf CLI](https://miniperf.io/library/guide-install.html), Chrome and Bash. The cloud steps require a compatible MaxoPerf deployment, editor access to the project and permission to run the test. For a service that must stay off the public internet, run locally or use an approved private network. A reverse tunnel creates a public HTTPS endpoint. Configure access controls before connecting it.
+Use the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html), Chrome and Bash. The cloud steps require a compatible MaxoPerf deployment, editor access to the project and permission to run the test. For a service that must stay off the public internet, run locally or use an approved private network. A reverse tunnel creates a public HTTPS endpoint. Configure access controls before connecting it.
 
 ## Run locally with no public endpoint
 
@@ -13,6 +13,26 @@ node examples/api/journey/server.mjs
 ```
 
 Open another terminal at the checkout root. The [browser journey](../../examples/api/journey/tunnel.yaml) navigates to `${tunnel.library}/record`, clicks the reserve button and checks that the status reads **Reserved**. Live compilation clicks the button too. Use disposable data.
+
+The file [`tunnel.yaml`](../../examples/api/journey/tunnel.yaml):
+
+<!-- file: examples/api/journey/tunnel.yaml -->
+```yaml
+# Bind a browser destination by tunnel name
+# The go step appends /record to the library tunnel binding. The instruction names
+# #reserve and the final text check looks for Reserved.
+version: 1
+name: Library through a named tunnel
+scenarios:
+  reserve:
+    browser: chrome
+    steps:
+      - go: "${tunnel.library}/record"
+      - ai: "Click #reserve"
+      - assertText:
+          locators: [{by: id, value: status}, {by: css, value: "output"}]
+          expected: Reserved
+```
 
 ```bash
 set -euo pipefail
@@ -42,6 +62,32 @@ scenarios:
           status: 200
 ```
 
+## Reach a local application through a named tunnel
+
+Use `${tunnel.library}` wherever a journey needs the library origin. Planning lists required names without connecting. The selected profile and flows determine which names you need. Supply each once. Replace the environment value with an existing HTTPS tunnel origin to use a remote endpoint. Omit paths, credentials and query strings. Only loopback allows HTTP. You own the lifetime of an existing endpoint.
+
+**Public exposure requires an explicit choice.** With `@maxoperf/tunnel` installed alongside MiniPerf, replacing `--tunnel library=LIBRARY` with `--expose library=41417` makes the whole local HTTP service publicly accessible through a temporary guest tunnel. Only use this for disposable services safe for public access. A guest warning page can interrupt browser automation. Use a configured authenticated tunnel for unattended browser runs. Managed assignments reject local port exposure. Managed registration requires an active workspace tunnel.
+
+For a token-backed session in Node, install both packages and supply a fresh handle per invocation. Keep the token outside the project.
+
+```js
+import tunnel from '@maxoperf/tunnel';
+import {runJourney} from '@maxoperf/miniperf';
+
+const token = process.env.LIBRARY_TUNNEL_TOKEN;
+if (!token) throw Error('Set LIBRARY_TUNNEL_TOKEN');
+const library = () => tunnel.runTunnelClient({
+  host: '127.0.0.1', port: 41417, server: 'app.maxoperf.com:443',
+  token, maxReconnects: 0
+});
+await runJourney('library/tunnel.yaml', {
+  frozen: true, tunnels: {library}, signal: AbortSignal.timeout(60000),
+  directory: 'library-results'
+});
+```
+
+The SDK waits up to 20 seconds for each handle, then shares its origin across the invocation. It closes acquired handles on exit, including partial startup failure. If a session disconnects, execution stops. Check the target for partial writes before starting a new run. Review logs, traces and screenshots for resolved origins before sharing artifacts. Cloud operators must provide their own bindings. Uploading YAML does not forward a port.
+
 ## Connect an existing workspace tunnel
 
 In MaxoPerf, create a named tunnel in the project's workspace. Record its ID and assigned HTTPS origin. Apply access controls suitable for the managed workers. Expose only a dedicated test service. Every route on the forwarded port can receive requests.
@@ -54,8 +100,6 @@ npx @maxoperf/tunnel http 41417 --local-host 127.0.0.1 --name "${TUNNEL_NAME:?Se
 ```
 
 Wait for the online message. Match the printed URL to the workspace entry. The server assigns the URL. Keep the client running until the test finishes. Never put the client token in the YAML, review file or command arguments.
-
-For a disposable demo safe for anyone to reach, MiniPerf also supports `--expose library=41417` in place of `--tunnel library=LIBRARY` on a local run with `@maxoperf/tunnel` installed beside the runner. This opens a temporary public guest endpoint. A browser warning can interrupt automation. Managed registration requires an active workspace tunnel.
 
 ## Bind the tunnel at registration
 

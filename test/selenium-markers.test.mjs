@@ -109,8 +109,8 @@ def pytest_runtest_setup(item):
 
 test('the documented module and scenario enable both markers and early stop',async()=>{
   const {compileConfig}=await import('../dist/config.js');
-  const doc=await readFile(new URL('../docs/executors.md',import.meta.url),'utf8');
-  const content=doc.split('### Selenium flow markers')[1].split('```yaml')[1].split('```')[0];
+  const doc=await readFile(new URL('../docs/selenium-options.md',import.meta.url),'utf8');
+  const content=doc.split('## Selenium flow markers')[1].split('```yaml')[1].split('```')[0];
   const {config}=await compileConfig(['checkout.yaml'],{readSource:async()=>({path:'checkout.yaml',content})});
   const settings=config.modules.selenium;
   const journey=seleniumScenario(config.scenarios.checkout,undefined,settings['generate-flow-markers']);

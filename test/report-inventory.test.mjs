@@ -27,7 +27,7 @@ test('installed report inventory covers every registered adapter, class alias an
 
 test('the published format table is generated from current SDK discovery',async()=>{
   const {table}=await import('../scripts/report-inventory.mjs');
-  const docs=await readFile('docs/executors.md','utf8');
+  const docs=await readFile('docs/native-reports.md','utf8');
   assert.ok(docs.includes(table()),'run node scripts/report-inventory.mjs after building');
 });
 

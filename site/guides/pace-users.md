@@ -1,9 +1,11 @@
-# Control a timed journey
-<!-- navigation {"short":"Control a timed journey","group":"load"} -->
+# Set users, ramp-up and rate
+<!-- navigation {"group":"load"} -->
 
 Set a ceiling on iteration starts, then change the number of readers while the Books server is running.
 
 ## Schedule local load
+
+The request below targets the [library server](../../examples/api/journey/server.mjs) on port 41417.
 
 ```yaml
 execution:
@@ -30,7 +32,7 @@ Use camelCase for new native journeys. MiniPerf accepts both spellings in the ex
 
 Keep third-party executor files in their original syntax. For generated load tests, see the [workload controls](../../docs/live-control.md). Renaming a key changes the source hash, so recompile before frozen replay.
 
-The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one run, on [any number of cores](#run-on-several-cores). Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](../../docs/journey-internals.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
+The scheduler staggers users over two seconds and admits new iterations for a total of twelve seconds. Use `duration` for a total that includes ramp-up. An explicit `iterations` caps each user's work even if time remains. The rate limits iteration starts across all users and browsers in this execution within one run, on [any number of cores](#run-on-several-cores). Slow iterations can lower throughput. The deadline lets work already in progress finish. For multiple managed workers, [set one release time](coordinate-workers.md#time-a-distributed-run) so the partitions share the rate, ramp and deadline.
 
 To preserve a per-worker start schedule, use `executor: http` with `rampUp` and `rampWorkers`. With four users and two workers, each worker starts one user at release and one halfway through the ramp. Locally the same CLI can reproduce both schedules. Omit the option for one evenly staggered ramp across all users. The worker count must fit within concurrency and match the actual managed placement. Do not combine independent ramps with a native driver, browser selection, arrival rate or live resizing. Planning checks both arms of every branch. A `forEach` over page elements needs a browser even when its body only checks variables. Remove `rampWorkers` for that journey or iterate over an array of API data instead.
 
@@ -76,7 +78,7 @@ The example starts two users, reserves four and shares eight iteration starts pe
 
 Set `initialConcurrency` between one and `concurrency` on an execution with `duration` or `holdFor`. Omit `iterations`. Both counts apply per browser, so two starting users and four reserved users on each of two browsers start four sessions with room for eight. The control panel takes the total across browsers on the selected runner. Without `initialConcurrency`, the full configured concurrency starts as before and the journey offers pause, resume and stop.
 
-Watch the target, active count and draining count separately. A slow request can stay active after the command times out. After 30 seconds MiniPerf [cancels the retired user's work](../../docs/journey-internals.md#drain-grace). Refresh the observations before adjusting again. Surviving users retain their cookies, browser context, per-user variables and data. A replacement starts with a new user ID and a fresh session. It also takes its own `unique-per-user` record, so size the data set for replacements as well as for the reserved users. Without a free record the replacement fails and the resize receipt is `partial`. A user that fails stops alone, as in a journey without `initialConcurrency`: the others keep running, the failed slot stays empty, the active count and receipts show the loss, and the run fails when it ends. A later resize fills its target from reserved slots that have not failed. It never restarts a failed user, and its receipt is `partial` when too few healthy slots remain. The run ends early only when no user is left running. The [SDK control guide](../../docs/journey-internals.md#resize-a-journey-from-the-sdk) covers receipts and worker limits.
+Watch the target, active count and draining count separately. A slow request can stay active after the command times out. After 30 seconds MiniPerf [cancels the retired user's work](#drain-grace). Refresh the observations before adjusting again. Surviving users retain their cookies, browser context, per-user variables and data. A replacement starts with a new user ID and a fresh session. It also takes its own `unique-per-user` record, so size the data set for replacements as well as for the reserved users. Without a free record the replacement fails and the resize receipt is `partial`. A user that fails stops alone, as in a journey without `initialConcurrency`: the others keep running, the failed slot stays empty, the active count and receipts show the loss, and the run fails when it ends. A later resize fills its target from reserved slots that have not failed. It never restarts a failed user, and its receipt is `partial` when too few healthy slots remain. The run ends early only when no user is left running. The [SDK control guide](#resize-a-journey-from-the-sdk) covers receipts and worker limits.
 
 ## Run on several cores
 
@@ -146,6 +148,126 @@ Run `miniperf run project.yaml` in an interactive terminal. Choose a journey wit
 | **r** | Resume admissions within the original time limit. |
 | **s** | Drain this row and permanently stop its admissions. Other rows continue. |
 
-Press **n** to discard the preview or **Esc** to close the panel. Wait for the applied receipt and current state. Pausing never extends the test duration. If two rows share a scenario name, select by actor ID. Plain output and JSON runs support the [local control socket](../../docs/journey-internals.md#pause-resume-and-drain).
+Press **n** to discard the preview or **Esc** to close the panel. Wait for the applied receipt and current state. Pausing never extends the test duration. If two rows share a scenario name, select by actor ID. Plain output and JSON runs support the [local control socket](#pause-resume-and-drain).
+
+## Resize a journey from the SDK
+
+The project 1.2.0 schema adds `initialConcurrency` to file version 1. The planner checks that it fits the reserved capacity and that a duration bounds the session. Use a matching CLI and SDK. Older engines reject the new field. See [the executable example](../../examples/api/journey/resize.yaml).
+
+Use the [registry setup below](#pause-resume-and-drain). After discovering the execution row, pass its actor ID and the desired total to this function.
+
+```js
+async function resize(controls, actorId, target) {
+  await controls.refreshRevisions()
+  await controls.refreshSnapshots()
+  const row = controls.targets().find(t => t.actorId === actorId)
+  if (!row?.capabilities.some(c => c.kind === 'concurrency') ||
+      row.revision === undefined || row.observationError) throw Error('Cannot resize')
+  return controls.command(actorId, {
+    kind: 'concurrency', target, unit: 'virtual-users', deadlineMs: 3000,
+    runId: row.runId, sessionId: row.sessionId, correlationId: crypto.randomUUID(),
+    previousRevision: row.revision, revision: row.revision + 1,
+    selector: { runnerId: row.runnerId, scenarioId: row.scenarioId }
+  })
+}
+```
+
+Each worker owns a fixed subset of the globally numbered user slots. The scheduler fills browser slots in rounds. A worker can start with zero sessions and still own reserved capacity. Check the observed `vus-max` on that worker. The shared ramp, arrival budget and run deadline continue through changes. Resume before requesting an increase while paused.
+
+A shrink closes only the retiring users' next admissions. It waits for their iteration hooks, browsers and tools to finish, up to the [drain grace](#drain-grace). A timed-out acknowledgement leaves the requested target in place. Poll `refreshSnapshots()` and compare `active`, `target` and `draining`. An applied resize means the requested number entered their sessions and retirements finished. Check the result stream for completed work. The final user count on a resizable row includes all started sessions, including replacements.
+
+MaxoPerf must admit the full reserved capacity. The native worker registry supports partitioned targets. The hosted control panel needs its own release qualification before exposing resizing.
+
+## Pause, resume and drain
+
+To stop an entire managed CLI run gracefully, send its process one SIGINT. This closes admission across all scenarios, including users waiting for a ramp slot, arrival interval or resume. An admitted iteration can still send requests, run its remaining steps and finish cleanup within the [drain grace](#drain-grace). Wait for process exit before collecting the final samples. A successful drained run reports `"drained":true` in JSON. The completed count includes only finished iterations. A step failure still fails the run.
+
+Allow your supervisor at least the drain grace plus cleanup time before it kills the process. A second SIGINT or a SIGTERM cancels work in flight. Without a managed assignment the first SIGINT still cancels immediately. You can exercise both admission and result flushing with `node --test test/journey-control.test.mjs` after building.
+
+In the Node SDK, pass separate signals to `runJourney` to decide when to drain and when to cancel. The caller owns both timers. Supply a reviewed project and a fresh output directory.
+
+```js
+import {runJourney} from '@maxoperf/miniperf';
+
+const drain = new AbortController();
+const cancel = new AbortController();
+const deadline = setTimeout(() => drain.abort(), 60_000);
+const escalation = setTimeout(() => cancel.abort(), 90_000);
+try {
+  const result = await runJourney('./miniperf.yaml', {
+    directory: './results/run-1', frozen: true,
+    signal: cancel.signal, drainSignal: drain.signal
+  });
+  console.log(result.completed, result.drained ?? false);
+} finally {
+  clearTimeout(deadline);
+  clearTimeout(escalation);
+}
+```
+
+For a single scenario, use a scoped control command. Other scenarios keep running.
+
+For a local CLI run, give the child process `MINIPERF_CONTROL_RUN_ID` (a fresh UUID), `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN`. Leave the managed assignment variables unset. The runner ID is `local`. Each execution row gets a unique actor ID, including repeated scenarios. Query targets at runtime. The terminal and socket use the same registry, so refresh after a competing revision. A controller needs no MaxoPerf account. Keep the token and socket private.
+
+An SDK caller can pass a registry directly to `runJourney`. Use a fresh registry per run. This example drains one selected row after your application calls `stopRow` with its discovered actor ID.
+
+```js
+import { randomUUID } from 'node:crypto'
+import { ActiveControlRegistry, runJourney } from '@maxoperf/miniperf'
+
+const controls = new ActiveControlRegistry({ runId: randomUUID(), sessionId: randomUUID() })
+const run = runJourney('project.yaml', {
+  signal: AbortSignal.timeout(60000), directory: './results', controls
+})
+async function stopRow(actorId) {
+  await controls.refreshRevisions()
+  const row = controls.targets().find(t => t.actorId === actorId)
+  if (!row || row.revision === undefined) throw Error('Row unavailable')
+  const receipt = await controls.command(actorId, {
+    kind: 'stop', runId: row.runId, sessionId: row.sessionId,
+    selector: { runnerId: row.runnerId, scenarioId: row.scenarioId },
+    previousRevision: row.revision, revision: row.revision + 1,
+    correlationId: randomUUID()
+  })
+  if (receipt.status !== 'applied') throw Error(receipt.reason || receipt.status)
+}
+// Connect your action handler to stopRow while the run is active.
+await run
+```
+
+See [the SDK and socket tests](https://github.com/MaxoPerf/miniperf/blob/79b46ec95091cfe75df75142fbcfe648dba1ba1a/test/journey-control.test.mjs) for two execution rows sharing one name, duplicate commands and stale revisions.
+
+On a managed CLI run, supply `MINIPERF_CONTROL_SOCKET` and `MINIPERF_CONTROL_TOKEN` through the worker launcher. Use an absolute, unused socket path inside a private directory owned by the worker and a fresh random token of at least 16 bytes. Keep the token out of YAML and logs. The CLI removes the control token from its environment before creating providers. Treat any extension running in the worker as trusted code.
+
+Send one newline-terminated JSON request per connection. Start with `{"id":"probe","token":"REPLACE_LOCALLY","op":"targets"}`. Wait for the assigned scenario to appear. Bind the command to the returned actor, registration, session, worker and scenario. For a target at revision zero, the first pause request looks like this before serialization.
+
+```js
+const request = {
+  id: crypto.randomUUID(), token, op: 'command',
+  actorId: target.actorId, registrationId: target.registrationId,
+  command: {
+    kind: 'pause', correlationId: crypto.randomUUID(),
+    runId: target.runId, sessionId: target.sessionId,
+    selector: { runnerId: target.runnerId, scenarioId: target.scenarioId },
+    previousRevision: 0, revision: 1
+  }
+};
+```
+
+Check the receipt status and observed state. For an ambiguous response, retry the same command with the original correlation ID while the registration remains active. Refresh the target before issuing a new command. A stale revision or foreign worker cannot change admission.
+
+- `pause` holds new iterations. Active requests and hooks continue. A duration budget continues to elapse.
+- `resume` releases admission under the original pacing limits.
+- `stop` closes admission for this scenario and drains active iterations, up to the [drain grace](#drain-grace). A stopped scenario cannot resume. Other scenarios continue.
+
+### Drain grace
+
+A user that is stopped, drained or removed by a resize has 30 seconds to finish its iteration. SDK callers can change this with `drainGraceMs`. Past the grace, MiniPerf cancels that user's own HTTP requests, browser and tool calls, records the remaining steps as `skipped` and runs cleanup. Other users are not interrupted. An interrupted write, browser action or tool call is recorded as `uncertain`, so check its effect before repeating it. An interrupted read is recorded as `timed_out`. A tool call stopped by its own `timeoutMs` or by a run cancel after dispatch is recorded as `uncertain` too. These samples count as errors. The run report adds `cancelled` with the number of users cut off, and their iterations are not counted as completed. A failed assertion or cleanup still fails the run.
+
+The worker checks the user’s deadline after each shared snapshot and before sending any new shared operation. Workers and coordinators negotiate individual wait cancellation on the first shared snapshot. After the drain grace a retiring user can cancel its pending `pop`, `await` or `barrier` on that connection. The original request reports the timeout. A completed handoff stays committed. Losing a barrier participant breaks that generation for its peers. A missing cancellation reply closes the connection within ten seconds. Older peers keep the operation’s original timeout. The [two-worker example](coordinate-workers.md#share-a-queue-across-two-local-workers) uses the same coordinator protocol.
+
+A duration deadline does not start the grace. An in-process tool stops only if it honors `ctx.signal`. A native HTTP driver cannot close admission for itself. On drain it keeps running its planned iterations for the drain grace. If it finishes in time the report says `drained`. Past the grace MiniPerf stops the engine gracefully, keeps the requests it measured and fails the run as uncertain, so check the effect of requests in flight. With `drainGraceMs: 0` the engine stops at once and the run reports `drained`. A drain before the program starts sends no traffic.
+
+The `admitted` counter counts iterations that started. Use result files to check completed work. Timed journeys with `initialConcurrency` additionally expose [concurrency](#resize-a-journey-from-the-sdk). Query capabilities before displaying controls for other workloads.
 
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
