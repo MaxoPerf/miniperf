@@ -47,7 +47,7 @@ test('a unit file that uses a process, a server, the network or a browser is rep
 test('an e2e file must start the CLI in one of the known ways',()=>{
   const e2e='// tier: e2e\n';
   for(const text of ["import {run} from '../dist/index.js';// see dist/cli.js","import {command} from '../dist/journey/cli.js';","await import('../dist/converters/core.js');",
-    "// spawn 'dist/cli.js' is not used","/**\n * Not 'dist/cli.js'\n */"])
+    "// spawn 'dist/cli.js' is not used","const a=1; // 'dist/cli.js'","/* spawn 'dist/cli.js' */const a=1;","/**\n * Not 'dist/cli.js'\n */"])
     assert.deepEqual(label(e2e+text),['test/b.test.mjs is labeled e2e but never starts the CLI'],text);
   for(const start of [
     "const cli=resolve('dist/cli.js');",

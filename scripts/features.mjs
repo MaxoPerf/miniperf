@@ -159,7 +159,8 @@ const cliStarts=[
 ];
 // Importing a module of the CLI runs it in this process, which does not start the command.
 const startsCli=text=>{
-  const rest=text.replace(/^\s*(?:\/\/|\*).*$/gm,'').replace(/\b(?:from|import)\s*\(?\s*(['"]).*?\1/g,'');
+  const code=ts.transpile(text,{target:ts.ScriptTarget.ESNext,module:ts.ModuleKind.ESNext,removeComments:true});
+  const rest=code.replace(/\b(?:from|import)\s*\(?\s*(['"]).*?\1/g,'');
   return cliStarts.some(pattern=>pattern.test(rest));
 };
 
