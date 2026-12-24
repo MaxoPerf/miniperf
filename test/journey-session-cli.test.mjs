@@ -9,7 +9,9 @@ import {chromium} from 'playwright-core';
 import {BrowserSessionManager,attachedSessionProvider,installedSessionProvider} from '@maxoperf/miniperf';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
-const miniperf=(...args)=>promisify(execFile)(process.execPath,[cli,...args],{timeout:90000});
+// The installer also deletes browsers in the shared cache that it does not know, such as those of another Playwright version.
+const env={...process.env,PLAYWRIGHT_SKIP_BROWSER_GC:'1'};
+const miniperf=(...args)=>promisify(execFile)(process.execPath,[cli,...args],{timeout:90000,env});
 const chrome=!process.env.MINIPERF_TEST_CHROME&&'Set MINIPERF_TEST_CHROME';
 const never=new AbortController().signal;
 

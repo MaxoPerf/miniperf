@@ -109,58 +109,59 @@ const {
   MINIPERF_TEST_CHROME: chrome,
   MINIPERF_TEST_CHROMEDRIVER: driver,
 } = process.env;
-if (pytest && chrome && driver)
-  test('generated Selenium report imports after Chrome and the target stop', { timeout: 60000 }, async (t) => {
-    const { seleniumScript } = await import('../dist/executors/functional/selenium-runtime.js');
-    const { seleniumScenario } = await import('../dist/executors/functional/selenium-actions.js');
-    const dir = await mkdtemp(join(tmpdir(), 'selenium-replay-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    const server = createServer((req, res) => res.end('<title>Books</title>'));
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const transactionPath = join(dir, 'transactions.ldjson');
-    const url = 'http://127.0.0.1:' + server.address().port + '/';
-    try {
-      const scenario = seleniumScenario({
-        requests: [
-          { label: 'Open', url, actions: ['assertTitle(Books)'] },
-          { label: 'Check', url, actions: ['assertTitle(Missing)'] },
-        ],
-      });
-      const config = {
-        ...scenario,
-        chromeBinary: chrome,
-        driverPath: driver,
-        headless: true,
-        noSandbox: true,
-        hostModule: null,
-        capture: false,
-        transactionPath,
-      };
-      const script = seleniumScript(JSON.stringify(JSON.stringify(config)));
-      await writeFile(join(dir, 'test_generated.py'), script);
-      await assert.rejects(
-        promisify(execFile)(pytest, ['-q', 'test_generated.py'], {
-          cwd: dir,
-          env: { ...process.env, HOME: dir },
-          timeout: 50000,
-          signal: t.signal,
-        }),
-        { code: 1 },
-      );
-    } finally {
-      server.closeAllConnections();
-      server.close();
-      await once(server, 'close');
-    }
-    const live = await readSeleniumTransactions(transactionPath, ['Open', 'Check'], false);
-    assert.deepEqual(
-      live.map((r) => r.status),
-      ['passed', 'failed'],
+const skip = !(pytest && chrome && driver) &&
+  'Set MINIPERF_TEST_SELENIUM_PYTEST, MINIPERF_TEST_CHROME and MINIPERF_TEST_CHROMEDRIVER';
+test('generated Selenium report imports after Chrome and the target stop', { skip, timeout: 60000 }, async (t) => {
+  const { seleniumScript } = await import('../dist/executors/functional/selenium-runtime.js');
+  const { seleniumScenario } = await import('../dist/executors/functional/selenium-actions.js');
+  const dir = await mkdtemp(join(tmpdir(), 'selenium-replay-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((req, res) => res.end('<title>Books</title>'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const transactionPath = join(dir, 'transactions.ldjson');
+  const url = 'http://127.0.0.1:' + server.address().port + '/';
+  try {
+    const scenario = seleniumScenario({
+      requests: [
+        { label: 'Open', url, actions: ['assertTitle(Books)'] },
+        { label: 'Check', url, actions: ['assertTitle(Missing)'] },
+      ],
+    });
+    const config = {
+      ...scenario,
+      chromeBinary: chrome,
+      driverPath: driver,
+      headless: true,
+      noSandbox: true,
+      hostModule: null,
+      capture: false,
+      transactionPath,
+    };
+    const script = seleniumScript(JSON.stringify(JSON.stringify(config)));
+    await writeFile(join(dir, 'test_generated.py'), script);
+    await assert.rejects(
+      promisify(execFile)(pytest, ['-q', 'test_generated.py'], {
+        cwd: dir,
+        env: { ...process.env, HOME: dir },
+        timeout: 50000,
+        signal: t.signal,
+      }),
+      { code: 1 },
     );
-    const expected = caseEvents(live, { executor: 'selenium', scenarioId: 's', scenarioRef: 'shop' });
-    assert.deepEqual(
-      read(await readFile(transactionPath)),
-      expected.map((e) => ({ ...e, timestampSource: 'case', evidenceAvailability: 'unavailable' })),
-    );
-  });
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, 'close');
+  }
+  const live = await readSeleniumTransactions(transactionPath, ['Open', 'Check'], false);
+  assert.deepEqual(
+    live.map((r) => r.status),
+    ['passed', 'failed'],
+  );
+  const expected = caseEvents(live, { executor: 'selenium', scenarioId: 's', scenarioRef: 'shop' });
+  assert.deepEqual(
+    read(await readFile(transactionPath)),
+    expected.map((e) => ({ ...e, timestampSource: 'case', evidenceAvailability: 'unavailable' })),
+  );
+});

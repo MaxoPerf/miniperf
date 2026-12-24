@@ -262,6 +262,9 @@ function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(
   return {signal: controller.signal, stop: () => clearInterval(timer)};
 }
 
+/** Hosts that made no progress or were too busy, until when. Other files try them last for ten minutes, so that only one file waits for them. */
+const stalledHosts = new Map<string, number>();
+
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
 export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
   checkAbort(opts.signal);
@@ -287,9 +290,11 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     try { if (await digest(file, opts.signal) === pin) return file; }
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error; }
     let cause: unknown;
-    for (const [index, url] of opts.urls.entries()) {
+    const stalled = (url: string) => Number((stalledHosts.get(new URL(url).host) ?? 0) > Date.now());
+    const urls = [...opts.urls].sort((a, b) => stalled(a) - stalled(b));
+    for (const [index, url] of urls.entries()) {
       // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
-      const last = index === opts.urls.length - 1;
+      const last = index === urls.length - 1;
       // A slow host that keeps delivering bytes keeps its place; only a host that makes no progress is abandoned.
       // The last host is only watched when the caller asks for it by passing a stall budget.
       const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
@@ -301,6 +306,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
         return file;
       } catch (error) {
         checkAbort(opts.signal);
+        if (stall?.signal.aborted || downloadRetryDelay(error, 0) !== undefined) stalledHosts.set(new URL(url).host, Date.now() + 600_000);
         cause = error;
         await rm(pending, {force:true});
       } finally { stall?.stop(); }

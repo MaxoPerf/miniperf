@@ -1,0 +1,8 @@
+[
+  {"file": "test/assistant-local-model.test.mjs", "test": "local native model drafts a bounded edit and reports measured failures and p95 through the CLI", "reason": "Needs a local llama.cpp server and a model that is good enough to edit a project", "owner": "speedy-develop", "expires": "2027-03-31"},
+  {"file": "test/assistant-local-model.test.mjs", "test": "byo native model drafts a bounded edit and reports measured failures and p95 through the CLI", "reason": "Needs a local llama.cpp server and a model that is good enough to edit a project", "owner": "speedy-develop", "expires": "2027-03-31"},
+  {"file": "test/authoring-install-pty.test.mjs", "test": "a clean install creates a project from a description with a real model, reviews, applies and runs it in 80x24 and 160x48", "reason": "Needs a signed-in agent CLI", "owner": "speedy-develop", "expires": "2027-03-31"},
+  {"file": "test/authoring-install-pty.test.mjs", "test": "a clean install asks a real model to diagnose a saved failing run after an approved preview, in 80x24 and 160x48", "reason": "Needs a signed-in agent CLI", "owner": "speedy-develop", "expires": "2027-03-31"},
+  {"file": "test/selenium-provider-allocation.test.mjs", "test": "live Sauce Labs session", "reason": "Needs a paid Sauce Labs account", "owner": "speedy-develop", "expires": "2027-03-31"},
+  {"file": "test/qualify-control-compiled.mjs", "test": "*", "reason": "Needs a live AI provider", "owner": "speedy-develop", "expires": "2027-03-31"}
+]

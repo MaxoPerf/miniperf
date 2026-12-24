@@ -132,67 +132,67 @@ test('bad Locust inputs fail without disclosing invalid records or inventing sam
     assert.throws(() => read(data), invalid);
 });
 
-if (process.env.MINIPERF_LOCUST_PATH)
-  test('offline import matches a real MiniPerf Locust run after the server stops', { timeout: 30000 }, async (t) => {
-    const { loadExecutors } = await import('../dist/executors/load.js');
-    const { runSchedule } = await import('../dist/scheduler.js');
-    const dir = await mkdtemp(join(tmpdir(), 'locust-import-'));
-    t.after(() => rm(dir, { recursive: true, force: true }));
-    const server = createServer((req, res) => {
-      res.writeHead(req.url === '/error' ? 503 : 200);
-      res.end('books');
-    });
-    server.listen(0, '127.0.0.1');
-    await once(server, 'listening');
-    const live = [];
-    const controller = new AbortController();
-    const context = {
-      signal: AbortSignal.any([controller.signal, t.signal]),
-      reportFailure: (e) => controller.abort(e),
-      emit: async (event) => {
-        if (event.kind === 'observation') live.push(event);
-      },
-    };
-    try {
-      const module = await loadExecutors.locust.create(
-        {
-          scenarioId: 's',
-          scenarioName: 'shop',
-          artifactsDir: dir,
-          projectDir: dir,
-          iterations: 3,
-          captureErrorBodies: true,
-          scenario: {
-            'default-address': 'http://127.0.0.1:' + server.address().port,
-            requests: ['/ok', { url: '/check', assert: ['missing'] }, '/error'],
-          },
-        },
-        context,
-      );
-      await assert.rejects(
-        runSchedule([{ modules: [module] }], { context, signal: context.signal, checkIntervalMs: 25 }),
-        /locust exited 1/,
-      );
-    } finally {
-      server.closeAllConnections();
-      server.close();
-      await once(server, 'close');
-    }
-    const out = (await readdir(dir)).find((name) => name.startsWith('locust-'));
-    const saved = await readFile(join(dir, out, 'samples.jsonl'));
-    assert.match(saved.toString(), /"kind":\s*"exchange"/);
-    const replay = read(saved);
-    assert.deepEqual(
-      live.map((e) => e.outcome),
-      ['passed', 'failed_assertion', 'failed_error_code'],
-    );
-    assert.deepEqual(
-      replay,
-      live.map((e) => ({
-        ...e,
-        partitionId: replay[0].partitionId,
-        executor: 'locust',
-        evidenceAvailability: 'unavailable',
-      })),
-    );
+const skip = !process.env.MINIPERF_LOCUST_PATH && 'Set MINIPERF_LOCUST_PATH';
+test('offline import matches a real MiniPerf Locust run after the server stops', { skip, timeout: 30000 }, async (t) => {
+  const { loadExecutors } = await import('../dist/executors/load.js');
+  const { runSchedule } = await import('../dist/scheduler.js');
+  const dir = await mkdtemp(join(tmpdir(), 'locust-import-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((req, res) => {
+    res.writeHead(req.url === '/error' ? 503 : 200);
+    res.end('books');
   });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const live = [];
+  const controller = new AbortController();
+  const context = {
+    signal: AbortSignal.any([controller.signal, t.signal]),
+    reportFailure: (e) => controller.abort(e),
+    emit: async (event) => {
+      if (event.kind === 'observation') live.push(event);
+    },
+  };
+  try {
+    const module = await loadExecutors.locust.create(
+      {
+        scenarioId: 's',
+        scenarioName: 'shop',
+        artifactsDir: dir,
+        projectDir: dir,
+        iterations: 3,
+        captureErrorBodies: true,
+        scenario: {
+          'default-address': 'http://127.0.0.1:' + server.address().port,
+          requests: ['/ok', { url: '/check', assert: ['missing'] }, '/error'],
+        },
+      },
+      context,
+    );
+    await assert.rejects(
+      runSchedule([{ modules: [module] }], { context, signal: context.signal, checkIntervalMs: 25 }),
+      /locust exited 1/,
+    );
+  } finally {
+    server.closeAllConnections();
+    server.close();
+    await once(server, 'close');
+  }
+  const out = (await readdir(dir)).find((name) => name.startsWith('locust-'));
+  const saved = await readFile(join(dir, out, 'samples.jsonl'));
+  assert.match(saved.toString(), /"kind":\s*"exchange"/);
+  const replay = read(saved);
+  assert.deepEqual(
+    live.map((e) => e.outcome),
+    ['passed', 'failed_assertion', 'failed_error_code'],
+  );
+  assert.deepEqual(
+    replay,
+    live.map((e) => ({
+      ...e,
+      partitionId: replay[0].partitionId,
+      executor: 'locust',
+      evidenceAvailability: 'unavailable',
+    })),
+  );
+});
