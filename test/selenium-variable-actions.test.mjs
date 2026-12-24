@@ -20,7 +20,6 @@ const attribute={op:'storeAttribute',attribute:'href',variable:'target',locators
 const setCookie={op:'setCookie',cookie:'saved',value:'${sku}'};
 const compile=(actions,options={})=>seleniumScenario({requests:[{actions}],...options});
 
-// integration feature: stepActions/storeAttribute stepActions/storeStorage
 test('generated Selenium validates the exact variable operation before launch',()=>{
   const actions=[storage,cookie,setCookie,attribute].map(action);
   assert.deepEqual(compile(actions).transactions[0].actions.map(a=>a.kind),
@@ -55,6 +54,7 @@ const browsers=[
   {browser:'firefox',skip:!(command&&firefoxBinary&&geckodriverPath),settings:{firefoxBinary,geckodriverPath}},
 ];
 
+// feature: workloadKeys/maxoperf-auto-wait workloadKeys/maxoperf-sensitive-variables workloadKeys/maxoperf-start-variable-names
 for(const {browser,skip,settings} of browsers)
 test(`${browser}: Selenium captures browser values, masks derived labels, and resets start and working variables`,
   {skip:skip&&'requires pytest with Selenium, the browser and its driver',timeout:120000},async t=>{

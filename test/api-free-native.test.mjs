@@ -107,7 +107,6 @@ test('native plans check anonymous capacity once and price each assertion exactl
   }
 });
 
-// feature: cliFlags/runtime-api-key-env cliFlags/runtime-model cliFlags/runtime-stream
 test('native free runs reject excessive budgets and provider overrides before any traffic',async t=>{
   const {calls,run}=await fixture(t);
   for(const args of [['31'],['1','--runtime-model','fixture'],['1','--runtime-api-key-env','OPENAI_API_KEY'],

@@ -50,6 +50,7 @@ test('cloud compile previews without a credential and requires explicit generati
   assert.deepEqual(state.calls,[]);
 });
 
+// feature: cliFlags/authorize-generation cliFlags/max-calls
 test('cloud compile creates a separate copy and checks its receipt using the original key',async t=>{
   const {state,invoke}=await fixture(t);
   const applied=await invoke('compile',['--apply','--authorize-generation','--json']);
@@ -150,7 +151,6 @@ test('compilation rejects malformed or contradictory receipts and redacts transp
   }
 });
 
-// feature: commands/compile cliFlags/apply cliFlags/authorize-generation
 test('failed compilation returns a structured reason and a nonzero exit code',async t=>{
   const {state,invoke}=await fixture(t);
   for(const [action,reason] of [['compile','compile_failed'],['compile-status','compile_timeout']]){

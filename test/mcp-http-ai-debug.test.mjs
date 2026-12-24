@@ -94,8 +94,6 @@ async function fixture(t){
   return {workspace,requests,evaluations,reviews,state,target,provider,connect,get,save,project};
 }
 
-// feature: mcpTools/journey_debug
-// feature: cliFlags/allow-http-ai
 test('HTTP AI debug requires separate target and evaluator grants, even for an approved local GET',posix,async t=>{
   const {workspace,target,provider,connect,requests,evaluations,reviews}=await fixture(t);
   const local=await connect(false);
@@ -157,6 +155,7 @@ test('HTTP AI debug denies invalid plans and overrides before prompting or dispa
 });
 
 // feature: mcpTools/journey_http_ai_debug
+// feature: cliFlags/allow-http-ai
 test('approved HTTP AI debug sends only masked evidence and returns counts to the client',posix,async t=>{
   const {connect,workspace,requests,evaluations,reviews}=await fixture(t);
   const {report}=await connect();

@@ -24,7 +24,6 @@ async function workspace(t){
   return dir;
 }
 
-// feature: mcpTools/inspect_heal mcpTools/inspect_policy
 test('inspect policy prints effective mode, ai_fallback and heal with source',async t=>{
   const dir=await workspace(t);
   const human=cli('policy',join(dir,'shop.yaml'));
@@ -51,6 +50,7 @@ test('inspect heal lists heal events only and ignores other receipt rows',async 
   assert.equal(cli('heal').status===0,false);
 });
 
+// integration feature: mcpTools/inspect_heal mcpTools/inspect_policy
 test('MCP inspect_policy and inspect_heal mirror the CLI and stay in the workspace',async t=>{
   const dir=await workspace(t);
   const server=await createMcpServer({workspace:dir});

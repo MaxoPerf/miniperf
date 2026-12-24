@@ -124,7 +124,7 @@ test('the call budget is per user and step, and exhaustion stops before the mode
   assert.equal(f.hits.filter(h=>h.url==='/orders/17').length,1);
 });
 
-// feature: stepActions/read errorCodes/RUNTIME_AI_VALUE_UNAVAILABLE
+// feature: errorCodes/RUNTIME_AI_VALUE_UNAVAILABLE
 test('HTTP read refuses private, masked, structured and missing values',async t=>{
   const f=await fixture(t);
   await f.write([f.start,{...f.ai('read'),save:'seen'}]);
@@ -142,7 +142,8 @@ test('an oversized follow-up response fails',async t=>{
   assert.equal(f.receipts[0].reasonCode,'RUNTIME_AI_ACTION_UNCERTAIN');
 });
 
-// feature: projectKeys/directives scenarioKeys/directives aiKeys/directives
+// feature: aiKeys/directives
+// feature: aiKeys/tools
 test('HTTP runtime steps use optional and required tools with directives',async t=>{
   const f=await fixture(t);
   await writeFile(join(f.root,'store.mjs'),'export function lookup(){return {stock:3}}\nexport function policy(){return "ship"}\n');

@@ -69,6 +69,7 @@ test('frozen replay makes zero provider calls and refuses stale locks',async()=>
   assert.equal(provider.asked.length,0);
 });
 
+// feature: cliFlags/only
 test('compile --only and --frozen use the lock beside the project',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'recompile-cli-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

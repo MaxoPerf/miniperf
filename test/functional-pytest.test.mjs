@@ -17,6 +17,7 @@ const run = async (script) => {
   catch (e) { error = e; } finally { await instance.shutdown(context); await instance.postProcess(context); await rm(dir, { recursive: true, force: true }); }
   return {events, error};
 };
+// feature: executors/pytest
 test('real pytest produces distinct passed, failed, skipped and setup-error cases', { skip: !process.env.MINIPERF_TEST_PYTEST && 'Set MINIPERF_TEST_PYTEST to run the native pytest suite' }, async () => {
   const {events, error} = await run(`import pytest\n@pytest.fixture\ndef bad():\n    raise RuntimeError('setup')\ndef test_pass():\n    assert True\ndef test_fail():\n    assert False\n@pytest.mark.skip(reason='no')\ndef test_skip():\n    pass\ndef test_setup(bad):\n    pass\n`);
   assert.ok(error, 'failed native run must fail the lifecycle');

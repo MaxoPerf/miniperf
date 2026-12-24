@@ -45,7 +45,6 @@ test('scenario checks, selected typo checks, and permissive extension keys', () 
   assert.deepEqual(config.scenarios.empty, {});
 });
 
-// feature: projectKeys/execution
 test('named scenario typo diagnostics repeat for each relevant execution', () => {
   const config = {execution: [{scenario: 'main'}, {scenario: 'main'}, {executor: 'other', scenario: 'main'}], scenarios: {main: {requests: [], timeuot: 1}}};
   assert.deepEqual(ids(lintConfig(config)), [['possible-typo', ['scenarios', 'main', 'timeuot']], ['possible-typo', ['scenarios', 'main', 'timeuot']]]);

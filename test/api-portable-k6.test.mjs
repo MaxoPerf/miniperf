@@ -40,7 +40,6 @@ async function save(t, files) {
   return cwd;
 }
 
-// feature: executors/k6
 test('portable k6 exports only the wrapper and its standalone script, with a matching offline bundle', async t => {
   const scenario = 'Catalog: "🦉" #1';
   const input = project('https://example.invalid', scenario);

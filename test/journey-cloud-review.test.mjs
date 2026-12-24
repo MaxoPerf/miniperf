@@ -46,6 +46,7 @@ async function fixture(t){
   return {state,scope,review,flags,cli,root};
 }
 
+// feature: cliFlags/test
 test('cloud review recovers the registered review for a separate launch preview without starting load',async t=>{
   const {state,scope,review,cli,root}=await fixture(t);
   const sdk=managedJourneys(scope);

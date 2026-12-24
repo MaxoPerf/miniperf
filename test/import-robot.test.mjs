@@ -156,7 +156,6 @@ test('incomplete, unsafe and inconsistent XML fails before any event escapes', t
 });
 
 const binary = process.env.MINIPERF_TEST_ROBOT;
-// feature: executors/robot
 test('real Robot schema 4 and 5 files agree with the live reader after the suite has gone', {
   timeout: 30000, skip: !binary && 'Requires Robot Framework',
 }, async t => {

@@ -17,7 +17,6 @@ async function workspace(t) {
   return dir;
 }
 
-// integration feature: toolKeys/interpreter
 test('Robot prewarm cannot silently substitute another tool or accept conflicting launch settings', async t => {
   const dir = await workspace(t);
   const missing = join(dir, 'missing-python');

@@ -24,6 +24,7 @@ export function note(args,{hook}){appendFileSync(new URL('./events',import.meta.
   return {samples,error,events,labels};
 }
 
+// feature: stepActions/transaction stepActions/assert
 test('transaction reports one transaction sample whose outcome follows its body',async t=>{
   const pass=await run(t,{steps:[{transaction:'Shop',steps:[{assert:'true'}]}]});
   assert.equal(pass.error,undefined);
@@ -33,6 +34,7 @@ test('transaction reports one transaction sample whose outcome follows its body'
   assert.deepEqual(fail.samples.filter(s=>s.sampleKind==='transaction').map(s=>[s.label,s.outcome]),[['Shop','failed_assertion']]);
 });
 
+// feature: stepActions/if
 test('branch runs exactly the selected arm and the control selects the other',async t=>{
   const arms=condition=>({steps:[{if:condition,then:[{assert:'true',label:'then'}],else:[{assert:'true',label:'else'}]}]});
   const yes=await run(t,arms('1 == 1'));
@@ -41,6 +43,7 @@ test('branch runs exactly the selected arm and the control selects the other',as
   assert.deepEqual([no.labels('then'),no.labels('else')],[0,1]);
 });
 
+// feature: stepActions/repeat
 test('repeat runs its body the stated number of times, including zero',async t=>{
   for(const count of [0,1,4]){
     const r=await run(t,{steps:[{repeat:count,steps:[{assert:'true',label:'tick'}]}]});
@@ -48,6 +51,7 @@ test('repeat runs its body the stated number of times, including zero',async t=>
   }
 });
 
+// feature: stepActions/for-each
 test('for-each visits every item in order and a failing item stops the loop',async t=>{
   const loop=items=>({steps:[{'for-each':items,as:'item',steps:[{assert:'item.n > 0',label:'item'}]}]});
   const all=await run(t,loop([{n:1},{n:2},{n:3}]));
@@ -58,6 +62,7 @@ test('for-each visits every item in order and a failing item stops the loop',asy
   assert.equal(stop.labels('item'),2);
 });
 
+// feature: stepActions/request
 test('retry repeats a status-listed request up to the attempt limit and no further',async t=>{
   const hits=[];
   const server=createServer((req,res)=>{hits.push(req.url);res.writeHead(503).end('busy');});

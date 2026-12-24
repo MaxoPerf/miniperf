@@ -71,6 +71,7 @@ test('every registered reader has a saved file in the matrix or a named test',as
     'Register a saved file for each new reader in test/fixtures/import-matrix/matrix.json');
 });
 
+// feature: executors/external-results-loader
 for(const row of matrix.rows)test(row.format+' imports its saved file offline, repeatably and without doubling',async t=>{
   const first=await replay(t,row);
   assert.deepEqual(totals(first),row.expect);

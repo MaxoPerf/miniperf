@@ -64,7 +64,6 @@ test('invalid YAML, ambiguous source actions and duplicate spelling produce sour
   assert.throws(()=>apiNativePlan('version: 1\nexecution: &loop [*loop]'),/alias cycle/);
 });
 
-// feature: scenarioKeys/flowSnapshot
 test('one literal HTTP scenario with a finite positive load is required',()=>{
   for(const [yaml,error] of [
     [fixture.replace('version: 1','version: "1"'),/version/],

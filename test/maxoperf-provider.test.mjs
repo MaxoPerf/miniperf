@@ -335,6 +335,7 @@ test('a 408 status poll counts as a transient miss and never cancels a healthy r
   for(let n=0;n<4;n++){await new Promise(r=>setTimeout(r,5));assert.equal(await cloud.check(context),false);}
   assert.equal(f.calls.some(c=>c.key.endsWith('/cancel')),false);
 });
+// integration feature: modules/cloud
 test('interrupting a cloud run stops it on MaxoPerf',async t=>{
   const {createMaxoPerfCloudProvisioner}=await import('../dist/services/maxoperf-provider.js');
   const f=await platform(t,{status:'running'});

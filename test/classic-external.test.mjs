@@ -21,6 +21,7 @@ test('external rejects shell control syntax and reports nonzero exit',async t=>{
  try{await task.prepare(ctx);await task.startup(ctx);await assert.rejects(async()=>{for(let i=0;i<200;i++){if(await task.check(ctx))break;await new Promise(r=>setTimeout(r,20));}},/exited 7/);}finally{await task.shutdown(ctx);}
 });
 
+// feature: executors/external
 test('external runs the managed-style curl command against loopback',async t=>{
  const {createServer}=await import('node:http');let hits=0;const server=createServer((_req,res)=>{hits++;res.writeHead(200,{'Content-Length':'2'});res.end('ok');});await new Promise(r=>server.listen(0,'127.0.0.1',r));t.after(()=>new Promise(r=>server.close(r)));
  const dir=await mkdtemp(join(tmpdir(),'external-'));t.after(()=>rm(dir,{recursive:true,force:true}));const events=[];const ctx={signal:new AbortController().signal,emit:async e=>events.push(e),reportFailure:()=>{}};

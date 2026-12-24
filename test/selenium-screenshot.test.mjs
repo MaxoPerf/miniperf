@@ -18,7 +18,6 @@ const { MINIPERF_TEST_SELENIUM_PYTEST: command, MINIPERF_TEST_SELENIUM_PYTHON: p
 const compile = (action, host) => seleniumScenario({ requests: [{ actions: [action] }] }, host)
   .transactions[0].actions[0];
 
-// integration feature: stepActions/screenshot
 test('Selenium accepts explicit viewport capture with optional fixed PNG name only', () => {
   for (const action of ['screenshot', 'screenshot()', { type: 'screenshot', param: null, value: null }])
     assert.deepEqual(compile(action), { kind: 'screenshot' });
@@ -83,6 +82,7 @@ if os.name != 'nt':
   await exec(python, ['-c', probe], { cwd: dir, timeout: 10000 });
 });
 
+// feature: workloadKeys/skip-on-failure
 test('native Selenium captures after fallback, attributes the assertion and respects the skip boundary', {
   skip: !(command && chromeBinary && driverPath), timeout: 110000,
 }, async t => {

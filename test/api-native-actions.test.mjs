@@ -25,7 +25,6 @@ function source(origin,{iterations=1,calls=5,steps}={}){
     ]}}});
 }
 
-// feature: stepActions/go
 test('native plans validate act, type, read and tools like the built-in runner',()=>{
   const origin='https://shop.example';
   const plan=(steps,extra={})=>stringify({version:1,execution:[{executor:'http',scenario:'a'}],...extra,

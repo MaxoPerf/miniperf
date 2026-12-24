@@ -256,6 +256,7 @@ export const options={scenarios:{a:{executor:'per-vu-iterations',vus:4,iteration
 export function go(){ http.get('TARGET'); }
 export function handleSummary(){ return {'summary.json':'{}'}; }`;
 
+// feature: workloadKeys/load-segment workloadKeys/load-source
 test('native: managed script load runs the declared schedule, split by segment', { skip: noK6, timeout: 100000 }, async t => {
   const row = { 'load-source': 'script', concurrency: 4, 'hold-for': '10s' };
   const whole = await run(t, scripted, row, managedEnv);

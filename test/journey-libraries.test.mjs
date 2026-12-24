@@ -38,6 +38,7 @@ async function repository(cwd){
 }
 
 // feature: cliFlags/commit
+// feature: cliFlags/git cliFlags/path
 test('a Git library is reviewed, vendored at its pinned commit and runs as an ordinary tool',async t=>{
   const {cwd,project,cli}=await workspace(t);
   const {url,commit,repo,git}=await repository(cwd);
@@ -63,7 +64,6 @@ test('a Git library is reviewed, vendored at its pinned commit and runs as an or
   await assert.rejects(cli([...select,'--apply','--revision',preview.revision]),/already exists/);
 });
 
-// feature: cliFlags/path
 test('library sources must be pinned, safe and match the reviewed revision',async t=>{
   const {cwd,project,cli}=await workspace(t);
   const {url,commit,repo,git}=await repository(cwd);
@@ -111,7 +111,6 @@ test('a workspace library is downloaded from MaxoPerf with hash checks',async t=
   await assert.rejects(cli(['other','--library','auth'],{...env,MAXOPERF_API_KEY:''}),/MAXOPERF_API_KEY/);
 });
 
-// feature: cliFlags/git
 test('Git URLs cannot carry a token or query into the project record',async t=>{
   const {project,cli}=await workspace(t);
   const commit='0'.repeat(40);

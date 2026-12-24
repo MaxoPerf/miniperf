@@ -36,6 +36,7 @@ async function fixture(t){
   return {root,file,cli,write,project};
 }
 
+// feature: cliFlags/directive cliFlags/show-guidance
 test('plan and SDK expose nested origins, final mode and effective provider order without sending project data',async t=>{
   const {root,file,cli}=await fixture(t);
   const args=['--directive','Temporary one','--directive','Temporary two'];
@@ -73,7 +74,7 @@ test('plan and SDK expose nested origins, final mode and effective provider orde
   await assert.rejects(cli('compile','--frozen'),/stale/);
 });
 
-// feature: projectKeys/workspace cliFlags/directive cliFlags/show-guidance
+// integration feature: projectKeys/workspace
 test('workspace defaults and explicit step overrides are explained and invalid inputs fail before inference',async t=>{
   const {file,write,project,cli}=await fixture(t);
   delete project.ai;

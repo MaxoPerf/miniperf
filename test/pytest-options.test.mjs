@@ -17,7 +17,6 @@ test('local and remote pytest plans cap fixed workers and retain automatic sched
     assert.throws(()=>args(2,option),/pytest/i);
 });
 
-// integration feature: executors/remote-junit
 test('bridge modules and pytest selection accept both spellings and reject alias conflicts',async()=>{
   const config=value=>compileConfig(['case.yaml'],{readSource:async()=>({path:'case.yaml',content:JSON.stringify(value)})});
   for(const id of ['remote-pytest','remote-playwright','remote-selenium','remote-jmeter','remote-junit']){

@@ -126,6 +126,7 @@ public class Shop {
   assert.equal(transactions.filter(e=>e.outcome==='failed_assertion').length,2);
 });
 
+// feature: workloadKeys/additional-classpath
 test('TestNG runs precompiled JAR cases with a separate dependency and XML method and group selection',
   {skip:(!java || !testng) && 'Set MINIPERF_TEST_JAVA and MINIPERF_TEST_TESTNG_CP', timeout:90000}, async t=>{
   const {cwd,run}=await fixture(t);

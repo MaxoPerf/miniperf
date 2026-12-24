@@ -1,5 +1,4 @@
 // tier: e2e
-// feature: errorCodes/comment_cut errorCodes/unknown_key
 // Any plain line under steps is an English step. Flow calls, expressions and explicit steps keep their meaning.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

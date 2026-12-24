@@ -56,6 +56,7 @@ test('generated Gatling keeps file-only requests empty by default and preserves 
     ['POST','/inline-false','false'],['POST','/inline-array','[]']]);
 });
 
+// feature: workloadKeys/miniperf-read-body-files
 test('generated Gatling explicitly resolves local and HTTP body files, normalizes newlines and correlates captured text', {
   skip:bundle ? false : 'requires the offline Gatling Maven bundle', timeout:120_000,
 }, async t=>{

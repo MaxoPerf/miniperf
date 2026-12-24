@@ -28,6 +28,7 @@ test('label folding is per reader, case-sensitive for ignore and preserves the s
   assert.equal(disabled(sample('')).label,'[empty]');
 });
 
+// feature: workloadKeys/ramp-up-exclude
 test('native JTL, saved replay, current intervals and cumulative ramp criteria',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'miniperf-fold-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const header='timeStamp,elapsed,label,responseCode,responseMessage,threadName,success,bytes,grpThreads,allThreads,Latency,Connect';

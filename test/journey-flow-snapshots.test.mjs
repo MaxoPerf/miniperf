@@ -264,7 +264,6 @@ test('repair one referenced element inside a nested flow without adopting unrela
   assert.equal(parse(await readFile(file,'utf8')).scenarios.old.flowSnapshot,original.snapshot);
 });
 
-// integration feature: projectKeys/instructions scenarioKeys/instructions aiKeys/instructions
 test('page updates cannot silently change instructions or a different page binding',async t=>{
   const {file,write}=await fixture(t);
   for(const extra of ['instructions: [page.yaml]\n','']){

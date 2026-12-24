@@ -25,7 +25,6 @@ const cases=[
 const at=(config,path)=>path.split('.').reduce((value,key)=>value?.[key],config);
 const nest=(path,value)=>path.split('.').reduceRight((inner,key)=>({[key]:inner}),value);
 
-// integration feature: toolKeys/args
 test('built-in aliases override files and included files, and -o overrides the alias',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'alias-precedence-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

@@ -43,6 +43,7 @@ export default {
   },
 };`;
 
+// feature: pluginContributions/executors pluginContributions/provisioners pluginContributions/services pluginContributions/readers pluginContributions/listeners pluginContributions/aggregators pluginContributions/reporters
 test('a packed plugin tears down every role after a fault or a hung hook',{timeout:120000},async t=>{
   const root=await mkdtemp(join(tmpdir(),'plugin-faults-'));
   t.after(()=>{delete globalThis.pluginFault;return rm(root,{recursive:true,force:true});});

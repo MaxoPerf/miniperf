@@ -6,7 +6,6 @@ import {seleniumScript} from '../dist/executors/functional/selenium-runtime.js';
 import {execFileSync} from 'node:child_process';
 const action=(type,param,value=null,others={})=>({type,param,value,...others});
 const compile=(actions,opts={})=>seleniumScenario({...opts,requests:[{label:'case',actions}]});
-// feature: stepActions/editContent stepActions/storeUrl
 test('reviewed generated Selenium actions retain late data and reject malformed assertions and variable operations',()=>{
   const secret='${MAXOPERF_RUNTIME__QUALIFICATION}';
   const actions=[action('assertEval','${quantity} > 2'),action('storeEval','size',"'x'.length"),

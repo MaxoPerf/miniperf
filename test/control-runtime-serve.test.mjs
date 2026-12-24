@@ -21,7 +21,6 @@ function invoke(args,env={}){
   return child;
 }
 
-// feature: commands/runtime cliFlags/export
 test('runtime serve requires frozen input, an export, generated-code consent and local authority',()=>{
   const args=['serve','journey.yaml','--frozen','--export','scripts','--allow-generated','--runtime-provider','codex','--json'];
   for(const key of ['--frozen','--export','--allow-generated']){
@@ -135,6 +134,8 @@ test('SIGTERM during standalone k6 inference revokes access and retains only can
       ['decision','RUNTIME_AI_CANCELLED'],['terminal','RUNTIME_AI_CANCELLED']]);
   });
 
+// feature: commands/runtime
+// feature: cliFlags/export
 test('standalone k6 executes a compiled decision with no provider credentials',
   {timeout:30000,skip:!process.env.MINIPERF_K6_PATH},async t=>{
     const dir=await mkdtemp(join(tmpdir(),'serve-compiled-'));

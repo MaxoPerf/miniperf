@@ -114,7 +114,6 @@ test('every discoverable file reader accepts completed shards', () => {
   );
 });
 
-// integration feature: executors/remote-selenium
 for (const format of ['remote-pytest', 'remote-selenium', 'remote-playwright']) {
   test(format + ' reconciles its pinned sibling before publishing mixed Phantom results', async (t) => {
     const { save, replay, events } = await fixture(t);

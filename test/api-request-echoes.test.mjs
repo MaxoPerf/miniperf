@@ -58,7 +58,6 @@ test('budget accounts for distinct protected strings and keeps explicit secrets 
   assert.throws(() => requestEchoes([{ body: 's'.repeat(32769) }], 127));
 });
 
-// feature: stepActions/request
 test('runtime reserves the bridge credential before starting a native worker', async (t) => {
   if (process.platform === 'win32') return;
   const { runNativeApi } = await import('../dist/journey/api-native-run.js');

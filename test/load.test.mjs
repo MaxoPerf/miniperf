@@ -26,6 +26,7 @@ async function execute(id, config) {
 }
 const common = f => ({scenarioId:'fixture-id', scenarioName:'checkout', artifactsDir:f.dir});
 
+// integration feature: executors/k6
 test('k6 generated HTTP requests produce individually classified observations', {skip: !process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to a real native binary'}, async t => {
   const f = await fixture(t);
   const result = await execute('k6', {...common(f), scenario:{requests:[`${f.url}/ok`, `${f.url}/fail`]}, iterations:1, concurrency:1});
@@ -46,6 +47,7 @@ test('k6 preserves native script and failing native threshold exit after drainin
   assert.equal(result.events.filter(e => e.kind === 'observation').length,1);
 });
 
+// integration feature: executors/jmeter
 test('jmeter generated and native JMX execute actual success and error requests', {skip: !process.env.MINIPERF_JMETER_PATH && 'set MINIPERF_JMETER_PATH to real JMeter'}, async t => {
   const f = await fixture(t);
   const generated = await execute('jmeter', {...common(f), scenario:{requests:[`${f.url}/ok`,`${f.url}/fail`]}, iterations:1, concurrency:1});
@@ -112,6 +114,7 @@ test('JMeter reports an actual successful HTTP response with failed assertion di
   assert.match(rows[0].error.message,/missing-text/);
 });
 
+// integration feature: executors/molotov
 test('molotov native scenario records two request samples and the failed transaction', {skip: !process.env.MINIPERF_MOLOTOV_PATH && 'set MINIPERF_MOLOTOV_PATH to real Molotov'}, async t => {
   const f=await fixture(t); const script=join(f.dir,'scenario.py');
   await writeFile(script, `from molotov import scenario\n@scenario()\nasync def journey(session):\n    async with session.get(${JSON.stringify(f.url+'/ok')}) as r:\n        assert r.status == 200\n    async with session.get(${JSON.stringify(f.url+'/fail')}) as r:\n        assert r.status == 200\n`);
@@ -143,6 +146,7 @@ test('aborting a running k6 workload stops its native process and retains observ
   assert.equal(events.filter(e=>e.kind==='observation').length,1);
 });
 
+// integration feature: executors/locust
 test('locust native script emits request events and preserves native error exit', {skip: !process.env.MINIPERF_LOCUST_PATH && 'set MINIPERF_LOCUST_PATH to real Locust'}, async t => {
   const f=await fixture(t); const script=join(f.dir,'locustfile.py');
   await writeFile(script, `from locust import HttpUser, task, constant\nclass User(HttpUser):\n    host = ${JSON.stringify(f.url)}\n    wait_time = constant(0.05)\n    @task\n    def work(self):\n        self.client.get('/ok', name='ok')\n        self.client.get('/fail', name='fail')\n`);

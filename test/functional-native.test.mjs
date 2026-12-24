@@ -12,6 +12,7 @@ async function execute(id, dir, file, command) {
   let error; try { await instance.prepare(context); await instance.startup(context); while (!await instance.check(context)) await new Promise(r=>setTimeout(r,20)); } catch (e) { error=e; } finally { await instance.shutdown(context); await instance.postProcess(context); }
   return {events,error};
 }
+// feature: executors/mocha
 test('native Mocha distinguishes assertion failures, runtime errors and pending cases', {skip:!process.env.MINIPERF_TEST_MOCHA && 'Set MINIPERF_TEST_MOCHA to run the native Mocha suite'}, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'functional-mocha-'));
   try {
@@ -32,6 +33,7 @@ test('native Mocha distinguishes assertion failures, runtime errors and pending 
   } finally { await rm(dir, {recursive: true, force: true}); }
 });
 
+// feature: executors/newman
 test('native Newman distinguishes assertion failures and runtime errors on a real HTTP target', {skip:!process.env.MINIPERF_TEST_NEWMAN && 'Set MINIPERF_TEST_NEWMAN to run the native Newman suite'}, async () => {
   let count = 0;
   const server = createServer((_req, res) => {
@@ -62,6 +64,7 @@ test('native Newman distinguishes assertion failures and runtime errors on a rea
   }
 });
 
+// feature: executors/robot
 test('native Robot suite preserves passing, failed and skipped cases', {skip:!process.env.MINIPERF_TEST_ROBOT && 'Set MINIPERF_TEST_ROBOT to run the native Robot suite'}, async () => {
   const dir=await mkdtemp(join(tmpdir(),'functional-robot-'));
   try { await writeFile(join(dir,'cases.robot'), '*** Test Cases ***\nPass case\n    Should Be Equal    a    a\nFail case\n    Should Be Equal    a    b\nSkip case\n    Skip    disabled\n');
@@ -76,6 +79,7 @@ test('native Robot suite preserves passing, failed and skipped cases', {skip:!pr
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
+// feature: executors/junit
 test('native JUnit console executes compiled suite and preserves results', {skip:(!process.env.MINIPERF_TEST_JAVA || !process.env.MINIPERF_TEST_JUNIT_JAR || !process.env.MINIPERF_TEST_ECJ_JAR) && 'Set MINIPERF_TEST_JAVA, MINIPERF_TEST_JUNIT_JAR and MINIPERF_TEST_ECJ_JAR'}, async () => {
   const {spawnSync} = await import('node:child_process'); const dir=await mkdtemp(join(tmpdir(),'functional-junit-'));
   try { const file=join(dir,'ExampleTest.java'); await writeFile(file, `import org.junit.jupiter.api.*; public class ExampleTest { @Test void passes() {} @Test void fails() { Assertions.fail("oops"); } @Test @Disabled void skipped() {} }`);
@@ -87,6 +91,7 @@ test('native JUnit console executes compiled suite and preserves results', {skip
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
+// feature: executors/testng
 test('native TestNG runs compiled classes and preserves case verdicts', {skip:(!process.env.MINIPERF_TEST_JAVA || !process.env.MINIPERF_TEST_TESTNG_CP || !process.env.MINIPERF_TEST_ECJ_JAR) && 'Set MINIPERF_TEST_JAVA, MINIPERF_TEST_TESTNG_CP and MINIPERF_TEST_ECJ_JAR'}, async () => {
   const {spawnSync} = await import('node:child_process'); const dir=await mkdtemp(join(tmpdir(),'functional-testng-'));
   try {const file=join(dir,'ExampleTest.java');await writeFile(file, `import org.testng.annotations.Test; import org.testng.Assert; public class ExampleTest { @Test public void pass() {} @Test public void fail() { Assert.fail("oops"); } }`);
@@ -98,6 +103,7 @@ test('native TestNG runs compiled classes and preserves case verdicts', {skip:(!
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
+// feature: executors/nunit
 test('native NUnit project reports pass and failure through dotnet', {skip:(!process.env.MINIPERF_TEST_DOTNET || !process.env.MINIPERF_TEST_NUGET_PACKAGES) && 'Set MINIPERF_TEST_DOTNET and MINIPERF_TEST_NUGET_PACKAGES'}, async () => {
   const dir=await mkdtemp(join(tmpdir(),'functional-nunit-'));
   try { await writeFile(join(dir,'cases.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="NUnit" Version="4.3.2"/><PackageReference Include="NUnit3TestAdapter" Version="5.0.0"/></ItemGroup></Project>`);
@@ -109,6 +115,7 @@ test('native NUnit project reports pass and failure through dotnet', {skip:(!pro
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
+// feature: executors/xunit
 test('native xUnit project reports pass and failure through dotnet', {skip:(!process.env.MINIPERF_TEST_DOTNET || !process.env.MINIPERF_TEST_NUGET_PACKAGES) && 'Set MINIPERF_TEST_DOTNET and MINIPERF_TEST_NUGET_PACKAGES'}, async () => {
   const dir=await mkdtemp(join(tmpdir(),'functional-xunit-'));
   try { await writeFile(join(dir,'cases.csproj'), `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net8.0</TargetFramework><IsTestProject>true</IsTestProject></PropertyGroup><ItemGroup><PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.12.0"/><PackageReference Include="xunit" Version="2.9.3"/><PackageReference Include="xunit.runner.visualstudio" Version="3.0.2"/></ItemGroup></Project>`);
@@ -119,6 +126,7 @@ test('native xUnit project reports pass and failure through dotnet', {skip:(!pro
   } finally {await rm(dir,{recursive:true,force:true});}
 });
 
+// feature: executors/selenium
 test('native Selenium Python case drives real Chrome against loopback', {skip:(!process.env.MINIPERF_TEST_SELENIUM_PYTEST || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set MINIPERF_TEST_SELENIUM_PYTEST, MINIPERF_TEST_CHROMEDRIVER and MINIPERF_TEST_CHROME'}, async () => {
   let count=0; const server=createServer((req,res)=>{count++;res.writeHead(200,{'content-type':'text/html'});res.end('<title>Local fixture</title>');}); await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const dir=await mkdtemp(join(tmpdir(),'functional-selenium-'));
@@ -134,6 +142,7 @@ test('native Apiritif Python script executes real HTTP request', {skip:!process.
   } finally {await rm(dir,{recursive:true,force:true});await new Promise(r=>server.close(r));}
 });
 
+// feature: executors/wdio
 test('native WDIO drives Chrome and exports JUnit results', {skip:(!process.env.MINIPERF_TEST_WDIO || !process.env.MINIPERF_TEST_WDIO_NODE_MODULES || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set MINIPERF_TEST_WDIO, MINIPERF_TEST_WDIO_NODE_MODULES, MINIPERF_TEST_CHROMEDRIVER and MINIPERF_TEST_CHROME'}, async () => {
   const {spawn}=await import('node:child_process'); const {symlink}=await import('node:fs/promises');
   const server=createServer((req,res)=>{res.writeHead(200,{'content-type':'text/html'});res.end('<title>WDIO target</title>');});await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -169,7 +178,6 @@ test('native Robot directory honors variable file and tag selection', {skip:!pro
  }finally{await rm(dir,{recursive:true,force:true});}
 });
 
-// feature: stepActions/assertTitle
 test('generated Selenium executes authored type, click and assertion actions', {skip:(!process.env.MINIPERF_TEST_SELENIUM_PYTEST || !process.env.MINIPERF_TEST_CHROMEDRIVER || !process.env.MINIPERF_TEST_CHROME) && 'Set Selenium native test variables'}, async()=>{
   const submissions = [];
   const server = createServer((req, res) => {

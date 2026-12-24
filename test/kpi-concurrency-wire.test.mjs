@@ -53,7 +53,6 @@ test('last per producer survives identical millisecond events, labels, seconds a
   assert.equal(summarizeKpiRows(merged.kpis).concurrency,3);
 });
 
-// feature: executionKeys/concurrency
 test('missing gauge coverage stays unknown and scalar-only history cannot double count; identities and totals are checked',async t=>{
   const mixed=await capture(t,'west',[sample(1000,'cart',0,0),sample(1010,'cart',undefined,undefined)]);
   const row=mixed.kpis.find(r=>r.label==='cart' && r.outcome==='all');

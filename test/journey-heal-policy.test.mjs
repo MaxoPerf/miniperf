@@ -16,12 +16,12 @@ async function plan(t,steps,top={}){
 }
 
 // covers: step policy defaults stay permissive
-// feature: aiKeys/ai_fallback
 test('omitted ai_fallback and heal default permissively',async t=>{
   const [r]=(await plan(t,[{ai:'Click Buy'}]))();
   assert.equal(r.aiFallback,true);
   assert.deepEqual(r.heal,{maxAttempts:1,confidence:0.8,reviewDiff:true});
 });
+// feature: aiKeys/ai_fallback aiKeys/heal
 test('ai_fallback false and a heal object resolve',async t=>{
   const [r]=(await plan(t,[{ai:{instruction:'Click Buy',ai_fallback:false,heal:{max_attempts:2,confidence:0.95,review_diff:false}}}]))();
   assert.equal(r.aiFallback,false);

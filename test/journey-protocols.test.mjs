@@ -179,7 +179,7 @@ test('grpc unary and server streaming map status, metadata, assertions and extra
   await assert.rejects(protocolRequest('grpc',{url,proto:'imports.proto',method:'a.B/C'},context(root)),/List every imported/);
 });
 
-// feature: stepActions/websocket
+// feature: stepActions/websocket stepActions/grpc
 test('journey steps run both protocols with variables, outcomes, bundles and the 1.20.0 schema',async t=>{
   const {url}=await grpcServer(t);
   const ws=await websocketServer(t,socket=>socket.on('message',data=>socket.send(String(data))));

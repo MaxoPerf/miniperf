@@ -22,6 +22,7 @@ async function serverFixture(options={}) {
  });await new Promise(r=>server.listen(0,'127.0.0.1',r));return {server,calls,url:`http://127.0.0.1:${server.address().port}`};
 }
 
+// integration feature: executors/remote-jmeter
 test('remote JMeter uploads only named files, starts a fixed process, retries and drains JTL once',async()=>{
  const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,'case.jmx'),'<jmeterTestPlan/>');const events=[],context=ctx(events);
  const instance=await remoteExecutors['remote-jmeter'].create({scenario:{script:'case.jmx'},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
@@ -69,6 +70,7 @@ test('never signals a reused PID whose command does not match the started wrappe
 });
 
 
+// integration feature: executors/remote-pytest executors/remote-playwright
 for(const [id,extension,expected] of [['remote-pytest','py',2],['remote-playwright','spec.js',1]]) test(`${id} uploads native input and reads shared functional result`,async()=>{
  const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{const file=`case.${extension}`;await writeFile(join(dir,file),'native fixture');const events=[],context=ctx(events);
  const instance=remoteExecutors[id].create({scenario:{script:file},scenarioId,projectDir:dir,moduleSettings:{'bridge-url':fixture.url}},context);
@@ -79,6 +81,7 @@ for(const [id,extension,expected] of [['remote-pytest','py',2],['remote-playwrig
 });
 
 
+// integration feature: executors/remote-junit executors/remote-selenium
 test('JUnit and Selenium modes form bridge commands and consume shared result fixtures',async()=>{
  for(const [id,file,extra] of [['remote-junit','test.jar',{'console-jar':'console.jar'}],['remote-selenium','browser.py',{runner:'pytest'}]]){
   const fixture=await serverFixture(),dir=await mkdtemp(join(tmpdir(),'remote-test-'));try{await writeFile(join(dir,file),'native fixture');await writeFile(join(dir,'console.jar'),'console');const events=[],context=ctx(events);
@@ -126,6 +129,7 @@ test('remote Playwright accepts exit 1 only for completed, explicitly scoped fai
 });
 
 // feature: executors/remote-jmeter
+// feature: workloadKeys/bridge-url workloadKeys/remote-os
 test('CLI resolves bridge scope in order and refuses missing or failed discovery before staging',async t=>{
   const {execFile}=await import('node:child_process');
   const {promisify}=await import('node:util');

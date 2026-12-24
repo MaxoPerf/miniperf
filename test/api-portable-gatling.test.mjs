@@ -73,7 +73,6 @@ test('portable Gatling rejects runtime calls, script fields, implicit defaults a
   assert.throws(() => portableGatlingFiles({steps: [step]}, 'demo', 1, 2147483648));
 });
 
-// feature: stepActions/submit
 test('portable workers and project compilation reject ambiguous labels and credential-like literals before upload', async () => {
   const {compilePortableApi} = await import('../dist/journey/api-native-export.js');
   const {loadProject} = await import('../dist/journey/bundle.js');

@@ -42,8 +42,7 @@ test('the guide runs the downloaded example, distinguishes false from failure an
 
 // These are the diagnostics a client may read after a failed visit, including
 // native browser errors that happen before the first usable observation.
-// integration feature: errorCodes/RUNTIME_AI_BROWSER_FAILED errorCodes/RUNTIME_AI_CONTROL_FAILED errorCodes/RUNTIME_AI_INVALID_RESPONSE
-// integration feature: errorCodes/RUNTIME_AI_PAGE_SNAPSHOT_FAILED errorCodes/RUNTIME_AI_SCREENSHOT_FAILED errorCodes/RUNTIME_AI_MASK_OVERLAY_FAILED
+// integration feature: errorCodes/RUNTIME_AI_INVALID_RESPONSE
 test('offline inspection preserves failed control diagnostics and links each one to recovery guidance', async () => {
   const {inspectControlReceipts} = await import('@maxoperf/miniperf');
   const {describeReceipt} = await import('../dist/terminal/report.js');

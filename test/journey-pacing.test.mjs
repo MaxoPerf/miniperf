@@ -99,7 +99,6 @@ test('abort interrupts ramp, rate and queued waits without surviving timers',asy
   }
 });
 
-// feature: executionKeys/duration
 test('zero-work duration runs yield to cancellation',async()=>{
   const controller=new AbortController();
   const {admit}=pacer({duration:2},1,controller.signal);

@@ -10,7 +10,6 @@ import { parse } from 'yaml';
 import { importAIInstructions, importAIEditorLines } from '../dist/index.js';
 
 const example = readFileSync('examples/api/journey/reserve.txt', 'utf8');
-// integration feature: projectKeys/ai scenarioKeys/ai
 test('numbered instructions keep grouping, source positions and distinct stable identities', () => {
   const text = example + '# Review\r\n@runtime Assert the book is reserved\r\nUse Checkout\r\n';
   const { yaml, lines } = importAIInstructions(text);
@@ -117,7 +116,6 @@ test('CLI imports without inference, does not overwrite, and the example compile
   assert.equal(existsSync(join(dir, 'invalid.yaml')), false);
 });
 
-// integration feature: stepActions/ai
 test('structured drafts retain original identities, explicit guidance and reviewed click locators', async () => {
   const source = [
     { lineId: 'L0', text: 'Repeat 2 times:', transaction: 'Buy' },

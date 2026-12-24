@@ -45,6 +45,7 @@ test('missing historical success marker stays unknown',async t=>{
  const dir=temp(t),events=[];writeFileSync(join(dir,'x.csv'),'timeStamp,elapsed,label\n1000,2,old\n');await createReplayReader(config(dir,'x.csv')).poll(ctx(events),true);assert.equal(events[0].kind,'replay-unclassified');assert.equal(events[0].outcomeAvailability,'unavailable');
 });
 
+// feature: executors/external-results-loader
 test('execution pattern supersedes scenario file and waits for the lexical last match',async t=>{
   const dir=temp(t),events=[];
   const csv=label=>'timeStamp,elapsed,label,responseCode,responseMessage,success\n1000,3,'+label+',200,OK,true\n';

@@ -46,6 +46,7 @@ test('background process receives bounded shutdown and preserves output artifact
   assert.match(await readFile(join(dir,'shellexec_startup_0.err'),'utf8'),/warning/);
 });
 
+// feature: modules/shellexec
 test('shell checks propagate nonzero status, ignore-failure works, untrusted config refuses',async t=>{
   const {options}=await setup(t);
   assert.throws(()=>createBuiltinService('shellexec',{prepare:'true'},{...options,explicitUserConfig:false}),/explicitly authored/);
@@ -145,6 +146,7 @@ test('JUnit functional mode writes status and overlapping suite duration', async
   assert.match(xml,/<failure message="bad &lt;case&gt;"\/>/); assert.match(xml,/<error message=/); assert.match(xml,/<skipped\/>/);
 });
 
+// feature: modules/junit-xml
 test('JUnit pass-fail mode reflects triggered, nonfailed and unavailable states', async t=>{
   const {dir,options}=await setup(t,{criteriaResults:()=>[
     {name:'fail>0',triggered:true,fail:true,unavailable:false,message:'threshold failed'},
@@ -158,6 +160,7 @@ test('JUnit pass-fail mode reflects triggered, nonfailed and unavailable states'
   assert.match(xml,/name="missing"><error message="Criterion data unavailable"/);
 });
 
+// feature: modules/monitoring
 test('local monitoring emits measured data and CSV without inventing unsupported metrics',async t=>{
   const received=[]; const {dir,options}=await setup(t,{onMonitoring:sample=>received.push(sample)});
   const service=createBuiltinService('monitoring',{local:[{label:'worker',metrics:['mem','disk-space'],interval:'1ms',logging:true}]},options);
@@ -169,6 +172,7 @@ test('local monitoring emits measured data and CSV without inventing unsupported
   assert.throws(()=>createBuiltinService('monitoring',{local:[{metrics:['unrecognized']}]},options),/Unsupported/);
 });
 
+// feature: modules/install-checker
 test('install-checker discovers and probes configured native executable, rejecting unavailable tools',async t=>{
   const {chmod,writeFile}=await import('node:fs/promises');
   const {dir,options}=await setup(t,{moduleSettings:{include:['k6'],offline:true}});

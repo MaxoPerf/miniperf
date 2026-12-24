@@ -5,6 +5,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { functionalExecutors } from '../dist/executors/functional.js';
+// feature: executors/playwright
 test('native Playwright projects emit cases and preserve assertion failure', { skip: !process.env.MINIPERF_TEST_PLAYWRIGHT && 'Set MINIPERF_TEST_PLAYWRIGHT and NODE_PATH to run the native Playwright suite' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'functional-pw-'));
   try {

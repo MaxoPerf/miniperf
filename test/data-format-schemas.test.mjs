@@ -17,7 +17,6 @@ test('a shard manifest is described by its published schema, and drift is reject
     assert.notDeepEqual(validate('result-manifest','1.0.0',bad),[],JSON.stringify(bad));
 });
 
-// feature: modules/monitoring
 test('the saved monitoring recording matches its published schema',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'monitor-schema-'));t.after(()=>rm(dir,{recursive:true,force:true}));
   const recording=monitorRecording({services:[{module:'monitoring',replay:true,criteria:[{source:'local',metric:'cpu',above:90}]}]},dir);

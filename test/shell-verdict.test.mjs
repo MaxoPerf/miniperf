@@ -37,6 +37,7 @@ async function fixture(t) {
   }};
 }
 
+// feature: modules/passfail modules/shellexec
 for (const [name, criteria, code, reason] of [
   ['named failure', ['completed sample witness: hits>0'], 3, 'Failed: completed sample witness'],
   ['unnamed failure', ['avg-rt>20ms'], 3, 'Failed: avg-rt>20ms for 1 sec'],
@@ -53,7 +54,6 @@ for (const [name, criteria, code, reason] of [
   });
 }
 
-// feature: modules/passfail
 test('shell post-process retains the earlier shutdown failure when a criterion also fails', async t => {
   const {config,run} = await fixture(t);
   config.services[0].shutdown += ' 7';
@@ -63,7 +63,7 @@ test('shell post-process retains the earlier shutdown failure when a criterion a
   assert.deepEqual(result.events.at(-1),['post','1','Shell shutdown command exited 7']);
 });
 
-// feature: pluginContributions/listeners
+// feature: pluginContributions/listeners pluginContributions/services pluginContributions/reporters
 test('SDK service and listener post-process observations reach final criteria, observers and saved KPIs', async t => {
   const {dir,config,run} = await fixture(t);
   const pkg = join(dir,'node_modules','final-samples');

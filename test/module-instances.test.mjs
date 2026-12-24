@@ -38,7 +38,7 @@ test('different configured aliases, repeated ordinary modules and plugin options
   assert.equal(plan.services[2].runAt,'payload');
 });
 
-// feature: toolKeys/module modules/console
+// feature: modules/console
 test('the last placement can exclude the merged console without restoring the implicit console',()=>{
   const config={reporting:['console',{module:'console',runAt:'cloud'}]};
   const plan=resolveBuiltinPlan(compilePlan(config),config);

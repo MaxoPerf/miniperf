@@ -98,6 +98,7 @@ const through=(address,url)=>new Promise((done,fail)=>{
   request({host:proxy.hostname,port:proxy.port,path:url},res=>{let text='';res.on('data',d=>text+=d);res.on('end',()=>done(text));}).on('error',fail).end();
 });
 
+// integration feature: modules/proxy2jmx
 test('proxy2jmx creates a recorder, relays the workload with credentials and writes both plans',async t=>{
   const f=await peers(t),r=await recorder(t,f,{'smart-output':'smart.jmx'});
   await r.module.prepare(r.context);

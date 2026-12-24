@@ -152,6 +152,7 @@ test('a lock edited to send a link to another origin is refused',async t=>{
 });
 
 // feature: cliFlags/save-recordings
+// feature: cliFlags/correlate
 test('the CLI compiles sentences against a chat endpoint, links them and saves the recordings',async t=>{
   const f=await fixture(t);
   const model=createServer(async(req,res)=>{

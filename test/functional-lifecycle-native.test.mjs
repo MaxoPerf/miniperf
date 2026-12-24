@@ -70,6 +70,7 @@ async function meetingServer(t) {
   return { origin: `http://127.0.0.1:${server.address().port}`, hits };
 }
 
+// feature: workloadKeys/robot
 test('Robot suite and case hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_ROBOT'), async t => {
   const dir = await workdir(t), robot = env.MINIPERF_TEST_ROBOT;
   await writeFile(join(dir, 'suite.robot'), `*** Settings ***
@@ -119,6 +120,7 @@ Together
   assert.deepEqual([saved.succ, saved.fail], [2, 0], saved.output);
 });
 
+// feature: workloadKeys/newman
 test('Newman collection hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_NEWMAN'), async t => {
   const dir = await workdir(t), peer = await meetingServer(t), newman = env.MINIPERF_TEST_NEWMAN;
   const script = (listen, ...exec) => ({ listen, script: { type: 'text/javascript', exec } });
@@ -186,6 +188,7 @@ async function dotnetBoth(dir, framework, dll) {
   return { nativeHooks, saved };
 }
 
+// feature: workloadKeys/nunit
 test('NUnit fixture hooks, skip, retry and attribution equal a native run', gate('MINIPERF_TEST_DOTNET'), async t => {
   const dir = await workdir(t);
   const dll = await dotnetProject(dir, 'nunit', `using NUnit.Framework;
@@ -207,6 +210,7 @@ public class Fixture {
   assert.deepEqual(Object.keys(saved.labels).map(x => x.split(/::|\./).at(-1)).sort(), ['Differs', 'Flaky', 'Passes']);
 });
 
+// feature: workloadKeys/xunit
 test('xUnit class and case hooks, skip and attribution equal a native run', gate('MINIPERF_TEST_DOTNET'), async t => {
   const dir = await workdir(t);
   const dll = await dotnetProject(dir, 'xunit', `using System; using Xunit;

@@ -15,7 +15,6 @@ const row = {timestamp:'2026-03-04T11:00:00.123456789+01:00',latency:1234567,cod
 const encode = (...rows) => Buffer.from(rows.map(value=>JSON.stringify(value)).join('\r\n'));
 const read = data => [...importVegeta(data,'checkout','shop')];
 
-// feature: executors/vegeta
 test('Vegeta imports fractional milliseconds and separates request failures from lazy EOF',()=>{
   const eof = {...row,seq:1,code:0,url:'',method:'',error:'no targets to attack'};
   const samples = read(encode(row,eof,{...row,code:302},{...row,code:0,error:'private'},

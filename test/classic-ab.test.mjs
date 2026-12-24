@@ -20,6 +20,7 @@ test('ab rejects unsupported inputs before starting a process', async t => {
   await assert.rejects(nested.prepare(context),/GET/);
 });
 
+// feature: executors/ab
 test('ab executes loopback workload and reports a verified uniform failure population', {skip:!process.env.MINIPERF_AB_PATH}, async t => {
   const seen=[]; const server=createServer((req,res)=>{seen.push({url:req.url,header:req.headers['x-fixture']});res.writeHead(503,{'content-length':'5'});res.end('error');});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve)); t.after(()=>new Promise(resolve=>server.close(resolve)));

@@ -127,7 +127,6 @@ test('rename leaves condition string literals alone',()=>{
   assert.equal(projectEditor().rename(counted("- assert: count != 'count'"),count,'total').length,2);
 });
 
-// integration feature: stepActions/scriptEval
 for(const [name,step] of [
   ['script code','- scriptEval: {code: "use(vars.count)", vars: {read: [count]}}'],
   ['an action script','- {action: assertEval, expression: "count > 0"}'],
@@ -233,6 +232,7 @@ for(const [name,text,reported] of [
 });
 
 // feature: cliFlags/steps commands/flow
+// feature: cliFlags/name
 test('flow extraction keeps the expanded plan and refuses an existing flow',async t=>{
   const {directory,file}=await workspace(t);
   const preview=run(['flow','extract',file,'--scenario','shop','--steps','2','--name','cart','--json'],directory);
@@ -262,7 +262,6 @@ test('watch keeps option values apart from the project file: '+args.join(' '),{t
   assert.match(output,/shop · 2 steps/);
 });
 
-// feature: commands/watch cliFlags/check-free cliFlags/compile-provider cliFlags/correlate cliFlags/runtime-endpoint
 for(const args of [['plan','--check-free'],['plan','--runtime-endpoint','http://127.0.0.1:9'],
   ['plan','--correlate','a.har','--compile-provider','openai'],['check','--explain'],['plan','a.yaml','b.yaml']])
 test('watch refuses '+args.join(' '),async t=>{
@@ -273,6 +272,7 @@ test('watch refuses '+args.join(' '),async t=>{
   assert.equal(refused.stdout,'');
 });
 
+// feature: commands/watch
 test('watch repeats the offline check after a save and stops on interrupt',async t=>{
   const {file}=await workspace(t);
   const child=spawn(process.execPath,[cli,'watch',file],{stdio:['ignore','pipe','inherit']});

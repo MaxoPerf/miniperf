@@ -60,11 +60,11 @@ export default {
   return logs;
 }
 
+// feature: modules/install-checker
 test('--install-tools runs only the installer even after shell and plugin services', async t => {
   await exercise(t, ['--install-tools'], {}, 0, ['installer-true']);
 });
 
-// feature: pluginContributions/provisioners
 test('install-checker class aliases run once per active alias and stop on failed checks', async t => {
   const alias = {class:'vendor.modules.services.InstallChecker', ...check};
   const logs = await exercise(t, ['-n'], {
@@ -74,6 +74,7 @@ test('install-checker class aliases run once per active alias and stop on failed
   assert.match(logs, /missing fixture/);
 });
 
+// feature: modules/install-checker pluginContributions/installers
 test('a failed tool check skips service preparation, reporters and workload creation', async t => {
   const logs = await exercise(t, ['-install-tools'], {
     modules:{'install-checker':{...check, include:['probe:fail']}},
@@ -97,7 +98,6 @@ test('an excluded checker cannot turn -install-tools into a workload launch', as
   assert.match(logs, /install-tools requires an active install-checker/);
 });
 
-// feature: modules/shellexec modules/install-checker
 test('a shadowed install-checker cannot redirect --install-tools into shell hooks', async t => {
   const logs = await exercise(t, ['--install-tools'], {
     modules:{'install-checker':{class:'vendor.modules.shellexec.ShellExecutor'}},

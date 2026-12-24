@@ -11,6 +11,7 @@ const run = promisify(execFile);
 const bin = new URL('../dist/cli.js', import.meta.url).pathname;
 
 // feature: cliFlags/server
+// feature: cliFlags/from
 test('imports a Codex config.toml server and leaves credential settings for review', async (t) => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'mp-codex-')));
   t.after(() => rm(root, { recursive: true, force: true }));

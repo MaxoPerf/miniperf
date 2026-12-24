@@ -7,7 +7,6 @@ import { resolve, join } from 'node:path';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
 const sdkDir = resolve('packages/sdk');
 
-// feature: pluginContributions/mcpTools
 test('packaged conformance checks config, capability, lifecycle, observer and lock evidence', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'sdk-conformance-'));
   t.after(() => rm(dir, {recursive:true, force:true}));

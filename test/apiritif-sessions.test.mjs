@@ -87,6 +87,7 @@ test('Apiritif requires boolean session and status settings',()=>{
     ()=>compileApiritifScenario({requests:['http://localhost/'],[key]:'false'}),/boolean/);
 });
 
+// integration feature: executors/apiritif
 test('autoAssertOk explicitly accepts or rejects an HTTP error before body assertions',native,async t=>{
   const {prepareApiritif,apiritifCases}=await import('../dist/executors/functional/apiritif-iterations.js');
   const {compileConfig}=await import('../dist/config.js');

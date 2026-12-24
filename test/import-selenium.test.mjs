@@ -24,7 +24,6 @@ const row = {
 const encode = (...rows) => Buffer.from(rows.map((value) => JSON.stringify(value) + '\n').join(''));
 const read = (data) => [...importSelenium(data, 's', 'shop')];
 
-// feature: executors/selenium
 test('recorded Selenium transaction times, repeated names and failure classes survive import', () => {
   const results = read(
     encode(

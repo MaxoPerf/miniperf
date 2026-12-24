@@ -53,6 +53,7 @@ test('an empty environment override cannot silently fall back to another install
   }
 });
 
+// feature: workloadKeys/python-path
 test('install-tools prewarms both engines with project interpreters, then runs the same YAML offline', {
   skip: (!archives || !python) && 'Requires the locked Python archives and CPython 3.11', timeout: 240_000,
 }, async (t) => {

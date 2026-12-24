@@ -14,7 +14,6 @@ import { stringify } from 'yaml';
 import { bundleJourney } from '../dist/journey/bundle.js';
 import { readMonitors, resolveMonitors, startMonitors } from '../dist/journey/monitors.js';
 
-// feature: commands/monitor cliFlags/allow-monitor projectKeys/monitors
 const exec = promisify(execFile);
 const options = { timeout: 60000, skip: process.platform === 'win32' };
 

@@ -29,7 +29,6 @@ test('future options preserve attached values, short forms and the end marker',(
   assert.deepEqual(parsed.positionals,['-future-option']);
 });
 
-// feature: commands/ai
 test('CLI dispatch and nested commands agree for single and double dashes',()=>{
   const run=(args,bin='cli')=>execFileSync(process.execPath,['dist/'+bin+'.js',...args],{encoding:'utf8',timeout:15000});
   for(const args of [['plan','examples/api/journey/forest.yaml','-explain'],['project','schema','lock','-json'],

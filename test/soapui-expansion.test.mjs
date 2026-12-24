@@ -50,6 +50,7 @@ async function fixture(t) {
   return {run,seen,suite};
 }
 
+// feature: workloadKeys/test-case
 test('local SoapUI testCase resolves once, preserves existing names and updates every execution',native,async t=>{
   const {run,seen}=await fixture(t);
   const config=await run({script:'store.XML',testCase:'order',headers:{'X-Origin':'authored'}},'',2);

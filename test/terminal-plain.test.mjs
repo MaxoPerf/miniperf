@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 
-// feature: cliFlags/plain
+// feature: cliFlags/plain modules/console
 test('a normal plain YAML run emits append-only results, its real verdict, and no TUI commands',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'miniperf-plain-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -83,6 +83,7 @@ test('compact, wide and plain activity distinguish rare outcomes from zero and t
   }
 });
 
+// integration feature: modules/console
 test('live, final and saved console summaries keep every observer independent of registration order',async t=>{
   const {ResultAggregator}=await import('../dist/results.js');
   const {attachPlainTerminal,plainActivity}=await import('../dist/terminal/plain.js');

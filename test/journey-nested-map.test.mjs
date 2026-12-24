@@ -58,7 +58,6 @@ test('nested drag resolves both endpoints and scroll keeps its action options',a
   assert.deepEqual(steps[2].drag,{source:[{css:'#manual'}],target:{css:'#first'}});
 });
 
-// feature: stepActions/select
 test('runtime override retains a named child and checks its inactive page reference',async t=>{
   const {root,page}=await fixture(t,[
     {ai:{action:'act',instruction:'Choose item',mode:'runtime',compiled:{id:'select',click:'shop.buy'}}}

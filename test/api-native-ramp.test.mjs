@@ -21,7 +21,6 @@ test('ramp-up is part of the reviewed schedule in either spelling',()=>{
   assert.equal(apiNativePlan(project({rampUp:0})).rampUpMs,undefined);
 });
 
-// feature: executionKeys/rampWorkers
 test('schedules an engine cannot keep are rejected, never approximated',async()=>{
   for(const [execution,error] of [
     [{rampUp:'soon'},/rampUp/],[{rampUp:'2h'},/one hour/],[{duration:'30s'},/duration/],

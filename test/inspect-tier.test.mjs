@@ -22,6 +22,7 @@ function inspect(dir, ...args) {
   return result.stdout;
 }
 
+// feature: commands/inspect
 test('saved mixed tiers select exactly one histogram and keep retained exchanges in transaction scope', async t => {
   const dir = await directory(t);
   const identity = {schema_version:1, source_kind:'kpi', scenario_id:'cart', scenario_ref:'checkout', executor:'browser', label:'checkout', step_label:''};
@@ -87,7 +88,6 @@ test('saved mixed tiers select exactly one histogram and keep retained exchanges
   assert.equal(terminal.status,0,terminal.stderr);
 });
 
-// feature: commands/inspect
 test('missing, unknown and duplicate inspect tiers are rejected before loading artifacts', () => {
   for (const args of [['--tier'],['--tier='],['--tier=all'],['--tier','requests'],['--tier=request','--tier=step']]) {
     const rejected = spawnSync(process.execPath,[cli,'inspect','missing-artifacts',...args],{encoding:'utf8',timeout:12000});

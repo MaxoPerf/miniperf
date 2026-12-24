@@ -33,6 +33,7 @@ async function project(t, config) {
   return {stdout,root};
 }
 
+// feature: modules/junit-xml
 test('run-at selects shell, JUnit and pass/fail using the configured provisioning name',async t=>{
   const provider='workstation';
   const {root}=await project(t,{provisioning:provider,modules:{[provider]:{class:'vendor.modules.provisioning.Local'}},
@@ -54,6 +55,7 @@ test('an explicitly scoped console can suppress the plain terminal for this prov
   assert.doesNotMatch(stdout,/miniperf completed\. all transactions/);
 });
 
+// feature: modules/final-stats
 test('default final stats show one row per label in sorted order and record duration',async t=>{
   const {stdout}=await project(t,{reporting:[{module:'final-stats','failed-labels':true}]});
   assert.match(stdout,/Test duration: \d+:\d\d:\d\d/);

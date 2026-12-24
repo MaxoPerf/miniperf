@@ -115,7 +115,7 @@ test('native worker rejects bad Python regex before traffic and redacts late-bou
   assert.deepEqual(hits,['/ok','/ok']);
 });
 
-// feature: stepActions/if executors/apiritif
+// feature: executors/apiritif
 test('CLI reports an assertion failure on HTTP 200 without persisting the expected runtime secret',native,async t=>{
   const {root,origin,hits}=await setup(t);
   const marker='private-cli-assertion-sentinel';

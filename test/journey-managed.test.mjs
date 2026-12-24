@@ -77,6 +77,7 @@ test('partial, filtered or mismatched assignments stop before compilation and ex
   assert.deepEqual((await readdir(root)).sort(),['assignment.json','shop.yaml']);
 });
 
+// feature: cliFlags/worker-partition
 test('two managed workers stripe global IDs and unique rows over odd plans without doubling traffic',async t=>{
   const {project,file,traffic,options,cli}=await fixture(t);
   project.execution.forEach(row=>Object.assign(row,{concurrency:3,iterations:2}));
@@ -199,7 +200,6 @@ test('two timed workers share release, global ramp positions, rate and duration'
   assert.deepEqual(traffic.map(path=>Number(path.split('/').pop())%2),[1,0,1,0,1,0]);
 });
 
-// feature: cliFlags/worker-partition
 test('timed worker rejects missing, stale and invalid release clocks before traffic',async t=>{
   const {project,file,traffic,options,cli}=await fixture(t);
   for(const plan of project.execution)Object.assign(plan,{concurrency:2,duration:'1s'});

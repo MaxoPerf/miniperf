@@ -16,6 +16,7 @@ const exec = promisify(execFile);
 const chrome = process.env.MINIPERF_TEST_CHROME;
 
 // feature: cliFlags/offline
+// feature: cliFlags/changed cliFlags/show-source
 test('a clean npm install replays the pinned and selectively recompiled flows offline in Chrome', {
   skip: !chrome && 'Set MINIPERF_TEST_CHROME to a Chrome executable',
   timeout: 180000,

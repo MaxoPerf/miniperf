@@ -12,7 +12,6 @@ import {catalog,inspectServer} from '../scripts/agent-tools.mjs';
 const root=fileURLToPath(new URL('../',import.meta.url));
 const read=file=>readFile(join(root,file),'utf8');
 
-// feature: toolKeys/description
 test('discovery, packaged reference, operator instructions and client tests cover the same tools',async()=>{
   const {names,text}=await catalog();
   const skill=await read('agent-skill/SKILL.md');
@@ -36,8 +35,6 @@ test('CI requires the real client suites and includes docs and tests in parity r
   assert.ok(review.types.includes('edited')&&review.types.includes('ready_for_review'));
 });
 
-// feature: mcpTools/flow_pin mcpTools/run_start mcpTools/journey_ai_debug_start mcpTools/cloud_preview
-// feature: mcpTools/cloud_apply
 test('default MCP serves trusted installed guidance and validates the documented example offline',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'miniperf-guidance-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));
@@ -120,7 +117,6 @@ test('review requires per-interface evidence and flags unverified, omitted or du
   }
 });
 
-// feature: executionKeys/holdFor executionKeys/arrivalRate executionKeys/initialConcurrency stepActions/assertText
 test('the MCP client plans both native YAML styles and rejects conflicting keys',async t=>{
   const workspace=await mkdtemp(join(tmpdir(),'mini-spelling-'));
   t.after(()=>rm(workspace,{recursive:true,force:true}));

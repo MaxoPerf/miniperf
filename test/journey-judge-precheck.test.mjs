@@ -8,6 +8,7 @@ import { validate, inferVersion } from '../dist/schemas/index.js';
 const api = (status, body, headers = {}) => ({ kind: 'api', status, headers, body });
 const checks = { status: 200, 'assert-jsonpath': [{ jsonpath: { keys: ['order', 'id'] }, 'expected-value': 7 }] };
 
+// feature: errorCodes/deterministic_precheck_failed
 test('failing status returns a tagged result and never throws', () => {
   const result = runJudgePrecheck(api(500, '{"order":{"id":7}}'), checks);
   assert.equal(result.ok, false);

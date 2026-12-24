@@ -59,7 +59,6 @@ test('live runtime evidence blacks out a secret shown as page text',native,async
   assert.ok(names.length&&!names.includes('Continue'));
 });
 
-// feature: cliFlags/evaluate-runtime
 test('live evaluation requires explicit consent and a visual adapter before any traffic',async t=>{
   const {file,save,visits,options,cli}=await fixture(t);
   await save([ai('assert')]);
@@ -115,6 +114,7 @@ test('runtime type, read, click and assertion reach a later compile target witho
   assert.equal(visits.filter(path=>path==='/next').length,2);
 });
 
+// feature: cliFlags/evaluate-runtime
 test('CLI separates visual evaluator from compiler and free admission contains only runtime steps',native,async t=>{
   const {save,calls,origin,cli}=await fixture(t);
   await save([{ai:'Click Continue'},{ai:{mode:'runtime',instruction:'Inspect assert'}}]);

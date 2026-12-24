@@ -129,6 +129,7 @@ test('Java compilation refuses paths outside the isolated work area and stale bu
 });
 
 // feature: executors/testng
+// feature: workloadKeys/jar-name workloadKeys/working-dir
 test(
   'TestNG CLI loads an explicitly selected source class from the requested JAR',
   { skip: (!java || !testngClasspath) && 'Set the native TestNG qualification paths' },

@@ -116,7 +116,7 @@ test('HTTP formInputs must each be sent exactly once and synthetic data stays fi
   assert.match(f.prompts.at(-1).instruction,/synthetic/);
 });
 
-// feature: projectKeys/scenarios
+// feature: aiKeys/allow
 test('HTTP allow is rejected with pins, tools, browser scenarios and runtime fields',async t=>{
   const f=await fixture(t);
   for(const extra of [{compiled:{go:f.base}},{tools:['shop.lookup']},{input:'x'},{action:['click']},{allow:{origins:['*']}}]){

@@ -114,6 +114,7 @@ test('generated JMeter CSV rejects missing files, bad sniff input and malformed 
   assert.deepEqual(f.seen,[]);
 });
 
+// feature: workloadKeys/random-order workloadKeys/downloads-disabled workloadKeys/cache-dir
 test('generated JMeter CSV acquires only the selected random plugin, reuses it offline and rejects a corrupt cache', {
   timeout:120_000, skip:tool && process.env.MINIPERF_JMETER_RANDOM_CSV_JAR && process.env.MINIPERF_JMETER_PLUGINS
     ? false : 'requires native JMeter and the pinned random/common JARs',

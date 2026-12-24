@@ -18,7 +18,6 @@ const check=bundle=>checkProject(bundle,{workers:1,trustTools:true,evaluator:fal
 
 // Bug: planning only visited leaves, so an element loop could pass an HTTP-only ramp.
 // Fix: check every container while counting only executable leaves, even in a skipped arm.
-// feature: stepActions/for-each
 test('HTTP ramp planning sees browser requirements inside nested control flow',()=>{
   const ramp={executor:'http',concurrency:2,rampWorkers:2,rampUp:'1s'};
   const nested=loop=>[{transaction:'cart',steps:[{if:true,then:[{assert:true}],else:[loop]}]}];

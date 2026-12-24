@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import {parse} from 'yaml';
 
 // feature: cliFlags/portable
+// feature: cliFlags/executor
 test('documented HTTP intent compiles once and travels to all four exports offline',async t=>{
   const yamlOnly=['jmeter','locust','gatling'];
   const engines=['k6',...yamlOnly];

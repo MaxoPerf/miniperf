@@ -76,7 +76,7 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
   ]}]));
 });
 
-// feature: projectKeys/reporting
+// feature: projectKeys/reporting errorCodes/criterion_target
 test('native run evaluates the final criterion verdict',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -125,7 +125,6 @@ test('native run evaluates the final criterion verdict',async t=>{
   assert.doesNotMatch(warnings.join(),/absent/);
 });
 
-// integration feature: errorCodes/criterion_target
 test('every subject passes and fails a run',async t=>{
   const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

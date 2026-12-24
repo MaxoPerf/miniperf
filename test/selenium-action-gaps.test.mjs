@@ -29,7 +29,6 @@ test('waitFor byElement compiles the same way in shorthand and structured form',
   assert.throws(()=>compile(['waitForByElement(r, visible)']),/foreach/);
 });
 
-// integration feature: stepActions/echoString
 test('locator strategies the browser cannot run are rejected before launch',()=>{
   for(const action of [{foreach:'r',locators:[{shadow:'#host, li'}],do:['echoString(x)']},
     each('switchFrameByElement(r)'),'switchFrameByShadow(#host)'])

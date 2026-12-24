@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { compileConfig } from '../dist/config.js';
 
-// feature: commands/monitor
 // Every declaration problem of a reusable monitor stops before anything is polled.
 const template = `monitorVersion: 1
 parameters:

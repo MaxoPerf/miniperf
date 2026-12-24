@@ -405,7 +405,6 @@ test('resource declarations require the new reader and preserve existing method 
   assert.ok(check().some(message=>message.includes('type changed')));
 });
 
-// integration feature: aiKeys/compiled stepActions/press stepActions/wait
 test('compiled wait and press fallbacks select a compatible reader only in journey steps',()=>{
   const project=step=>({scenarios:{shop:{steps:[{repeat:1,do:[step]}]}}});
   const locators=[{by:'id',value:'old'},{by:'css',value:'.next'}];

@@ -81,7 +81,6 @@ test('CSV rows keep quoted delimiters and carriage returns and reject partial qu
     assert.throws(()=>queryRows(text,columns),/Locust CSV/);
 });
 
-// feature: executionKeys/scenario
 test('lint accepts a normalized generated Locust scenario with a local CSV offset',async()=>{
   const {lintConfig}=await import('../dist/lint.js');
   const config=await load({execution:[{executor:'locust',scenario:'shop'}],

@@ -222,6 +222,7 @@ test(
   },
 );
 
+// feature: modules/monitoring
 test(
   'Prometheus CLI compares seconds and milliseconds against the same duration, including stale data',
   { timeout: 30000 },
@@ -294,7 +295,6 @@ test(
   },
 );
 
-// integration feature: pluginContributions/monitorSources
 test('direct sessions enforce host-only monitor grants and close the provider before a failed verdict', async (t) => {
   const { runSession } = await import('../dist/session.js');
   const { compilePlan } = await import('../dist/plan.js');

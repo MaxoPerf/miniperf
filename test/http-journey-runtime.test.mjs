@@ -98,7 +98,6 @@ test('frozen HTTP assertions bind to API identities and reuse only the latest ma
   }
 });
 
-// feature: stepActions/resetVariables
 test('HTTP runtime requires adjacent response evidence and rejects browser actions before dispatch',async t=>{
   const {write,request,run,hits,calls}=await fixture(t);
   for(const [steps,diagnostic] of [

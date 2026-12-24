@@ -118,7 +118,6 @@ test('rejects unsafe cyclic YAML and excessively large override indexes', async 
   await assert.rejects(loadConfig([], {overrides: ['items.1000000000.value=1']}), /override/i);
 });
 
-// feature: projectKeys/config
 test('base files precede user files and do not appear in the merged user config', async t => {
   const { compileConfig } = await import('../dist/config.js');
   const cwd = await fixtures(t, { 'system.yml': 'order: [system]\n', 'user.yml': 'order: [user]\n' });

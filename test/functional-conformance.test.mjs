@@ -27,7 +27,6 @@ test('native readers distinguish omitted duration and preserve measured zero',()
  assert.deepEqual(readTrxCases(trx).map(x=>x.elapsedMs),[0,null]);
 });
 
-// feature: pluginContributions/executors
 test('capability inventory covers exactly the registered functional executors',async()=>{
  const {readFile}=await import('node:fs/promises');const {functionalExecutors}=await import('../dist/executors/functional.js');
  const inventory=JSON.parse(await readFile(new URL('../docs/functional-capabilities.json',import.meta.url),'utf8'));

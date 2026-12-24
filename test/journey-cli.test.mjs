@@ -308,7 +308,6 @@ test('a concurrent edit to a later scenario supersedes the whole pending batch',
   assert.equal(await readFile(lock,'utf8'),winner);
 });
 
-// feature: cliFlags/compile-endpoint cliFlags/compile-model cliFlags/stream
 test('split provider settings reject ambiguous routing before any inference',async t=>{
   const {base,cwd,put,traffic,env}=await fixture(t);
   await put('miniperf.yaml',{scenarios:{shop:{steps:[
@@ -341,6 +340,8 @@ test('split provider settings reject ambiguous routing before any inference',asy
 });
 
 // feature: cliFlags/compile-stream
+// feature: cliFlags/compile-endpoint cliFlags/compile-model cliFlags/compile-provider cliFlags/runtime-api-key-env
+// feature: cliFlags/runtime-endpoint cliFlags/runtime-model cliFlags/runtime-provider cliFlags/runtime-stream
 test('split endpoints isolate keys, prompts, visual evidence and frozen replay',{
   skip:!process.env.MINIPERF_TEST_CHROME,timeout:60000
 },async t=>{
@@ -537,7 +538,6 @@ test('a versioned configuration with workload steps stays on the composition pat
   assert.equal(JSON.parse(await readFile(join(cwd,'results/effective.json'),'utf8')).execution[0].steps,7);
 });
 
-// feature: cliFlags/frozen
 test('frozen nested API flows return JSONPath and header values to the caller',async t=>{
   const {base,cli,traffic,put}=await fixture(t);
   await put('lookup.yaml',{outputs:['item','version'],steps:[

@@ -135,7 +135,7 @@ test('rejects invalid scope declarations and bulk credential references', () => 
   assert.throws(()=>createVariables({variables:{user:{id:3}}},'.').user(1)(1),/Read-only/);
 });
 
-// integration feature: projectKeys/variables scenarioKeys/variables
+// integration feature: projectKeys/variables
 test('user-specific variables support dependencies in either declaration order', () => {
   const project={variables:{host:'${config.host}',greeting:'Hi ${user.name}',user:{name:'${user.first} ${user.last}',first:'Ann',last:'Lee'}},config:{host:'local'}};
   const scope=createVariables(project,'.').user(1)(1);
@@ -197,6 +197,7 @@ test('page script deletion persists for one user until reset and write grants do
  assert.equal(alice(3).cart,'initial');
 });
 
+// feature: cliFlags/explain cliFlags/profile
 test('plan --explain names the layer that set each config key and prints no value',async t=>{
   const {mkdtemp,rm,writeFile}=await import('node:fs/promises');
   const {execFile}=await import('node:child_process');

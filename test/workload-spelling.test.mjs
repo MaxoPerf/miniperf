@@ -174,7 +174,6 @@ test('nested transaction override changes one controller without recasing user p
     'force-parent-sample':true,do:[{url:'/order',body}]});
 });
 
-// feature: executors/junit
 test('JVM selectors normalize both spellings without renaming Java properties',async()=>{
   const properties={'run-items':'one',runItems:'two'};
   const selectors={runItems:['Books#checkout'],includeCategories:['smoke'],excludeCategories:['slow']};

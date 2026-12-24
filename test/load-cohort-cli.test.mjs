@@ -11,6 +11,7 @@ import {once} from 'node:events';
 async function call(path,payload){return await new Promise((resolve,reject)=>{let buf='';const s=connect(path);s.on('connect',()=>s.write(JSON.stringify(payload)+'\n'));s.on('data',x=>buf+=x);s.on('end',()=>resolve(JSON.parse(buf)));s.on('error',reject);});}
 async function until(fn,timeout=20000){const end=Date.now()+timeout;while(Date.now()<end){const x=await fn();if(x)return x;await new Promise(r=>setTimeout(r,25));}throw Error('Timed out waiting for native effect');}
 
+// feature: workloadKeys/cohort-control workloadKeys/max-vus
 test('CLI generated k6 cohort drains one held worker and preserves remaining worker session', {skip:!process.env.MINIPERF_K6_PATH && 'set MINIPERF_K6_PATH to real k6'}, async t=>{
  const dir=await mkdtemp(join(tmpdir(),'cohort-k6-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  let interrupted=0; const requests=[];let cookieId=0;

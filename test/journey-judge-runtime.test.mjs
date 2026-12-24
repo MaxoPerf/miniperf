@@ -48,7 +48,7 @@ const run=async(t,base,yaml,dir)=>{
 };
 const dirFor=async t=>{const d=await mkdtemp(join(tmpdir(),'judge-rt-'));t.after(()=>rm(d,{recursive:true,force:true}));return d;};
 
-// integration feature: commands/judge cliFlags/judge-api-key-env cliFlags/judge-endpoint cliFlags/judge-model cliFlags/judge-provider
+// integration feature: cliFlags/judge-api-key-env cliFlags/judge-endpoint cliFlags/judge-model cliFlags/judge-provider
 test('a journey judge step passes on a high score and writes the score row',async t=>{
   const s=await stub(t,{value:0.9}),dir=await dirFor(t);
   const result=await run(t,s.base,journey(s.base),dir);
@@ -78,6 +78,7 @@ test('no judge provider configured fails the step instead of passing it',async t
   assert.equal(s.calls.judge,0);
 });
 
+// feature: commands/judge
 test('miniperf judge calibrate prints the disagreement report through the CLI',async t=>{
   const s=await stub(t,{value:0.9}),dir=await dirFor(t);
   const evidence={kind:'api',status:200,body:'ok'};
@@ -93,6 +94,7 @@ test('miniperf judge calibrate prints the disagreement report through the CLI',a
 
 const noJudges=(base)=>journey(base).replace('judges: [{provider: local, model: m}]\n','');
 
+// feature: cliFlags/judge-endpoint cliFlags/judge-model cliFlags/judge-provider
 test('miniperf run --judge-* flags configure the judge with no test seam',async t=>{
   const s=await stub(t,{value:0.9}),dir=await dirFor(t);
   const file=join(dir,'j.yaml');await writeFile(file,noJudges(s.base));

@@ -21,7 +21,6 @@ test('reports invalid flags and missing option values', () => {
   }
 });
 
-// feature: executors/external-results-loader
 test('groups shorthand inputs after ordinary files in URL, script, results order', () => {
   const { files, generated } = expandShorthands(['one.yml', 'https://example.test/a', 'r.JTL', 't.JMX', 'http://example.test/b', 'two.json']);
   assert.deepEqual(files, ['one.yml', 'two.json']);

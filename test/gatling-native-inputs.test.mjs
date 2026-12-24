@@ -112,6 +112,7 @@ public class Other extends Simulation {{
   return {checkPositive,launch,hits,source,root,address,dependency:relative(root,dependency),extra:relative(root,extra)};
 }
 
+// feature: workloadKeys/gatling workloadKeys/additional-classpath
 test('standalone Gatling JAR selects its class and loads bundled and external resources',live,async t=>{
   const {checkPositive,dependency,extra}=await fixture(t);
   await checkPositive('selected',{script:'multiple.jar',simulation:'catalog.Selected','additional-classpath':[dependency]},{'additional-classpath':[extra]});
@@ -152,6 +153,7 @@ test('standalone Gatling rejects ambiguous and missing classes and missing class
   assert.deepEqual(hits,[]);
 });
 
+// feature: workloadKeys/maven-repository
 test('standalone Gatling compiles Scala source offline and reports an invalid Scala workload', {
   timeout:160_000, skip:live.skip || (!process.env.MINIPERF_GATLING_SCALA_MAVEN_REPOSITORY && 'requires the prepared Scala Maven repository'),
 },async t=>{

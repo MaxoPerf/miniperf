@@ -51,7 +51,6 @@ async function setup(t) {
   return { root, file: join(root, 'load.yaml'), archive: join(root, 'project.json') };
 }
 
-// feature: scenarioKeys/steps
 for (const [executor, compile] of [
   ['jmeter', compilePortableJmeter],
   ['locust', compilePortableLocust],
