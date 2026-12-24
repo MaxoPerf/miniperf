@@ -118,7 +118,7 @@ Start here for a new test. Replace the address with your own target, and test on
 1. Run a URL. This needs no file and no AI provider.
 
    ```sh
-   npx @maxoperf/miniperf run http://localhost:3000/ --users 10 --duration 30s
+   npx @maxoperf/miniperf run https://demo.maxoperf.com --users 10 --duration 30s
    ```
 
 2. Write a file and edit it. `miniperf init --type api --url http://localhost:3000/` creates `miniperf.yaml`. On a terminal without `--url` it asks for one. Ctrl+C there writes nothing.
@@ -735,6 +735,11 @@ See the [CLI and MCP filter table](../docs/assistants.md) for all nine fields.
 For `miniperf assistant author` or `miniperf assistant diagnose`, preview any provider request and review its destination and context. Only send the approved request with `--send --approve-digest DIGEST`. Choose an OpenAI-compatible endpoint, `--provider anthropic`, or an installed agent with `--provider codex`, `claude`, `agy` or `cursor`. See [Claude and agent providers](../docs/terminal-assistant.md#ask-claude-or-an-installed-agent). For a provider to see KPI totals during diagnosis or explanation, approve `--include-result-summary` separately. For comparisons use `--include-result-comparison` instead. Review the computed `p95DifferenceMs` (all minus passed, in milliseconds). MCP `results_explain` and the Node.js library's `explainResults` accept `includeResultComparison: true` to produce the same `comparison` object. Never send the full report as context. For hosted authoring or diagnosis, check `miniperf assistant hosted --help` and review the exact account or run before sending. Treat suggestions as proposals and validate edits separately.
 
 ## Exchange projects and recover cloud runs
+
+`miniperf cloud run FILE --region REGION` prints a review without a terminal and writes nothing.
+Its last line starts that exact paid run. Show the review and run that line only after the user
+approves it. After a failure repeat the same line. A call without it can start a second run.
+When the start is not confirmed or a repeat is refused, run the printed `cloud status` line first.
 
 On compatible deployments, scope `--allow-cloud` with `--origin`, `--account`,
 `--project`, `--name` and `--token-env`. Use `cloud_preview` to compare, push, pull

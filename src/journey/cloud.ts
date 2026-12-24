@@ -1,11 +1,21 @@
 import {parseStrictJson} from './strict-json.js';
 import {parseArgs} from '../cli-options.js';
+import {readFileSync} from 'node:fs';
+import {parse as parseYaml} from 'yaml';
 import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
 import {type externalReport,localReportSource} from './local-report.js';
 import {reportActions,reportOperation,type ReportAction} from '../services/maxoperf-reports.js';
 
-const help=`miniperf cloud sources --origin URL --account ID --project ID --token-env VARIABLE [--json]
+const help=`miniperf cloud run FILE [--region REGION] [--workers N] [--seconds N] [--name NAME]
+  Run a journey file on MaxoPerf: one review, one question, then upload, register and start.
+  Without a terminal it prints the command that starts exactly the reviewed run.
+  [--origin URL] [--account ID] [--project ID] [--token-env VARIABLE] [--json]
+  [--public-env FILE] [--secret-refs FILE] [--tunnel-refs FILE]
+  [--base new|SHA256 --key REQUEST_ID --apply --confirm SHA256 --authorize-load]
+  Environment: MAXOPERF_API_KEY, MAXOPERF_ACCOUNT_ID, MAXOPERF_PROJECT_ID, MAXOPERF_API_URL, MAXOPERF_REGION.
+
+miniperf cloud sources --origin URL --account ID --project ID --token-env VARIABLE [--json]
   List up to 1000 uploads and restores, newest first. Only revision metadata is returned.
 miniperf cloud push [project.yaml] [--apply --revision SHA256 --base new|PREVIOUS_SHA256 [--base-sequence N]]
 miniperf cloud pull [--at REVISION] [--apply --revision SHA256 --output NEW_DIRECTORY]
@@ -43,8 +53,10 @@ miniperf cloud run REVIEW.json --key REQUEST_ID [--apply --confirm SHA256 --auth
 miniperf cloud status REVIEW.json --key ORIGINAL_LAUNCH_KEY
 miniperf cloud cancel REVIEW.json --key ORIGINAL_LAUNCH_KEY [--mode graceful|kill] [--apply --confirm SHA256]
 
-Required for all commands except sources
+Required for all commands except sources, run FILE, status and cancel
   --origin URL --account ID --project ID --name NAME --token-env VARIABLE
+status and cancel read account, project and name from the saved review. Origin and token come from
+the options or MAXOPERF_API_URL and MAXOPERF_API_KEY, never from the file.
 
 Journeys can combine public values, tunnels and runtime AI in one review.
 For decide, review decisionGrant, controls and syncStartRequired before authorizing a launch.
@@ -108,7 +120,7 @@ export function readSourceRevisions(scope:ProjectScope,signal?:AbortSignal) {
 function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnType<typeof cloudProjectDestination> & {name?:string},signal?:AbortSignal) {
   const {origin,project}=destination;
   const history=destination.name===undefined;
-  const token=process.env[v['token-env']!];
+  const token=process.env[v['token-env']!]?.trim();
   if(!token||!/^[\x21-\x7e]+$/.test(token)) throw Error('Set the bearer token in the environment variable named by --token-env.');
   const root=origin+'/v1/projects/'+project+'/miniperf/';
   const endpoint=root+(destination.name??'sources/revisions');
@@ -132,7 +144,9 @@ function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnT
         body:write?JSON.stringify(body):undefined
       });
       if(!response.ok) {
-        await response.body?.cancel();
+        const service=write&&response.status<500?await serviceMessage(response,token):undefined;
+        await response.body?.cancel().catch(()=>{});
+        try {
         if(post?.action==='cancel')throw new CloudError('Cancellation returned HTTP '+response.status+'. Check cloud status before retrying.');
         if(!write&&!history&&!review&&response.status===404) return null;
         if(review&&response.status===409)throw new CloudError('Review conflict. Verify the current test registration and destination.');
@@ -144,6 +158,7 @@ function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnT
         if(response.status===409) throw new CloudError('Revision conflict. Run cloud diff, reconcile both copies and preview again.');
         if([401,403].includes(response.status)) throw new CloudError('Access denied. Check the token, account and project permissions.');
         throw new CloudError('Cloud API returned HTTP '+response.status+'. Verify remote state before retrying.');
+        } catch(error) {throw Object.assign(error as Error,{status:response.status,service});}
       }
       if(!response.body||Number(response.headers.get('content-length'))>max||
           !/^application\/json\b/i.test(response.headers.get('content-type')??'')) {
@@ -184,6 +199,19 @@ function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnT
         'Could not read the cloud response. Check the origin and server. Redirects are disabled.');
     }
   };
+}
+
+/** The reason a refused write gives. Bounded, printable and without the token. */
+async function serviceMessage(response:Response,token:string){
+  if(!response.body||!/^application\/json\b/i.test(response.headers.get('content-type')??''))return;
+  try {
+    const chunks:Uint8Array[]=[];
+    let bytes=0;
+    for await(const chunk of response.body){chunks.push(chunk);if((bytes+=chunk.byteLength)>4096)return;}
+    const body=JSON.parse(Buffer.concat(chunks).toString()) as {message?:unknown;error?:{message?:unknown}};
+    const text=[body.message??body.error?.message].flat().filter(part=>typeof part==='string').join(', ');
+    return text.replaceAll(token,'[redacted]').replace(/[\x00-\x1f\x7f-\x9f]+/g,' ').slice(0,300)||undefined;
+  } catch {return;}
 }
 
 export function cloudTarget(v:Partial<CloudScope> & {at?:string},signal?:AbortSignal) {
@@ -249,6 +277,23 @@ export function manifest(bundle:Bundle) {
   return {...bundle.summary,missingLocalBindings:{secret:missing(bindings.secret),env:missing(bindings.env)},localReferences};
 }
 
+export function bindingLines({bindings,missingLocalBindings}:ReturnType<typeof manifest>) {
+  return (['env','secret'] as const).flatMap(key=>[
+    ...(bindings[key].length?['Rebind '+key+' by name · '+bindings[key].join(', ')]:[]),
+    ...(missingLocalBindings[key].length?['Missing locally · '+missingLocalBindings[key].join(', ')]:[])
+  ]);
+}
+
+/** A saved review is known by its content, whatever its name is. */
+function isJourney(path:string){
+  const yaml=/\.ya?ml$/i.test(path);
+  try{
+    const content=parseYaml(readFileSync(path,'utf8'),{logLevel:'error'}) as Record<string,unknown>;
+    if(content.schemaVersion!==undefined&&content.destination!==undefined)return false;
+    return yaml||'execution' in content||'scenarios' in content;
+  }catch{return yaml;}
+}
+
 export async function cloudCommand(args:string[]):Promise<number> {
   const {positionals:[action,path,...extra],values:v}=parse(args);
   if(!action||v.help){console.log(help);return 0;}
@@ -258,7 +303,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
     if(!path||extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
     const destination=cloudDestination(v);
     const request={action:action as ReportAction,value:path,revision:v.at,expiry:v.expiry,digest:v.digest};
-    const token=process.env[v['token-env']!];
+    const token=process.env[v['token-env']!]?.trim();
     if(!token) throw Error('Set the bearer token in the environment variable named by --token-env.');
     if(action==='evidence'&&v.apply){
       const preview=await reportOperation(destination,token,{...request,apply:false});
@@ -304,6 +349,13 @@ export async function cloudCommand(args:string[]):Promise<number> {
     return showCompilation(action,result,!!v.json);
   }
   if(Object.keys(v).some(k=>generation.includes(k)))throw Error(help);
+  if(action==='run'&&path&&isJourney(path)){
+    const allowed=['origin','account','project','name','region','workers','seconds','public-env','secret-refs','tunnel-refs',
+      'base','key','token-env','json','apply','confirm','authorize-load'];
+    if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
+    const {runFile}=await import('./cloud-file.js');
+    return runFile(path!,v);
+  }
   const runtime=['runtime-origin','runtime-mode','max-decisions','share-evidence'];
   const journeyOptions=[...runtime,'public-env','secret-refs','tunnel-refs','resource-sha256'];
   const managed=[...journeyOptions,'mode','workers','seconds','region','regions','key','confirm','authorize-load'];
@@ -313,7 +365,14 @@ export async function cloudCommand(args:string[]):Promise<number> {
     const allowed=['origin','account','project','name','token-env','json','key',...(action==='status'?[]:['apply']),
       ...(action==='status'?[]:action==='cancel'?['mode','confirm']:action==='run'?['confirm','authorize-load']:[...journeyOptions,'revision','region','regions','workers','seconds','output'])];
     if(extra.length||Object.keys(v).some(k=>!allowed.includes(k)))throw Error(help);
-    const {managedCommand}=await import('./cloud-run.js');
+    const {managedCommand,loadManagedReview}=await import('./cloud-run.js');
+    // The saved review names the account, project and test. The origin and token never come from a file.
+    if((action==='status'||action==='cancel')&&path&&(['origin','account','project','name','token-env'] as const).some(k=>v[k]===undefined)){
+      const {destination}=await loadManagedReview(path);
+      for(const k of ['account','project','name'] as const)v[k]??=destination[k];
+      v.origin??=process.env.MAXOPERF_API_URL||'https://app.maxoperf.com';
+      v['token-env']??='MAXOPERF_API_KEY';
+    }
     return managedCommand(action,path,v,cloudTarget(v));
   }
   if(Object.keys(v).some(k=>managed.includes(k)))throw Error(help);
@@ -374,11 +433,7 @@ export async function cloudCommand(args:string[]):Promise<number> {
         console.log('  '+marker+' '+asset.path+' · '+asset.size+' bytes');
       }
       for(const path of detail.removed) console.log('  - '+path);
-      for(const key of ['env','secret'] as const) {
-        const names=detail.bindings[key],missing=detail.missingLocalBindings[key];
-        if(names.length) console.log('Rebind '+key+' by name · '+names.join(', '));
-        if(missing.length) console.log('Missing locally · '+missing.join(', '));
-      }
+      for(const line of bindingLines(detail)) console.log(line);
       if(detail.localReferences.length) console.log('Review local connections · '+detail.localReferences.join(', '));
       if(direction==='push') approve+=' --base '+base+(remote?.sequence?' --base-sequence '+remote.sequence:'');
       if(direction==='pull') {

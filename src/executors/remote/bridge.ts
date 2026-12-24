@@ -1,4 +1,5 @@
 import { setTimeout as sleep } from 'node:timers/promises';
+import { badKey, headerSafe } from '../../services/provider.js';
 type Obj = Record<string, unknown>;
 export const MAX_FILE = 16 * 1024 * 1024;
 const PAGE = 1024 * 1024;
@@ -25,8 +26,10 @@ export class Bridge {
   private readonly base: URL;
   constructor(
     url: string,
-    private readonly token?: string,
+    private token?: string,
   ) {
+    this.token = token?.trim();
+    if (this.token && !headerSafe(this.token)) throw new Error(badKey);
     this.base = new URL(url);
     if (
       !['http:', 'https:'].includes(this.base.protocol) ||

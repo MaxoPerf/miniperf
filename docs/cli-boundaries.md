@@ -13,6 +13,7 @@ Check the installed commands before scripting them. Project exchange and managed
 | Compare platform resources with Git | `maxoperf plan --review --json` | Reads the platform and returns a review fingerprint |
 | Edit a saved interactive HTTP test | `maxoperf export-miniperf "$TEST_ID" --http --json` | Previews export and returns a revision |
 | Publish a local project or report | [MiniPerf cloud exchange](../site/guides/exchange.md#exchange-projects-with-maxoperf) | Push and result upload preview by default. Applying either transfers data without starting a run |
+| Run a local journey file on MaxoPerf | [`miniperf cloud run FILE`](../site/guides/launch.md#run-a-file-after-one-approval) | Shows the review and asks once. Without a terminal it only prints the review and the approving command |
 | Launch a registered MiniPerf revision | [MiniPerf cloud run](#preview-a-managed-run) | Previews the exact load by default |
 | Gate CI on an existing saved test | `maxoperf run --test-id "$TEST_ID" --no-apply --junit reports/maxoperf.xml` | Starts a real run, waits and writes JUnit results |
 

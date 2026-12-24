@@ -103,7 +103,7 @@ const tunnelReferences=z.unknown().transform((value,ctx):Record<string,TunnelRef
 function tunnelSummary(refs?:z.infer<typeof tunnelReferences>){
   return refs?['Cloud tunnels · verify each alias, ID and HTTPS origin before sending traffic',JSON.stringify(refs)]:[];
 }
-const publicWarning='Public environment values are visible in plaintext in the cloud and review file. Never include secrets.';
+export const publicWarning='Public environment values are visible in plaintext in the cloud and review file. Never include secrets.';
 function publicSummary(values?:Record<string,string>){
   return values?[publicWarning,JSON.stringify(values)]:[];
 }
@@ -175,7 +175,7 @@ export function controlDetails({controls,syncStartRequired}:ReviewMetadata){
     ' · '+controls.nodes.length+' controls · peak demand '+controls.demand+' decisions',
     'Synchronized start · '+(syncStartRequired?'required':'not required')];
 }
-function optionSummary(options:ReviewedOptions & ReviewMetadata & Pick<ManagedReview['test'],'resourceReads'>){
+export function optionSummary(options:ReviewedOptions & ReviewMetadata & Pick<ManagedReview['test'],'resourceReads'>){
   const {publicEnv,secretRefs,tunnelRefs,resourceSha256,resourceReads:reads,controls}=options;
   const runtime=options.decisionGrant??options.runtime;
   return [...runtimeSummary(runtime),...controlDetails(options),
@@ -186,7 +186,7 @@ function optionSummary(options:ReviewedOptions & ReviewMetadata & Pick<ManagedRe
       'Resource read · '+name+' v'+version+' via '+tunnel+' · '+worker+' static worker call site'+(worker===1?'':'s')+' · '+evidence+' evidence call sites'),
     ...(runtime&&tunnelRefs?['Tunnel bindings grant no additional runtime AI origins or evidence permissions.']:[])];
 }
-function reviewedOptions({decisionGrant,runtime=decisionGrant,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions & ReviewMetadata){
+export function reviewedOptions({decisionGrant,runtime=decisionGrant,publicEnv,secretRefs,tunnelRefs,resourceSha256}:ReviewedOptions & ReviewMetadata){
   return {...(runtime&&{runtime}),...(publicEnv&&{publicEnv}),...(secretRefs&&{secretRefs}),...(tunnelRefs&&{tunnelRefs}),
     ...(resourceSha256!==undefined&&{resourceSha256})};
 }
@@ -340,7 +340,7 @@ function regionSummary(target:{regions?:Regions;syncStartSeconds?:number}){
   ];
 }
 
-function placementFor(region:string,workers:number,seconds:number,regions?:Regions) {
+export function placementFor(region:string,workers:number,seconds:number,regions?:Regions) {
   return {region,count:workers,maxDurationMs:seconds*1000,runnerSize:'s',...(workers>1?{syncStartSeconds:30}:{}),
     ...(regions&&{regions})};
 }
@@ -356,7 +356,7 @@ async function registrationTarget(v:Options) {
   return {region:regions[0]!.region,workers:regions.reduce((sum,row)=>sum+row.count,0),regions};
 }
 
-function reviewJson(review:ManagedReview){
+export function reviewJson(review:ManagedReview){
   // The inspected control tree can approach the 64 KiB file limit before indentation.
   const json=JSON.stringify(review,null,review.test.controls?0:2)+'\n';
   if(Buffer.byteLength(json)>65536)throw Error('Review file exceeds 64 KiB.');
@@ -366,15 +366,15 @@ export async function loadManagedReview(path:string) {
   try {return file.parse(await readJson(path));}
   catch {throw Error('Missing or invalid MiniPerf review file. Register the revision first.');}
 }
-async function loadPublicEnv(path:string){
+export async function loadPublicEnv(path:string){
   try {return parsePublicEnv(await readJson(path));}
   catch {throw Error('Supply --public-env with a JSON file of 1–32 nonsecret string bindings, up to 4096 bytes of compact JSON.');}
 }
-async function loadSecretRefs(path:string){
+export async function loadSecretRefs(path:string){
   try {return secretReferences.parse(await readJson(path));}
   catch {throw Error('Supply --secret-refs with a JSON map of 1–32 names to MaxoPerf secret IDs such as sec-0123456789. Never include secret values.');}
 }
-async function loadTunnelRefs(path:string){
+export async function loadTunnelRefs(path:string){
   try {return tunnelReferences.parse(await readJson(path));}
   catch {throw Error('Supply --tunnel-refs with a JSON map of 1–32 aliases to objects with a tunnel id and exact HTTPS origin.');}
 }

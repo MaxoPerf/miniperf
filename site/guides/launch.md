@@ -5,6 +5,34 @@ Register a saved revision, preview the selected workers and review the cost befo
 
 Use [the project transfer setup](exchange.md#exchange-projects-with-maxoperf) to configure the Bash target and check permissions. See [MaxoPerf upload requirements](https://maxoperf.com/docs/academy/by-engine/miniperf-fundamentals/) before sending files. Managed actions require a compatible deployment and authorization.
 
+## Run a file after one approval
+
+`cloud run FILE` uploads a journey file, registers it and starts it. Set `MAXOPERF_API_KEY` and `MAXOPERF_REGION` first. The account comes from the key, and the project is chosen when the key sees only one. `MAXOPERF_WORKSPACE_ID` narrows the list to one workspace.
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+baseURL: https://staging.shop.example
+execution:
+  - {scenario: shop, concurrency: 10, duration: 30s}
+scenarios:
+  shop:
+    steps:
+      - request: /
+```
+
+```bash
+miniperf cloud run shop.yaml --region eu-west-1
+```
+
+The review shows the account and project, the target addresses, changed and removed files, users, workers, region, longest duration, browsers, estimated virtual user hours and failure criteria. Target addresses are shown with `config`, `variables` and public values filled in. `set by` marks only a value that the run itself provides, such as a secret. On a terminal it asks once. Only Yes uploads, registers and starts. Every start adds a saved test, and earlier tests and their schedules stay as they are.
+
+Without a terminal, in CI or with `--json`, the review ends with a command that carries `--base`, `--key`, `--confirm`, `--apply` and `--authorize-load`. It starts exactly the reviewed run. A changed file, destination, load or cloud revision refuses it. After any failure repeat that same command: the same key cannot start a second run. When the start is not confirmed, or a repeated command is refused, check with the printed `cloud status` line first, because the earlier attempt may have started. A plain call without it is a new review and can start another paid run.
+
+After the start, the printed `cloud status` and `cloud cancel` lines work as they are. They read `.miniperf/cloud/KEY.json`, which names the account, project and test. The origin and the token come from your options or environment, never from that file.
+
+Compile English steps first. A file with datasets or other local files needs its lock from `miniperf compile`. Secrets, tunnels and public values need `--secret-refs`, `--tunnel-refs` and `--public-env`. A file whose steps only finish by count needs `--seconds` as the time limit. Workload files, runtime AI and local addresses need the longer paths below or a public address.
+
 ## Register and launch a managed revision
 
 These commands require a MaxoPerf API with MiniPerf registration and launch support. Use the same Bash `target` array as for the upload. For one region, supply `--region` and `--workers`. Portable load projects can also [use multiple AWS regions](#register-load-across-aws-regions). A matching deployment can resolve AWS, GCP or Azure from its catalog. Shared coordination requires AWS. Confirm the selected region, image and capabilities in the preview before launching. This path currently accepts [JMeter and k6 loads](plan-workers.md#package-jmeter-requests-and-k6-together) as well as HTTP, browser and mixed journeys. The only supported project tools are [approved fixed resource reads](mcp-resources.md#approve-fixed-mcp-resource-reads). For [generated Locust requests](pack-requests.md#package-a-generated-locust-request-list), [generated Gatling requests](pack-requests.md#package-generated-gatling-requests) and [JMeter terminal sessions](../../docs/jmeter-protocols.md#package-a-jmeter-terminal-session), first verify the worker capability. The provider must have a certified MiniPerf release and managed execution configured.

@@ -6,7 +6,7 @@ Start with [one local API check](../site/guides/first-api.md). After you see one
 
 `miniperf check` reports a misspelled key, a wrong `request` field and a profile that sets more than config values, with line and column, also inside flows. `run` and `ci` stop on an unknown key too; only a managed run of a stored project goes on and warns. See [key checks](https://miniperf.io/library/ref-journey.html#key-checks-before-traffic) and [why did my run fail](result-diagnosis.md#why-did-my-run-fail).
 
-To load test a URL, run `miniperf run http://localhost:3000 --users 10 --duration 30s`. It saves a journey under `.miniperf/quick/` that you can edit. The file keeps the query of the URL, readable only by you. Use `${secret.NAME}` for a token before you share it. `--users` and `--duration` also replace the load of a file with one execution row.
+To load test a URL, run `miniperf run https://demo.maxoperf.com --users 10 --duration 30s`. It saves a journey under `.miniperf/quick/` that you can edit. The file keeps the query of the URL, readable only by you. Use `${secret.NAME}` for a token before you share it. `--users` and `--duration` also replace the load of a file with one execution row.
 
 ## Choose a learning path
 

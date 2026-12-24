@@ -83,8 +83,11 @@ def signatures(command,usage,items):
     calls,separator,notes=usage.partition('\n'+first_note)
     if not separator:raise ValueError('Check shared instructions in '+command+' --help')
     blocks=['```text\n'+first_note+notes+'\n```']
+    # Two forms of one command share its heading.
+    forms={}
     for block in re.split(r'\n(?=miniperf )',calls):
-        name=re.match(r'miniperf ([a-z]+(?: [a-z][a-z-]*)+)',block)[1]
+        forms.setdefault(re.match(r'miniperf ([a-z]+(?: [a-z][a-z-]*)+)',block)[1],[]).append(block.rstrip())
+    for name,texts in forms.items():
         if name in inline:
             target='ref-cli.html#cmd-'+name.replace(' ','-')
             blocks.append(f'### [miniperf {name}]({target})')
@@ -92,7 +95,7 @@ def signatures(command,usage,items):
             blocks.append(f'### [miniperf {name}](ref-cli-{name.replace(" ","-")}.html)')
         else:
             blocks.append(f'### miniperf {name} {{#{subcommand(items,name)}}}')
-        blocks.append('```text\n'+block.rstrip()+'\n```')
+        blocks.append('```text\n'+'\n\n'.join(texts)+'\n```')
     return blocks
 
 
