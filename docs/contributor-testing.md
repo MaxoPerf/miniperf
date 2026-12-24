@@ -42,6 +42,22 @@ node --test --test-name-pattern='publishes no scenario|pending batch' test/journ
 
 Check that a provider failure preserves the previous lock, a newer scenario survives an older reply and progress events omit prompts. These checks cover local behavior. A hosted release also needs an independent round trip against its deployed API and a separate managed execution check.
 
+### Browser element lifetime
+
+The journey engine resolves selector templates once on entry to each element loop. The browser session owns a map of active element names to Playwright handles and frames. A nested loop saves the previous binding, visits a snapshot of handles, then restores the binding and disposes its handles in a finally block. The ordinary variable scope holds loop counters and explicitly saved results. Handles stay inside the browser session, outside tool arguments, provider payloads and compilation locks. See [the executable example](../examples/api/journey/elements.yaml).
+
+### Keep execution order separate from lock order
+
+The compiler indexes source paths after flow expansion. Each AI path has one preparation job whose actions can execute on multiple visits. The driver uses the same loop implementation as the run engine. It resolves variables for each visit and evaluates only the selected branch. A provider selection is checked against its observed element before the first click.
+
+Lock fingerprints depend on the source prefix. The compiler advances that prefix in file order until it needs an unresolved output digest. It can execute a later branch first and fill the remaining digests when the earlier branch runs. A matching cached prefix is checked before starting live traffic. Once all required entries exist, it assembles the executable steps and checks source and dependency revisions before publication. A failure leaves prior locks intact. External changes already made by the test remain in effect.
+
+### Evaluate a runtime prerequisite during compilation
+
+The live driver checks the evaluator’s declared vision capability and tool trust settings before opening a page. Compilation strips inactive alternatives from the executable step and leaves its runtime mode intact. The browser session, variable scope, request headers and loop bindings span both kinds of steps. A runtime read writes the selected local value to the step's save destination. A runtime type resolves its input locally. After a successful click or type, the session marks the page for settling before the next observation.
+
+The same runtime evaluator checks screenshots, node identity and actionability in both passes. Playwright masks form controls and marked private content during capture. MiniPerf fills those rectangles and one extra CSS pixel on each side with opaque black in the PNG before inference and comparison. This covers the fringe Chrome can paint around a character or control. A change to a visible pixel outside the padded masks still invalidates an action. Inspect the rest of the page before sharing it with a provider. The masks cannot identify every sensitive value on a page. During live compilation it also checks the YAML revision around inference and before a mutation. A changed source produces `RUNTIME_AI_SOURCE_CHANGED`. Each live compile has its own budget. A free session opens on the first runtime visit, admits only runtime instructions and closes on success or error. See the [mixed example](../examples/api/journey/mixed.yaml).
+
 ## Verify a local model with an MCP server
 
 From a built checkout with Chrome installed, replace the endpoint and model alias below. The integration check starts a temporary local site and writes a disposable stdio server. It submits a synthetic instruction and tool data to the loopback model.
@@ -64,22 +80,6 @@ The reference run used llama.cpp build b13146 with two slots, an 8192-token tota
 | --- | --- |
 | `Qwen3-VL-2B-Instruct-Q8_0.gguf` | `b7802e29f71a9e5b5e3f83f613df898a2204342dcea71a231ea501d481813c39` |
 | `mmproj-Qwen3-VL-2B-Instruct-Q8_0.gguf` | `69066c8f279ec85ff48ab4059f6ebba0d2932ca57667f2bbdac7d9805bca9e7b` |
-
-### Browser element lifetime
-
-The journey engine resolves selector templates once on entry to each element loop. The browser session owns a map of active element names to Playwright handles and frames. A nested loop saves the previous binding, visits a snapshot of handles, then restores the binding and disposes its handles in a finally block. The ordinary variable scope holds loop counters and explicitly saved results. Handles stay inside the browser session, outside tool arguments, provider payloads and compilation locks. See [the executable example](../examples/api/journey/elements.yaml).
-
-### Keep execution order separate from lock order
-
-The compiler indexes source paths after flow expansion. Each AI path has one preparation job whose actions can execute on multiple visits. The driver uses the same loop implementation as the run engine. It resolves variables for each visit and evaluates only the selected branch. A provider selection is checked against its observed element before the first click.
-
-Lock fingerprints depend on the source prefix. The compiler advances that prefix in file order until it needs an unresolved output digest. It can execute a later branch first and fill the remaining digests when the earlier branch runs. A matching cached prefix is checked before starting live traffic. Once all required entries exist, it assembles the executable steps and checks source and dependency revisions before publication. A failure leaves prior locks intact. External changes already made by the test remain in effect.
-
-### Evaluate a runtime prerequisite during compilation
-
-The live driver checks the evaluator’s declared vision capability and tool trust settings before opening a page. Compilation strips inactive alternatives from the executable step and leaves its runtime mode intact. The browser session, variable scope, request headers and loop bindings span both kinds of steps. A runtime read writes the selected local value to the step's save destination. A runtime type resolves its input locally. After a successful click or type, the session marks the page for settling before the next observation.
-
-The same runtime evaluator checks screenshots, node identity and actionability in both passes. Playwright masks form controls and marked private content during capture. MiniPerf fills those rectangles and one extra CSS pixel on each side with opaque black in the PNG before inference and comparison. This covers the fringe Chrome can paint around a character or control. A change to a visible pixel outside the padded masks still invalidates an action. Inspect the rest of the page before sharing it with a provider. The masks cannot identify every sensitive value on a page. During live compilation it also checks the YAML revision around inference and before a mutation. A changed source produces `RUNTIME_AI_SOURCE_CHANGED`. Each live compile has its own budget. A free session opens on the first runtime visit, admits only runtime instructions and closes on success or error. See the [mixed example](../examples/api/journey/mixed.yaml).
 
 ## Test compatibility across installations
 

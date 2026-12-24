@@ -53,7 +53,7 @@ Expect one successful checkout and exit **3**. The command returned 1,001 ms. Ch
 
 ### Try a different source
 
-Keep the `execution` block and `input.jtl` from the local example. Replace the entire `services` block with one of the following examples. Each makes **live** measurements even when you replay saved requests. Use a longer workload to observe changes over time.
+Keep the `execution` block and `input.jtl` from the [local command](#local-command) example. Replace the entire `services` block with one of the following examples. Each makes **live** measurements even when you replay saved requests. Use a longer workload to observe changes over time.
 
 - Replace sample hosts, tenants, service names, IDs and paths with your own. Only query systems you have permission to monitor.
 - Export credentials in the launching environment. A field ending in `Env` holds the variable name. Never put its value in YAML.

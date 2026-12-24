@@ -3,9 +3,49 @@
 
 Compare the same scenario across browsers. Review what each session records before sharing its results.
 
+## Choose browsers for a run
+
+The [library browser project](../../examples/api/journey/browsers.yaml) selects Firefox at the project level and a 720 × 800 viewport in the scenario. The scenario inherits Firefox. Use `browser.name` to switch one scenario to another browser or `browsers: [chromium, firefox]` on a scenario to run both. A command-line selection overrides the list for that run.
+
+From the repository root, check the selected browsers before starting the fixture.
+
+<!-- file: examples/api/journey/browsers.yaml -->
+```yaml
+# Set a Firefox viewport for a reservation
+# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
+# opens /record and clicks #reserve. The assertion tries the status ID before the
+# output selector.
+version: 1
+browser: firefox
+scenarios:
+  library:
+    browser:
+      viewport: {width: 720, height: 800}
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - click: {css: "#reserve"}
+      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
+```
+
+```sh
+miniperf plan examples/api/journey/browsers.yaml --json
+miniperf doctor examples/api/journey/browsers.yaml --browsers chromium,firefox
+```
+
+If either executable is missing, install the matching Playwright builds with the command that `doctor` prints, for example `npx playwright-core@1.59.1 install chromium firefox`. Keep the version: another Playwright release downloads browser revisions that this build does not start. Playwright verifies these downloads itself and honors `HTTPS_PROXY`, `PLAYWRIGHT_DOWNLOAD_HOST` and `PLAYWRIGHT_BROWSERS_PATH`. On Linux, `npx playwright-core@1.59.1 install-deps webkit` installs system libraries and needs root. On a distribution that this Playwright release does not list, such as Ubuntu 26.04, set `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` for both the install and the run.
+
+Start `node examples/api/journey/server.mjs` in a separate terminal and run the same project twice.
+
+```sh
+miniperf run examples/api/journey/browsers.yaml --json
+miniperf run examples/api/journey/browsers.yaml --browsers chromium,firefox --json
+```
+
+Expect one completed iteration in the first run and two in the second. Each browser gets the configured number of users. Stop the fixture with Ctrl+C.
+
 ## Split users across browsers
 
-Use one execution row per browser when the counts differ. Save this as `books.yaml`. The library fixture at port 41417 must be running.
+Use one execution row per browser when the counts differ. Save this as `books.yaml`. Keep the [library fixture](../../examples/api/journey/server.mjs) running on port 41417.
 
 <!-- file: books.yaml -->
 ```yaml
@@ -73,15 +113,23 @@ Anyone who reaches an endpoint controls that browser. Do not log it on a shared 
 | `state` | The change is not allowed from the current state | Call `inspect` first |
 | `unknown-session` | This manager never launched the ID | Use the ID returned by `launch` |
 
-When you cancel a local WebDriver launch, MiniPerf stops the driver even if it is still starting. Closing a launched WebDriver session waits for the driver process to exit. If you call `close()` or `closeAll()` while cleanup is running, both calls wait for the same result. This also applies when lease expiry started the cleanup.
-
-A late success reply to `pause`, `takeover` or `resume` cannot reopen a session. If the session has expired, the pending call rejects with `lease-expired`. If you closed it or the provider reused its ID, the call rejects with `closed`. Provider failures pass through unchanged. Launch a new session if needed and keep endpoint URLs private.
-
 A journey whose session expires or closes fails with `browser disconnected`. Check its effects before retrying.
 
 From a terminal, `miniperf browser list` shows the local browsers, `miniperf browser install firefox` downloads a Playwright build, and `miniperf browser serve chrome --lease 10m` prints the endpoint and keeps the browser open until the lease ends or you press Ctrl+C. Add `--version VERSION` to refuse any other browser version, or `--headed` to show the window. While it serves, type `inspect`, `pause`, `takeover`, `resume` or `close` and press Enter.
 
 An MCP server started with `--allow-browser-debug` offers the same through `browser_session`. Its sessions close when the server stops.
+
+## Follow a browser session control
+
+For local WebDriver sessions, the launcher owns the driver until its status check succeeds. On cancellation or startup failure, the launcher waits for the driver to exit before returning the error. After startup, the session provider handles cleanup. It closes the relays and stops the driver and browser together. A driver that ignores the stop signal gets half a second before MiniPerf forces it to exit.
+
+The manager removes the endpoints from the session record as soon as the lease ends or a caller closes the session. Concurrent close calls share the pending cleanup, including any error. Once cleanup settles, another close returns without calling the provider again.
+
+The [browser session manager](#manage-browser-sessions-from-node) keeps a record for each lease. When a provider confirms a pause, takeover or resume, the manager checks that the original record still owns the ID and that its lease is live. This second check matters when a reply arrives before the expiry timer runs or after a provider reuses an ID. Close and expiry discard the endpoints before asking the provider to release the browser. A late reply cannot restore access or trigger a second release.
+
+If you cancel a local WebDriver launch, MiniPerf stops the driver even while it is still starting. Closing a launched WebDriver session waits for the driver process to exit. If you call `close()` or `closeAll()` while cleanup is running, both calls wait for the same result. This also applies when lease expiry started the cleanup.
+
+A late success reply to `pause`, `takeover` or `resume` cannot reopen a session. If the session has expired, the pending call rejects with `lease-expired`. If you closed it or the provider reused its ID, the call rejects with `closed`. Provider failures pass through unchanged. Launch a new session if needed and keep endpoint URLs private.
 
 ## Control an existing remote session
 
@@ -223,81 +271,5 @@ With a `vars` mapping, the runner treats JavaScript as literal source. Pass valu
 - A successful step commits changes for the current virtual user. With `variablesLifetime: virtualUser`, assignments and deletions persist until reset. A failed assertion discards variable changes. Browser side effects can still occur.
 
 MaxoPerf exports static variable references for these three actions. Convert computed access such as `vars[key]` and embedded configuration placeholders to explicit names before export. Keep scripts separate from AI-generated actions. The MaxoPerf managed runner currently rejects projects requiring the browser script permission.
-
-## Follow a browser session control
-
-For local WebDriver sessions, the launcher owns the driver until its status check succeeds. On cancellation or startup failure, the launcher waits for the driver to exit before returning the error. After startup, the session provider handles cleanup. It closes the relays and stops the driver and browser together. A driver that ignores the stop signal gets half a second before MiniPerf forces it to exit.
-
-The manager removes the endpoints from the session record as soon as the lease ends or a caller closes the session. Concurrent close calls share the pending cleanup, including any error. Once cleanup settles, another close returns without calling the provider again.
-
-The [browser session manager](#manage-browser-sessions-from-node) keeps a record for each lease. When a provider confirms a pause, takeover or resume, the manager checks that the original record still owns the ID and that its lease is live. This second check matters when a reply arrives before the expiry timer runs or after a provider reuses an ID. Close and expiry discard the endpoints before asking the provider to release the browser. A late reply cannot restore access or trigger a second release.
-
-## Choose browsers for a run
-
-The [library browser project](../../examples/api/journey/browsers.yaml) selects Firefox at the project level and a 720 × 800 viewport in the scenario. The scenario inherits Firefox. Use `browser.name` to switch one scenario to another browser or `browsers: [chromium, firefox]` on a scenario to run both. A command-line selection overrides the list for that run.
-
-From the repository root, check the selected browsers before starting the fixture.
-
-<!-- file: examples/api/journey/browsers.yaml -->
-```yaml
-# Set a Firefox viewport for a reservation
-# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
-# opens /record and clicks #reserve. The assertion tries the status ID before the
-# output selector.
-version: 1
-browser: firefox
-scenarios:
-  library:
-    browser:
-      viewport: {width: 720, height: 800}
-    steps:
-      - go: http://127.0.0.1:41417/record
-      - click: {css: "#reserve"}
-      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
-```
-
-```sh
-miniperf plan examples/api/journey/browsers.yaml --json
-miniperf doctor examples/api/journey/browsers.yaml --browsers chromium,firefox
-```
-
-If either executable is missing, install the matching Playwright builds with the command that `doctor` prints, for example `npx playwright-core@1.59.1 install chromium firefox`. Keep the version: another Playwright release downloads browser revisions that this build does not start. Playwright verifies these downloads itself and honors `HTTPS_PROXY`, `PLAYWRIGHT_DOWNLOAD_HOST` and `PLAYWRIGHT_BROWSERS_PATH`. On Linux, `npx playwright-core@1.59.1 install-deps webkit` installs system libraries and needs root. On a distribution that this Playwright release does not list, such as Ubuntu 26.04, set `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` for both the install and the run.
-
-Start `node examples/api/journey/server.mjs` in a separate terminal and run the same project twice.
-
-```sh
-miniperf run examples/api/journey/browsers.yaml --json
-miniperf run examples/api/journey/browsers.yaml --browsers chromium,firefox --json
-```
-
-Expect one completed iteration in the first run and two in the second. Each browser gets the configured number of users. Stop the fixture with Ctrl+C.
-
-## Check the example
-
-Run [browsers.yaml](../../examples/api/journey/browsers.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
-
-The file [`browsers.yaml`](../../examples/api/journey/browsers.yaml):
-
-<!-- file: examples/api/journey/browsers.yaml -->
-```yaml
-# Set a Firefox viewport for a reservation
-# The project selects Firefox. The library scenario supplies a 720 by 800 viewport,
-# opens /record and clicks #reserve. The assertion tries the status ID before the
-# output selector.
-version: 1
-browser: firefox
-scenarios:
-  library:
-    browser:
-      viewport: {width: 720, height: 800}
-    steps:
-      - go: http://127.0.0.1:41417/record
-      - click: {css: "#reserve"}
-      - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
-```
-
-```sh
-miniperf run examples/api/journey/browsers.yaml
-```
 
 [Compare the seven Books examples](../../examples/engines/load-lab/README.md#compare-the-seven-targets) · [MiniPerf browser reference](https://miniperf.io/library/ref-browser.html)

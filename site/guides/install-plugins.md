@@ -5,7 +5,7 @@ Search the plugin registry, review what a plugin may do and install an exact ver
 
 ## Find and install a published plugin
 
-Search the curated registry, review what a plugin may do, then install it. Only signed packages install, and MiniPerf never runs a package's install scripts.
+The registry is curated. Only signed packages install, and MiniPerf never runs a package's install scripts.
 
 ```sh
 miniperf plugin search checkout
@@ -17,7 +17,7 @@ miniperf plugin search checkout
 miniperf plugin install checkout-asserts --yes
 ```
 
-After the install, add the printed package name to `settings.plugins` in your Workload. The plugin in the recording adds a `checkout-asserts:summary` reporter. Save this as `shop.yaml` to run it against the local Books server from the [load lab](../../examples/engines/load-lab/server.mjs).
+After the install, add the printed package name to `settings.plugins` in your Workload. The `checkout-asserts` plugin adds a `checkout-asserts:summary` reporter. Save this as `shop.yaml` to run it against the local Books server from the [load lab](../../examples/engines/load-lab/server.mjs). Start it first with `node examples/engines/load-lab/server.mjs` from a checkout or the unpacked examples.
 
 <!-- file: shop.yaml -->
 ```yaml

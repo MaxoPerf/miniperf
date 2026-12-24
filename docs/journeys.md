@@ -99,7 +99,7 @@ miniperf run miniperf.yaml --frozen --json
 
 Use the explicit `run` command for unversioned journeys. A numeric `steps` in a workload's execution settings still describes load pacing. Existing workload files support composition, aliases and `-o` overrides. Supply one native project at a time and use its profiles, variables and flow files. Mixing a versioned journey into a workload configuration fails before execution.
 
-Local runs read `MINIPERF_FROZEN=1` to require `--frozen`. A flag on the command line overrides the variable. For AI settings see [Set your AI provider once](#set-your-ai-provider-once).
+Local runs read `MINIPERF_FROZEN=1` to require `--frozen`. A flag on the command line overrides the variable. For AI settings see [Set your AI provider once](../site/guides/choose-provider.md#set-your-ai-provider-once).
 
 ## Start your own project
 
@@ -129,7 +129,7 @@ In an interactive terminal, `run` opens the live dashboard. Use the arrow keys t
 
 ## Write sentences and let compile link the responses
 
-Use disposable data. Compilation can send real GET and POST probes and share URLs and response excerpts with an AI provider. Saved recordings retain full URLs and redact only selected JSON fields. Review the [recording precautions and offline plan](../site/guides/correlation-sentences.md#write-sentences-and-let-compile-link-the-responses)
+Use disposable data. Compilation can send real GET and POST probes and share URLs and response excerpts with an AI provider. Saved recordings retain full URLs and redact only selected JSON fields. Review the [recording precautions and offline plan](../site/guides/correlation-sentences.md#write-sentences-and-let-compile-link-the-responses).
 
 ## Replace parts of the HTTP engine
 

@@ -119,9 +119,9 @@
       "coordinate-locust-workers": "docs-locust-options.html#coordinate-locust-workers",
       "count-generated-k6-requests": "docs-k6-options.html#count-generated-k6-requests",
       "diagnose-a-failed-functional-test-process": "docs-result-diagnosis.html#diagnose-a-failed-functional-test-process",
-      "export-a-portable-gatling-api-project": "guide-portable-export.html#export-a-portable-gatling-api-project",
-      "export-a-portable-jmeter-api-project": "guide-portable-export.html#export-a-portable-jmeter-api-project",
-      "export-a-portable-locust-api-project": "guide-portable-export.html#export-a-portable-locust-api-project",
+      "export-a-portable-gatling-api-project": "guide-portable-export.html#package-the-same-test-for-gatling",
+      "export-a-portable-jmeter-api-project": "guide-portable-export.html#package-a-deterministic-jmeter-test",
+      "export-a-portable-locust-api-project": "guide-portable-export.html#package-the-same-test-for-locust",
       "find-the-report-for-your-executor": "docs-native-reports.html#find-the-report-for-your-executor",
       "how-snapshot-replay-works": "docs-native-reports.html#how-snapshot-replay-works",
       "import-saved-results": "docs-native-reports.html#import-saved-results",
@@ -142,7 +142,7 @@
       "reuse-one-csv-row-across-generated-k6-requests": "docs-k6-options.html#reuse-one-csv-row-across-generated-k6-requests",
       "review-before-sharing": "docs-native-reports.html#review-before-sharing",
       "rotate-search-terms-in-generated-locust-requests": "docs-locust-options.html#rotate-search-terms-in-generated-locust-requests",
-      "run-a-generated-gatling-request-list": "docs-gatling-generated.html#run-a-generated-gatling-request-list",
+      "run-a-generated-gatling-request-list": "docs-gatling-generated.html#run-a-portable-request-list",
       "run-a-locust-request-list": "docs-locust-options.html#run-a-locust-request-list",
       "run-a-plan-on-jmeter-servers": "docs-jmeter-options.html#run-a-plan-on-jmeter-servers",
       "run-a-postman-collection": "docs-postman.html#run-a-postman-collection",
@@ -196,7 +196,7 @@
       "breaches-and-timeline": "ref-modules.html#breaches-and-timeline",
       "collection-limits": "ref-modules.html#collection-limits",
       "discovery-versions-and-isolation": "ref-modules.html#discovery-versions-and-isolation",
-      "ownership-duplicates-and-clocks": "ref-modules.html#ownership-duplicates-and-clocks",
+      "ownership-duplicates-and-clocks": "ref-modules.html#collection-limits",
       "tested-versions-and-limitations": "ref-modules.html#tested-versions-and-limitations"
     },
     "docs-results": {
@@ -293,7 +293,7 @@
       "share-projects-from-an-editor-agent": "guide-agent-cloud.html#share-projects-from-an-editor-agent"
     },
     "guide-mcp": {
-      "ask-a-model-about-an-http-response": "guide-agent-debugging.html#ask-a-model-about-an-http-response",
+      "ask-a-model-about-an-http-response": "guide-agent-debugging.html#check-a-local-api-response-with-a-model",
       "estimate-native-api-decisions-before-exporting": "guide-agent-load.html#estimate-native-api-decisions-before-exporting",
       "run-a-small-load-test": "guide-agent-load.html#run-a-small-load-test",
       "step-through-the-browser": "guide-agent-debugging.html#step-through-the-browser"
@@ -313,13 +313,13 @@
       "switch-to-prometheus": "guide-monitor-criteria.html#switch-to-prometheus"
     },
     "guide-native-api": {
-      "check-a-response-without-an-account": "guide-free-runtime.html#check-a-response-without-an-account",
+      "check-a-response-without-an-account": "guide-free-runtime.html#check-http-responses-with-the-same-free-allowance",
       "package-a-deterministic-jmeter-test": "guide-portable-export.html#package-a-deterministic-jmeter-test",
       "package-a-deterministic-k6-test": "guide-portable-export.html#package-a-deterministic-k6-test",
       "package-the-same-test-for-gatling": "guide-portable-export.html#package-the-same-test-for-gatling",
       "package-the-same-test-for-locust": "guide-portable-export.html#package-the-same-test-for-locust",
-      "read-a-public-id-from-a-response-header": "guide-correlation-cases.html#read-a-public-id-from-a-response-header",
-      "reuse-form-and-plain-text-fields": "guide-correlation-cases.html#reuse-form-and-plain-text-fields"
+      "read-a-public-id-from-a-response-header": "guide-correlation-cases.html#reuse-a-public-response-header-and-a-json-value",
+      "reuse-form-and-plain-text-fields": "guide-correlation-cases.html#reuse-form-and-plain-text-response-fields"
     },
     "guide-pack-requests": {
       "package-a-jmeter-terminal-session": "docs-jmeter-protocols.html#package-a-jmeter-terminal-session",
@@ -339,6 +339,19 @@
       "let-ai-consult-a-tool": "guide-ai-tools.html#let-ai-consult-a-tool",
       "read-an-mcp-resource": "guide-mcp-resources.html#read-an-mcp-resource",
       "use-the-node-api": "guide-journey-hooks.html#use-the-node-api"
+    },
+    "docs-result-diagnosis": {
+      "find-out-why-a-request-failed": "docs-result-diagnosis.html#failure-evidence"
+    },
+    "guide-flows": {
+      "bind-parameters-at-the-call": "guide-flows.html#call-a-named-workspace-flow",
+      "return-values-through-nested-flows": "guide-flows.html#return-api-values-from-nested-flows"
+    },
+    "guide-browser-sessions": {
+      "check-the-example": "guide-browser-sessions.html#choose-browsers-for-a-run"
+    },
+    "guide-coordinate-workers": {
+      "check-the-example": "guide-coordinate-workers.html#share-a-queue-across-two-local-workers"
     }
   },
   "menu": {
@@ -366,7 +379,8 @@
       "Commands": "ref.operator ref.utilities docs-terminal",
       "Journey YAML": "ref.journey docs-journey-syntax docs-sentences ref.browser ref.intent docs-failure-criteria",
       "Workload YAML": "ref.workload ref.modules docs-services docs-services-pip-install docs-services-unpacker docs-connect-manifest",
-      "Executors": "docs-executors docs-jmeter-options docs-jmeter-protocols docs-jmeter-grpc docs-k6-options docs-locust-options docs-selenium-options docs-playwright-options docs-gatling-generated docs-apiritif-expressions docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
+      "All modules": "ref.executors ref.schedulers ref.provisioners ref.services ref.monitors ref.reporters ref.aggregators ref.readers ref.steps ref.transports ref.data-sources ref.extractors ref.checks ref.sessions ref.providers ref.mcp-tools",
+      "Engine options": "docs-executors docs-jmeter-options docs-jmeter-protocols docs-jmeter-grpc docs-k6-options docs-locust-options docs-selenium-options docs-playwright-options docs-gatling-generated docs-apiritif-expressions docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
       "Results and errors": "ref.results docs-errors docs-import-formats docs-native-reports docs-replay-jmeter-evidence docs-faq docs-compatibility",
       "Schemas and agent tools": "docs-schemas docs-schema-fields agent-skill-references-tools agent-skill-SKILL"
     },
@@ -413,7 +427,7 @@
     "docs-converters": {
       "to": "ref-utilities.html#what-each-converter-reads",
       "anchors": {
-        "jmx-conversion-warnings": "ref-utilities.html#jmx-conversion-warnings",
+        "jmx-conversion-warnings": "ref-utilities.html#jmx2yaml",
         "jmx-elements": "ref-utilities.html#jmx-elements",
         "run-a-converted-http-thread-group": "ref-utilities.html#run-a-converted-http-thread-group"
       }
@@ -494,10 +508,347 @@
         "section-4": "topic-monitoring.html",
         "section-5": "topic-cloud.html"
       }
+    },
+    "executors": {
+      "to": "ref-executors.html",
+      "anchors": {
+        "section-1": "ref-executors.html"
+      }
     }
   },
   "hubs": {
     "guides": "setup ai browser data load engines monitoring results tools extending",
     "reference": "setup ai browser agents data load engines monitoring results cloud tools"
+  },
+  "oldTitles": {
+    "ref-intent": [
+      "AI compiler: scope, modes, versions and diagnostics",
+      "AI intent, compilation, and runtime reference"
+    ],
+    "docs-errors": [
+      "AI journeys that fail on purpose",
+      "Error codes and safe retries"
+    ],
+    "docs-api-runtime": [
+      "Evaluate one API response at runtime",
+      "Read-only runtime assertions"
+    ],
+    "docs-apiritif-expressions": [
+      "Expressions in generated Apiritif HTTP requests"
+    ],
+    "docs-assistants": [
+      "Local assistant and MCP"
+    ],
+    "docs-ci": [
+      "MiniPerf in CI"
+    ],
+    "docs-cli-boundaries": [
+      "Choose between MiniPerf and the MaxoPerf CLI"
+    ],
+    "ref-cli": [
+      "CLI reference (additions)",
+      "MiniPerf CLI options and aliases"
+    ],
+    "docs-compatibility": [
+      "Compatibility and migration"
+    ],
+    "ref-utilities": [
+      "Configuration converters",
+      "Convert JMeter, SoapUI and Swagger files"
+    ],
+    "docs-distribution": [
+      "Local distribution and offline installation"
+    ],
+    "docs-dotnet-load": [
+      "Scheduled .NET test assemblies"
+    ],
+    "docs-editor": [
+      "Editor support and authoring commands"
+    ],
+    "docs-executors": [
+      "Choose an executor"
+    ],
+    "docs-faq": [
+      "Frequently asked questions"
+    ],
+    "docs-gatling-generated": [
+      "Generate a Gatling HTTP simulation"
+    ],
+    "docs-inference-providers": [
+      "Inference provider extensions"
+    ],
+    "docs-isolation-and-timing": [
+      "Isolate cases and compare local and cloud timing"
+    ],
+    "docs-jmeter-csv": [
+      "Feed generated JMeter requests from CSV"
+    ],
+    "docs-jmeter-grpc": [
+      "JMeter gRPC requests"
+    ],
+    "docs-journey-syntax": [
+      "Journey syntax"
+    ],
+    "docs-journeys": [
+      "MiniPerf guides"
+    ],
+    "docs-judge-assertions": [
+      "Judge assertions"
+    ],
+    "docs-live-control": [
+      "Local workload controls"
+    ],
+    "guide-local-agents": [
+      "Use your local agent for compilation and runtime evaluation",
+      "Compile and evaluate tests with your own agent"
+    ],
+    "docs-maxoperf-walkthrough": [
+      "From a local project to a MaxoPerf run"
+    ],
+    "docs-maxoperf": [
+      "Run a local workload on MaxoPerf"
+    ],
+    "ref-modules": [
+      "Monitor Graphite series",
+      "Monitor a ServerAgent peer",
+      "Services, reporters, aggregators and provisioning"
+    ],
+    "docs-monitoring-sources": [
+      "Monitoring sources and YAML examples"
+    ],
+    "docs-native-api-parity": [
+      "Native API drivers compared with journeys"
+    ],
+    "docs-native-tools": [
+      "Native tool discovery"
+    ],
+    "docs-phantom-phout": [
+      "Replay a native Phantom HTTP result"
+    ],
+    "docs-reader-plugins": [
+      "Reader plugins"
+    ],
+    "docs-replay-jmeter-evidence": [
+      "Replay retained JMeter HTTP failures"
+    ],
+    "docs-result-diagnosis": [
+      "Diagnose a result: filtered percentiles, replayed LDJSON and failed exchanges"
+    ],
+    "docs-results": [
+      "Reading a local run"
+    ],
+    "docs-sentences": [
+      "Sentences that work"
+    ],
+    "docs-services-pip-install": [
+      "Python package installation"
+    ],
+    "docs-services-proxy-recorder": [
+      "Record local workload traffic as JMX"
+    ],
+    "docs-services-unpacker": [
+      "ZIP resources"
+    ],
+    "docs-terminal": [
+      "Terminal view"
+    ],
+    "docs-testng-source": [
+      "Java TestNG source workloads"
+    ],
+    "docs-url-shorthand": [
+      "Run positional URLs with JMeter"
+    ],
+    "docs-vegeta": [
+      "Vegeta request evidence"
+    ],
+    "guide-agent-edits": [
+      "Review changes from an editor agent"
+    ],
+    "guide-mcp": [
+      "Connect a coding agent",
+      "Author, run, and debug tests from your agent"
+    ],
+    "guide-compilation": [
+      "Compile intent into actions",
+      "Choose when MiniPerf resolves an AI instruction"
+    ],
+    "guide-api-data": [
+      "Carry data between API requests"
+    ],
+    "guide-approve-runtime": [
+      "Approve managed AI checks"
+    ],
+    "guide-bind-project": [
+      "Bind a managed journey to its environment"
+    ],
+    "guide-browser-sessions": [
+      "Run a browser matrix and inspect a session"
+    ],
+    "guide-checkout": [
+      "Check the product photo before a MaxoMart guest checkout"
+    ],
+    "guide-choose-provider": [
+      "Configure separate models for compilation and replay"
+    ],
+    "guide-cloud-monitoring": [
+      "Monitor MiniPerf runs in MaxoPerf"
+    ],
+    "guide-cloud-scale": [
+      "Run the same JMeter and k6 plan locally and on MaxoPerf"
+    ],
+    "guide-exchange": [
+      "Move a project to MaxoPerf",
+      "Exchange a project with MaxoPerf"
+    ],
+    "guide-compile-review": [
+      "Review a live compilation"
+    ],
+    "guide-controls": [
+      "Choose an executor and change live load"
+    ],
+    "guide-coordinate-workers": [
+      "Coordinate a queue across workers"
+    ],
+    "guide-correlation": [
+      "Follow a changing ID across API calls"
+    ],
+    "guide-draft-instructions": [
+      "Turn instructions into a journey"
+    ],
+    "guide-engine-plugins": [
+      "Engine plugins"
+    ],
+    "guide-extending": [
+      "Extending MiniPerf",
+      "Write a TypeScript extension"
+    ],
+    "guide-extension": [
+      "Build an SDK extension that measures a catalog lookup"
+    ],
+    "guide-extract-values": [
+      "Extract and protect response values"
+    ],
+    "guide-first-api": [
+      "Run your first API test"
+    ],
+    "guide-flows": [
+      "Reuse a flow and trace its AI directives"
+    ],
+    "guide-forest": [
+      "Check a book cover with AI"
+    ],
+    "guide-frozen-replay": [
+      "Replay a reviewed set of actions"
+    ],
+    "guide-gatling": [
+      "Feed a Gatling simulation from CSV"
+    ],
+    "guide-http-decisions": [
+      "Turn an API response into a decision"
+    ],
+    "guide-import-results": [
+      "Import saved test results and try a new failure rule"
+    ],
+    "guide-installation": [
+      "Install MiniPerf",
+      "Install MiniPerf and check the tools your test needs"
+    ],
+    "guide-jmeter": [
+      "Run a CSV workload with JMeter"
+    ],
+    "guide-k6": [
+      "Check book lookups with k6"
+    ],
+    "guide-launch": [
+      "Launch a reviewed revision"
+    ],
+    "guide-locust": [
+      "Resize a running Locust test"
+    ],
+    "guide-login-session": [
+      "Reuse a login across API and browser steps"
+    ],
+    "guide-loop-items": [
+      "Repeat steps over rows and elements"
+    ],
+    "guide-monitor-extension": [
+      "Build a queue monitor with the MiniPerf SDK"
+    ],
+    "guide-monitoring": [
+      "Find the source of a slowdown"
+    ],
+    "guide-native-api": [
+      "Compile one API test for four load engines"
+    ],
+    "guide-pace-users": [
+      "Control a timed journey"
+    ],
+    "guide-pack-requests": [
+      "Pack a request list with its data"
+    ],
+    "guide-page-map": [
+      "Reuse and repair a page element"
+    ],
+    "guide-performance": [
+      "Measure API and browser performance with MiniPerf",
+      "Run an API load test"
+    ],
+    "guide-pinned-flows": [
+      "Pin and restore a shared flow"
+    ],
+    "guide-plan-workers": [
+      "Check how a package divides work"
+    ],
+    "guide-playwright": [
+      "Run independent Playwright cases in Chromium"
+    ],
+    "guide-project-tools": [
+      "Bring a tool into a project"
+    ],
+    "guide-protocols": [
+      "Pass a result between services"
+    ],
+    "guide-record-browser": [
+      "Record a browser visit"
+    ],
+    "guide-results": [
+      "Explain a failed test with a fast p95"
+    ],
+    "guide-runtime": [
+      "Choose when AI runs"
+    ],
+    "guide-selectors": [
+      "Repeat checks and try fallback selectors"
+    ],
+    "guide-selenium": [
+      "Run one Selenium test per CSV row"
+    ],
+    "guide-services": [
+      "Check test data with a service and call a tool from YAML"
+    ],
+    "guide-start": [
+      "Run your first journey"
+    ],
+    "guide-tunnels": [
+      "Test a private service from your laptop and MaxoPerf"
+    ],
+    "guide-user-data": [
+      "Assign data to virtual users"
+    ],
+    "ref-browser": [
+      "Native browser actions and page objects"
+    ],
+    "ref-journey": [
+      "Native journey YAML reference"
+    ],
+    "ref-operator": [
+      "Inspect results, connect an agent and extend MiniPerf"
+    ],
+    "ref-results": [
+      "Results, failure criteria and exit codes"
+    ],
+    "ref-workload": [
+      "Classic workload YAML"
+    ]
   }
 }

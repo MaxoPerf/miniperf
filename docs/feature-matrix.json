@@ -908,19 +908,19 @@
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseDown": {
-     "doc": "docs/testng-source.md",
+     "doc": "docs/journey-syntax.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseUp": {
-     "doc": "docs/testng-source.md",
+     "doc": "docs/journey-syntax.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseOver": {
-     "doc": "docs/testng-source.md",
+     "doc": "docs/journey-syntax.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "mouseOut": {
-     "doc": "docs/testng-source.md",
+     "doc": "docs/journey-syntax.md",
      "test": "test/selenium-local-journey.test.mjs"
     },
     "submit": {
@@ -964,7 +964,7 @@
      "test": "test/journey-browser.test.mjs"
     },
     "pauseFor": {
-     "doc": "docs/testng-source.md",
+     "doc": "docs/journey-syntax.md",
      "test": "test/assistant-mcp.test.mjs"
     },
     "assertText": {
@@ -1656,6 +1656,10 @@
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
     },
+    "check": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
     "check-interval": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
@@ -1704,6 +1708,10 @@
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
     },
+    "credentialsRef": {
+     "doc": "docs/cloud-providers.md",
+     "test": "test/session-providers-appium.test.mjs"
+    },
     "criteria": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
@@ -1750,6 +1758,10 @@
     },
     "default-address": {
      "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "default-cwd": {
+     "doc": "site/ref/modules.md",
      "test": "test/workload-fields.test.mjs"
     },
     "default-empty": {
@@ -1878,6 +1890,10 @@
     },
     "http-defaults": {
      "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "ignore-failure": {
+     "doc": "site/ref/modules.md",
      "test": "test/workload-fields.test.mjs"
     },
     "ignored-warnings": {
@@ -2084,6 +2100,14 @@
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
     },
+    "post-process": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "prepare": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
     "prepare-only": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
@@ -2103,6 +2127,10 @@
     "protocol-handlers": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
+    },
+    "provider": {
+     "doc": "site/ref/intent.md",
+     "test": "test/journey-provider.test.mjs"
     },
     "proxy2jmx": {
      "doc": "site/ref/workload.md",
@@ -2167,6 +2195,14 @@
     "remote-selenium": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
+    },
+    "remoteCapabilities": {
+     "doc": "site/ref/workload.md",
+     "test": "test/selenium-provider-allocation.test.mjs"
+    },
+    "remoteUrl": {
+     "doc": "docs/cloud-providers.md",
+     "test": "test/selenium-provider-allocation.test.mjs"
     },
     "report-exclude-prefix": {
      "doc": "site/ref/workload.md",
@@ -2276,6 +2312,14 @@
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
     },
+    "shellexec": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "shutdown": {
+     "doc": "site/ref/modules.md",
+     "test": "test/workload-fields.test.mjs"
+    },
     "simple-output": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
@@ -2298,6 +2342,10 @@
     },
     "start-timeout": {
      "doc": "site/ref/workload.md",
+     "test": "test/workload-fields.test.mjs"
+    },
+    "startup": {
+     "doc": "site/ref/modules.md",
      "test": "test/workload-fields.test.mjs"
     },
     "store-cache": {
@@ -2395,22 +2443,6 @@
     "xunit": {
      "doc": "site/ref/workload.md",
      "test": "test/workload-fields.test.mjs"
-    },
-    "credentialsRef": {
-     "doc": "docs/cloud-providers.md",
-     "test": "test/session-providers-appium.test.mjs"
-    },
-    "provider": {
-     "doc": "site/ref/intent.md",
-     "test": "test/journey-provider.test.mjs"
-    },
-    "remoteCapabilities": {
-     "doc": "site/ref/workload.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
-    },
-    "remoteUrl": {
-     "doc": "docs/cloud-providers.md",
-     "test": "test/selenium-provider-allocation.test.mjs"
     }
    }
   },

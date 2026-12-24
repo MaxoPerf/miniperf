@@ -91,7 +91,7 @@ Run `node --test test/journey-resource-grant.test.mjs` after building the checko
 
 The frozen inspector lists required tunnel aliases under `plan.executions[].tunnels`. [Managed registration](../site/guides/bind-project.md#register-workspace-tunnels) maps each alias to a tunnel ID and HTTPS origin. The review, launch confirmation and receipt lookup use the same mapping. MaxoPerf verifies that the ID belongs to an active tunnel in the project's workspace and that its origin matches at registration, launch and worker bootstrap.
 
-The supervisor passes the worker `MAXOPERF_TUNNEL_ORIGINS`. For the library example, the value is `{"library":"https://library.example"}`. This compact JSON object contains only aliases and origins, sorted by alias, with an 8,192-byte UTF-8 limit. The worker resolves `${tunnel.library}/choose` to `https://library.example/choose`. The supervisor does not need to pass tunnel credentials or start a tunnel client.
+The supervisor passes the worker `MAXOPERF_TUNNEL_ORIGINS`. For a tunnel alias named `library`, the value is `{"library":"https://library.example"}`. This compact JSON object contains only aliases and origins, sorted by alias, with an 8,192-byte UTF-8 limit. The worker resolves `${tunnel.library}/choose` to `https://library.example/choose`. The supervisor does not need to pass tunnel credentials or start a tunnel client.
 
 A deterministic worker can receive tunnel origins, public values and workspace secrets together. A worker with an approved runtime AI broker grant can receive tunnel origins and public values. It cannot receive a workspace secret grant. Local `--tunnel` and `--expose` options cannot override the assignment. Managed load plans accept none of these bindings.
 
@@ -109,7 +109,7 @@ At launch, bootstrap, workspace secret retrieval and before dispatching runtime 
 
 ### Trace managed HTTP and browser requests
 
-An authorized supervisor can supply a trace policy on the assignment. To reproduce it in the SDK, add this property inside the preceding `assignment` object and choose a fresh output directory. Use a test endpoint you control.
+An authorized supervisor can supply a trace policy on the assignment. To reproduce it in the SDK, add this property inside the `assignment` object from [Bind a journey to a managed run](#bind-a-journey-to-a-managed-run) and choose a fresh output directory. Use a test endpoint you control.
 
 ```js
 trace: {

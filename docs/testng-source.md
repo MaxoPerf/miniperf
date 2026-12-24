@@ -19,7 +19,7 @@ Completed TestNG methods produce their native method names, timings and outcomes
 
 ## Compile a Java suite for one run
 
-Use a JDK with `java`, `javac` and `jar` from the same installation. Put TestNG 7.10.2 and its dependencies on `CLASSPATH` as described in the [TestNG source guide](testng-source.md). Save this class as `src/demo/BookTest.java`.
+Use a JDK with `java`, `javac` and `jar` from the same installation. Put TestNG 7.10.2 and its dependencies on `CLASSPATH`. Save this class as `src/demo/BookTest.java`.
 
 ```java
 package demo;
@@ -52,11 +52,3 @@ modules:
 ```
 
 Source compilation normally uses `classes/compiled.jar` under a temporary run directory. Both JUnit and TestNG accept `workingDir` and `jarName` (also `working-dir` and `jar-name`). Give each a single name without path separators. The archive is temporary and the next compilation builds a fresh copy. Selecting a source class rebuilds it even when an older class file sits beside it. To use precompiled bytecode, point the scenario at a JAR or a directory containing only compiled classes. Keep your tests outside the runner helper names `MiniPerfJUnit` and `io.miniperf.testng.SuiteRunner`.
-
-For a bridge project, the executor names are `remote-jmeter`, `remote-selenium`, `remote-junit`, `remote-pytest` and `remote-playwright`. Loopback protocol fixtures exercised the bridge contract. Live provider qualification is open. [Bridge setup and accepted input modes](remote.md)
-
-Use the same result filter across engines. Unknown outcomes can still have measured latency. A case with known failure and missing duration can still affect a failure criterion. Choosing the passed population keeps only measurements whose outcome has been established. [Result semantics](results.md) · [Functional input and output details](functional-capabilities.json) · [Which workloads can grow and drain](live-control.md) · [Native tool installation](native-tools.md)
-
-Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
-
-Generated journeys and Python suites accept `concurrency`, `iterations`, `rampUp` and `holdFor`. Each user runs each repeat in its own pytest process and browser, with fresh variables. `holdFor` starts after `rampUp`, and journeys already running then are allowed to finish. With `iterations` as well, the first limit reached ends the run. `throughput` and `steps` are rejected. A Python suite with `runner: pytest` runs once as a whole suite instead. It takes `concurrency` but rejects `iterations` above 1, `rampUp` and `holdFor`.

@@ -40,11 +40,22 @@ The combined UTF-8 prompt and context budget is at most 64 KiB. Each provider de
 
 Providers declaring `toolProposals: true` may yield up to eight `{type: 'tool-proposal', name, arguments}` events with up to 8 KiB of JSON arguments per proposal. The CLI prints these proposals as data after completion. Applying an edit or running a tool requires its own normal user action.
 
-The [example provider package](../examples/ai/inference-provider/index.mjs) is this contribution with its manifest. Install its directory in a project, then use `--plugin local-inference-provider --provider example:chat`.
+## Connect an inference provider
+
+For a supported model endpoint or installed agent, [select a built-in provider](../site/guides/choose-provider.md). To support a different request or response format, declare `assistant:inference` and add a versioned `inferenceProviders` entry. The [chat adapter](../examples/ai/inference-provider/index.mjs) is the contribution above with its manifest. It builds a request, calls the host’s `post` function and yields text followed by a completion event.
+
+Install its directory in a project and check the adapter. This preview needs no model server and sends no prompt.
+
+```sh
+npm install --ignore-scripts --install-links ./examples/ai/inference-provider
+miniperf sdk check node_modules/local-inference-provider/index.mjs --capabilities assistant:inference
+```
+
+Then [preview an assistant request](terminal-assistant.md#review-a-provider-request) with the plugin `local-inference-provider` and its entry `example:chat`. Check `preview.selection.id` for `example:chat`. Review the endpoint, prompt, context and digest before [authorizing delivery](terminal-assistant.md#review-a-provider-request). Sending requires a compatible server and permission to disclose those inputs. Pass `--plugin local-inference-provider --provider example:chat`. The example implements `author`, `diagnose` and `explain` only.
 
 ## Compile and run journeys
 
-Declare the `compile` operation, the `runtime` operation or both. With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. MiniPerf checks these capabilities before calling `stream()`. Trust the selected package with the observation before running the journey. Its module loads in the worker, and the capability check alone cannot isolate worker data from that module. A missing operation or vision capability returns `unsupported_operation`.
+Declare the `compile` operation, the `runtime` operation or both. With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), HTTP and browser decisions both require `runtime`. Browser observations also require `vision: true` and carry the masked viewport as a base64 PNG in `request.image`. Select the plugin for one phase with `--compile-provider` or `--runtime-provider`. MiniPerf checks these capabilities before calling `stream()`. Trust the selected package with the observation before running the journey. Its module loads in the worker, and the capability check alone cannot isolate worker data from that module. A missing operation or vision capability returns `unsupported_operation`.
 
 For both HTTP and browser decisions, yield a text event containing this JSON. Copy the current observation ID from the evidence in `request.context`. If the question declares choices, set `value` to an exact label. A control reply cannot request tools.
 
@@ -79,6 +90,10 @@ Throw `new InferenceFailure(code)` to return a typed failure. Version 1 accepts 
 
 The schema catalog publishes `inference-event` and `inference-failure` at 1.0.0, and `inference-request` at 1.0.0 and 1.1.0. Version 1.1.0 adds the journey operations and `image`. The request carries SDK version `1.0`. Events inherit that version, and a serialized SDK error carries its `code`. [Schema catalog](schemas.md)
 
+If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../examples/api/journey/providers.mjs) or [a host for native API decisions](../site/guides/native-api.md#build-a-custom-host-or-test-offline).
+
+For [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](api-runtime.md#return-a-typed-decision). Run the [local order example](../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.
+
 ## Diagnose a provider before relying on it
 
 `miniperf ai probe` previews offline by default. The preview lists the synthetic data scope and a bounded request estimate, and it sends nothing.
@@ -110,22 +125,3 @@ node examples/ai/inference-provider/qualify.mjs claude compile vision cancel
 ## Page provider contract
 
 This is the contract for your own plugin and SDK compilers. A compiler's `compile(instruction, access, page, sequence)` receives `page` as `{url, targets, forms, headings, done}`. `url` is the origin and path, `targets` hold `{role, name}` for buttons and links, `forms` hold `{css, type, label}`, `headings` hold `{css}`, and `done` lists actions already executed (present only for multi-page lines). Endpoints, plugins and SDK compilers no longer answer `{"target": …}` and `page.textChecks` is gone. Reply with a plain action array: click a target with `{click: {role, name}}`, and use selectors from `forms` and `headings` or written in the instruction. A line with `done` is a round: end the array with exactly one `{continue: true}` or `{done: true}`. A plain array is still valid for a single-round line (an explicit `action` list, `ai.tools`, or a click verb). A provider that cannot resolve the line returns an empty array.
-
-## Connect an inference provider
-
-For a supported model endpoint or installed agent, [select a built-in provider](../site/guides/choose-provider.md). To support a different request or response format, declare `assistant:inference` and add a versioned `inferenceProviders` entry. The [chat adapter](../examples/ai/inference-provider/index.mjs) builds a request, calls the host’s `post` function and yields text followed by a completion event.
-
-Check the adapter and preview a local request. This preview needs no model server and sends no prompt.
-
-```sh
-npm install --ignore-scripts --install-links ./examples/ai/inference-provider
-miniperf sdk check node_modules/local-inference-provider/index.mjs --capabilities assistant:inference
-```
-
-Then [preview an assistant request](inference-providers.md) with the plugin `local-inference-provider` and its entry `example:chat`. Check `preview.selection.id` for `example:chat`. Review the endpoint, prompt, context and digest before [authorizing delivery](inference-providers.md). Sending requires a compatible server and permission to disclose those inputs. The example implements `author`, `diagnose` and `explain` only.
-
-For [Journey compilation and runtime evaluation](#compile-and-run-journeys), implement the corresponding `compile` or `runtime` operation. Use `--compile-provider` or `--runtime-provider` with the selector `'plugin:PACKAGE#MANIFEST:ENTRY'`. Naming the provider authorizes it immediately. Runtime screenshots require vision support. An unsupported operation fails without switching providers.
-
-If you embed MiniPerf, you can also supply [separate compiler and evaluator objects](../examples/api/journey/providers.mjs) or [a host for native API decisions](../site/guides/native-api.md#build-a-custom-host-or-test-offline).
-
-For [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), a provider plugin needs `runtime` even for text-only HTTP evidence. In a Node host, supply a [Node evaluator with `decideControl`](api-runtime.md#return-a-typed-decision). Run the [local order example](../examples/ai/flow-control/README.md) to check a successful false answer. A string such as `"false"` fails the boolean check and neither branch runs. Correct the type and verify the shop log before you retry.

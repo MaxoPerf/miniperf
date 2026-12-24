@@ -107,7 +107,7 @@
   "failed-exchange-diagnosis": {
    "level": "intermediate",
    "doc": "docs/result-diagnosis.md",
-   "heading": "Find out why a request failed"
+   "heading": "Failure evidence"
   },
   "case-isolation": {
    "level": "advanced",

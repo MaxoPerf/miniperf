@@ -141,22 +141,6 @@ For this example, 999 and 1,000 ms pass. One 1,001 ms point produces `breached` 
 
 Keep the run interval positive and at most 24 hours. The read budget is at most 15 seconds, bounded by the remaining settlement time. Each query allows up to 2 MiB of decoded responses across pages and polls, 50,000 points and 1,024 series. Exceeding these limits makes evidence unavailable.
 
-## Schedule a recurring check
-
-In the owning project, open the saved MiniPerf test and select **Schedules**. You need permission to run the test.
-
-1. Under **New cron schedule**, enter a name, timezone and five-field expression. For example, `0 9 * * 1-5` runs at 09:00 on weekdays in the selected timezone.
-2. Choose **Review schedule**. Check the upcoming times, approved revision, destinations, users and any runtime AI or MCP permissions. Each occurrence generates traffic and can incur charges.
-3. If authorized, approve the recurring load and choose **Save schedule**. After the first scheduled time, check for a new run ID and samples from the expected location.
-
-Use **Disable** to stop future launches. Create a new schedule to change timing or restart a disabled MiniPerf schedule. Review a new revision separately before scheduling it.
-
-## Verify the alert path
-
-**MaxoPerf currently stores workspace alert rules and maintenance windows without evaluating them.** A scheduled check can fail without opening a workspace incident. **Send test** checks the notification route. It does not exercise a threshold.
-
-For active threshold alerts, use an evaluator in your monitoring system. First confirm that it receives the run metric or marker you intend to use. Test delivery to a designated test destination. For a recurring check, also monitor missing runs so a skipped launch cannot look like zero failures.
-
 ## Judge a workspace APM query on MaxoPerf
 
 With `provisioning: maxoperf`, a monitoring service can reference a connection of your MaxoPerf workspace and one of its queries instead of holding credentials. MiniPerf attaches the connection to the saved test, writes one end-of-run `failureCriteria` row per criterion and does not upload the reference. Each reference needs a numeric `above`, `below`, `at-least` or `at-most` criterion with `when: end`. MaxoPerf resolves the pair against the run's own workspace at admission. Local runs reject `workspace`. If the test already has attachments this upload would replace, MiniPerf stops and names the connection.
@@ -172,3 +156,19 @@ services:
     criteria:
       - {source: api, metric: p95, above: 800, when: end}
 ```
+
+## Schedule a recurring check
+
+In the owning project, open the saved MiniPerf test and select **Schedules**. You need permission to run the test.
+
+1. Under **New cron schedule**, enter a name, timezone and five-field expression. For example, `0 9 * * 1-5` runs at 09:00 on weekdays in the selected timezone.
+2. Choose **Review schedule**. Check the upcoming times, approved revision, destinations, users and any runtime AI or MCP permissions. Each occurrence generates traffic and can incur charges.
+3. If authorized, approve the recurring load and choose **Save schedule**. After the first scheduled time, check for a new run ID and samples from the expected location.
+
+Use **Disable** to stop future launches. Create a new schedule to change timing or restart a disabled MiniPerf schedule. Review a new revision separately before scheduling it.
+
+## Verify the alert path
+
+**MaxoPerf currently stores workspace alert rules and maintenance windows without evaluating them.** A scheduled check can fail without opening a workspace incident. **Send test** checks the notification route. It does not exercise a threshold.
+
+For active threshold alerts, use an evaluator in your monitoring system. First confirm that it receives the run metric or marker you intend to use. Test delivery to a designated test destination. For a recurring check, also monitor missing runs so a skipped launch cannot look like zero failures.

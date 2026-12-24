@@ -7,7 +7,7 @@ To compile a plain sentence you need an AI provider. Set one up once with `minip
 
 ## Reuse a target from a live compilation
 
-Run the library fixture, then try either command. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
+Start the library fixture with `node examples/api/journey/server.mjs`, then try either command in another terminal. Both execute the journey and write its normal compilation lock. Each also prints suggestions for review. Neither edits your source YAML or creates a page map.
 
 The file [`live.yaml`](../../examples/api/journey/live.yaml):
 
@@ -234,9 +234,6 @@ importPageMap('../other/pages/cart.yaml',readPageMap('../other/pages/cart.yaml')
 ```
 
 Every edit needs the `revision` you read, so a concurrent change is refused. Element names cannot contain a dot because `page.element` is the target syntax. `null` removes an element, and a map keeps at least one. `importPageMap` changes only the exported elements unless you pass `{match:true}`. After an edit, review the repair with `previewPageElement` and apply it with `pinPageElement`; scenarios that were pinned earlier keep their old locators until you do.
-
-
-Agents pass the same `only` path to both `flow_compare` and `flow_pin`. The client still needs write access and user confirmation. The [SDK example](../../examples/api/journey/snapshot.mjs) updates one file after removing another upstream dependency.
 
 ## Check the example
 

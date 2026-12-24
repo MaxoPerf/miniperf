@@ -1,6 +1,6 @@
 # Investigate a failed run
 
-This guide starts with a failed run and then covers three result features that are described in detail in [Reading a local run](results.md). Each section ends with a command whose outcome you can check. None of the replay commands contact the original application.
+Start here when a run fails. You can also read a filtered percentile, replay saved functional cases and inspect failed exchanges. None of the replay commands contact the original application. [How results are measured](results.md) explains the numbers.
 
 ## Why did my run fail?
 
@@ -109,35 +109,6 @@ miniperf -n replay.yml
 
 The [saved cases](../examples/performance/functional-replay/cases.ldjson) are the input. Open `checkout.xml`: it holds four cases, including a skipped case, a failed assertion and a broken test. A successful import can contain failed tests, so read the report before treating the run as passing.
 
-## Find out why a request failed
-
-Supported local adapters capture and redact failed HTTP exchanges by default. Counts always include failures. A retained exchange is a representative sample, so 100 errors do not imply 100 bodies. A missing body means the format never recorded it, capture was disabled, or the payload was not text.
-
-<!-- file: load.yaml -->
-```yaml
-execution:
-  - scenario: checkout
-    concurrency: 2
-    iterations: 5
-scenarios:
-  checkout:
-    requests:
-      - http://127.0.0.1:8787/?item=atlas  # Your own test server.
-```
-
-```sh
-miniperf inspect DIR --tier=request --filter=failed_error_code --show-evidence
-miniperf -o settings.capture-error-bodies=false -o settings.artifactsDir=results-private load.yaml
-```
-
-The first command prints retained exchanges. The second turns capture off for one run, so inspection shows `evidence_retained: false` and an empty evidence array while counts and failure criteria stay the same. Use a fresh directory for each run and omit `--show-evidence` when sharing output.
-
-## Diagnose a failed functional test process
-
-Check the native exit status and the test report together. A lost test process can exit before it writes a report. MiniPerf keeps separate `STDOUT` and `STDERR` excerpts in the process error so verbose progress logs cannot hide the error channel. Nonempty channels share an 8,192-character budget. Each can use up to 4,096 characters plus any unused space from the other. The runner marks shortened excerpts with `[truncated]`.
-
-Scheduled .NET runs reserve stdout for native worker acknowledgements. Inspect stderr and the [case event file](dotnet-load.md) for those runs. Sensitive adapters can suppress output entirely. Review diagnostic text before sharing it with an agent or including it in a ticket.
-
 ## Failure evidence
 
 Supported local adapters capture and redact failed HTTP exchanges by default. To turn this off, set `settings.captureErrorBodies: false` as a YAML boolean, or pass `-o settings.captureErrorBodies=false`. The alternate spelling `settings.capture-error-bodies` also works in YAML and dotted overrides. Use each option once per mapping. A CLI override replaces the file setting even if the spelling differs.
@@ -182,3 +153,9 @@ miniperf inspect "$DIR" --tier=request --filter=failed_error_code --show-evidenc
 A captured HTTP 503 appears with its request label and status. For a Locust response check that failed on HTTP 200, switch to `--filter=failed_assertion`. A Molotov scenario assertion belongs to `--tier=transaction` and has no HTTP exchange of its own. If the request body or response is unavailable, check whether the client streamed it. MiniPerf leaves unread response bytes for your script.
 
 Both Python hooks mark new failed exchanges with `sample_kind: request`. Keep the [scoped snapshot and its companion file](terminal.md) together when copying the run. Older captures without a tier retain their original transaction scope.
+
+## Diagnose a failed functional test process
+
+Check the native exit status and the test report together. A lost test process can exit before it writes a report. MiniPerf keeps separate `STDOUT` and `STDERR` excerpts in the process error so verbose progress logs cannot hide the error channel. Nonempty channels share an 8,192-character budget. Each can use up to 4,096 characters plus any unused space from the other. The runner marks shortened excerpts with `[truncated]`.
+
+Scheduled .NET runs reserve stdout for native worker acknowledgements. Inspect stderr and the [case event file](dotnet-load.md) for those runs. Sensitive adapters can suppress output entirely. Review diagnostic text before sharing it with an agent or including it in a ticket.

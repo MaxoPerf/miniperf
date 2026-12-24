@@ -18,16 +18,6 @@ Runtime AI runs for every user and iteration, so it slows a load test and adds p
 
 This development path supports local iteration and duration plans. Distributed control, full live-page compiler coverage, hosted guest inference, and deployed project synchronization still require separate qualification. The existing config-file CLI remains available for external script workloads.
 
-## Review decisions with the SDK
-
-Use the read-only planning functions before approving a run. They expand reusable flows so two identical prompts in different steps have distinct paths.
-
-- `planJourneyPreparation(file, { signal })` lists the translations that could need a compiler. Keep this output private because it includes the instructions.
-- `planJourneyOwners(file, { signal })` lists the effective mode, its source, and any resolved rule or action for each step. An unresolved operation needs another review after compilation.
-- `planJourneyLive(file, { signal })` bounds live decisions across users and iterations. Mutually exclusive branches contribute the larger cost. An unresolved Auto step has no live permission.
-
-After compiling, pass `prepared: true` to the last two functions to verify the lock and review the resolved operations and live budget. For example, a compiled order check compares the current response to the approved rule on every visit. The lock contains no answer to the question. None of these planning calls grants permission to run, sends traffic to your target or invokes a provider.
-
 ## Diagnose and compile incrementally
 
 If another compile updates the same scenario lock while you work, MiniPerf stops before dispatching further live steps or accepting an outdated provider answer. Review the newer lock and recompile if needed. Already dispatched actions cannot be undone. Changes to other scenarios can still merge.
@@ -57,13 +47,23 @@ A runtime visual decision belongs to one observation. If a target, link destinat
 
 Use one selector at a time. Choose a single scenario with `--scenario` in a multi-scenario project. Select a leaf by unique ID, path or one-based ordinal. The ordinal counts all leaves, including non-AI steps in both branches. A step selection needs a current prefix. Use `--until` to rebuild prerequisites. Finish partial work with a full compile before frozen replay. Preview can use deterministic or cached actions and fails if inference is required.
 
+## Review decisions with the SDK
+
+Use the read-only planning functions before approving a run. They expand reusable flows so two identical prompts in different steps have distinct paths.
+
+- `planJourneyPreparation(file, { signal })` lists the translations that could need a compiler. Keep this output private because it includes the instructions.
+- `planJourneyOwners(file, { signal })` lists the effective mode, its source, and any resolved rule or action for each step. An unresolved operation needs another review after compilation.
+- `planJourneyLive(file, { signal })` bounds live decisions across users and iterations. Mutually exclusive branches contribute the larger cost. An unresolved Auto step has no live permission.
+
+After compiling, pass `prepared: true` to the last two functions to verify the lock and review the resolved operations and live budget. For example, a compiled order check compares the current response to the approved rule on every visit. The lock contains no answer to the question. None of these planning calls grants permission to run, sends traffic to your target or invokes a provider.
+
 ## Compile against a live browser
 
 There is one `miniperf compile`. You never choose a compiler, only whether compile may run your journey in a browser. Without a terminal, plain `compile` sends no traffic to your target. On a terminal it asks before it opens a browser for a line that needs the page. With `--allow-generated` compile opens that browser without asking, only for a browser AI line that is still unresolved after cached, pinned, native and runtime lines are handled. Add `--live` to force a browser pass for every selected scenario, one after another, with one browser each. Sharing the page is on by default. `--no-share-page` turns it off and `--share-page` changes nothing. Read [how AI reads your page and acts](compilation.md#how-ai-reads-your-page-and-acts) for what is sent. Automatic passes never open tunnels, so bind tunnels with `--live`.
 
 Use a disposable test environment with synthetic data. **A browser pass executes steps.** It can issue requests, click buttons and change server state before a lock is written. A later failure preserves the previous lock but cannot reverse earlier actions. Inspect the target before you retry. Page content such as button names and field labels is untrusted and can steer a model toward another visible control on the same origin, so compile against a test environment, not production.
 
-Start the [library server](../../examples/api/journey/server.mjs) as above. From the repository root, compile [the browser example](../../examples/api/journey/live.yaml) once and check the lock before running it.
+Start the [library server](../../examples/api/journey/server.mjs) with `node examples/api/journey/server.mjs` in another terminal. From the repository root, compile [the browser example](../../examples/api/journey/live.yaml) once and check the lock before running it.
 
 The file [`live.yaml`](../../examples/api/journey/live.yaml):
 

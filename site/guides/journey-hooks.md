@@ -5,7 +5,7 @@ Run a JavaScript or TypeScript function as a step or a hook. Observe a run from 
 
 ## Call a function from a Journey hook
 
-The same package exports two named functions. Save this Journey as `books.yaml` beside `run.yaml`. The `beforeEach` hook receives the current book ID and saves a key. The next step checks that the key belongs to this user and book.
+First build and install the [`my-probe` package](extension.md#measure-a-file-read). It exports two named functions. Save this Journey as `books.yaml` beside its `run.yaml`. The `beforeEach` hook receives the current book ID and saves a key. The next step checks that the key belongs to this user and book.
 
 <!-- file: books.yaml -->
 ```yaml
@@ -82,7 +82,7 @@ Use `JourneyTool<Input, Output>` for editor feedback. The host passes arguments 
 
 ## Subscribe to Journey events in Node
 
-The reporter package from the CSV example also contributes `hooks`. Pass the installed package name in `plugins` to `runJourney` to subscribe. This runs the package’s event handlers in addition to the YAML loop hook. Save the following as `hooks.mjs` next to the compiled `books.yaml`.
+The reporter package from the [CSV reader example](read-your-format.md#import-a-csv-and-report-failed-samples) also contributes `hooks`. Install it as shown there. Pass the installed package name in `plugins` to `runJourney` to subscribe. This runs the package’s event handlers in addition to the YAML loop hook. Save the following as `hooks.mjs` next to the compiled `books.yaml`.
 
 ```js
 import { runJourney } from '@maxoperf/miniperf';
@@ -108,4 +108,4 @@ Expect `Hook afterRun`, `Hook teardown` and `1 0`. Remove the `plugins` line and
 
 ## Use the Node API
 
-Run `node sdk.mjs` from the example directory with the fixture running. The [complete example](../../examples/api/journey/sdk.mjs) imports the same planning, compilation and execution functions used by the CLI. Keep the abort signal alive for the entire run. The sample callback receives measurements as users execute. The returned report identifies the results directory. A failed operation can reject the promise, so collect results in a finally block when debugging failures.
+Run `node sdk.mjs` from `examples/api/journey` with the [library server](../../examples/api/journey/server.mjs) running. The [complete example](../../examples/api/journey/sdk.mjs) imports the same planning, compilation and execution functions used by the CLI. Keep the abort signal alive for the entire run. The sample callback receives measurements as users execute. The returned report identifies the results directory. A failed operation can reject the promise, so collect results in a finally block when debugging failures.

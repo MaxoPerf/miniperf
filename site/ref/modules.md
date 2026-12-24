@@ -2,6 +2,8 @@
 
 Use this reference for workload files with an `execution` list. A service prepares or monitors the run. An aggregator combines samples. A reporter displays results, writes a file or sends data to another system. Provisioning selects where the workload runs. Native journey files use a separate `version: 1` grammar with steps, tools and hooks.
 
+Each module has a page with an example, its settings and its limits: [services](ref-services.html), [monitoring sources](ref-monitors.html), [reporters](ref-reporters.html), [aggregators](ref-aggregators.html), [provisioners](ref-provisioners.html) and [engines](ref-executors.html).
+
 ## Select modules and understand defaults
 
 | YAML location | Selection | Bundled default |
@@ -53,7 +55,7 @@ Use a service entry for options marked **Entry**. Put **Module** options under `
 
 | Service | Purpose and configuration | Defaults and limits |
 | --- | --- | --- |
-| `shellexec` | Run trusted shell commands at `prepare`, `startup`, `check`, `shutdown` or `post-process`. **Entry** accepts a command string, a mapping with `command`, or a list per stage. Task options are `cwd`, `env`, `out`, `err`, `background` and `ignore-failure`. **Module** supplies `default-cwd` and `env`. | Explicit local configuration required. Foreground execution and failure propagation by default. Working directory defaults to the project. Set `cwd: artifacts-dir` to work in the artifacts directory. Background output goes to separate files by default. Commands read `MINIPERF_ARTIFACTS_DIR`. `shutdown` and `post-process` commands also read `MINIPERF_EXIT_CODE` and `MINIPERF_STOPPING_REASON`. A check command can run repeatedly. |
+| `shellexec` | Run trusted shell commands at `prepare`, `startup`, `check`, `shutdown` or `postProcess`. **Entry** accepts a command string, a mapping with `command`, or a list per stage. Task options are `cwd`, `env`, `out`, `err`, `background` and `ignoreFailure`. **Module** supplies `defaultCwd` and `env`. | Explicit local configuration required. Foreground execution and failure propagation by default. Working directory defaults to the project. Set `cwd: artifacts-dir` to work in the artifacts directory. Background output goes to separate files by default. Commands read `MINIPERF_ARTIFACTS_DIR`. `shutdown` and `post-process` commands also read `MINIPERF_EXIT_CODE` and `MINIPERF_STOPPING_REASON`. A check command can run repeatedly. |
 | `unpacker` | Extract ZIP archives during preparation. **Entry** lists `files`, including local paths and HTTP(S) URLs. Exact matching configuration values become archive basenames without the ZIP extension. | Local by default. Downloads time out after 30s. Per invocation, at most 256 archives, 100,000 entries, 2 GiB input and 2 GiB expanded. Rejects unsafe paths, symlinks, duplicate files and file collisions. |
 | `pip-install` | Prepare Python dependencies. **Entry** lists `packages` as requirements, wheel paths or name/version mappings. Entry `temp` overrides module `temp`. | Explicit local config. Uses `python3` on POSIX and `python` on Windows. Temporary by default, with versioned packages under artifacts. Set `temp: false` for reuse under `~/.miniperf/python-packages`. Missing pip or inventory failure stops preparation. A failed pip install warns and continues. Use pip's own offline settings. |
 | `install-checker` | Verify tools before a run. **Module** accepts `include` and `exclude` as lists or comma-separated names, plus `offline`. Configure each tool in its own module. | Checks all registered installers by default. Exclusions win. Select a configured alias by its own name to check its path and cache. Built-ins are `vegeta`, `k6`, `jmeter`, `java`, `mocha`, `newman`, `pytest`, `robot`, `locust` and `molotov`. Downloads may occur unless disabled. Unknown selections, an empty selection or failed checks fail preparation. **Success exits without starting the workload.** |
@@ -78,7 +80,7 @@ The three sources in this table use a nonempty `metrics` list. The query and com
 
 ### Query and command monitors
 
-In a workload, put a **list** under each source key in the `monitoring` service. A list item defines one scalar signal. For a reusable example, see [Check queue lag](guide-monitoring.html#fail-a-run-when-queue-lag-exceeds-one-second).
+In a workload, put a **list** under each source key in the `monitoring` service. A list item defines one scalar signal. For a reusable example, see [Check queue lag](guide-monitor-criteria.html#fail-a-run-when-queue-lag-exceeds-one-second).
 
 | Common key | Contract |
 | --- | --- |
@@ -86,7 +88,7 @@ In a workload, put a **list** under each source key in the `monitoring` service.
 | `unit` | `count`, `seconds`, `milliseconds`, `percent`, `ratio`, `bytes/s` or `unspecified` (default). Describes the returned number. MiniPerf does not rescale the query result. |
 | `interval`, `timeout` | Each defaults to 5s. Interval ranges from 1ms to 24h and timeout from 1ms to 120s. The first poll runs at startup. Each signal waits one interval after its poll finishes, independently of virtual users. Polls of the same signal never overlap. |
 | `logging` | Defaults to `false`. Set `true` for `monitor-LABEL-METRIC.csv` with `ts,value,unit`. The timestamp is the local observation time in epoch seconds. Use a fresh artifacts directory. The file contains successful measurements only. |
-| `reducer` | Query sources only. Choose `min`, `max`, `sum` or `mean` to combine multiple series in a poll. Without it, a multi-series answer is unavailable. Prometheus, Mimir and Loki also accept `each`, as do command and SSH sources: every series is checked on its own, up to 100. See [judge each series](guide-monitoring.html#judge-each-series). |
+| `reducer` | Query sources only. Choose `min`, `max`, `sum` or `mean` to combine multiple series in a poll. Without it, a multi-series answer is unavailable. Prometheus, Mimir, Loki, Datadog, Dynatrace and New Relic also accept `each`, as do command and SSH sources: every series is checked on its own, up to 100. See [judge each series](guide-monitor-criteria.html#judge-each-series). |
 
 Use an HTTPS `endpoint` without credentials, query parameters or fragments. HTTP is accepted for `127.0.0.1`, `localhost` and `[::1]`. Redirects are refused. Fields ending in `Env` name process environment variables. Pass names only. Put secret values in the launching environment, outside YAML, query text and CLI overrides. [Grant each trusted kind](ref-cli.html#authorize-monitoring) that uses a credential binding, a command, SSH or a custom collector.
 
@@ -135,7 +137,7 @@ Both sources require POSIX and a trusted `command` array of 1–128 strings, up 
 | `command` | Absolute executable path or a command name on `/usr/bin:/bin`. Runs locally without shell expansion, in `/` with `LC_ALL=C`, the fixed PATH and no inherited application variables. |
 | `ssh` | Requires `host`, `user`, an absolute local `knownHosts` file and an absolute remote executable. `port` defaults to 22. Supply an absolute local `identity` file or use the agent socket in `SSH_AUTH_SOCK`. MiniPerf invokes `/usr/bin/ssh` in batch mode with strict host key checks and no forwarding. The remote host needs a POSIX login shell, `/bin/sh` and GNU `/usr/bin/timeout`. The client keeps the channel open so disconnection signals cancellation. The remote timeout also bounds a lost connection. Connections can be reused with a 15s idle limit. A `bastion` mapping (`host`, optional `port`, `user`, `knownHosts`, `identity`) routes through one jump host with the same strict checks. It defaults to the target's user and key files, needs TCP forwarding, and holds a shared connection with `/bin/cat` on the target until the monitor closes. No user SSH config or local fallback. |
 
-Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error never supplies a measurement.
+Return one finite number on standard output or set `field` to read one top-level numeric JSON property. Dots are literal. A nonzero exit, timeout, invalid result or more than 64 KiB of combined stdout and stderr invalidates the poll. Standard error is discarded and never supplies a measurement. A nonzero exit, output that is not the expected number and a run past `timeout` are all failed polls, and the process group is killed. MiniPerf cannot tell whether a command changes anything, so allow only commands you know to be read-only. Planning and packing a project run no monitor.
 
 ### Read all nine local counters
 
@@ -200,7 +202,7 @@ With `logging: true`, the artifacts directory contains `SAlogs_<host>_<port>.csv
 
 ### Monitor templates
 
-An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](guide-monitoring.html#check-two-queues-from-one-file) shows both files.
+An object in `includedConfigs` creates a named instance of a local monitor file. Ordinary string entries still merge a configuration once. [Check two queues](guide-monitor-criteria.html#check-two-queues-from-one-file) shows both files.
 
 | Field | Contract |
 | --- | --- |
@@ -239,27 +241,21 @@ The ten query and command sources report a gap on a failed poll and warn. Three 
 
 ## Collection limits
 
-For the query adapters, plain HTTP is accepted only on loopback. Credentials are named by environment variable and need
-`--allow-monitor KIND`. After a failed poll the collector waits until the next interval. Three
-failures in a row print a collector alert. A query source that answers HTTP 429 (or 503 with `Retry-After`)
-is left alone for that long, at most 24 hours, including the final poll after the work, so the check can end
-without fresh evidence. `monitor-results.json` counts polls, failures, drops and `rateLimited` answers per
-source.
+A query source that answers HTTP 429 (or 503 with `Retry-After`) is left alone for that long, at most 24 hours,
+including the final poll after the work, so the check can end without fresh evidence. `monitor-results.json`
+counts polls, failures, drops and `rateLimited` answers per source.
 
-Distributed runs poll from worker 0 only, once for the whole run. There is no leader replacement: if that
-worker is lost, treat the run as failed. No other worker samples, so two owners never write the same signal
-and clocks are never merged across workers. Ages are judged by worker 0's clock, and a plugin sample dated
+Distributed runs poll from worker 0 only, once for the whole run. There is no replacement owner: if that
+worker is lost, the run fails, so treat it as failed. One run never has two timelines or duplicate collectors.
+No other worker samples, so two owners never write the same signal and clocks are never merged across workers.
+A repeated reading with the same timestamp and value counts once. An earlier timestamp makes the check fail as
+late evidence. Ages and timestamps are compared with the clock of the polling worker, and a plugin sample dated
 more than 5 s ahead of it is refused. A `label.metric` pair can be defined once.
 
 A monitoring block accepts up to 256 signals. Each has at most one poll in flight, a `timeout` of at most
 2 minutes and no queue: a poll that is still running is counted as `dropped`. A replay recording stops at
 16 MiB or 100,000 observations and then fails the run. In one local measurement, 20 one-second Prometheus
 signals beside 5,000 requests added about 0.5 CPU seconds to 6.7 and dropped no polls.
-
-A local command runs with no shell, from `/`, with only `PATH` and `LC_ALL` set. Exit status other than 0, output
-over 64 KiB, output that is not the expected number and a run past `timeout` are all failed polls, and the
-process group is killed. Standard error is discarded. MiniPerf cannot tell whether a command changes
-anything, so allow only commands you know to be read-only. Planning and packing a project run no monitor.
 
 ## APM presets
 
@@ -303,13 +299,6 @@ A plugin whose manifest `sdkVersion` does not include this SDK is refused. An er
 from its own timer, or a rejection it drops, fails a poll of that signal and leaves the load running.
 A plugin that calls `process.exit` or blocks the event loop is not contained.
 
-## Ownership, duplicates and clocks
-
-One process owns collection: worker 0 of a distributed run. There is no replacement owner. If it is lost
-the run fails, so one run never has two timelines or duplicate collectors. A repeated reading with the same
-timestamp and value counts once; an earlier timestamp makes the check fail as late evidence. Timestamps are
-compared with the clock of the polling worker, and a plugin sample more than 5 seconds ahead is rejected.
-
 ## Tested versions and limitations
 
 | Source | Tested against | Limitations |
@@ -327,7 +316,7 @@ compared with the clock of the polling worker, and a plugin sample more than 5 s
 | Aggregator | Behavior | Settings and limits |
 | --- | --- | --- |
 | `consolidator` | Groups performance observations by time, scenario, label, sample kind and outcome. | **Module** `percentiles` defaults to `[0, 50, 90, 95, 99, 99.9, 100]`. Values must be numbers from 0 to 100. Duplicate ranks collapse. Missing distributions cannot supply percentiles. |
-| `functional-consolidator` | Selects functional case handling for compatible adapters and reports. The `-func` alias also disables the console. | Counts passed, failed, broken and skipped cases. A completed suite with failed cases may still exit successfully. Configure explicit criteria for a failing CI verdict. Unsupported performance-only adapters do not gain case reporting. |
+| `functional-consolidator` | Selects functional case handling for compatible adapters and reports. The `-func` alias also disables the console. | Counts passed, failed, broken and skipped cases. A completed suite with failed cases may still exit successfully. Configure explicit criteria for a failing CI verdict of a live run. Criteria do not read replayed functional cases. Unsupported performance-only adapters do not gain case reporting. |
 
 For the performance consolidator, `ignore-labels` defaults to the prefix list `[ignore]`. Use a list even for one prefix. `generalize-labels` defaults to 500 and groups similar transaction labels per reader. Set it to 0 to turn off folding. Set `settings.rampUpExclude: true` to exclude the longest configured ramp-up. JTL buffering uses `min-buffer-len` of 2s, unbounded `max-buffer-len`, `buffer-multiplier` of 2 and `buffer-scale-choice` of 0.5, which selects the middle position among the sorted percentile ranks.
 

@@ -398,8 +398,6 @@ The default Locust deadline is ten seconds. Local runs stop at the first limit. 
 
 Before requesting a managed run on a development MaxoPerf installation, check that the certified worker advertises `miniperf-locust-v1` and supports every other executor in the plan. Replace loopback addresses with authorized targets reachable from the workers. Review the new revision before [uploading](exchange.md#exchange-projects-with-maxoperf) and [registering](launch.md#register-and-launch-a-managed-revision) with `--workers 2`. Local inspection gives no assurance of hosted availability.
 
-[Workload YAML reference](https://miniperf.io/library/ref-workload.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
-
 ## Which other examples can I upload?
 
 Try `miniperf project pack FILE.yaml --json` first. The same packaging check runs during `cloud push`. A failure here stops the upload before registration. A successful pack checks the file format and referenced assets. MaxoPerf still checks the worker image, placement and account limits.
@@ -418,3 +416,5 @@ The [load lab](../../examples/engines/load-lab/server.mjs) uses a separate YAML 
 The JMeter and native k6 lab plans can be packed as supplied for offline inspection. Each uses one user, so inspect with `--workers 1`. The [data file](../../examples/engines/load-lab/items.csv) must sit beside the YAML. Each worker receives the complete file and reads it independently. With more than one worker, the same book can appear on each worker. The lab server listens only on loopback. Review the changed target and repack before uploading.
 
 Use `execution` and `scenarios` at the root. A [JMeter terminal session](../../docs/journeys.md#package-a-jmeter-terminal-session) also requires exactly `modules: {jmeter: {protocolHandlers: {rte: rte}}}`. Keep local tool settings outside this file. Managed load plans cannot use runtime AI, workspace secret references, tunnel references or public environment bindings.
+
+[Workload YAML reference](https://miniperf.io/library/ref-workload.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

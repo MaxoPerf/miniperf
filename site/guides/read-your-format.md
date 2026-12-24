@@ -5,7 +5,7 @@ Write a small reader plugin that turns your file into samples. The same plugin c
 
 ## Import a CSV and report failed samples
 
-Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) beside `books.yaml`. Keep the `examples` directory intact. If you start here, run `npm init -y` and `npm install @maxoperf/miniperf` in the directory containing `examples` so your project has a local MiniPerf. Review each package before installing. The following replay reads a local file and writes results without sending any requests.
+Unpack the [example projects](https://miniperf.io/assets/miniperf-examples.zip) in a new directory. Keep the `examples` directory intact. Run `npm init -y` and `npm install @maxoperf/miniperf` in the directory containing `examples` so your project has a local MiniPerf. Review each package before installing. The following replay reads a local file and writes results without sending any requests.
 
 The [reader](../../examples/extensions/reader-plugin/index.js) parses one observation per row. The [pipeline plugin](../../examples/extensions/pipeline-plugin/index.mjs) has an aggregator for the slowest sample and a listener for failed labels. The [reporter](../../examples/extensions/reporter-panel-hook/index.mjs) prints counts by outcome.
 

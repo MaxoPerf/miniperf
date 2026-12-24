@@ -1,7 +1,7 @@
 # Correlate headers, redirects and form fields
 <!-- navigation {"group":"data"} -->
 
-The [correlation guide](correlation.md) finds and approves a mapping. Use the examples on this page when the changing value is in an array, a header, a redirect address, a form or plain text.
+The [correlation guide](correlation.md) finds and approves a mapping. Use the examples on this page when the changing value is in an array, a header, a redirect address, a form or plain text. Install MiniPerf with `npm install -g @maxoperf/miniperf`. The examples use Node.js 22.12 or later, a POSIX shell and k6.
 
 ## Correlate a string inside a JSON array
 
@@ -38,7 +38,7 @@ For automatic discovery, copy `orders.yaml` to `unbound.yaml` and remove the ent
 cp orders.yaml unbound.yaml
 ```
 
-To try this with the store above, use a fresh directory and copy `store.mjs` and `record.mjs` into it. In `store.mjs`, change `JSON.stringify({reservation: {id}})` to `JSON.stringify({orders: [{id}]})`. Replace the two calls to `observe` in `record.mjs` with these lines.
+To try this, use a fresh directory. Save [`store.mjs`](correlation.md#start-with-a-repeatable-service) and [`record.mjs`](correlation.md#record-two-visits) from the correlation guide into it. In `store.mjs`, change `JSON.stringify({reservation: {id}})` to `JSON.stringify({orders: [{id}]})`. Replace the two calls to `observe` in `record.mjs` with these lines.
 
 ```js
 const {orders} = await observe('reserve', '/reserve', 'POST');
@@ -96,7 +96,7 @@ scenarios:
           status: 200
 ```
 
-Use `request.extract` for header mappings. Only public `X-…-Id` names qualify. Between `X-` and `-Id`, use one to three hyphen-separated segments of 1–31 ASCII letters or digits, each starting with a letter. Names match case-insensitively. The response must contain exactly one matching value of 1–4096 visible ASCII bytes without spaces or commas. Missing or duplicate values stop the dependent request. Sensitive names are rejected. Never put secrets in these fields or query strings.
+Use `request.extract` for header mappings. For k6, JMeter, Locust and Gatling, both native and portable compilation accept them beside JSON paths. Only public `X-…-Id` names qualify. Between `X-` and `-Id`, use one to three hyphen-separated segments of 1–31 ASCII letters or digits, each starting with a letter. Names match case-insensitively. The response must contain exactly one matching value of 1–4096 visible ASCII bytes without spaces or commas. Missing or duplicate values stop the dependent request. Sensitive names are rejected. Never put secrets in these fields or query strings.
 
 Compile offline to fresh directories. Each pair uses the same extraction rules.
 
@@ -232,7 +232,7 @@ await writeFile('redirects.json', JSON.stringify(visits), {mode: 0o600, flag: 'w
 console.log('Ready for replay');
 ```
 
-In another terminal, run the journey. For discovery, copy `redirect.yaml` to `redirect-source.yaml` and remove the entire `extract` and `query` blocks. The `location` selector disables automatic navigation. If you also run the unbound source as an ordinary HTTP journey, set `followRedirects: false` on the producer to retain its direct response. Compare the recorded `responseHeaders.Location` with the later query on every visit.
+In another terminal, run the journey. For discovery, copy `redirect.yaml` to `redirect-source.yaml` and remove the entire `extract` and `query` blocks. The `location` selector disables automatic navigation, and both native and portable export accept it. If you also run the unbound source as an ordinary HTTP journey, set `followRedirects: false` on the producer to retain its direct response. Compare the recorded `responseHeaders.Location` with the later query on every visit.
 
 ```sh
 cp redirect.yaml redirect-source.yaml
@@ -361,13 +361,3 @@ Require a single matching `Content-Type`, ignoring case and parameters such as `
 
 - Names match case exactly but must be unique ignoring case. Use 1–64 ASCII letters, digits or underscores, starting with a letter or underscore.
 - Values must contain 1–4096 printable ASCII bytes after decoding. A malformed pair, blank line or missing selected field stops the dependent request. Keep credentials and personal data out of recordings and query strings.
-
-## Read a public ID from a response header
-
-For k6, JMeter, Locust and Gatling, both native and portable compilation accept `order: {header: X-Order-Id}` beside JSON paths under `request.extract`. On a later request to the same origin, use `ref: '${order}'` under `request.query`. See the [loopback exercise](correlation.md) for an example that discovers `header:x-order-id` from two visits.
-
-For a 303 response, set `order: {location: orderId}` under `request.extract`. This reads the public, case-sensitive `orderId` query field from one same-origin `Location` without navigating there. Send it to the next request with `ref: '${order}'` under `query`. The [redirect exercise](correlation.md) shows how to compare and approve `location:orderId` before native or portable export.
-
-## Reuse form and plain text fields
-
-Use `order: {form: orderId}` under `request.extract` for an `application/x-www-form-urlencoded` response or `book: {text: sku}` for a `text/plain` response. Both require the matching `Content-Type`. Send the captured strings in a later same-origin `request.query`. The [correlation guide](correlation.md) includes a loopback recorder and approval example for both formats.

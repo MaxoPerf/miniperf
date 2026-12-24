@@ -59,7 +59,7 @@ Look for `catalog (jmeter)` with six transactions, `purchase (k6)` with four and
 
 **Choose a destination before uploading.** Loopback reaches the machine running each executor. To run the same bytes in both places, use a test service you control that your machine and the managed workers can both reach. In `mixed/group.yaml`, change both occurrences of `http://127.0.0.1:41417` to that service's HTTPS origin. Keep `/record` on the catalog URL. Repeat the local command with a fresh results directory and check the service logs. Stop the local fixture with Ctrl+C.
 
-For a service behind a firewall, see the guide to testing a private service. Named tunnel bindings are available to journeys. Portable load plans require directly reachable URLs.
+For a service behind a firewall, see [testing a private service](tunnels.md). Named tunnel bindings are available to journeys. Portable load plans require directly reachable URLs.
 
 ## Check the exact file set and split
 
@@ -106,7 +106,7 @@ Check the region, two workers, 30-second synchronized start window and 600-secon
 miniperf "${save[@]}" --apply
 ```
 
-**For a weighted load**, use `--regions` in place of `--region` and `--workers`. Match the group order in [the frozen preview](k6.md#compare-weighted-worker-groups-offline). For example, an 11-user workload can use `--regions '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'` to allocate four, three and four users. Check every region, worker count and weight. A matching deployment must support all selected AWS regions. See [registration and SDK examples](../../docs/journeys.md#register-load-across-aws-regions).
+**For a weighted load**, use `--regions` in place of `--region` and `--workers`. Match the group order in [the frozen preview](k6.md#compare-weighted-worker-groups-offline). For example, an 11-user workload can use `--regions '[{"region":"us-east-1","count":2,"weight":2},{"region":"eu-west-1","count":1,"weight":1}]'` to allocate four, three and four users. Check every region, worker count and weight. A matching deployment must support all selected AWS regions. See [registration and SDK examples](launch.md#register-load-across-aws-regions).
 
 If MaxoPerf exported a private placement file, use `--regions @regions.json` in the registration preview from the export directory. The file must contain the same JSON array, in order. Use a regular UTF-8 file up to 64 KiB with no symlinks or duplicate keys. Review the placement again if the file changes. Registration requires `--apply` and launch requires separate approval.
 

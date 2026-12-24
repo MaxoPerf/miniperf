@@ -88,6 +88,29 @@ These development-build diagnostics cover [AI conditions](https://miniperf.io/li
 | <a id="runtime_ai_mask_overlay_failed"></a>`RUNTIME_AI_MASK_OVERLAY_FAILED` | The browser could not apply the required mask. | Check page restrictions and capture support. Keep masking enabled. |
 | <a id="runtime_ai_screenshot_failed"></a>`RUNTIME_AI_SCREENSHOT_FAILED` | The browser could not capture the viewport. | Check the browser session and page readiness. |
 
+## Check runtime AI step outcomes
+
+A runtime AI step takes a fresh masked viewport and DOM/ARIA observation, asks the provider for one typed decision and applies it locally. Typed text and variable reads never leave the runner. Element references only work for the observation that issued them. Each step writes one receipt with the original `invocationId`, the outcome and a reason code, even when recording is off. Receipts contain timings (`aiMs`, `actionMs`, `driverMs`, `appMs`) and no pixels, typed text or page values.
+
+```yaml
+- ai:
+    mode: runtime
+    action: assert   # act, type, read or assert
+    instruction: The cart total is visible and no error banner is shown.
+```
+
+| Reason code | Outcome | What to do |
+| --- | --- | --- |
+| `RUNTIME_AI_ASSERTION_FALSE` | assertion failed | The page does not match the instruction. Fix the application or the instruction. |
+| `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | operational failure | The screenshot could not be captured or exceeded 2 MiB. Reduce the viewport or page weight. No provider call is made. |
+| `RUNTIME_AI_PROVIDER_UNAVAILABLE` | operational failure | The provider failed or returned an invalid decision. Check credentials and provider status. |
+| `RUNTIME_AI_PROVIDER_REFUSED` | operational failure | The provider declined to answer. No action ran. Change the instruction or provider. |
+| `RUNTIME_AI_TARGET_CHANGED` | operational failure | The page changed or a reference came from an older observation. Nothing was clicked. |
+| `RUNTIME_AI_ACTION_UNCERTAIN` | operational failure | A click or type may have applied. It is never replayed. Check the application state. |
+| `RUNTIME_AI_CANCELLED` | operational failure | The run stopped before the decision finished. |
+
+The [runtime AI reason codes](#runtime-ai-reason-codes) table lists every other runtime AI code, including uncertain verdicts, budgets and limits.
+
 ## Tool call codes
 
 A failed tool call names one of these codes and never includes text from the peer. Check the tool's effect before you repeat a write.
@@ -138,34 +161,15 @@ The CLI prints the code and exits 1. See [inference provider extensions](inferen
 
 `incompatible_version`, `invalid_request`, `unsupported_operation`, `unauthorized`, `refused`, `limit_exceeded` and `invalid_response` need a change before another attempt. `rate_limited`, `unavailable`, `timeout` and `cancelled` can be tried again. A retried request can be billed again.
 
-## Check runtime AI step outcomes
-
-A runtime AI step takes a fresh masked viewport and DOM/ARIA observation, asks the provider for one typed decision and applies it locally. Typed text and variable reads never leave the runner. Element references only work for the observation that issued them. Each step writes one receipt with the original `invocationId`, the outcome and a reason code, even when recording is off. Receipts contain timings (`aiMs`, `actionMs`, `driverMs`, `appMs`) and no pixels, typed text or page values.
-
-```yaml
-- ai:
-    mode: runtime
-    action: assert   # act, type, read or assert
-    instruction: The cart total is visible and no error banner is shown.
-```
-
-| Reason code | Outcome | What to do |
-| --- | --- | --- |
-| `RUNTIME_AI_ASSERTION_FALSE` | assertion failed | The page does not match the instruction. Fix the application or the instruction. |
-| `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | operational failure | The screenshot could not be captured or exceeded 2 MiB. Reduce the viewport or page weight. No provider call is made. |
-| `RUNTIME_AI_PROVIDER_UNAVAILABLE` | operational failure | The provider failed or returned an invalid decision. Check credentials and provider status. |
-| `RUNTIME_AI_PROVIDER_REFUSED` | operational failure | The provider declined to answer. No action ran. Change the instruction or provider. |
-| `RUNTIME_AI_TARGET_CHANGED` | operational failure | The page changed or a reference came from an older observation. Nothing was clicked. |
-| `RUNTIME_AI_ACTION_UNCERTAIN` | operational failure | A click or type may have applied. It is never replayed. Check the application state. |
-| `RUNTIME_AI_CANCELLED` | operational failure | The run stopped before the decision finished. |
-
-[Error codes](errors.md) lists every other runtime AI code, including uncertain verdicts, budgets and limits.
-
 ## Source and lock
 
 Your YAML is the source. `miniperf compile` writes `NAME.lock.yaml` beside it with the actions the AI chose, and `run --frozen` replays only the lock. Nothing is chosen at run time and no provider is called.
 
 ## Recover from a stale lock
+
+Run these commands from the directory containing `examples`. They copy a small project, compile it and change one of its files. The first compile needs an [AI provider](../site/guides/choose-provider.md#set-your-ai-provider-once).
+
+The file [`guidance.yaml`](../examples/api/journey/guidance.yaml):
 
 <!-- file: examples/api/journey/guidance.yaml -->
 ```yaml
@@ -202,13 +206,13 @@ The first command prints `Compiled 3 steps`. The last exits 1 and prints `frozen
 
 ## Recover from quota exhaustion
 
-When a free allowance or budget runs out the decision stops before any browser action. See the codes `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED`, `RUNTIME_AI_BUDGET_EXCEEDED` and `RUNTIME_AI_CALL_BUDGET_EXCEEDED` in [the error table](errors.md). Wait for the reset in the message, choose another provider with `--runtime-provider`, or raise the budget after reviewing the cost.
+When a free allowance or budget runs out the decision stops before any browser action. See the codes `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED`, `RUNTIME_AI_BUDGET_EXCEEDED` and `RUNTIME_AI_CALL_BUDGET_EXCEEDED` in [the error table](#runtime-ai-reason-codes). Wait for the reset in the message, choose another provider with `--runtime-provider`, or raise the budget after reviewing the cost.
 
 Tests: `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED` in `test/journey-runtime.test.mjs`, `RUNTIME_AI_BUDGET_EXCEEDED` in `test/journey-cli.test.mjs`, `RUNTIME_AI_CALL_BUDGET_EXCEEDED` in `test/http-runtime-actions.test.mjs`.
 
 ## Recover from an uncertain action
 
-`RUNTIME_AI_TARGET_UNCERTAIN` and `RUNTIME_AI_ASSERTION_UNCERTAIN` mean no action ran. Name the control more precisely, or ask a question the visible evidence answers. `RUNTIME_AI_ACTION_UNCERTAIN` and `RUNTIME_AI_RECEIPT_UNCONFIRMED` mean an action may have run. Check the effect in the application before retrying. A follow-up to a refused connection is `RUNTIME_AI_REQUEST_FAILED` and did not run. [Error codes](#uncertain) has the full table and the cases that stay uncertain.
+`RUNTIME_AI_TARGET_UNCERTAIN` and `RUNTIME_AI_ASSERTION_UNCERTAIN` mean no action ran. Name the control more precisely, or ask a question the visible evidence answers. `RUNTIME_AI_ACTION_UNCERTAIN` and `RUNTIME_AI_RECEIPT_UNCONFIRMED` mean an action may have run. Check the effect in the application before retrying. A follow-up to a refused connection is `RUNTIME_AI_REQUEST_FAILED` and did not run. [Did the action run?](#did-the-action-run) has the table and the cases that stay uncertain.
 
 Tests: `RUNTIME_AI_TARGET_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_ASSERTION_UNCERTAIN` in `test/http-journey-runtime.test.mjs`, `RUNTIME_AI_ACTION_UNCERTAIN` in `test/http-runtime-actions.test.mjs`, `RUNTIME_AI_RECEIPT_UNCONFIRMED` in `test/journey-api-broker.test.mjs`. Browser and producer cases: `test/journey-uncertain-browser.test.mjs`, `test/journey-uncertain-producers.test.mjs`, `test/journey-uncertain-registry.test.mjs`, `test/journey-uncertain-cli.test.mjs`.
 

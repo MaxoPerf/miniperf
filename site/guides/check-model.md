@@ -92,17 +92,6 @@ To call the Anthropic Messages API directly, run `miniperf ai use anthropic --mo
 miniperf ai probe --provider anthropic --model MODEL --api-key-env ANTHROPIC_API_KEY --check compile --json
 ```
 
-## Estimate requests and cost
-
-Every probe result carries an `estimate` with its request limit, concurrency and reply size limit. `miniperf doctor` adds one for a project with runtime AI steps, based on the planned users, iterations and follow-up decisions. Compilation requests are extra, and a duration or unbounded loop has no request limit. MiniPerf ships no price list. Pass your own price per request to get an upper bound in USD.
-
-```sh
-miniperf ai use codex
-miniperf doctor miniperf.yaml --cost-per-request 0.01
-```
-
-Installed agents run at most four processes at once. Doctor warns when a project has more concurrent users.
-
 For an installed CLI, try `miniperf ai probe --provider codex --check compile`. For a compatible HTTPS gateway, use `--provider byo --endpoint URL --model MODEL --api-key-env MY_KEY`. Supply the variable name only. The output omits the credential, endpoint and raw reply. A failed check exits with code 1. An installed agent reports `unauthorized` or `rate_limited` when its failure output says so. Sign in again with the agent's own login command. Check the account and credential for `unauthorized`, capacity for `rate_limited` and the selected role for `unsupported_operation`. If `tools` or `runtime-tools` returns `invalid_response` and `toolCalled: false`, the model failed to request a usable host tool. Test a different model before relying on its tool use. The CLI never switches providers automatically.
 
 For Codex, MiniPerf starts a fresh read-only session for each turn and asks the CLI to disable shell execution, file image lookup, web search, additional agents and goal updates. The visual evaluator attaches the masked image directly. Tool requests travel through MiniPerf so the same project grants apply during compilation and runtime. Use a trusted CLI installation. Your installed version controls which built-in tools are available.
@@ -134,3 +123,14 @@ if (process.env.ALLOW_PROBE === 'yes') {
   if (result.status !== 'passed') throw Error(result.status);
 }
 ```
+
+## Estimate requests and cost
+
+Every probe result carries an `estimate` with its request limit, concurrency and reply size limit. `miniperf doctor` adds one for a project with runtime AI steps, based on the planned users, iterations and follow-up decisions. Compilation requests are extra, and a duration or unbounded loop has no request limit. MiniPerf ships no price list. Pass your own price per request to get an upper bound in USD.
+
+```sh
+miniperf ai use codex
+miniperf doctor miniperf.yaml --cost-per-request 0.01
+```
+
+Installed agents run at most four processes at once. Doctor warns when a project has more concurrent users.

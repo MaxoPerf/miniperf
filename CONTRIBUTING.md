@@ -12,9 +12,9 @@ Use the [maintainer skill](.cursor/skills/miniperf-docs/SKILL.md) for every chan
 | Task or troubleshooting | Guides in `site/guides/` and mapped articles in `docs/` | Link the exact reference and a runnable project. Show failure and recovery. |
 | YAML field or action | Schema or grammar and the [Journey](site/ref/journey.md), [browser](site/ref/browser.md) or [Workload](site/ref/workload.md) reference | Check both spellings, exact anchor, format, version, guide and example. |
 | CLI or output | Command declaration, [option discovery](site/options.mjs) and [CLI](site/ref/cli.md) or [results](site/ref/results.md) reference | Verify help, aliases, defaults, errors, JSON and exit status. A changed default needs a reference edit even if the name stays the same. |
-| Engine, monitoring or plugin | Registry and [executor](site/ref/executors.json), [module](site/ref/modules.md) or [SDK](packages/sdk/README.md) reference | Document prerequisites, capabilities and limits. Link [Extending MiniPerf](site/guides/extending.md) to a runnable sample and recording. Check activation and the result. |
-| Provider, MCP or assistant | Integrations setup and [generated tool reference](agent-skill/references/tools.md) | Check agent discovery, permissions, SDK and the [extension examples](site/guides/extending.md). |
-| Managed interaction | [MiniPerf handoff](docs/maxoperf.md) in Integrations and MaxoPerf hosted docs | Cross-link with tested versions and cloud limits. Keep shared syntax in MiniPerf. |
+| Engine, monitoring or plugin | Registry, [the part's own page](site/ref/modules/), [executor](site/ref/executors.json), [module](site/ref/modules.md) or [SDK](packages/sdk/README.md) reference | Document prerequisites, capabilities and limits. Link [Extending MiniPerf](site/guides/extending.md) to a runnable sample and recording. Check activation and the result. |
+| Provider, MCP or assistant | Guides under Agents and editors, [the part's own page](site/ref/modules/) and [generated tool reference](agent-skill/references/tools.md) | Check agent discovery, permissions, SDK and the [extension examples](site/guides/extending.md). |
+| Managed interaction | [MiniPerf handoff](docs/maxoperf.md) under Run on MaxoPerf and MaxoPerf hosted docs | Cross-link with tested versions and cloud limits. Keep shared syntax in MiniPerf. |
 | Example or media | Examples in `examples/<topic>/<project>/`, project index, [notes](site/example-notes.json) and [captures](site/captures.json) | Check prerequisites, canonical paths, consumers, accurate demonstration, poster, alt text, source and ZIP. |
 | Internal work only | Developer internals when affected | Explain why reader guidance still applies and show the checks that support that conclusion. |
 
@@ -23,6 +23,15 @@ Authors link destinations and verification in the PR or explain each unchanged d
 For every MiniPerf.io change, follow the [SEO and Google Search review](.cursor/skills/miniperf-docs/SKILL.md#seo-and-google-search) from design through publication. Compare the old and new URLs, rendered text, metadata, links, robots rules and sitemap. Include the local audit and manual findings in the PR. Track live checks separately.
 
 After editing an input with an existing compatibility copy, run `node scripts/ci/sync-example-inputs.mjs --write` from the repository root, then omit `--write` to compare them. This refreshes only tracked compatibility files.
+
+### Keep the documentation current
+
+Every change that alters behavior, a default, a limit, a key, a flag or an error updates its documentation in the same pull request. An outdated page is a defect that blocks the merge.
+
+1. Load the [Diátaxis skill](.cursor/skills/diataxis/SKILL.md) and the [maintainer skill](.cursor/skills/miniperf-docs/SKILL.md). Decide whether the text is a lesson, a guide, reference or an explanation, and put it on the page with that job.
+2. Give every built-in part its own page in `site/ref/modules/`: executors, schedulers, provisioners, services such as `passfail`, monitoring sources, reporters, aggregators, readers, steps, transports, data sources, extractors, checks, browser sessions, AI providers and MCP tool groups. Each page has a complete, checked YAML example, all settings with defaults, and limits. The site build fails when a registered part has no page. Only executors need a recording of their own on that page.
+3. Update the part's page when its source changes, not only the longer guide that mentions it.
+4. Keep every published address working. `site/check_addresses.py` fails when an old page or section no longer leads anywhere.
 
 ### Where changes ship
 

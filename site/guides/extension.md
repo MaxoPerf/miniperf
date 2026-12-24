@@ -1,6 +1,6 @@
 # Tutorial: build your first plugin
 
-Suppose your checkout test needs to measure how long a local catalog lookup takes. You want one timing per lookup, a configurable number of reads and a clear failure if the book is out of stock. Build an executor that sends each observation to MiniPerf. You can inspect the resulting transactions with the same CLI you use for other workloads.
+Suppose your checkout test needs to measure how long a local catalog lookup takes. You want one timing per lookup, a configurable number of reads and a clear failure if the book is out of stock. Build an executor that sends each observation to MiniPerf. You can inspect the resulting transactions with the same CLI you use for other workloads. To start from generated code instead, [measure a file read](#measure-a-file-read).
 
 This example reads [two book quantities](../../examples/extensions/extension/plugin/stock.json) from disk. It needs Node.js 22.12 or later and npm. No browser, account or running store is required.
 

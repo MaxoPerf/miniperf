@@ -71,7 +71,7 @@ Run `miniperf inspect --formats --json` and look under `producers` for the same 
 | `external` | `stdout.log`, `stderr.log`, `capture.ndjson` | `miniperf-capture` | Have the command write a capture file, or use a report in a known format. Exit status cannot establish per-request outcomes. |
 | `external-results-loader` | `manifest JSON`, `functional LDJSON` | `manifest-v1`, `functional-ldjson` | Input formats. A manifest combines completed worker reports. |
 | `gatling` | `simulation.log` | `gatling-text`, `gatling-binary` | Use text for 3.3–3.12 and binary for 3.13–3.14. Use matching host byte order for binary UTF-16. Text replay preserves 3.10 requests without assuming connection times. Group summaries are not additional requests. |
-| `grinder` | `*-data.log` | `grinder-log` | Without sibling label logs, names fall back to Test N. |
+| `grinder` | `*-data.log` | `grinder-log` | Labels are Test N. The replay does not read label logs. |
 | `jmeter` | `samples.jtl` | `jmeter-csv`, `jmeter-xml` | Check the content. Missing assertion evidence can leave CSV failures unclassified. |
 | `journey` | `maxoperf-kpis.ldjson`, `maxoperf-errors.ldjson`, `capture.ndjson`, `report.json` | `miniperf-ldjson`, `miniperf-capture`, `miniperf-report` | Host aggregates, a capture file for raw SDK and stream-only observations, or a portable report exported from an earlier run (labels stay digests). Use errorsFile for the error stream. AI traces are separate. |
 | `junit` | `*.xml` | `junit-xml` | Use a nonempty engine report with zoned timestamps. |
@@ -125,7 +125,7 @@ console.log(events.filter(event => event.kind === 'functional-case').length);
 
 ### How snapshot replay works
 
-For these snapshot readers, specify `dataFormat` and one nonempty regular `dataFile` up to 16 MiB. Wait for the writer to finish. Omit `tail: true`, `dataFilePattern`, `errorsFile` and `phantomFullLog`. The loader checks for truncation and changes during the read, closes the file and validates the entire snapshot before emitting anything. The import fails if the final record is malformed or the snapshot yields fewer than 1 or more than 100,000 events.
+For the readers in the [completed input table](#replay-a-completed-native-report), specify `dataFormat` and one nonempty regular `dataFile` up to 16 MiB. Wait for the writer to finish. Omit `tail: true`, `dataFilePattern`, `errorsFile` and `phantomFullLog`. The loader checks for truncation and changes during the read, closes the file and validates the entire snapshot before emitting anything. The import fails if the final record is malformed or the snapshot yields fewer than 1 or more than 100,000 events.
 
 Replay uses the same bytes even if the file is replaced. Each check emits at most 256 events under `external-results-loader` with the configured scenario identity. Pause and resume preserve the position. Pacing delays each event and cancellation can interrupt the wait. Shutdown releases the iterator.
 
@@ -157,7 +157,7 @@ MiniPerf adds each optional `offsetMs` to the recorded clock before merging. Tie
 
 The readers redact recognized sensitive patterns, but labels, URL paths, failure text and stack traces can still reveal private data. Review the source and local artifacts before sharing. Replay cannot recover HTTP evidence from these snapshots. It ignores Locust exchange bodies and Vegeta headers and bodies, and never opens Playwright attachment paths.
 
-The final command writes a local [external report](../site/guides/exchange.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
+The `miniperf project report` command in [the first example](#replay-a-completed-native-report) writes a local [external report](../site/guides/exchange.md#prepare-a-report-without-sending-test-traffic) without uploading it. The SDK equivalent is `await externalReport(directory)`. Imported reports carry `schemaVersion: 2`, `executor: external-results-loader`, `provenance: external` and `trusted: false`. Per-second buckets preserve the measured tiers. Label hashes remain linkable across reports even though raw messages and bodies are omitted. Missing timings, unclassified failures or inconsistent totals can block export. Use `miniperf inspect` on the saved directory to investigate.
 
 ## Replay completed master deltas
 

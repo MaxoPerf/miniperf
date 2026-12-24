@@ -5,7 +5,7 @@ Plan, start, resize and compare a load test through the local MCP server. Every 
 
 ## Run a small load test
 
-With the original `--allow-local-run` configuration, install k6 and save this separate file as `load.yaml` in the workspace using your editor. The `project_create` tool accepts native journeys only. Keep the fixture running.
+With the [`--allow-local-run` configuration](mcp.md#allow-writes-and-one-local-destination), install k6 and save this separate file as `load.yaml` in the workspace using your editor. The `project_create` tool accepts native journeys only. Keep the [fixture](mcp.md#connect-a-workspace) running.
 
 ```yaml
 # A small load test lets the agent preview the traffic budget before execution.
@@ -23,7 +23,7 @@ scenarios:
 
 Call `run_review` with `{"schemaVersion":"1.0.0","path":"load.yaml"}`. Inspect the URL, request count, and worker ceiling. The review sends no traffic. Within five minutes, call `run_start` with the same schema version, `reviewId`, and the `planDigest` from `plan.planDigest`. Approve the form. Poll `run_status` with the schema version, returned `runId`, and same digest. Keep the stdio session open until the process exits.
 
-The same tools run a reviewed API, browser or mixed journey without k6. Give `run_review` a scenario of GET `request`, `go`, `click`, `storeText` and `assertText` steps with one execution that sets `concurrency`, `initialConcurrency`, `duration` (at most 30s) and `arrivalRate`. Browser journeys allow two users, API journeys eight, and both stay within 100 requests. Pages run with scripts disabled and load only the reviewed `go` URLs.
+The same tools run a [reviewed API, browser or mixed journey](#api-browser-and-mixed-journeys) without k6.
 
 If k6 is outside the trusted search path, set `MINIPERF_K6_PATH` to its absolute executable path in the server environment. When finished, restore the read-only configuration, disconnect, and stop the fixture with Ctrl+C.
 
@@ -51,7 +51,7 @@ miniperf mcp --workspace . < rpc.jsonl | jq -r '.result.content[]?.text' | jq .
 
 ## Check a regional load before launch
 
-Start the local MCP server with cloud reads enabled for the intended account, project and saved name. Ask your agent to call `cloud_review` with the test ID returned by registration.
+Start the local MCP server with [cloud reads enabled](agent-cloud.md#share-projects-from-an-editor-agent) for the intended account, project and saved name. Ask your agent to call `cloud_review` with the test ID returned by [registration](launch.md#register-and-launch-a-managed-revision).
 
 ```json
 {"schemaVersion":"1.3.0","testId":"tst-0123456789"}

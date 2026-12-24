@@ -215,12 +215,4 @@ To reproduce the scheduling checks run `node --test test/journey-managed.test.mj
 
 The run ID supplies `${run.id}`. The writer emits managed v1 KPIs and errors with the assigned scenario identity. The supervisor owns authentication, run and worker attribution on the transport, and delivery. A local manifest grants no cloud permissions. To inspect an assertion failure, keep both LDJSON files even when the CLI exits unsuccessfully.
 
-## Check the example
-
-Run [shared-workers.yaml](../../examples/api/journey/shared-workers.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
-
-```sh
-miniperf run examples/api/journey/shared-workers.yaml --frozen
-```
-
 [Journey YAML reference](https://miniperf.io/library/ref-journey.html)

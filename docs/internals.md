@@ -51,7 +51,7 @@ MCP ─┘        │
 | Reporting | `artifacts.ts`, `results.ts`, `journey/local-report.ts`, `ldjson.ts`, `inspect.ts` | The saved run directory is the source of truth. Upload is optional |
 | Distributed coordination | `journey/coordinator.ts`, `journey/worker-relay.ts`, `journey/shared-tls.ts` | One ordered stream per worker. Uncertain increments and dequeues are never replayed |
 | Compatibility | `schemas/`, `scripts/check-schemas.mjs`, `cli-aliases.ts` | Schemas are additive. Old spellings and old documents keep working |
-| Release qualification | `docs/distribution.md`, `docs/feature-matrix.json`, `.github/workflows/` | A passing local test is not a release qualification for another platform |
+| Release qualification | `docs/releasing.md`, `docs/feature-matrix.json`, `.github/workflows/` | A passing local test is not a release qualification for another platform |
 
 ## Built-in plugin
 
@@ -65,7 +65,7 @@ Journey code registers only `journey/builtin-parts.ts` and `journey/builtin-prov
 
 ## Precedence
 
-Later sources win: built-in defaults, then configuration files in the order given, then `-o path=value` overrides (`config.ts`). Mappings merge key by key and lists append. A key prefixed with `^` deletes, `~` replaces and `$` merges list items by position. `test/config-precedence.test.mjs` checks the order of defaults, files and overrides. Field defaults and schema version changes are listed in [schema fields](schema-fields.md). AI mode settings have their own scope order, described in [journeys](journeys.md).
+Later sources win: built-in defaults, then configuration files in the order given, then `-o path=value` overrides (`config.ts`). Mappings merge key by key and lists append. A key prefixed with `^` deletes, `~` replaces and `$` merges list items by position. `test/config-precedence.test.mjs` checks the order of defaults, files and overrides. Field defaults and schema version changes are listed in [schema fields](schema-fields.md). AI mode settings have their own scope order, described in [flows](../site/guides/flows.md#trace-shared-instructions-and-ai-mode).
 
 ## Hook order
 
@@ -82,7 +82,7 @@ MiniPerf run process
  └── coordinator socket ── other worker machines (distributed runs only)
 ```
 
-Only public package exports are interfaces: `@maxoperf/miniperf`, `/sdk`, `/schemas` and `/editor`. File paths in this table are for contributors and can move between versions.
+Only public package exports are interfaces: `@maxoperf/miniperf`, `/sdk`, `/schemas` and `/editor`. File paths in [Where each concern lives](#where-each-concern-lives) are for contributors and can move between versions.
 
 ## Rules a change must keep
 

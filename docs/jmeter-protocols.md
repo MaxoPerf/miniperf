@@ -110,13 +110,7 @@ Look for `plan.jmeterRte: true`, one user and one iteration. These commands do n
 
 ## Package a JMeter terminal session
 
-Use the [terminal example](#jmeter-terminal-sessions) for a one-user, one-iteration session. All three synthetic profiles can use the same portable request sequence. Choose the protocol and terminal model together.
-
-| `rteProtocol` | `rteConfig.terminalType` |
-| --- | --- |
-| `VT420` | `VT420-7` |
-| `TN3270` | `IBM-3278-M2` |
-| `TN5250` | `IBM-3179-2` |
+Use the [terminal example](#jmeter-terminal-sessions) for a one-user, one-iteration session. All three synthetic profiles can use the same portable request sequence. Choose the protocol and terminal model together from the [profile table](#jmeter-terminal-sessions).
 
 Keep exactly three root keys for this example. Alongside `execution` and `scenarios`, include this handler registration.
 

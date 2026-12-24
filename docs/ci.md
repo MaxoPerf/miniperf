@@ -10,7 +10,25 @@ miniperf ci --unquarantine checkout.yml::login --evidence 5
 
 ## Add a check to your pipeline
 
-Commit `shop.yaml` and run it in your pipeline:
+Commit a test and run it in your pipeline. The file `shop.yaml`, from the [first API test](../site/guides/first-api.md#edit-the-file), loads one page of a local app. Point its addresses at your app.
+
+<!-- file: shop.yaml -->
+```yaml
+version: 1
+baseURL: http://127.0.0.1:41417
+execution:
+  - {scenario: quick, executor: http, concurrency: 10, duration: 30s}
+scenarios:
+  quick:
+    steps:
+      - request: {url: /record, status: 200}
+        label: Home
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%
+      - p95 of Home > 500ms
+```
 
 ```sh
 npx @maxoperf/miniperf ci --tests shop.yaml

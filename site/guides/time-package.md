@@ -5,24 +5,13 @@ A managed run needs a fixed end. Set the ramp, hold and drain so that every work
 
 ## Package a timed native k6 script
 
-Use a native `.js` file for a time-based load. This timed book lookup reuses the script and CSV above. Copy [k6.yaml](../../examples/engines/load-lab/k6.yaml) to `examples/engines/load-lab/timed.yaml` and replace its execution list with this one.
-
-```yaml
-execution:
-  - executor: k6
-    scenario: books
-    loadSource: yaml
-    concurrency: 4
-    holdFor: 6s # Includes the ramp. Remove iterations entirely.
-    rampUp: 2s
-    files: [items.csv]
-```
+Use a native `.js` file for a time-based load. This timed book lookup reuses the [k6 script and CSV](pack-requests.md#package-csv-inputs-for-k6-and-jmeter) from the load lab. Copy [k6.yaml](../../examples/engines/load-lab/k6.yaml) to `examples/engines/load-lab/timed.yaml`. Replace its contents with the file below.
 
 Use whole-second strings from `1s` to `864000s` for `holdFor`. The optional `rampUp` defaults to `0s` and cannot exceed either `86400s` or the hold. Keep the scenario to `script: k6.js`. Generated k6 request lists and portable HTTP exports still need iterations.
 
 Pack from the directory containing `examples`. Replace `REVISION` with the full preview hash and choose a new output file.
 
-Your `timed.yaml` looks like this:
+The new `timed.yaml`:
 
 <!-- file: timed.yaml -->
 ```yaml
@@ -31,7 +20,7 @@ execution:
     scenario: books
     loadSource: yaml # Required for a portable timed script.
     concurrency: 4
-    holdFor: 6s # Total time. Omit iterations.
+    holdFor: 6s # Includes the ramp. Omit iterations.
     rampUp: 2s  # Reach four readers, then hold for four more seconds.
     files: [items.csv]
 scenarios:
@@ -48,6 +37,12 @@ miniperf project inspect timed.json --revision REVISION --frozen --workers 2 --j
 Expect `iterations: null` in the timed plan execution and `totalIterations: null` in each worker execution. Each worker gets two users, `durationMs: 6000` and `rampMs: 2000`. The ramp leaves four seconds at the target. Use observed results to count completed requests.
 
 Before [registration](launch.md#register-and-launch-a-managed-revision), confirm timed k6 support on the target deployment. Check the script and all files, replace loopback with an authorized reachable target, then retest and repack. MaxoPerf placement allows up to 86,400 seconds **including overhead**. Leave time for startup and completion. Review the limit, user count and cost estimate before authorizing a launch.
+
+## Budget time for a native k6 script
+
+A [timed k6 script](k6.md#run-a-timed-native-k6-script) runs under the MaxoPerf registration limit. Set it with `--seconds`, at most 86,400 seconds. Leave room for startup, coordination and in-flight work to finish. A 24-hour hold leaves no margin. Longer holds can pack locally but cannot fit this managed limit. Two workers split the users and each runs the entire schedule. A timed workload has no fixed request budget.
+
+Confirm that the target deployment and worker image support timed k6 scripts. Review the script, destination, worker count, time limit and estimated virtual user hours before approval. Obtain separate launch approval for the exact revision and placement. If the time limit is too short, change the schedule or registration and review it again.
 
 ## Time a portable HTTP request list
 
@@ -118,11 +113,3 @@ Expect two users per worker, `durationMs: 4000`, `rampMs: 1000` and `totalIterat
 Gatling stops starting requests at the shared deadline and waits for active requests to finish. Locust can cancel an active request per user. Compare completed samples with server arrivals when checking the final second.
 
 Before a managed run, replace loopback with an authorized reachable target, repack and review the new revision. Confirm worker support for the engine, timing and CSV. Leave `dataOffset` and failed-exchange capture off for CSV.
-
-## Budget time for a native k6 script
-
-For a [timed k6 script](k6.md#run-a-timed-native-k6-script), use `loadSource: yaml` and `holdFor` without `iterations`. The ramp fits inside the hold. Two workers split the users and each runs the entire schedule. Check the duration and ramp in the frozen inspection. A timed workload has no fixed request budget.
-
-MaxoPerf registration uses `--seconds` for the overall execution limit, at most 86,400 seconds. Leave room for startup, coordination and in-flight work to finish. A 24-hour hold leaves no margin. Longer holds can pack locally but cannot fit this managed limit.
-
-Confirm that the target deployment and worker image support timed k6 scripts. Review the script, destination, worker count, time limit and estimated virtual user hours before approval. Obtain separate launch approval for the exact revision and placement. If the time limit is too short, change the schedule or registration and review it again.

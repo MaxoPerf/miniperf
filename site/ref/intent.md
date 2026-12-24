@@ -4,7 +4,7 @@ Use an `ai` step to describe a browser action or a check. Compilation resolves i
 
 ## Step syntax
 
-This journey uses the library fixture served by `node examples/api/journey/server.mjs`. Its first AI step resolves locally. The second needs an image-capable evaluator.
+This journey uses the library fixture served by `node examples/api/journey/server.mjs`. Compiling its first AI step needs an AI provider once. A frozen run then replays the action without a model. The second needs an image-capable evaluator on every run.
 
 <!-- file: library.yaml -->
 ```yaml
@@ -233,7 +233,7 @@ For a local phase with no explicit provider settings, the first available source
 | `openai` | Defaults to `https://api.openai.com/v1`. Requires a model. | Bind an API key explicitly. Select a model supporting the requested structured output and images. |
 | `maxoperf` | Accountless evaluation only via `--runtime-provider maxoperf` | Subject to service admission, remaining allowance, and reset time. No key, model override, streaming, or runtime tools. Up to 256 distinct action/instruction pairs. |
 
-Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. The check sends no project and reserves nothing; [the allowance rules](guide-choose-provider.html#use-maxoperf-runtime-ai-without-an-account) are in one place. Ordinary planning stays offline.
+Use `miniperf plan project.yaml --check-free --json` to compare local demand with the current MaxoPerf allowance. Check `freeRuntime.code` first. The check sends no project and reserves nothing; [the allowance rules](guide-free-runtime.html#use-maxoperf-runtime-ai-without-an-account) are in one place. Ordinary planning stays offline.
 
 ### Provider isolation and cancellation
 
@@ -399,7 +399,7 @@ scenarios:
 miniperf plan api.yaml --executor k6 --check-free --json
 ```
 
-Require `freeRuntime.code` to be `available` and at least six free decisions. Set `--runtime-budget` to cover the full `runtimeCalls` count. See the [allowance and budget rules](guide-choose-provider.html#check-http-responses-with-the-same-free-allowance).
+Require `freeRuntime.code` to be `available` and at least six free decisions. Set `--runtime-budget` to cover the full `runtimeCalls` count. See the [allowance and budget rules](guide-free-runtime.html#check-http-responses-with-the-same-free-allowance).
 
 Approve the target and data sharing before running. The evaluator receives the instruction, response status and redacted body. Use only public data. The load engine runs locally without launching a fleet. Omit API keys, model overrides and AI tools.
 
@@ -428,7 +428,7 @@ A repeat compile of an unchanged scope makes no provider call. A scenario name t
 
 ### Choose how a line runs
 
-The mode is resolved from the most specific level: line, then call (`use:` with `mode:`), then flow, then scenario, then project, then the default `auto`. `miniperf plan project.yaml --explain` prints the winning mode and its source for every line. A compile that fails never becomes runtime spend: the run stops with the compile error and the runtime provider is not called.
+The most specific level wins, as [Mode and guidance resolution](#mode-and-guidance-resolution) describes. `miniperf plan project.yaml --explain` prints the winning mode and its source for every line. A compile that fails never becomes runtime spend: the run stops with the compile error and the runtime provider is not called.
 
 A lock does not depend on the engine that replays it. `test/journey-compile-engines.test.mjs` replays one compiled lock with its indicator waits in Chromium, Firefox and WebKit, and checks that a wait which never completes fails the run before the next click. Choose the engine with `browser.name`.
 

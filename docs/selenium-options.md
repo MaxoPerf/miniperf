@@ -2,6 +2,8 @@
 
 What MiniPerf generates for a Selenium scenario, and how your own Selenium scripts report steps and test data. To run your first test, follow [Run Selenium tests](../site/guides/selenium.md).
 
+Generated journeys and Python suites accept `concurrency`, `iterations`, `rampUp` and `holdFor`. Each user runs each repeat in its own pytest process and browser, with fresh variables. `holdFor` starts after `rampUp`, and journeys already running then are allowed to finish. With `iterations` as well, the first limit reached ends the run. `throughput` and `steps` are rejected. A Python suite with `runner: pytest` runs once as a whole suite instead. It takes `concurrency` but rejects `iterations` above 1, `rampUp` and `holdFor`.
+
 ## Branches, loops, frames and windows
 
 Generated Selenium uses Chrome by default. Set `browser: firefox` in the scenario for Firefox. Point `modules.selenium.geckodriverPath` (or `geckodriver.path`) and `firefoxBinary` at local executables when they are not on the default path. Failed response capture and the proxy recorder require Chrome. Firefox and Safari report when capture is unavailable. Edge is not generated.
@@ -41,6 +43,8 @@ scenarios:
 - `switchFrame` accepts a name, `index=N`, `id=...`, `relative=parent` or `relative=top`. `switchWindow` accepts nothing (newest), an index, a window name or `win_ser_NAME`.
 - `drag` (`source`, `target`), `resizeWindow(width,height)`, `maximizeWindow()`, `clearCookies()`, `echoString(text)` and `typeSecret` are available. Page dialogs use `assertDialog(alert|confirm|prompt): message`, `answerDialog(alert|confirm|prompt): value` and `alert: OK` or `alert: Dismiss`. Place `answerDialog` after a `go` and before the step that opens the dialog. Use `'#Ok'` for an alert, `'#Ok'` or `'#Cancel'` for a confirm and the text to enter for a prompt. `alert` handles a dialog that has no queued answer. `scriptEval("code")`, `assertEval("expression")`, `storeEval(name): expression` and `editContentByID(id): text` are accepted as shorthand. A scenario with `typeSecret` withholds variable-derived labels and failure details, and its literal text is masked in saved configuration and logs. Values under `variables` are saved as written unless their name looks sensitive, such as `password` or `token`.
 - `default-address` prefixes relative request URLs. `think-time` pauses at the end of each transaction and is part of its measured time. `capabilities` are passed to the browser. All `goog:chromeOptions` entries reach Chrome, including `args`, `binary`, `prefs`, `excludeSwitches`, base64 `extensions` and `mobileEmulation`. `moz:firefoxOptions` accepts `args`, `binary` and `prefs`; other keys are rejected before launch.
+
+Generated Selenium scenarios accept native pointer actions (`doubleClick`, `contextClick`, `mouseDown`, `mouseUp`, `mouseMove`, `mouseOver`, and `mouseOut`), `submit`, `keys`, and `pauseFor`. For example, `doubleClickByID(canvas)` double-clicks the named element and `pauseFor(150ms)` waits within the measured transaction. Use `keysByID(field): KEY_BACKSPACE` to send a WebDriver key without clearing the input. The structured action form uses the same locator list as `click`.
 
 `loopOverData`, `include-scenario`, `transaction` and `set-variables` blocks are rejected before launch.
 

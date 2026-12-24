@@ -168,7 +168,7 @@
    ]
   },
   "error-body-diagnosis": {
-   "guide": "docs/result-diagnosis.md#Find out why a request failed",
+   "guide": "docs/result-diagnosis.md#Failure evidence",
    "projects": [
     "examples/performance/functional-replay/replay.yml"
    ],

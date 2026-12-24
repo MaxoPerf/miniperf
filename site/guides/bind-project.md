@@ -239,7 +239,7 @@ Show the reviewer all resolved destinations, public inputs and secret IDs togeth
 
 ## Check the example
 
-Run [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. Start `node examples/api/journey/server.mjs` in another terminal first.
+Run [mcp-tunnel.yaml](../../examples/api/journey/mcp-tunnel.yaml) from the directory containing `examples/`. Start `node examples/api/journey/warehouse-http.mjs` in another terminal first. It listens on port 41419.
 
 The file [`mcp-tunnel.yaml`](../../examples/api/journey/mcp-tunnel.yaml):
 
@@ -278,6 +278,7 @@ scenarios:
 ```
 
 ```sh
+export STOCK=http://127.0.0.1:41419
 miniperf run examples/api/journey/mcp-tunnel.yaml --trust-tools --tunnel stock=STOCK
 ```
 

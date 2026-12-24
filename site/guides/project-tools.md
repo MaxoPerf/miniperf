@@ -5,7 +5,7 @@ Import only the methods you need. Inspect their permissions and the data they ca
 
 ## Extend the test
 
-The library example calls JavaScript. You can also save this Python function in `price.py` next to a separate project.
+The [library example](../../examples/api/journey/miniperf.yaml) calls JavaScript. You can also save this Python function in `price.py` next to a separate project.
 
 ```python
 def total(*, quantity, cents):
@@ -283,7 +283,7 @@ Open `inventory.lock.yaml` after compilation. The native entry records one `call
 
 Use exactly one method in `tools` and set `ai: true` on its declaration. Supply named scalar values in a JSON object with unique keys matching any declared parameter list. Omit `with` for a no-argument method. Keep sensitive data out of instructions and locks. Use a direct YAML `call` for structured arguments or private bindings. A model cannot add an executable call to the lock. Editing the method or arguments in the lock fails source verification even if you recompute the output digest. Recompile from the reviewed YAML with a MiniPerf version that understands tool actions.
 
-When the compiler needs a tool's answer to decide what action to generate, follow the next section. Such a consultation can have effects during ordinary compilation.
+When the compiler needs a tool's answer to decide what action to generate, follow [Let AI consult a tool](ai-tools.md#let-ai-consult-a-tool). Such a consultation can have effects during ordinary compilation.
 
 ## Inspect the tool dependencies of a frozen copy
 

@@ -43,7 +43,7 @@ The two lists answer different questions.
 * **What if the preferred button is disabled?** Clicks try alternatives in order until one is enabled, stable and reachable by the pointer. Text entry looks for a visible, enabled, editable control. A positive wait succeeds when any alternative meets the condition. A negative wait requires all alternatives to clear it. For example, a `notclickable` wait keeps checking while any button is clickable. A slow browser response alone cannot satisfy that wait. If the result stays uncertain at the deadline, the wait fails.
 * **Which selector syntax?** Use `css: "output#status"` for a single selector. For alternatives use `locators` with `by: id`, `name`, `css`, `xpath` or `linktext`. You can reuse the same list through a [page map](page-map.md#bind-an-ai-action-to-a-page-map).
 
-With the library fixture running, use these commands from the repository root.
+Start `node examples/api/journey/server.mjs` in another terminal. Then run these commands from the repository root.
 
 The file [`twins.yaml`](../../examples/api/journey/twins.yaml):
 

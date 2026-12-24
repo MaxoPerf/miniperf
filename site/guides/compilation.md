@@ -1,6 +1,6 @@
 # How plain sentences become steps
 
-When should MiniPerf decide which button to press? Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
+Choose when MiniPerf decides which button to press. Use a known selector if you have one. Look at a live page when the button’s accessible name is the best clue. Ask for a fresh decision during execution when the answer depends on what each user sees.
 
 These examples reserve a book against the same local fixture. Use Chrome, Node.js 22.12 or later and the MiniPerf CLI. From the directory containing the unpacked examples, start the [library server](../../examples/api/journey/server.mjs) in one terminal. Run the other commands in a second terminal from the same directory.
 
@@ -216,9 +216,8 @@ For a deliberately ambiguous page, try the [two-edition example](../../examples/
 `miniperf compile` writes the chosen actions to `NAME.lock.yaml` beside your project. This excerpt comes from the [first browser journey](https://miniperf.io/library/guide-start.html). The source and dependency hashes detect edits. After a change, compile and review again.
 
 ```yaml
+# part of a file
 # Reviewed reservation actions. Match the source hash to the compiled project.
-version: 1
-compiler: 1.0.0
 scenarios:
   reserve:
     sourceHash: sha256:9b92134fe531c3afed3ffa9a2b4bbfac6732722eb4e2daffe90485c6d9d39855

@@ -5,6 +5,8 @@ Set a ceiling on iteration starts, then change the number of readers while the B
 
 ## Schedule local load
 
+The request below targets the [library server](../../examples/api/journey/server.mjs) on port 41417.
+
 ```yaml
 execution:
   - scenario: catalog
@@ -148,8 +150,6 @@ Run `miniperf run project.yaml` in an interactive terminal. Choose a journey wit
 
 Press **n** to discard the preview or **Esc** to close the panel. Wait for the applied receipt and current state. Pausing never extends the test duration. If two rows share a scenario name, select by actor ID. Plain output and JSON runs support the [local control socket](#pause-resume-and-drain).
 
-[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)
-
 ## Resize a journey from the SDK
 
 The project 1.2.0 schema adds `initialConcurrency` to file version 1. The planner checks that it fits the reserved capacity and that a duration bounds the session. Use a matching CLI and SDK. Older engines reject the new field. See [the executable example](../../examples/api/journey/resize.yaml).
@@ -269,3 +269,5 @@ The worker checks the user’s deadline after each shared snapshot and before se
 A duration deadline does not start the grace. An in-process tool stops only if it honors `ctx.signal`. A native HTTP driver cannot close admission for itself. On drain it keeps running its planned iterations for the drain grace. If it finishes in time the report says `drained`. Past the grace MiniPerf stops the engine gracefully, keeps the requests it measured and fails the run as uncertain, so check the effect of requests in flight. With `drainGraceMs: 0` the engine stops at once and the run reports `drained`. A drain before the program starts sends no traffic.
 
 The `admitted` counter counts iterations that started. Use result files to check completed work. Timed journeys with `initialConcurrency` additionally expose [concurrency](#resize-a-journey-from-the-sdk). Query capabilities before displaying controls for other workloads.
+
+[Journey YAML reference](https://miniperf.io/library/ref-journey.html) · [Back to the learning paths](../../docs/journeys.md#choose-a-learning-path)

@@ -2,6 +2,19 @@
 
 Every key of a `connect.yaml` file, the limits of a session and the operations that a server must provide. For the steps, follow [Connect local apps and MCP tools](connect.md).
 
+## Keys
+
+| Key | Meaning |
+| --- | --- |
+| `app` | Loopback HTTP origin. Remote and private network hosts are rejected. |
+| `paths` | Required. Exact paths, or a prefix ending in `/*`. `/*` allows every path. |
+| `methods` | Default `[GET, HEAD]`. Add writes explicitly. |
+| `mcp` | `{url}` for a loopback HTTP server, or `{command, args, env}` for a stdio server. `env` lists variable names to pass. A stdio command runs in the directory of the connect file. |
+| `tools`, `resources` | Allowed MCP tool names and resource URIs. List at least one. |
+| `websocket` | With `app`, set `true` to allow WebSocket upgrades on the listed `paths`. Default `false`. |
+| `browser` | Loopback WebSocket URL of a Playwright browser server or a CDP endpoint. |
+| `agent` | `claude`, the only agent that can be shared. Optional `model` and `calls`, the request limit for the session (default 100). |
+
 ## Limits
 
 - Without `--register`, a session is not tied to a MaxoPerf workspace or run.
@@ -17,6 +30,28 @@ The manifest is published as the versioned `connect-manifest` schema (see [schem
 ## Register with MaxoPerf
 
 `--register` records the session in your MaxoPerf account, so it can be revoked there. `--run RUN_ID` also binds it to one run and closes it when the run ends. Set `MAXOPERF_API_KEY` and `MAXOPERF_ACCOUNT_ID`, and `MAXOPERF_WORKSPACE_ID` to bind a workspace. A session registered without `--run` can be bound later, once, to an unfinished run of the same workspace with `maxoperf connect-session bind CONNECT_SESSION_ID RUN_ID --yes`; it then closes when that run ends.
+
+The file [`connect.yaml`](../examples/integrations/connect/connect.yaml):
+
+<!-- file: examples/integrations/connect/connect.yaml -->
+```yaml
+# Expose a local app and one MCP resource to a journey.
+# Start both fixtures first:
+#   node examples/api/journey/server.mjs
+#   node examples/api/journey/warehouse-http.mjs
+# Preview, then consent to each capability by name:
+#   miniperf connect examples/integrations/connect/connect.yaml
+#   miniperf connect examples/integrations/connect/connect.yaml --allow library --allow stock
+version: 1
+capabilities:
+  library:
+    app: http://127.0.0.1:41417
+    paths: [/record]
+    methods: [GET]
+  stock:
+    mcp: {url: "http://127.0.0.1:41419/mcp"}
+    resources: ["warehouse://books/policy"]
+```
 
 ```sh
 miniperf connect connect.yaml --allow library --publish library --register --run RUN_ID

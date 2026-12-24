@@ -5,7 +5,7 @@ Move a project to MaxoPerf and start a reviewed run through the local MCP server
 
 ## Exchange projects with MaxoPerf
 
-A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. The [project exchange guide](#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../../examples/api/journey/cloud-agent.mjs).
+A local server has no cloud tools by default. To compare versions, start it with an explicit workspace, `--allow-cloud` and a single destination. To publish source, pull files or upload local results, also enable `--allow-writes` and use a client that supports confirmation forms. Each transfer needs its own review. [Share projects from an editor agent](#share-projects-from-an-editor-agent) includes startup flags, JSON inputs and a [runnable client](../../examples/api/journey/cloud-agent.mjs).
 
 To request **one billable run**, have the operator follow [Launch a reviewed test from MCP](#launch-a-reviewed-test-from-mcp). A cloud connection alone does not permit a launch. The operator sets a review digest at startup and confirms the load in the client. Never submit again after a lost response. Use `cloud_status` with the original review and key.
 
@@ -23,7 +23,7 @@ For [runtime AI with public values](approve-runtime.md#combine-a-public-site-wit
 
 ## Share projects from an editor agent
 
-Start the local stdio server with one workspace and one named MaxoPerf destination. Use the same environment variables as the CLI example above. Supply only the name of the token variable in the server arguments.
+Start the local stdio server with one workspace and one named MaxoPerf destination. Set `MAXOPERF_ORIGIN` to the HTTPS API origin without a path, `ACCOUNT_ID` and `PROJECT_ID` to the destination identifiers and `MAXOPERF_TOKEN` to your bearer token, as in [Exchange projects with MaxoPerf](exchange.md#exchange-projects-with-maxoperf). Supply only the name of the token variable in the server arguments.
 
 ```bash
 miniperf mcp --workspace "$PWD" --allow-cloud \

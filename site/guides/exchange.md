@@ -111,7 +111,7 @@ Open **Local results** on the MaxoPerf project page to inspect totals, failures 
 
 ## Share results with MaxoPerf
 
-Create a local report from the completed JMeter import above. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.
+Create a local report from the `failed` directory that the [JMeter import](import-results.md#inspect-a-failed-assertion) saved. The original exit code stays in the source directory. The report includes per-second counts and timing histograms with hashed labels. It omits raw messages and bodies. Identical label hashes can still be matched across reports.
 
 ```bash
 miniperf project report failed --output checkout-report.json --json

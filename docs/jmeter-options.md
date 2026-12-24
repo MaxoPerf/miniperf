@@ -158,7 +158,7 @@ JMeter normally treats HTTP 404 as a failure even when a pattern matches its sta
 
 To exercise a failure, change the expected status to `'^410$'` in a copy. Expect one failed transaction and exit code `3` from the example's `passfail` rule. Without a failure criterion, a completed JMeter process can exit successfully with failed samples. Inspect the results even when the command succeeds.
 
-These checks run on local generated JMeter HTTP requests. Frozen load bundles reject `requests[].assert`. For a managed test that checks an exact status, use a [portable JMeter API project](../site/guides/portable-export.md#export-a-portable-jmeter-api-project). Keep body and header assertions in the local test until you can preserve them in the target format.
+These checks run on local generated JMeter HTTP requests. Frozen load bundles reject `requests[].assert`. For a managed test that checks an exact status, use a [portable JMeter API project](../site/guides/portable-export.md#package-a-deterministic-jmeter-test). Keep body and header assertions in the local test until you can preserve them in the target format.
 
 ## Run a plan on JMeter servers
 

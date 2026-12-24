@@ -45,7 +45,7 @@ Read `freeRuntime` in the JSON before deciding whether to run.
 | `initialDecisions`, `peakDemand` | Local estimates across selected scenarios, browsers, users and iterations. |
 | `resetAt` | Next daily reset in UTC. |
 
-A successful check can report exhaustion with exit code 0. If the check itself fails, MiniPerf reports an error. Never treat a failed lookup as free capacity. Start the library fixture as described above before executing the test.
+A successful check can report exhaustion with exit code 0. If the check itself fails, MiniPerf reports an error. Never treat a failed lookup as free capacity. Start the library fixture with `node examples/api/journey/server.mjs` in another terminal before executing the test.
 
 ```sh
 miniperf run examples/api/journey/free-runtime.yaml \
@@ -80,7 +80,30 @@ With `--json`, usage events go to stderr and the run summary goes to stdout. `re
 
 For native runtime assertions, `runNativeApi` checks that each verdict matches the current attempt. No additional YAML is needed. The bridge reserves two of the 128 redaction slots for its token and the attempt ID. If request values and explicit secrets exceed the remaining 126 slots, execution stops before the engine starts.
 
-Use the [native API guide’s `api.yaml` and loopback bookstore](native-api.md). Two users run three iterations with one response assertion each. Select the same executor for both commands. Use `k6`, `jmeter`, `locust` or `gatling` on a POSIX host with that engine installed.
+Use the [native API guide’s `api.yaml`](native-api.md) and its [loopback bookstore](native-api.md#run-directly-with-your-own-model). Save this file as `api.yaml`:
+
+<!-- file: api.yaml -->
+```yaml
+version: 1
+execution:
+  - executor: http       # The source describes HTTP steps.
+    scenario: books
+    concurrency: 2       # Each user runs three iterations.
+    iterations: 3
+scenarios:
+  books:
+    steps:
+      - id: lookup
+        request:
+          followRedirects: false
+          url: 'http://127.0.0.1:8787/?item=atlas'
+          status: 200    # Check the direct response before asking AI.
+      - id: available
+        mode: runtime
+        ai: Is this book available for immediate delivery?
+```
+
+Two users run three iterations with one response assertion each. Select the same executor for both commands. Use `k6`, `jmeter`, `locust` or `gatling` on a POSIX host with that engine installed.
 
 ```sh
 miniperf plan api.yaml --executor k6 --check-free --json
@@ -88,7 +111,7 @@ miniperf plan api.yaml --executor k6 --check-free --json
 
 Expect six requests and six potential runtime calls. The allowance check sends only an anonymous GET. Browser and API decisions share the same daily allowance. Check that `freeRuntime.code` is `available` and `freeRemaining` covers the plan. The check reserves nothing. `--runtime-budget` applies to `run --executor`. Set a positive integer that covers **all** planned runtime calls across users and iterations, at most 30. The run is admitted only if those calls fit within the smaller of `remaining` and `freeRemaining`.
 
-Start the bookstore and approve the target, generated traffic and evidence sharing before running. The evaluator receives the instruction, HTTP status and redacted response body. The evaluator receives no response headers. Redaction can miss sensitive content, so use public test data. This runs locally without a fleet launch. Omit keys, model overrides and AI tools.
+Start the bookstore and approve the target, generated traffic and evidence sharing before running. The evaluator receives the instruction, HTTP status and redacted response body. The evaluator receives no response headers. Redaction can miss sensitive content, so use public test data. This runs locally without a fleet launch, API key or workspace. Omit keys, model overrides and AI tools. For larger loads, select a provider explicitly or use compiled checks.
 
 ```sh
 miniperf run api.yaml --executor k6 --allow-generated \
@@ -111,20 +134,3 @@ const result = await runNativeApi(yaml, 'k6', {
 console.log(result.observed, result.runtime);
 if (!result.ok) process.exitCode = 1;
 ```
-
-## Check a response without an account
-
-Use the same bookstore and YAML. With a MaxoPerf API that offers free evaluation, first check whether its daily allowance covers all six calls.
-
-```sh
-miniperf plan api.yaml --executor k6 --check-free --json
-```
-
-Look for `freeRuntime.code` equal to `available` and `freeRemaining` of at least six; the [allowance rules](#use-maxoperf-runtime-ai-without-an-account) apply. Review the target and use only public test data. The evaluator receives the instruction, HTTP status and masked response body. Masking cannot guarantee that every sensitive value is removed.
-
-```sh
-miniperf run api.yaml --executor k6 --allow-generated \
-  --runtime-provider maxoperf --runtime-budget 6
-```
-
-Pick the same engine for both commands. An `--executor` plan does not read saved or environment settings: for a self-hosted API, pass `--runtime-endpoint ORIGIN` (or the same `--runtime-provider` profile) to both `plan --check-free` and `run`. The default origin is `https://app.maxoperf.com`. This path needs no API key or workspace. The test runs locally and shares its daily decision allowance with visual checks. A free run can request at most 30 decisions ([budget rule](#check-http-responses-with-the-same-free-allowance)). For larger loads, select a provider explicitly or use compiled checks.

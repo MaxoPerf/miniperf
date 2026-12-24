@@ -14,7 +14,7 @@ Install Google Chrome. For this read-only debugging session, replace the server 
 ]
 ```
 
-Ask your agent to use the included `debug.yaml` fixture.
+Keep `node debug-fixture.mjs` running in `examples/api/journey`. Ask your agent to use the included `debug.yaml` fixture.
 
 > Start journey_debug_start for debug.yaml. Step once to fetch the reader and once to load the profile. At each pause show me the step number, selector match count, and variable names and types. Use journey_debug_snapshot before and after the click. Then resume and report the final assertions.
 
@@ -33,9 +33,9 @@ After approval the session pauses before step 1. Keep the returned `sessionId`. 
 
 The first GET extracts `reader`. The click expands the profile. Two compiled assertions check the heading and displayed name. Snapshots omit text and values. The session expires after two minutes. Start a new approved session if it expires. This profile handles static pages with scripts disabled. Live AI requires a separate evaluator grant.
 
-## Ask a model about an HTTP response
+## Check a local API response with a model
 
-Keep the fixture running. Save this file as `reader.yaml` in the workspace. The status check runs before the model sees the question.
+Keep the fixture running. Save this file as `reader.yaml` in `examples/api/journey`. The fixture returns `{"name":"Sam"}` at `/user.json`. The status check runs before the model sees the question.
 
 ```yaml
 execution:
@@ -49,7 +49,7 @@ scenarios:
         ai: Does the response identify the reader as Sam?
 ```
 
-Use a local model that supports structured responses at `/v1/chat/completions`. Replace the port and model name below with your evaluator’s settings. The fixture and evaluator must use separate HTTP ports on `127.0.0.1`. Reconnect with these server arguments.
+Use a client with interactive form approval and a local model that supports structured decisions at `/v1/chat/completions`. Replace the port and model name below with your evaluator’s settings. Pass its origin without the path. The fixture and evaluator must use separate HTTP ports on `127.0.0.1`. Reconnect with these server arguments.
 
 ```json
 [
@@ -59,17 +59,29 @@ Use a local model that supports structured responses at `/v1/chat/completions`. 
 ]
 ```
 
+To launch the server with a single command instead, use your workspace path, evaluator port and model name.
+
+```sh
+miniperf mcp --workspace /absolute/path/to/examples/api/journey \
+  --allow-local-run http://127.0.0.1:8080 \
+  --allow-http-ai http://127.0.0.1:1234 local-model
+```
+
 > Use journey_http_ai_debug once on reader.yaml. Show me the GET, question, evaluator and evidence policy for approval. Report the verdict and counts. Stop if the tool is unavailable or the run fails.
+
+The MCP `tools/call` parameters use the same arguments as `journey_debug`.
 
 ```json
 {"name":"journey_http_ai_debug","arguments":{"schemaVersion":"1.0.0","path":"reader.yaml"}}
 ```
 
-Check for `httpAiDebug: true` in `miniperf://capabilities`. The form should show one GET to `/user.json` and one decision. Approve only public fixture data. The local evaluator receives the question, status and masked response body. Check whether it forwards data.
+Check for `httpAiDebug: true` in `miniperf://capabilities`. Review the target URLs, questions, model and limits in the approval form. For this file it should show one GET to `/user.json` and one decision, so `maxRequests` and `maxDecisions` are both 1. Approve only public fixture data. The local evaluator receives the question, HTTP status and masked response body. Check whether your local model forwards data. Declining sends no traffic. Editing the file during approval requires a new call.
 
-A successful check returns `passed: true`, `requests: 1`, `decisions: 1` and `failedAssertions: 0`. Change the expected status to 201 and approve another call to verify that an unexpected status stops the run before inference.
+A successful check returns `passed: true`, `requests: 1`, `decisions: 1` and `failedAssertions: 0`. To test the failure path, change the expected status to 201 and approve a fresh run. The GET fails before inference, so both `decisions` and `failedAssertions` are zero. A negative model verdict increments `failedAssertions`. Each call runs once. There is no debug session to resume.
 
-Use one `http` execution with 1–10 literal GETs and 1–10 runtime assertions directly following their requests. Use JSON or plain text responses up to 32 KiB. Leave out query strings, headers, variables, cookies, retries and redirects. This tool returns a summary in one call. The ordinary `journey_debug` tool runs without AI.
+Use one HTTP execution with one scenario, one user and one iteration. Write 1–10 literal GETs and 1–10 runtime assertions. Put each question directly after its GET or another question about the same response. Omit query strings, custom headers, variables, retries, cookies and redirects. Keep each response within 32 KiB and use plain text or JSON. This tool returns a summary in one call. The ordinary `journey_debug` tool runs without AI.
+
+Runtime `act`, `type` and `read` steps work too. For `act` and `type`, `allow.origins` must be the approved fixture origin only. The approval lists them under `followUps` with their methods, `calls` and the authored `input`, which goes to the fixture and never to the model. A follow-up can change fixture state when you allow a method such as POST. Project tools and a `driver` are not available with these three actions.
 
 Restore `status: 200` before testing a local load engine. Add `driver: k6` beside `executor: http` in `reader.yaml`. You can also use `jmeter`, `locust` or `gatling`. Install the selected engine where the MCP server runs. Repeat the tool call and verify that the approval names the engine and asks to launch generated code. The debugger isolates cookies on every GET, including consecutive requests to the same host. A change to the driver after approval stops the call. Inspect the new plan before approving again.
 
@@ -114,7 +126,7 @@ Use `pause` during continuous execution to stop before the next action. An in-fl
 
 This permission is independent of `--allow-local-run` and `--allow-writes`. Use a disposable fixture you own. Each session accepts one scenario with 1–20 step attempts. Each [HTTP retry](protocols.md#retry-a-busy-http-endpoint) counts toward that limit. Check `maxStepAttempts` before approval. Stepping through a request executes its entire retry policy and pauses before the next step. Literal GET and `go` URLs must use the configured loopback origin with a simple path and no query. GET supports numeric status checks and top-level JSON field extraction. Each response is limited to 1 MiB. Chrome receives static HTML from a single GET per `go`. Scripts, subresources, cookies, form submissions and redirects are disabled. For `click`, `storeText` and `assertText`, use a single tag, class or ID, or list those simple selectors in order under `locators` with `by: css`. The latter accepts literal text or a previously captured variable. The agent sees names, types, selector counts and sample metadata. Bodies, screenshots and variable values stay out of responses. Use the regular CLI for authenticated sites and project tools. For local vision decisions, see [Debug a runtime AI step](#debug-a-runtime-ai-step).
 
-To repeat the installed Codex walkthrough above with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It compares snapshots before and after the click, resumes through the assertion and verifies all four samples.
+To repeat the [repair walkthrough through Codex](../../docs/contributor-testing.md#exercise-a-repair-through-codex) with browser stepping enabled, append `--browser`. After the repair and transfer checks, Codex creates a second journey and steps through two additional GETs to the repaired path and `/fixture`. It compares snapshots before and after the click, resumes through the assertion and verifies all four samples.
 
 ### Step through a JavaScript click handler
 
@@ -175,41 +187,3 @@ Check the returned `sampleKind`, `stepLabel`, status and request and response av
 An index belonging to another step fails. If the file changed, list it again. A step label requires a kind. A kind alone selects samples without a containing step. Omit both filters to see all kinds for this scenario. Historical samples without a kind appear as root transactions.
 
 Body text stays hidden unless the operator started the server with `--allow-evidence-details` and approved a request with `includeBody` set to true. Treat even a redacted snippet as private. See [saved results](../../docs/results.md) for the corresponding CLI workflow.
-
-## Check a local API response with a model
-
-Run `node examples/api/journey/debug-fixture.mjs` from the package root. Save `reader.yaml` in `examples/api/journey`. The fixture returns `{"name":"Sam"}` at `/user.json`.
-
-```yaml
-execution:
-  - executor: http
-    scenario: reader
-scenarios:
-  reader:
-    steps:
-      - request: {url: "http://127.0.0.1:8080/user.json", status: 200}
-      - mode: runtime
-        ai: Does the response identify the reader as Sam?
-```
-
-Use a client with interactive form approval. Configure it to launch this command with the actual workspace path, evaluator port and model name. The evaluator must support structured decisions at `/v1/chat/completions`. Pass its origin without the path. Use different ports on `127.0.0.1` for the HTTP fixture and evaluator.
-
-```sh
-miniperf mcp --workspace /absolute/path/to/examples/api/journey \
-  --allow-local-run http://127.0.0.1:8080 \
-  --allow-http-ai http://127.0.0.1:1234 local-model
-```
-
-Ask the agent to call `journey_http_ai_debug` once. The MCP `tools/call` parameters use the same arguments as `journey_debug`.
-
-```json
-{"name":"journey_http_ai_debug","arguments":{"schemaVersion":"1.0.0","path":"reader.yaml"}}
-```
-
-Check `httpAiDebug: true` in `miniperf://capabilities`. Review the target URLs, questions, model and limits in the approval form. For this file, `maxRequests` and `maxDecisions` should both be 1. The evaluator receives the question, HTTP status and masked response body. Use public fixture data and check whether your local model forwards requests. Declining sends no traffic. Editing the file during approval requires a new call.
-
-Use one HTTP execution with one scenario, one user and one iteration. Write 1–10 literal GETs and 1–10 runtime steps. Put each question directly after its GET or another question about the same response. Omit query strings, custom headers, variables, retries, cookies and redirects. Keep each response within 32 KiB and use plain text or JSON.
-
-Runtime `act`, `type` and `read` steps work too. For `act` and `type`, `allow.origins` must be the approved fixture origin only. The approval lists them under `followUps` with their methods, `calls` and the authored `input`, which goes to the fixture and never to the model. A follow-up can change fixture state when you allow a method such as POST. Project tools and a `driver` are not available with these three actions.
-
-Read `passed`, `requests`, `decisions` and `failedAssertions` from the result. A successful example makes one GET and one decision. To test the failure path, change the expected status to 201 and approve a fresh run. The GET fails before inference, so both `decisions` and `failedAssertions` are zero. A negative model verdict increments `failedAssertions`. Each call runs once. There is no debug session to resume.

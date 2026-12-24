@@ -80,7 +80,7 @@ Inside a reviewed `compiled` list, use `wait: {locators: [...]}` for a visible w
 
 ## Save a frozen copy
 
-After the [two fresh runs](switch-modes.md#compile-an-instruction-on-every-run), review the source, flow files and `examples/api/journey/compile-on-run.lock.yaml`. Check the destinations, inputs and selectors for each invocation. Expect one click and two text checks in order. Previewing a copy does not imply approval of the provider's choices.
+After the [two fresh runs](switch-modes.md#compile-an-instruction-on-every-run) (`node examples/api/journey/compile-on-run.mjs` with the library server running), review the source, flow files and `examples/api/journey/compile-on-run.lock.yaml`. Check the destinations, inputs and selectors for each invocation. Expect one click and two text checks in order. Previewing a copy does not imply approval of the provider's choices.
 
 The file [`compile-on-run.yaml`](../../examples/api/journey/compile-on-run.yaml):
 
@@ -177,7 +177,7 @@ miniperf project inspect stock.json --frozen --revision "$FROZEN_REVISION" --jso
 
 The preview's `resourceReview.sha256` should match `plan.mcpResources.sha256`. Inspect the names and aliases in `plan.mcpResources.reads`. For this example, `worker` is 2 because one direct step and one scheduled step read the same policy. `evidence` is 0 because neither sends the result to an AI evaluator. These counts describe the expanded steps. Loops, branches and virtual users can change how often they run.
 
-MiniPerf only produces this summary for a closed set of fixed, versioned tunnel resources. Optional model calls, hooks, other tool types or unused declarations can prevent it. An absent summary tells you nothing about whether the project needs tools. Always check `plan.permissions`. This example still requires `tools` and a trusted local binding. Matching development releases allow [separately approved fixed resource reads](../../docs/journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. Follow the [local replay guide](mcp-resources.md#bind-an-mcp-server-through-a-tunnel) using the copy to execute the two reads.
+MiniPerf only produces this summary for a closed set of fixed, versioned tunnel resources. Optional model calls, hooks, other tool types or unused declarations can prevent it. An absent summary tells you nothing about whether the project needs tools. Always check `plan.permissions`. This example still requires `tools` and a trusted local binding. Matching development releases allow [separately approved fixed resource reads](mcp-resources.md#approve-fixed-mcp-resource-reads) on one deterministic worker. Follow the [local replay guide](mcp-resources.md#bind-an-mcp-server-through-a-tunnel) using the copy to execute the two reads.
 
 Use the new revision when transferring the copy to MaxoPerf. The original still compiles on each run. Packing and inspection are local. Hosted admission checks the release, permissions and bindings separately.
 
@@ -283,7 +283,7 @@ miniperf project schema bundle > bundle.schema.json
 | `miniperf.lock.yaml` | `journey-lock` | Compiler, scenario pins, active and inactive actions and live choices |
 | JSON from `project pack` | `journey-bundle` | File map, entry, binding names and revision format |
 
-Pass the matching ID to the validator above. Parse YAML for the project and lock. Use `JSON.parse` for the bundle. Keep generated files byte-for-byte intact. Configure the editor by filename for generated files so adding an editor comment cannot change a reviewed revision.
+Set `id` in the [validation script](agent-edits.md#configure-an-offline-yaml-editor) to the matching catalog ID. Parse YAML for the project and lock. Use `JSON.parse` for the bundle. Keep generated files byte-for-byte intact. Configure the editor by filename for generated files so adding an editor comment cannot change a reviewed revision.
 
 A valid shape cannot prove that action hashes match, that a tool call came from the project, or that files have stayed unchanged. Compare the bundle with the reviewed revision using `miniperf project inspect library.json --frozen --revision REVISION --json` before replay. Replace `REVISION` with the digest you reviewed during packing. If inspection fails, restore the reviewed source and lock or compile again and review the changes.
 

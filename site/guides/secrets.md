@@ -5,7 +5,7 @@ Store a token on your machine or in a MaxoPerf workspace, and use its name in YA
 
 ## Store local secrets
 
-You can also use your secret manager to supply an environment variable to the run process and pass `--secret NAME` for each approved name. Keep the values out of the command line.
+You can use your secret manager to supply an environment variable to the run process and pass `--secret NAME` for each approved name. Keep the values out of the command line.
 
 MiniPerf finds every `${secret.NAME}` in the project and its frozen lock, so a local run never needs `--secret` to name them. For each name it uses the first value found, in this order:
 

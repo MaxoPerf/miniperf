@@ -190,20 +190,7 @@ One iteration checks both books. Expect `completed: 1` and `failed: 0` in the ru
 
 ## Run a service, a command or a whole workload
 
-Use [the stock plugin](../../examples/extensions/extension/plugin/index.mjs) to compare three ways of starting code. Follow the [catalog walkthrough](extension.md) to measure local reads with `stock:lookup`.
-
-| When to run | Contribution and selection | Evidence |
-| --- | --- | --- |
-| On demand from the CLI | `tools` with `stock:fingerprint` | The digest of the installed catalog appears on stdout. Unexpected arguments give exit 2. |
-| During a workload | `services` with [`module: stock:guard`](../../examples/extensions/extension/guard.yaml) | `Catalog verified` precedes the first read. A changed digest stops startup. |
-| Once per Journey loop item | Named export [`catalog.quantity`](../../examples/extensions/extension/journey.yaml) | The hook saves the stock count and the loop checks it. |
-
-```sh
-npm install --ignore-scripts --install-links ./examples/extensions/extension/plugin
-miniperf tool --offline --allow-unsigned-plugin --plugin local-stock-probe stock:fingerprint
-```
-
-The [service and command guide](services.md) shows how to check the digest. The `--offline` option tells the tool to avoid downloads. The plugin still runs with your permissions.
+The sections above run one [stock plugin](../../examples/extensions/extension/plugin/index.mjs) on demand, before a workload and inside a journey. The `--offline` option tells a tool to avoid downloads. The plugin still runs with your permissions.
 
 For a service that owns temporary state, the [shared counter](../../examples/extensions/shared-state-provider/index.mjs) uses `module: example-shared-state:counter` with `namespace: orders`. Its instances share state only inside one process. Its `check` returns `true`, which can end the session. Use [coordinated state](coordinate-workers.md) for multiple workers. To run a reviewed shell command at a lifecycle event, see the built-in [`shellexec` service](../../docs/services.md).
 

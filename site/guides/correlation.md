@@ -1,6 +1,6 @@
 # Correlate changing IDs and tokens
 
-Create a reservation, then look it up using the ID issued on that visit. Compare two recordings to find the link, optionally ask a model to review it, and run the approved rule with two users. Each iteration gets a new ID. The approved reservation test replays without a model. The final order example uses live AI.
+Create a reservation, then look it up using the ID issued on that visit. Compare two recordings to find the link, optionally ask a model to review it, and run the approved rule with two users. Each iteration gets a new ID. The approved reservation test replays without a model. For headers, redirects and forms, see [correlation cases](correlation-cases.md). To write requests as sentences, see [link sentences](correlation-sentences.md).
 
 ## Start with a repeatable service
 

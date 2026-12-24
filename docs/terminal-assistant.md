@@ -4,7 +4,7 @@ Ask questions about a project or a result in your terminal. The assistant answer
 
 ## Review a provider request
 
-Select a provider with `--endpoint`, `--model` and `--prompt`. Here `--provider` takes a provider kind, not an AI profile saved with `miniperf ai use`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
+Select a provider with `--endpoint`, `--model` and `--prompt`. For `miniperf assistant`, `--provider` takes a provider kind, not an AI profile saved with `miniperf ai use`. Use a loopback endpoint for `--mode local` or HTTPS for `--mode byo`. For example, to review a request to your own endpoint, set `MODEL_URL` to its base URL including the API version and `MODEL_NAME` to a model it serves.
 
 ```bash
 request=(assistant author --mode byo --endpoint "$MODEL_URL" --model "$MODEL_NAME"
@@ -124,3 +124,7 @@ For the equivalent MCP call, pass these arguments to `results_explain`.
 The optional `comparison` object gives the sample kind and outcome, counts and p95 for the selected, all and passed samples, and the selected failure breakdown. `p95DifferenceMs` is all-sample p95 minus passed-only p95. For example, 80 ms minus 15 ms gives 65 ms. If either percentile is missing, the difference is `null`. Only the separate `comparison` field excludes paths, labels, timestamps and free text. Review it before sharing it. The full report includes your file path and filter.
 
 Each KPI file must fit within 1 MiB and 10,000 rows. Keep any associated `miniperf-untimed` file beside the original. A path outside the workspace or invalid filter fails the operation. Correct the path or selection and retry without rerunning the test.
+
+A separate runtime action gate is available for future adapters. It requires an injected scope authorizer and executor, an allowed action kind and a finite action budget; mutating actions also require confirmation. A timeout or interruption after dispatch produces an uncertain receipt, and repeating the same action ID returns that receipt rather than executing again. This gate has only fixture tests: it is not connected to a browser, a model, or the managed runtime receipt system.
+
+The native-model integration test starts a loopback `llama-server` with greedy decoding and a fixed seed. Set `MINIPERF_LLAMA_SERVER` and `MINIPERF_LLAMA_MODEL`, build, then run `node --test test/assistant-local-model.test.mjs`. With llama.cpp b13146 and SmolLM2-135M-Instruct Q4_K_M, the CLI produced a three-iteration JSON edit, validated and explicitly applied it, distinguished assertion failures from error-code failures in two KPI fixtures, and reported the computed p95 of 80 ms. For a selected one-second window the model also returned the computed 65 ms difference between all and passed-only p95. The model file SHA-256 was `2e8040ceae7815abe0dcb3540b9995eaa1fa0d2ca9e797d0a635ae4433c68c2d`. These checks cover one constrained edit and two seeded populations. [Model revision](https://huggingface.co/bartowski/SmolLM2-135M-Instruct-GGUF/tree/09816acd5d99df7be770d85ea30822623dab342c). The client reads the [OpenAI chat-completions streaming format](https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events/).

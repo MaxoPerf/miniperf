@@ -1,7 +1,7 @@
 # Link requests that you wrote as sentences
 <!-- navigation {"group":"data"} -->
 
-Write each request as a plain sentence. Compile visits the service, finds the values that change and links them for you to review.
+Write each request as a plain sentence. Compile visits the service, finds the values that change and links them for you to review. Install MiniPerf with `npm install -g @maxoperf/miniperf` and use Node.js 22.12 or later.
 
 ## Write sentences and let compile link the responses
 
@@ -96,7 +96,7 @@ The lock records the link on the requests themselves (`extract` on the producer,
 - `--correlate` (no value) opts in to live probing, including for a project whose lock is already compiled. `--no-correlate` turns off probes for this project. Compilation can still use a provider.
 - `--correlate visits.json` links from recordings you supply instead of probing. Each visit is an array of `{id, url, status, body}` in step order. Use the compiled step id (`steps[0]`, `steps[1]`) or the default `step-1`, `step-2`.
 - `--save-recordings FILE` keeps the recordings compile made, in that same format.
-- To review a link before accepting it, use `miniperf plan` and `compile --approve-correlation` above on explicit `request` steps.
+- To review a link before accepting it, use `miniperf plan` and [`compile --approve-correlation`](correlation.md#approve-a-mapping-and-run-it) on explicit `request` steps.
 - The lock's `outputHash` covers each request but excludes its links. Open `examples/performance/api-load/shop.lock.yaml` and check the target and both sides of the link. If either is missing, fix the mapping before running.
 
 ### Run after reviewing the lock

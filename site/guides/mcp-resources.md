@@ -162,7 +162,7 @@ await runJourney('mcp-tunnel.yaml', {
 
 To let a compiler consult the resource, declare `ai: true` on the method and include `tools: [inventory.policy]` on the AI step. Pass the same tunnel and trust options to `compileJourney` with your compiler, or use `--tunnel stock=STOCK --trust-tools` with a CLI compiler provider. For a required runtime lookup, use `tools: [{call: inventory.policy}]`. Review what the provider will receive. Frozen replay can still contact the server and read fresh data.
 
-Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Matching development releases allow [separately approved fixed resource reads](../../docs/journeys.md#approve-fixed-mcp-resource-reads) on one deterministic worker. The [worker qualification path](../../docs/managed-worker.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
+Use an HTTPS origin or loopback HTTP. The fixed path accepts letters, digits, underscores, dots, tildes, hyphens and slash separators. Redirects, traversal, query strings, custom headers and credentials are rejected. Only use a server you trust. Binding a ready origin opens no public port. Matching development releases allow [separately approved fixed resource reads](#approve-fixed-mcp-resource-reads) on one deterministic worker. The [worker qualification path](../../docs/managed-worker.md#verify-a-worker-resource-grant) covers fixed reads with a separate supervisor grant. For compiler-only tools, review a separate frozen copy before cloud transfer.
 
 To expose a local MCP server or app to another session with per-capability consent and credentials, use [`miniperf connect`](../../docs/connect.md).
 
@@ -172,7 +172,7 @@ Keep the session token out of tool descriptions, arguments and results. MiniPerf
 
 Review the frozen revision, tunnel destinations and each entry in `plan.mcpResources.reads`. Compare the digest against `resourceReview.sha256`. Only approve known, versioned resources with positive worker counts and zero evidence reads. The digest covers the declarations. It cannot guarantee what a server will return.
 
-Use one worker without shared state, secrets, hooks or runtime AI. Supply the reviewed digest separately from the [tunnel mapping](bind-project.md#register-workspace-tunnels). A tunnel alone never authorizes tools.
+Use one worker without shared state, secrets, hooks or runtime AI. Supply the reviewed digest separately from the [tunnel mapping](bind-project.md#register-workspace-tunnels). A tunnel alone never authorizes tools. The `target` array holds your destination flags, as in [Exchange projects with MaxoPerf](exchange.md#exchange-projects-with-maxoperf).
 
 ```bash
 save=(cloud register "${target[@]}" --revision REVISION --region us-east-1

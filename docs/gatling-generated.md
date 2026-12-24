@@ -50,7 +50,7 @@ Each generated run compiles under its own temporary directory, removed after fin
 
 Portable requests send a `Referer` only when you provide one. This keeps values such as CSV parameters from a previous URL out of the next request. To model navigation, set a specific public URL in the request headers.
 
-Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. Save `search.yaml` beside [items.csv](../examples/engines/load-lab/items.csv). Start `node examples/engines/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
+Set `loadSource: yaml` on a Gatling execution for a flat HTTP list. For a fixed run, set positive `concurrency` and `iterations`. Each user repeats the entire list, and an optional adjacent public CSV supplies one row per iteration. For deterministic API `steps` with extraction, use the [Gatling API export](../site/guides/portable-export.md#package-the-same-test-for-gatling). Save `search.yaml` beside [items.csv](../examples/engines/load-lab/items.csv). Start `node examples/engines/load-lab/server.mjs` from the repository root and run `miniperf -n search.yaml` from the directory containing both files.
 
 ```yaml
 execution:
@@ -72,9 +72,9 @@ Check the server for four GETs. Each book appears once under `q` and once under 
 
 To measure throughput, replace `iterations: 1` with `rampUp: 1s` and `holdFor: 3s`. Gatling starts both users over one second. They share a four-second deadline, so later users run for less time. Gatling waits for the last active requests to finish. A final iteration can stop between the two GETs.
 
-Review the files with `miniperf project pack search.yaml --json`. See [frozen review and worker offsets](../site/guides/pack-requests.md#package-generated-gatling-requests) before sharing.
+Review the files with `miniperf project pack search.yaml --json`. See [frozen review, worker offsets and cloud readiness checks](../site/guides/pack-requests.md#package-generated-gatling-requests) before sharing.
 
-The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and throughput limits. The portable list uses a smaller set of request fields and disables failed-exchange capture.
+The options below apply when you omit `loadSource`. Use this local mode for Gatling expressions such as `#{item}`, custom feeders, checks and throughput limits. The portable list uses a smaller set of request fields and can [retain failed exchanges](#failed-http-exchanges) for static requests only.
 
 ## Request and load options
 
@@ -288,7 +288,3 @@ The asynchronous appender samples under load. It keeps one 20 MB rollover beside
 
 
 The bundled configuration supplies `gatling.data.file.bufferSize` as 256 bytes. The executor passes this property on the Maven launcher command line. The selected scenario’s `properties` mapping can override the module value. With Gatling 3.13.5 and Maven plugin 4.16.1, the forked JVM observed the native FileDataWriter setting of 8192 bytes for both a 256-byte declaration and a 1024-byte override.
-
-## Run a generated Gatling request list
-
-For a flat list of HTTP requests, choose `executor: gatling`, `loadSource: yaml` and fixed positive `concurrency` and `iterations`. Each user repeats the entire list. An optional adjacent public CSV supplies one row per iteration. See the [local example](#run-a-portable-request-list) and [cloud readiness checks](../site/guides/pack-requests.md#package-generated-gatling-requests). For deterministic API `steps` with extraction, use the export below.

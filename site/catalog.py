@@ -4,7 +4,7 @@ from hashlib import sha256
 from pathlib import Path
 from urllib.parse import unquote
 import markdown
-from reference import document_entries,references
+from reference import categories,document_entries,references
 from syntax import highlight,LANGUAGES
 from recordings import show_commands
 import previews
@@ -27,6 +27,13 @@ moved=navigation['moved']
 moves=navigation['moves']
 legacy={new:old for old,new in moves.items()}
 old_projects={p.split('/')[1] for p in moves}
+module_tiles={
+ 'services':('Services','Prepare, watch and judge a run: passfail, monitoring, shellexec and more.'),
+ 'monitors':('Monitoring sources','Prometheus, Datadog, SSH and every other source, with YAML.'),
+ 'reporters':('Reporters','Console, JUnit XML, final statistics and InfluxDB.'),
+ 'schedulers':('Schedulers','Decide when each user starts an iteration.')
+}
+pages_of={slug:page for page,slug,*_ in categories.values()}
 facets=('testType','executor','difficulty','requires','location','format')
 origin='https://miniperf.io/'
 short={}
@@ -241,13 +248,14 @@ def render(out,mp,tracked,pages,revision,latest):
         register(by_file,file,src)
         if src.startswith('examples/'):place=('Examples','',0)
         elif kind=='CLI' and key not in menu:place=('Reference','Commands',-1)
-        elif kind=='Executor':place=('Reference','Executors',9999)
+        # Parts follow their category page in the menu, which shows them only inside that category.
+        elif 'category' in meta:place=(*menu[meta['category']][:2],menu[meta['category']][2]+.5)
         elif kind=='Source' or src.endswith('.json'):place=('Contributors','Inside MiniPerf',9999)
         elif key in menu:place=menu[key]
         else:raise ValueError(f'Give {key} ({src}) a place in the menu of navigation.json')
         entry=dict(source=src,href='library/'+file,title=title,group=group,kind=kind,short=label or title,
                    id=key,destination=place[0],section=place[1],place=place[2],topic=groups[group],order=len(catalog),
-                   owner=owners.get(src,'MiniPerf maintainers'),aliases=[],version=version,format=kind,terms='',
+                   owner=owners.get(src,'MiniPerf maintainers'),aliases=navigation['oldTitles'].get(file[:-5],[]),version=version,format=kind,terms='',category='',
                    related=navigation['related'].get(key,[]))
         details=meta.pop('entries',[])
         entry.update(meta)
@@ -446,12 +454,17 @@ def render(out,mp,tracked,pages,revision,latest):
     for key,group,source,*metadata in references():
         heading,rest=source.strip().split('\n',1)
         title=heading.removeprefix('# ')
-        body=convert(rest,'site/ref/'+key+'.md')
         kind='CLI' if key.startswith('cli') else 'Lookup'
-        if key.startswith('executor-'):kind='Executor'
-        body=lookup(body,key)
-        source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if kind=='Executor' else key+'.md')
-        meta={'id':'ref.'+key,'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
+        # `mcp-tools` is a category page, not the part `tools` of `mcp`.
+        slug='' if key in pages_of.values() else next((slug for slug in pages_of if key.startswith(slug+'-')),'')
+        name=key.removeprefix(slug+'-')
+        if slug:kind='Executor' if slug=='executor' else 'Module'
+        source_file='site/ref/'+('cli.md' if kind=='CLI' else 'executors.json' if slug=='executor' and not Path(f'ref/modules/executors/{name}.md').exists()
+                                 else f'modules/{pages_of[slug]}/{name}.md' if slug else f'modules/{key}.md' if key in pages_of.values() else key+'.md')
+        body=convert(rest,source_file)
+        # Only registered executors and the long references have a recording.
+        if source_file.find('/modules/')<0:body=lookup(body,key)
+        meta={'id':'ref.'+key,**({'category':'ref.'+pages_of[slug]} if slug else {}),'owner':owners.get(source_file,'MiniPerf maintainers'),**(metadata[0] if metadata else {})}
         add('reference/'+key,'ref-'+key+'.html',title,group,kind,body,plain_links(source,source_file),**meta)
     split_links(navigation['splits'],content)
     for row in catalog+subentries:
@@ -481,7 +494,7 @@ def render(out,mp,tracked,pages,revision,latest):
     menus['Library']=[]
     lookups=menus['Reference']
     sections={section:section for tab in navigation['menu'].values() for section in tab}
-    reference_pages={'library/commands.html':'Commands','library/executors.html':'Executors'}
+    reference_pages={'library/commands.html':'Commands'}
     sitemap=[origin,origin+'releases/']
     def publish(path,title,group,kind,body='',lead='',markdown='',raw='',entries=(),plain=''):
         row=by_path.get(path,{})
@@ -532,15 +545,13 @@ def render(out,mp,tracked,pages,revision,latest):
     publish('library/reference.html','Reference library','home','Reference',
         body=tiles([('commands.html','CLI flags and aliases','Find a command, switch or workload preset.'),
                     ('ref-journey.html','Journey YAML','Steps, data, flows, hooks and execution.'),
-                    ('executors.html','Executor directory','Compare inputs, prerequisites and controls.'),
+                    ('ref-executors.html','All engines','Every engine with a YAML example.'),
+                    *((f'ref-{page}.html',*about) for page,about in module_tiles.items()),
                     ('ref-workload.html','Workload YAML','Execution profiles, scenarios and overrides.'),
                     ('ref-browser.html','Browser actions','Page objects, selectors and assertions.'),
                     ('ref-intent.html','AI intent and runtime','Compile actions and control live evaluation.'),
                     ('guide-extending.html','Extending MiniPerf','Find the right SDK interface and a working example.')]),
         lead='Filter by command, flag, YAML key, engine or topic. Each entry has a Markdown version for agents.',entries=lookups)
-    engines=[row for row in lookups if row['kind']=='Executor']
-    publish('library/executors.html','Executor directory','engines','Reference',
-        lead=f'{len(engines)} registered executors. Each page covers setup, inputs, controls and limits. Lint checks the configuration without starting the target program.',entries=engines)
     hubs=[]
 
     for group,label in groups.items():
@@ -567,15 +578,15 @@ def render(out,mp,tracked,pages,revision,latest):
         ('library/guide-performance.html','Load','Add virtual users and failure criteria.'),
         ('library/guide-start.html','Browser','Compile and replay a browser journey.'),
         ('library/guide-compilation.html','AI','Choose when to compile and when to evaluate.'),
-        ('library/executors.html','Existing scripts','Run your existing test with a supported engine.'),
+        ('library/ref-executors.html','Existing scripts','Run your existing test with a supported engine.'),
         ('library/guide-mcp.html','Agents','Connect a coding assistant over MCP.')])
     publish('docs.html','Get started','home','Documentation',
         body=f'<p><a href="{first}">Run your first API test →</a> · <a href="assets/miniperf-examples.zip">Download the examples</a></p>'
-             +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/executors.html">Compare executors</a>.</p>'
+             +'<h2>Choose a learning path</h2>'+paths+'<h2>Choose a test format</h2><p>Use <a href="library/ref-journey.html">Journey YAML</a> for <code>scenarios.&lt;name&gt;.steps</code> or <a href="library/ref-workload.html">Workload YAML</a> for executor-driven <code>execution</code>. <a href="library/ref-executors.html">Compare executors</a>.</p>'
              +'<h2>Explore more tasks</h2>'+featured+'<h2>Explore all topics</h2>'+tiles([('library/'+p,t,d) for p,t,d in hubs])
              +'<h2>Watch a load test and AI checkout</h2>'+hero_clip('')+hero_text(),
         lead='MiniPerf runs API, browser and load tests locally. Start with one request and check the verdict. MaxoPerf adds optional managed execution.')
-    publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
+    publish('library/index.html','Developer library','home','All topics',body='<p><a href="reference.html">Browse the reference library →</a> · <a href="ref-executors.html">All executors →</a></p>'+tiles(hubs)+'<h2>All guides and files</h2>',lead='Choose a topic or filter the full collection below. Each YAML example includes a walkthrough, source and verification instructions.',entries=catalog)
     publish('library/examples.html','Examples','home','Examples',
         body='<a href="../assets/miniperf-examples.zip">Download all example projects ↓</a>',
         lead=f'{len(projects)} projects. Keep the scripts, fixtures and data files together. Read the setup instructions before running each project.',entries=projects)
@@ -592,7 +603,7 @@ def render(out,mp,tracked,pages,revision,latest):
                        'section':groups[row['group']],'headings':'' if 'parent' in row else html.unescape(re.sub('<[^>]*>','',' '.join(labels)))})
     (out/'assets/search.json').write_text(json.dumps(search,ensure_ascii=False))
     index=['# MiniPerf','', '> Check the installed version and permissions before running. Never put credentials into YAML or prompts. Review traffic, tool access, cloud location and cost before a run.','',
-        '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
+        '- [Command line](library/commands.html)','- [Reference library](library/reference.html)','- [Executor directory](library/ref-executors.html)','- [Start here](docs.html)','- [All guides and files](library/)','- [Examples with data and scripts](assets/miniperf-examples.zip)','- [Full Markdown](llms-full.txt)']
     for group,label in groups.items():
         index+=['',f'## {label}','']
         for row in catalog:

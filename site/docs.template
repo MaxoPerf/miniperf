@@ -87,11 +87,11 @@
 {% if links %}
 <details {% if (row.projectHref in links|map(attribute='href') if row.projectHref is defined else (group if active=='Examples' else section)==key) %}open{% endif %}>
 <summary>{{ label }}</summary>
-{% if key in ('Commands','Executors') %}
+{% if key=='Commands' %}
 <a {% if path=='library/'+key|lower+'.html' %}aria-current="page"{% endif %} href="{{ root }}library/{{ key|lower }}.html">Overview</a>
 {% endif %}
-{% for entry in links if entry.href!=home.href %}
-<a {% if entry.href==path %}aria-current="page"{% elif entry.href==row.projectHref|default('') %}aria-current="location"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
+{% for entry in links if entry.href!=home.href and (not entry.category|default('') or entry.category in (row.category|default(''),row.id|default(''))) %}
+<a {% if entry.category|default('') %}class="part" {% endif %}{% if entry.href==path %}aria-current="page"{% elif entry.href==row.projectHref|default('') %}aria-current="location"{% endif %} href="{{ root }}{{ entry.href }}">{{ entry.short }}</a>
 {% endfor %}
 </details>
 {% endif %}
@@ -109,7 +109,7 @@
 <main id="content" tabindex="-1">
 <nav class="crumb" aria-label="Breadcrumb">{% if path!='library/index.html' %}<a href="{{ root }}library/">Library</a> <span>/</span>{% endif %}
 {% if active!='Library' and path!=home.href %}<a href="{{ root }}{{ home.href }}">{{ active }}</a> <span>/</span> {% endif %}
-{% if row.supporting|default(false) %}<a href="{{ root }}{{ row.projectHref }}">{{ row.project }}</a> <span>/</span>{% elif section and section!=row.short|default(title) %}{{ section }} <span>/</span>{% elif active=='Examples' and group in groups and groups[group]!=row.short|default(title) %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %}
+{% if row.supporting|default(false) %}<a href="{{ root }}{{ row.projectHref }}">{{ row.project }}</a> <span>/</span>{% elif row.category|default('') %}{% set parent=menus[active]|selectattr('id','equalto',row.category)|first %}<a href="{{ root }}{{ parent.href }}">{{ parent.short }}</a> <span>/</span>{% elif section and section!=row.short|default(title) %}{{ section }} <span>/</span>{% elif active=='Examples' and group in groups and groups[group]!=row.short|default(title) %}<a href="{{ root }}library/topic-{{ group }}.html">{{ groups[group] }}</a> <span>/</span>{% endif %}
 {{ row.short|default(title) }}</nav>
 {% if row.supporting|default(false) %}
 <h1>{{ download if kind=='Source' else row.title }}</h1>
@@ -141,7 +141,7 @@
 {% for item in items %}
 <a class="item" href="{{ root }}{{ item.href }}" data-source="{{ item.source }}" data-terms="{{ item.terms|default('') }} {{ item.aliases|default([])|join(' ') }}{% if examples %} {{ item.format|join(' ') }}{% endif %}"{% if examples %} data-project="{{ item.project }}" data-facets='{{ item|tojson }}'{% endif %}>
 <span>{{ item.title }}<small>{{ item.project if examples else item.source }}</small></span>
-<b>{{ item.testType|join(' · ') if examples else item.kind }}</b></a>
+<b>{{ item.testType|join(' · ') if examples else {'Guides':'Guide','Concepts':'Concept','Extend':'Guide','Contributors':'Internals'}.get(item.destination,item.kind) if item.kind in ('Guide','Reference') else item.kind }}</b></a>
 {% endfor %}
 </section>
 {% endfor %}

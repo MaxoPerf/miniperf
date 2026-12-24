@@ -100,7 +100,7 @@ for path in [site/'docs.html',*(site/'library').glob('*.html')]:
 # Read the engine inventory separately from the rendered catalog.
 api=json.loads(subprocess.check_output(['node','options.mjs'],cwd='site',text=True))
 engines={name for group in api['executors'].values() for name in group}
-assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines}
+assert {r['source'] for r in primary.values() if r['kind']=='Executor'}=={'reference/executor-'+n for n in engines|{'http','browser'}}
 entries={(r['source'],r['title']):r for r in search if 'parent' in r}
 schema=json.loads(Path('schemas/journey-v1.schema.json').read_text())
 from check_reference import verify_reference
@@ -208,11 +208,15 @@ assert start.index('Read the project</h2>')<step3<start.index('data-motion="../a
 terminal=(site/'library/docs-terminal.md').read_text()
 for name in ('terminal-explain.png','terminal-applied.png','terminal-results.gif','terminal-control.gif'):
     assert f'](../assets/tours/{name})' in terminal and (site/'assets/tours'/name).is_file()
+# Only executors have a recording among the parts and their category pages.
+from reference import categories
+listed={'reference/'+page for page,*_ in categories.values()}
+parts={Path(r['href']).stem for r in primary.values() if r['kind']=='Module' or r['source'] in listed|{'reference/executor-http','reference/executor-browser'}}
 for path,page in pages.items():
     if path.parent!=site/'library':continue
     assert all(page.languages) and page.tokens>=len(page.languages),path
     if page.moved:continue
-    if path.name.startswith(('topic-','ref-')) or path.name.endswith(('-yaml.html','-yml.html')):
+    if path.name.startswith(('topic-','ref-')) and path.stem not in parts or path.name.endswith(('-yaml.html','-yml.html')):
         assert (page.motion or page.text) and '<article><figure>' not in path.read_text(),path
     for base in page.motion:
         for ext in ('.gif','.png'):
@@ -228,7 +232,7 @@ assert shown==set(captures)-{'compile','hero'}-text,shown.symmetric_difference(s
 typed={key for page in pages.values() for key in page.text}
 assert typed==text,typed.symmetric_difference(text)
 for path,page in pages.items():
-    if path.name.startswith('ref-executor-'):
+    if path.name.startswith('ref-executor-') and path.stem not in ('ref-executor-http','ref-executor-browser'):
         engine=path.stem.removeprefix('ref-executor-')
         assert len(page.motion)==1 and engine+'.yaml' in captures[Path(page.motion[0]).name]['command'],path
     if path.name.startswith('ref-cli-'):

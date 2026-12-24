@@ -247,7 +247,7 @@ For each format in this table, set `dataFormat` explicitly and point `dataFile` 
 
 | Required `dataFormat` | File to use | What to check |
 | --- | --- | --- |
-| `gatling-binary` | Gatling 3.13 binary `simulation.log` | Request labels, groups and durations. A failed request does not identify the failure category. |
+| `gatling-binary` | Gatling 3.13 and 3.14 binary `simulation.log` | Request labels, groups and durations. A message from a failed check is a failed assertion. Other failures are errors. |
 | `vegeta-json` | One result per line from `vegeta encode -to=json` | Request latency is in nanoseconds. A summary or raw binary attack file lacks the required JSON records. |
 | `grinder-log` | One worker’s CSV `-data.log` | Keep the `Test`, `Start time (ms since Epoch)`, `Test time` and `Errors` columns. Transactions use the test number as their label. |
 | `tsung-log` | Tsung HTTP protocol `.dump` | Use newline-terminated records with 13 semicolon-separated fields. The interval statistics in `tsung.log` lack individual requests. |
@@ -291,7 +291,7 @@ miniperf -n -q -o settings.artifactsDir=locust-results locust.yaml &&
 miniperf inspect locust-results --tier=request --plain
 ```
 
-Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the master reader below.
+Expect one request, zero failures and p95 of 40 ms. If `samples.jsonl` contains `"kind":"worker"` rows, use the [master reader](merge-results.md#replay-locust-master-reports).
 
 ## Replay remote test cases
 
@@ -360,7 +360,7 @@ miniperf inspect testng-replay --tier=transaction --plain
 
 Check one transaction per passed or failed case. Skipped cases produce no transaction. A missing `complete` line means the snapshot is incomplete. Retrieve the finished file instead of adding the marker yourself.
 
-For several independent suites, use one entry per worker in the manifest below, such as `{"worker":"east","file":"east.tsv","format":"testng-tsv"}`.
+For several independent suites, use one entry per worker in a [manifest](merge-results.md#replay-two-worker-snapshots-together), such as `{"worker":"east","file":"east.tsv","format":"testng-tsv"}`.
 
 ## Import a result directory
 
@@ -373,7 +373,7 @@ execution:
     dataFile: results  # A directory of finished reports.
 ```
 
-A directory may hold up to 64 reports. Files starting with a dot are ignored. Subdirectories, links and filenames with spaces or other punctuation besides `.`, `_` and `-` stop the import. The size and event limits of a manifest apply. Clock offsets and split reports need a manifest.
+A directory may hold up to 64 reports. Files starting with a dot are ignored. Subdirectories, links and filenames with spaces or other punctuation besides `.`, `_` and `-` stop the import. The size and event limits of a manifest apply. Clock offsets and split reports need a [manifest](merge-results.md).
 
 ## Skip retried reports
 

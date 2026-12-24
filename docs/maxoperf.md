@@ -39,7 +39,7 @@ To create a new uploaded test, omit `test-id` and supply `name`, `engine-kind`, 
 
 `reporting: [maxoperf]`, `provisioning: cloud`, `-report`, `-cloud`, `-locations`, `-detach` and `-public` use MaxoPerf. Set `MAXOPERF_API_KEY`. The API origin is `MAXOPERF_API_URL`, or `https://app.maxoperf.com`. An `address` outside `maxoperf.com` that differs from `MAXOPERF_API_URL` is ignored with a message and receives no request.
 
-Existing files keep working. A reporter name that is not built in, and names no plugin, uploads results when an API key is available and fails the run otherwise. So does a module whose class is named `*Uploader`. A module section under an unknown name that holds only the settings below is read as shared cloud and upload settings. `modules.cloud` takes precedence for cloud runs.
+Existing files keep working. A reporter name that is not built in, and names no plugin, uploads results when an API key is available and fails the run otherwise. So does a module whose class is named `*Uploader`. A module section under an unknown name that holds only the settings below is read as shared cloud and upload settings. A setting in `modules.maxoperf` wins over the same setting in `modules.cloud`.
 
 A cloud upload leaves out `settings.env` entries that look like credentials: names starting with `MAXOPERF_`, names containing `TOKEN`, `SECRET`, `PASSWORD`, `CREDENTIAL` or `COOKIE`, names with a `KEY`, `PASS`, `PWD`, `PAT`, `AUTH`, `KEY_ID`, `API_ID` or `ACCESS_ID` part, and any entry whose value is the API key. The run lists the withheld names. A workload that depends on one of them needs another way to receive it in MaxoPerf.
 

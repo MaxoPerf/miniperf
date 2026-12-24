@@ -73,7 +73,7 @@ For [weighted inspection](../site/guides/plan-workers.md#preview-weighted-worker
 
 ### Preserve per-user API repetitions
 
-Use `miniperf compile reviewed.yaml --executor k6 --portable --output load` for a deterministic HTTP journey. Keep `main.js` with `load.yaml`. The generated v2 script uses k6's `per-vu-iterations` executor. A fast user cannot consume another user's remaining iterations. A managed worker receives only its assigned users. For example, two workers sharing three users with two iterations each execute four and two iterations respectively.
+Use `miniperf compile reviewed.yaml --executor k6 --portable --output load` for a deterministic HTTP journey such as [`reviewed.yaml`](../site/guides/portable-export.md#package-a-deterministic-jmeter-test). Keep `main.js` with `load.yaml`. The generated v2 script uses k6's `per-vu-iterations` executor. A fast user cannot consume another user's remaining iterations. A managed worker receives only its assigned users. For example, two workers sharing three users with two iterations each execute four and two iterations respectively.
 
 Change the reviewed source and compile again to adjust concurrency or iterations. Conflicting schedule flags or environment variables stop the run. The older portable v1 script retains its original shared iteration budget. This change applies only to exports from HTTP journeys. Ordinary k6 scripts and YAML request lists retain their own scheduling rules.
 

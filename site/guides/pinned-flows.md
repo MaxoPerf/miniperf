@@ -19,6 +19,30 @@ Expect a before-and-after comparison for `style.md` followed by the restored has
 
 ### Review and apply a change
 
+The file [`guidance.yaml`](../../examples/api/journey/guidance.yaml):
+
+<!-- file: examples/api/journey/guidance.yaml -->
+```yaml
+# Trace instructions from the workspace into a flow
+# Workspace guidance comes from style.md. The project requests English, the
+# scenario selects the catalog and the call requests one copy. The call sets
+# compiled mode for reserve.yaml.
+version: 1
+workspace:
+  directives: [{file: style.md}]
+  ai: {mode: auto}
+directives: [Use English]
+scenarios:
+  reader:
+    directives: [Use the catalog]
+    steps:
+      - go: http://127.0.0.1:41417/record
+      - id: first
+        use: ./reserve.yaml
+        mode: compiled
+        directives: [Reserve one copy]
+```
+
 From the repository root, preview the reader scenario. The first command lists file names and hashes. The second includes the original and proposed text of every changed file. Only display source in a trusted terminal.
 
 ```sh
@@ -90,6 +114,8 @@ miniperf compile examples/api/journey/guidance.yaml --scenario reader
 
 The same command works for a page map or a nested flow. For example, use `--only pages/cart.yaml` to take a selector repair. Every reference to that file in the selected scenario picks up the change. Other scenarios and other pinned files stay unchanged, even if their upstream files have disappeared. Adding or removing dependencies requires a full review. A full preview and a single-file preview have distinct revision tokens. Restore a snapshot separately.
 
+Agents pass the same `only` path to both `flow_compare` and `flow_pin`. The client still needs write access and user confirmation. The [SDK example](../../examples/api/journey/snapshot.mjs) updates one file after removing another upstream dependency.
+
 ### Restore a previous snapshot
 
 Use the old snapshot hash in both commands. The first prints a fresh review revision even when upstream sources are gone. Use that revision in the second command and recompile the selected scenario.
@@ -155,7 +181,7 @@ Run `miniperf project fetch-flows miniperf.yaml --scenario reader --check-update
 
 Downloads require HTTPS, except on loopback, and do not follow redirects. A project file can name an environment variable but cannot send it anywhere by itself. Bind each `tokenEnv` to its origin with `--allow-token NAME=ORIGIN`, after checking the destination. The SDK takes the same map as `tokens`. Tokens are never written to disk.
 
-Inside a flow file, a `flow.` name such as `save: flow.draft` belongs to that call. This covers conditions, hook saves, directives and instruction files of the flow. The caller, a nested flow and the next call do not see it. Pass it to a nested flow as an argument, or return it through `outputs`. A loop around one call keeps its value between passes, so set the value before you read it. `step.` values last for one step, and `user.` values follow the virtual user across flows. `flow-detach` stops on a flow that uses these names, because the detached steps would share them.
+For names that belong to one call, see [Keep working values inside one call](flows.md#keep-working-values-inside-one-call).
 
 To pace an HTTP journey, set `think-time` on a request, for example `request: {url: "https://shop.example/", think-time: 500ms}`. A scenario `think-time` is the default for its requests and `0` turns it off. The user waits after a request passes and after the assertions that follow it. A failed request does not wait. Request and step timings exclude the wait, while a transaction covers it. Use a literal duration of whole milliseconds, at most one hour.
 

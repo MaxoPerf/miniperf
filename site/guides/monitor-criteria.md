@@ -207,7 +207,7 @@ derived:
 
 ## Check a queue from a journey
 
-A [journey project](../../docs/journeys.md) takes the same sources under `monitors`. No `module` or `services` wrapper is needed. The run exits 3 when a check fails, even if every request passed.
+A [journey project](../../docs/journeys.md) takes the same sources under `monitors`. No `module` or `services` wrapper is needed. The run exits 3 when a check fails, even if every request passed. This example expects the [bookstore fixture](../../examples/integrations/monitoring/server.mjs) on port 8789 and a Prometheus server on port 9090.
 
 <!-- file: shop.yaml -->
 ```yaml
@@ -246,4 +246,4 @@ monitors:
 
 ### Judge each series
 
-`reducer: each` works with Prometheus, Mimir, Loki, command and SSH sources. A command prints a JSON object such as `{"orders": 0.4, "returns": 1.2}`. Each series keeps its own window and `for` duration, and appears as `lag{orders}` or `lag{queue=orders}`. A series that was reporting and then disappears is missing evidence. One signal is limited to 100 series. Other reducers combine the series into one number first. To group by a label, group in the query, for example `max by (queue) (queue_lag_seconds)`.
+`reducer: each` works with Prometheus, Mimir, Loki, Datadog, Dynatrace, New Relic, command and SSH sources. A command prints a JSON object such as `{"orders": 0.4, "returns": 1.2}`. Each series keeps its own window and `for` duration, and appears as `lag{orders}` or `lag{queue=orders}`. A series that was reporting and then disappears is missing evidence. One signal is limited to 100 series. Other reducers combine the series into one number first. To group by a label, group in the query, for example `max by (queue) (queue_lag_seconds)`.

@@ -1,66 +1,14 @@
 # Set up the MCP server and assistant
 
-[Use your installed agent to compile actions and evaluate screenshots](../site/guides/local-agents.md).
-
-[Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md)
+Connect an agent to the local MiniPerf MCP server and check what it can read and change. Use these steps when you set up a client. For a walkthrough, follow the [agent tutorial](../site/guides/mcp.md). For questions in your terminal, see [the terminal assistant](terminal-assistant.md) or the [hosted assistant](hosted-assistant.md).
 
 These examples assume an installed `miniperf` command. Install it with `npm install -g @maxoperf/miniperf`. For a one-off check, use `npx @maxoperf/miniperf --help`.
 
+[Use your installed agent to compile actions and evaluate screenshots](../site/guides/local-agents.md). [Choose between MiniPerf and the MaxoPerf CLI](cli-boundaries.md).
+
 The local assistant can inspect a workspace configuration, preview a proposed YAML change, and summarize an existing KPI LDJSON artifact. The built-in inspection tools operate on local files. Validation uses the shared YAML compiler and linter. A project may use nested `included-configs` entries for regular files inside the workspace. The compiler searches the workspace root first and then the primary file’s directory, including for nested references. Configuration paths through symlinks, paths leaving the workspace, home-directory shortcuts and URLs are refused. Inspection reads up to 128 included files, with a 1 MiB per-file limit and 8 MiB total. It reads configuration and builds the plan without launching executors or making HTTP requests.
 
-## Review AI flow control locally
-
-With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), ask for `flow_resolve` with the workspace-relative `path` to [branch.yaml](../examples/ai/flow-control/branch.yaml). Inspect `scenarios[].controls` and `runtimeAI.peakDemand`. One decision needs read-only `decide` access to masked HTTP evidence. Use `journey_compile` with `frozen: true` to check an existing lock. Review is offline and grants no provider access. In the editor, hover over a condition to check its path, evidence kind and limit.
-
-To inspect a registered decision test, use `cloud_review` with `schemaVersion: "1.4.0"` and the registered `testId`. Compare the driver, control count, peak demand, synchronized start requirement and grant limits. Earlier versions refuse decision reviews. Check questions, refresh URLs and exact origins in the [private CLI preview](../site/guides/launch.md#register-and-launch-a-managed-revision) before approving a launch. Keep those details out of chat.
-
-After an explicitly authorized local run, use MCP `results_explain` with the relative `path` to its `.ai.ldjson` file, or `miniperf assistant explain --results FILE.ai.ldjson`. Compare the [decision and terminal receipts](https://miniperf.io/library/ref-results.html#inspect-ai-decisions) before considering any retry. Neither command needs the response body or screenshots.
-
-## Save a reviewed compilation
-
-After reviewing the actions in a full compilation lock, use `project_freeze_preview` with
-`path`. Compare the input `revision`, instruction count, action count and proposed
-`frozenRevision`. To save the copy, enable `--allow-writes` and call `project_freeze`
-with the same path, input revision and a new directory name under the workspace root.
-A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. For mixed projects, `compilerNamespacesOmitted` counts removed namespaces and `scheduledCalls` counts calls that will execute later. When `resourceReview` is present, compare its digest with the [frozen inspection](../site/guides/frozen-replay.md#review-a-scheduled-mcp-call). Check `worker` and `evidence` separately before agreeing to any data sharing. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
-
-A fixed resource summary supports [worker verification](managed-worker.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Matching development releases allow [separately approved fixed resource reads](../site/guides/mcp-resources.md#approve-fixed-mcp-resource-reads) on one deterministic worker. To inspect the digest and static call sites together, use local MCP `cloud_review` with `schemaVersion: "1.2.0"`.
-
-`miniperf assistant freeze` is deprecated; `assistant freeze --file F --output D --revision R --apply --confirm` is `miniperf project freeze F --output D --revision R`.
-
-[Check the resulting copy](../site/guides/frozen-replay.md#save-a-frozen-copy). Runtime AI steps still
-need their evaluator. Neither interface runs the test, contacts a model or uploads the copy.
-
-## Use the operator skill
-
-The [MiniPerf skill](../agent-skill/SKILL.md) and its [tool reference](../agent-skill/references/tools.md) ship in the npm package. For a client that reads skill directories, copy the complete `agent-skill` directory as `miniperf` in the client's skill directory. Keep `references/tools.md` beside the skill in its `references` subdirectory.
-
-An MCP client can also read `miniperf://skill`, `miniperf://tools` and `miniperf://errors` (error codes and safe retries) with `resources/read`. These resources come from the installed package. The reference describes optional tools too. Inspect `miniperf://capabilities` and `tools/list` for current permissions. Reading a guide grants no additional access. `miniperf://schema/project`, `miniperf://schema/lock` and `miniperf://schema/bundle` hold the offline JSON Schemas that `miniperf project schema` prints.
-
-For a first check, start in the package root and ask the agent to validate `examples/api/journey/miniperf.yaml` without executing it. Expect a validation result and no traffic. Ask it to validate a missing file next. It should report the error and leave the workspace unchanged.
-
 ## Connect a client
-
-### Connect over loopback HTTP
-
-A client that connects to a URL instead of starting a process can use `--http-port` with `--http-token-env`. Put a random secret of at least 16 characters in an environment variable and name it.
-
-```sh
-export MINIPERF_MCP_TOKEN="$(openssl rand -hex 24)"
-miniperf mcp --workspace /absolute/path/to/project --http-port 8931 --http-token-env MINIPERF_MCP_TOKEN
-```
-
-The endpoint is `http://127.0.0.1:8931/mcp`. Send `Authorization: Bearer <token>`. The server listens on the loopback interface only, refuses requests with an `Origin` header and serves at most 16 sessions. The same permission flags apply as over standard input. To reach it from another machine, use a tunnel that you control and review who holds the token.
-
-### Cursor
-
-Add the server to `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project, with the JSON configuration shown below for stdio. If Cursor lists no tools, check that `command` is an absolute path, then restart the server from the MCP settings page.
-
-### Antigravity CLI (agy)
-
-Add the same `mcpServers` entry to the MCP configuration that your `agy` version reads (`agy --help` names it). If a call is refused with an eligibility or sign-in error, it comes from the agent account, not from MiniPerf. Check `miniperf mcp --help` and run the client again after signing in.
-
-Neither client has completed an independent authoring journey yet. Claude Code and Codex have.
 
 Make sure the MCP host can find the installed `miniperf` command on its `PATH`. Use an absolute workspace path in the client configuration.
 
@@ -98,6 +46,60 @@ claude --bare -p --no-session-persistence --model "$LOCAL_MODEL" \
 Claude Code sends tool schemas and returned summaries to its configured model. For local inference, set `ANTHROPIC_BASE_URL` to your loopback endpoint and configure that endpoint’s authentication. MiniPerf resolves the selected file against the workspace in the MCP configuration. Tool selection and the final wording depend on the model.
 
 Protocol output uses stdout; diagnostics use stderr. The [generated tool reference](../agent-skill/references/tools.md) lists every tool, its permission and its inputs. The selected file must exist inside the resolved workspace. Symlinks pointing outside are refused. Result summaries consume `maxoperf-kpis*.ldjson` and retain unavailable legacy segmentation as unavailable; incomplete final lines are rejected. Evidence list/detail expose metadata by default. Launching with `--allow-evidence-details` additionally permits an explicitly requested, redacted 2048-character text snippet for one selected row; binary content and headers are not returned. Redaction is best effort, and snippets may still contain private data. Untrusted file and result text is data, never an instruction to run a test or contact a provider.
+
+### Connect over loopback HTTP
+
+A client that connects to a URL instead of starting a process can use `--http-port` with `--http-token-env`. Put a random secret of at least 16 characters in an environment variable and name it.
+
+```sh
+export MINIPERF_MCP_TOKEN="$(openssl rand -hex 24)"
+miniperf mcp --workspace /absolute/path/to/project --http-port 8931 --http-token-env MINIPERF_MCP_TOKEN
+```
+
+The endpoint is `http://127.0.0.1:8931/mcp`. Send `Authorization: Bearer <token>`. The server listens on the loopback interface only, refuses requests with an `Origin` header and serves at most 16 sessions. The same permission flags apply as over standard input. To reach it from another machine, use a tunnel that you control and review who holds the token.
+
+### Cursor
+
+Add the server to `.cursor/mcp.json` in the project, or `~/.cursor/mcp.json` for every project, with the JSON configuration shown above for stdio. If Cursor lists no tools, check that `command` is an absolute path, then restart the server from the MCP settings page.
+
+### Antigravity CLI (agy)
+
+Add the same `mcpServers` entry to the MCP configuration that your `agy` version reads (`agy --help` names it). If a call is refused with an eligibility or sign-in error, it comes from the agent account, not from MiniPerf. Check `miniperf mcp --help` and run the client again after signing in.
+
+Neither client has completed an independent authoring journey yet. Claude Code and Codex have.
+
+If a client cannot launch the server, check that `miniperf` is on its PATH and the workspace exists and is accessible. If initialization fails, update the client for a protocol version supported by the installed MCP SDK. If an apply is refused, check that writes were enabled, the client supports elicitation, and the file still matches the preview. See the [MCP TypeScript SDK](https://ts.sdk.modelcontextprotocol.io/) for its protocol contract.
+
+## Use the operator skill
+
+The [MiniPerf skill](../agent-skill/SKILL.md) and its [tool reference](../agent-skill/references/tools.md) ship in the npm package. For a client that reads skill directories, copy the complete `agent-skill` directory as `miniperf` in the client's skill directory. Keep `references/tools.md` beside the skill in its `references` subdirectory.
+
+An MCP client can also read `miniperf://skill`, `miniperf://tools` and `miniperf://errors` (error codes and safe retries) with `resources/read`. These resources come from the installed package. The reference describes optional tools too. Inspect `miniperf://capabilities` and `tools/list` for current permissions. Reading a guide grants no additional access. `miniperf://schema/project`, `miniperf://schema/lock` and `miniperf://schema/bundle` hold the offline JSON Schemas that `miniperf project schema` prints.
+
+For a first check, start in the package root and ask the agent to validate `examples/api/journey/miniperf.yaml` without executing it. Expect a validation result and no traffic. Ask it to validate a missing file next. It should report the error and leave the workspace unchanged.
+
+## Review AI flow control locally
+
+With [AI flow control](https://miniperf.io/library/ref-journey.html#ai-flow-control), ask for `flow_resolve` with the workspace-relative `path` to [branch.yaml](../examples/ai/flow-control/branch.yaml). Inspect `scenarios[].controls` and `runtimeAI.peakDemand`. One decision needs read-only `decide` access to masked HTTP evidence. Use `journey_compile` with `frozen: true` to check an existing lock. Review is offline and grants no provider access. In the editor, hover over a condition to check its path, evidence kind and limit.
+
+To inspect a registered decision test, use `cloud_review` with `schemaVersion: "1.4.0"` and the registered `testId`. Compare the driver, control count, peak demand, synchronized start requirement and grant limits. Earlier versions refuse decision reviews. Check questions, refresh URLs and exact origins in the [private CLI preview](../site/guides/launch.md#register-and-launch-a-managed-revision) before approving a launch. Keep those details out of chat.
+
+After an explicitly authorized local run, use MCP `results_explain` with the relative `path` to its `.ai.ldjson` file, or `miniperf assistant explain --results FILE.ai.ldjson`. Compare the [decision and terminal receipts](https://miniperf.io/library/ref-results.html#inspect-ai-decisions) before considering any retry. Neither command needs the response body or screenshots.
+
+## Save a reviewed compilation
+
+After reviewing the actions in a full compilation lock, use `project_freeze_preview` with
+`path`. Compare the input `revision`, instruction count, action count and proposed
+`frozenRevision`. To save the copy, enable `--allow-writes` and call `project_freeze`
+with the same path, input revision and a new directory name under the workspace root.
+A preview with `compilerToolsOmitted: true` drops compiler-only tool grants and declarations in the copy. For mixed projects, `compilerNamespacesOmitted` counts removed namespaces and `scheduledCalls` counts calls that will execute later. When `resourceReview` is present, compare its digest with the [frozen inspection](../site/guides/frozen-replay.md#review-a-scheduled-mcp-call). Check `worker` and `evidence` separately before agreeing to any data sharing. Inspect the resulting archive for remaining permissions and sensitive data before upload. The MCP client must confirm the write. A changed input requires another preview.
+
+A fixed resource summary supports [worker verification](managed-worker.md#verify-a-worker-resource-grant). Do not synthesize a worker assignment from the summary. Use reviewed local bindings for local execution. Matching development releases allow [separately approved fixed resource reads](../site/guides/mcp-resources.md#approve-fixed-mcp-resource-reads) on one deterministic worker. To inspect the digest and static call sites together, use local MCP `cloud_review` with `schemaVersion: "1.2.0"`.
+
+`miniperf assistant freeze` is deprecated; `assistant freeze --file F --output D --revision R --apply --confirm` is `miniperf project freeze F --output D --revision R`.
+
+[Check the resulting copy](../site/guides/frozen-replay.md#save-a-frozen-copy). Runtime AI steps still
+need their evaluator. Neither interface runs the test, contacts a model or uploads the copy.
 
 ### Inspect a project before editing
 
@@ -161,7 +163,7 @@ Writes are disabled unless the server is launched with `--allow-writes`. Applyin
 
 ## Review HTTP retries
 
-With `--allow-local-run http://127.0.0.1:41417` and the local library server, call `journey_debug` on [retry.yaml](../examples/api/journey/retry.yaml). The approval should show `maxRequests` of 3, a delay of 200 ms and the four allowed response codes. Declining sends no traffic. The debug limit is ten GET attempts across all steps. An extra retry can exceed the limit even when the file has fewer than ten steps. The [HTTP guide](../site/guides/protocols.md#retry-a-busy-http-endpoint) explains the final verdict.
+With `--allow-local-run http://127.0.0.1:41417` and the local library server (`node examples/api/journey/server.mjs`), call `journey_debug` on [retry.yaml](../examples/api/journey/retry.yaml). The approval should show `maxRequests` of 3, a delay of 200 ms and the four allowed response codes. Declining sends no traffic. The debug limit is ten GET attempts across all steps. An extra retry can exceed the limit even when the file has fewer than ten steps. The [HTTP guide](../site/guides/protocols.md#retry-a-busy-http-endpoint) explains the final verdict.
 
 ## Review a compilation with an agent
 

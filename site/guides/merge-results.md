@@ -47,13 +47,13 @@ miniperf inspect merged-results --tier=request --plain
 Expect two requests and zero failures. MiniPerf adds each clock offset before sorting events by timestamp. West comes first at `1710000000100`, then east at `1710000000200`. Durations stay unchanged. Both events share a scenario and carry their worker name in `event.workerId`.
 
 - List 1–64 unique workers. Each shard needs a `format`, either its own or the top-level default. MiniPerf never guesses a shard’s format.
-- Choose a snapshot format from the table above or use `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
+- Choose a snapshot format from the [finished report table](import-results.md#import-a-finished-native-report) or use `jmeter-csv`, `jmeter-xml`, `k6-json`, `k6-csv`, `ab-tsv`, `gatling-text` or `functional-ldjson`. Check `manifest.formats` in `miniperf inspect --formats --json` for the installed list.
 - Add `phantom-phout` for completed Phantom transactions without HTTP evidence. Use `file` for remote case journals. Their required final reports count toward the segment and byte limits. Omit nested manifests, optional sidecars, `tail` and execution-level `dataFilePattern`.
 - Use a separate manifest for `locust-workers` and timed `miniperf-ldjson`. Each worker needs KPI data. To include a matching nonempty error stream, use `{"worker":"east","format":"miniperf-ldjson","files":["east/maxoperf-kpis.ldjson","east/maxoperf-errors.ldjson"]}`. Keep the newline between files. Replay untimed markers separately with their sidecar.
 - Keep each recorded runner in one worker and each measured population in one input. Aggregate clocks can move only by whole seconds, such as `offsetMs: 1000`. An offset of 500 would split a bucket whose individual request times are unknown, so MiniPerf rejects it.
 - Set `offsetMs` or `offset-ms` to an integer from −86,400,000 to 86,400,000. Omit it for a synchronized clock.
 - Use regular files that stay unchanged during replay. Keep the manifest inside the project and shards inside the manifest directory. Symlinks, path escapes, repeated paths and hard links to the same file are rejected. Distinct workers may submit identical bytes in separate files. See [skip retried reports](import-results.md#skip-retried-reports) if they are copies.
-- Keep the manifest within 256 KiB. All workers together can have up to 256 file segments and 100,000 events.
+- Keep the manifest within 256 KiB. All workers together can have up to 256 file segments and 10,000,000 events. Aggregate reports, such as Locust master history, are limited to 100,000 events.
 
 For large reports, check `manifest.streaming.formats` in `miniperf inspect --formats --json`. JMeter CSV and XML, k6 JSON and CSV, ApacheBench TSV, Gatling text and functional LDJSON share a 4 GiB input limit. Keep each non-XML record within 16 MiB including the line ending. All other formats in a manifest or result directory share a separate 16 MiB input limit.
 
@@ -84,7 +84,7 @@ Check `summary.count` (3), `knownFailures` (0) and `avgRtSeconds` (0.05, or 50 m
 
 MiniPerf adds each batch to the counts for its label and worker-reported epoch second, including late updates. It cannot correct clock skew between workers. For batches spanning multiple seconds, MiniPerf divides total response time and bytes across seconds in proportion to the request counts. If the batch includes requests without timing, affected seconds have no average. The user count reflects the reporting instant and may reach zero at shutdown.
 
-Use one file up to 64 MiB with lines up to 8 MiB. After aggregation, the emitted KPI and error rows together must fit within 100,000 rows and 64 MiB. Omit `tail`, patterns and sidecars. For multiple masters, use an aggregate manifest within the smaller shared limits below.
+Use one file up to 64 MiB with lines up to 8 MiB. After aggregation, the emitted KPI and error rows together must fit within 100,000 rows and 64 MiB. Omit `tail`, patterns and sidecars. For multiple masters, use an aggregate manifest within the [smaller shared limits](../../docs/native-reports.md#merge-completed-worker-reports).
 
 ## Replay a split report
 

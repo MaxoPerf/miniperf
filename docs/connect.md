@@ -14,18 +14,7 @@ capabilities:
     resources: ["warehouse://books/policy"]
 ```
 
-| Key | Meaning |
-| --- | --- |
-| `app` | Loopback HTTP origin. Remote and private network hosts are rejected. |
-| `paths` | Required. Exact paths, or a prefix ending in `/*`. `/*` allows every path. |
-| `methods` | Default `[GET, HEAD]`. Add writes explicitly. |
-| `mcp` | `{url}` for a loopback HTTP server, or `{command, args, env}` for a stdio server. `env` lists variable names to pass. A stdio command runs in the directory of the connect file. |
-| `tools`, `resources` | Allowed MCP tool names and resource URIs. List at least one. |
-| `websocket` | With `app`, set `true` to allow WebSocket upgrades on the listed `paths`. Default `false`. |
-| `browser` | Loopback WebSocket URL of a Playwright browser server or a CDP endpoint. |
-| `agent` | `claude`, the only agent that can be shared. Optional `model` and `calls`, the request limit for the session (default 100). |
-
-A `command` runs as your user. Read the preview before allowing a file that someone else wrote.
+The [connect manifest](connect-manifest.md#keys) lists every key and the session limits. A `command` runs as your user. Read the preview before allowing a file that someone else wrote.
 
 ## Preview, then connect
 
