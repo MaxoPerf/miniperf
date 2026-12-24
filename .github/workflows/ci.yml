@@ -127,7 +127,10 @@ jobs:
         if: matrix.toolbox
       - name: Prepare this machine
         if: matrix.prepare
-        run: bash "$PREPARE"
+        run: |
+          source scripts/ci/limited.sh
+          prepare() { bash "$PREPARE"; }
+          limited prepare
         env:
           PREPARE: ${{ matrix.prepare }}
           DEBIAN_FRONTEND: noninteractive

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {plan} from '../scripts/ci/plan-tests.mjs';
 import {isTest, selection} from '../scripts/test-affected.mjs';
@@ -167,11 +167,11 @@ test('a command leg gets the report variable and an empty report, and passes on 
   assert.deepEqual(report(), []);
 });
 
-test('the toolbox starts a stalled or failed installer again, with everything it started ended', t => {
+test('CI starts a stalled or failed installer again, with everything it started ended', t => {
   const dir = mkdtempSync(join(tmpdir(), 'toolbox-'));
   t.after(() => rmSync(dir, {recursive: true, force: true}));
-  const [limited] = /^limited\(\) \{$[^]*?^\}$/m.exec(readFileSync('scripts/ci/install-toolbox.sh', 'utf8'));
-  const run = body => spawnSync('bash', ['-c', `set -euo pipefail\n${limited}\ntool() { echo x >> tries; ${body}; }\nlimited tool`],
+  const script = resolve('scripts/ci/limited.sh');
+  const run = body => spawnSync('bash', ['-c', `set -euo pipefail\nsource '${script}'\ntool() { echo x >> tries; ${body}; }\nlimited tool`],
     {cwd: dir, env: {...process.env, TOOLBOX_LIMIT: '1'}, encoding: 'utf8', timeout: 60_000});
   const stalled = run('if [ ! -e pid ]; then sleep 300 & echo $! > pid; wait; fi; echo installed');
   assert.equal(stalled.status, 0, stalled.stdout + stalled.stderr);

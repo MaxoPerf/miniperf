@@ -20,6 +20,7 @@ case "$arch" in
   *) echo "Unsupported classic engine architecture: $arch" >&2; exit 1 ;;
 esac
 repo=$(pwd)
+dpkg --configure -a # A stopped attempt can leave packages half installed.
 bash "$repo/scripts/ci/install-vegeta.sh"
 cd "$dir"
 # Mirrors can drop pool files after our index was fetched (404); refresh the index and retry.
