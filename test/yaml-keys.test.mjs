@@ -183,3 +183,5 @@ test('tool method read-only aliases normalize and reject duplicates at the parse
   for(const pair of ['readOnly: true\n        read-only: true','read-only: true\n        readOnly: false'])
     assert.throws(()=>parseProject(yaml('readOnly').replace('readOnly: true',pair),'journey.yaml'),/readOnly.*read-only/);
 });
+
+// Planner check: the marker asks for every test.
