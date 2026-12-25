@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {chromium,type Browser} from 'playwright-core';
 import type {BrowserVerifier} from './api-native-control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
-import {capture,RuntimeFailure,sameTargets} from './runtime.js';
+import {capture,pageContent,RuntimeFailure,sameTargets} from './runtime.js';
 
 type Options={
   origin:string;signal:AbortSignal;secrets:readonly string[];browser?:'chrome'|'chromium';executablePath?:string;
@@ -150,10 +150,11 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
           const before=await read(world,url,stop);
           if((await target()).url()!==url||epoch!==navigation)throw changed();
           previous={id,url,world,before,navigation:epoch};
-          const {viewport,elements,textComplete,predicateText}=before.metadata;
-          const predicateComplete=before.metadata.predicateComplete&&textComplete;
+          const {viewport,elements}=before.metadata;
+          const handle=await world.page.evaluateHandle(pageContent);
+          const content=await handle.evaluate(value=>value).finally(()=>handle.dispose());
           return {schemaVersion:2,observationId:id,mode:'decide',viewport,elements,
-            predicateComplete,predicateText:predicateComplete?predicateText:'',pngBase64:before.png.toString('base64'),...(labels&&{labels})};
+            predicateComplete:content.complete,predicateText:content.text,predicateElements:content.elements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         }catch(error){await world.dispose().catch(()=>{});throw error;}
       }),
       confirm:(id,active)=>bounded(active,async stop=>{

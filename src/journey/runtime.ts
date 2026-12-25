@@ -1,4 +1,4 @@
-import {evaluatePredicate} from './predicate.js';
+import {evaluatePage} from './predicate.js';
 import {validControlLabels} from './control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {PNG} from 'pngjs';
@@ -189,13 +189,37 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     elements.push(element);
     if(targets.length===96)break;
   }
-  const predicateText=document.body?.innerText ?? '';
-  const textComplete=new TextEncoder().encode(predicateText).length<=32768 && !holds(predicateText) &&
-    !document.querySelector('canvas,svg,video') && !Array.from(document.querySelectorAll('*')).some(el=>
-      ['::before','::after'].some(pseudo=>{const content=getComputedStyle(el,pseudo).content;return content!=='none'&&content!=='normal';}));
-  return {targets,destinations,metadata:{predicateText:textComplete?predicateText:'',textComplete,viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
-    secretPaintSelectors,masks:masks.map(({box})=>[box.x,box.y,box.width,box.height]),
-    predicateComplete:!document.querySelector('iframe,frame') && !Array.from(document.querySelectorAll('*')).some(e=>e.shadowRoot||e.localName.includes('-')) && candidates.length===elements.length && !masks.length && !hidden.size && !secretPaintSelectors.length && elements.every(e=>e.name.length<128&&!e.name.includes('[REDACTED]'))}};
+  return {targets,destinations,metadata:{viewport:{width,height},elements,epoch:[performance.timeOrigin,scrollX,scrollY,devicePixelRatio],
+    secretPaintSelectors,masks:masks.map(({box})=>[box.x,box.y,box.width,box.height])}};
+}
+
+// What a compiled condition reads: the visible text and the named elements of the whole page.
+// It stays on this machine. Never add it to what a model gets.
+export function pageContent() {
+  const roles:Record<string,string>={A:'link',BUTTON:'button',IMG:'img',LI:'listitem',ARTICLE:'article',MAIN:'region',
+    INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox',H1:'heading',H2:'heading',H3:'heading',H4:'heading',H5:'heading',H6:'heading'};
+  const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]');
+  const texts=[document.body?.innerText??''],elements:{role:string;name:string}[]=[];
+  // Text in a frame belongs to another document. Without it, "not found" is no answer.
+  let complete=true;
+  const roots:(Document|ShadowRoot)[]=[document];
+  for(const root of roots)for(const el of root.querySelectorAll<HTMLElement>('*')){
+    if(el.shadowRoot){
+      roots.push(el.shadowRoot);
+      for(const child of el.shadowRoot.children)if(shown(child))texts.push((child as HTMLElement).innerText??'');
+    }
+    if(el.matches('iframe,frame')){
+      const {width,height}=el.getBoundingClientRect();
+      if(width>1&&height>1&&shown(el))complete=false;
+    }
+    const role=el.getAttribute('role')?.trim().split(/\s/)[0].slice(0,64)||roles[el.tagName];
+    if(!role||!shown(el)||el.closest('[aria-hidden=true]'))continue;
+    const name=el.getAttribute('aria-label')||(el.matches('input,textarea,select')?el.getAttribute('placeholder')||el.getAttribute('name')
+      :el.getAttribute('alt')||el.innerText);
+    elements.push({role,name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,128)});
+  }
+  const text=texts.join('\n').replace(/\s+/g,' ');
+  return {text:text.slice(0,65536),elements:elements.slice(0,10000),complete:complete&&text.length<=65536&&elements.length<=10000};
 }
 
 export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
@@ -409,6 +433,24 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
       signal.throwIfAborted();
     }
+    if(mode==='decide'&&options.predicate){
+      // One read of the page answers a compiled condition. It needs no picture, so animations cannot stop it.
+      const observationId=controlObservationId=randomUUID();
+      checkSource();
+      let value:boolean|string;
+      try {
+        const handle=await page.evaluateHandle(pageContent);
+        try {value=evaluatePage(options.predicate,await handle.evaluate(content=>content),observationId,labels);}
+        finally {await handle.dispose();}
+      } catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
+      signal.throwIfAborted();checkSource();
+      if(page.url()!==url)throw new RuntimeFailure('TARGET_CHANGED');
+      if(options.confirmControl){
+        await options.confirmControl(observationId,value,signal);
+        signal.throwIfAborted();checkSource();
+      }
+      outcome='passed';reasonCode='decided';controlValue=value;return value;
+    }
     // A page can change in the middle of a picture. A check sent nothing, so it takes another one.
     const still=async()=>{
       for(let left=mode==='assert'?3:0;;left--)
@@ -442,25 +484,15 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
         const {viewport,elements}=before.metadata;
         const evidence={schemaVersion:2,observationId,mode,viewport,elements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         checkSource();
-        let response:unknown;
-        if(mode==='decide'&&options.predicate){
-          if(!before.metadata.predicateComplete || !before.metadata.textComplete || options.predicate.cases.some(c=>c.test.kind!=='text'&&(c.test.kind!=='element'||['text','generic'].includes(c.test.role))))
-            throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
-          try {
-            const value=evaluatePredicate(options.predicate,{domain:'browser',observationId,fresh:true,complete:true,redacted:false,elements,body:before.metadata.predicateText},observationId);
-            response={schemaVersion:3,kind:'decision',observationId,value};
-          } catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
-        }else{
-          if(options.budget){
-            if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
-              throw new RuntimeFailure('BUDGET_EXCEEDED');
-            options.budget.remaining--;
-          }
-          decisions++;
-          const started=performance.now(),off=clock.offMs;
-          response=await inference(decide,instruction,structuredClone(evidence),signal,mode==='decide')
-            .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
+        if(options.budget){
+          if(!Number.isSafeInteger(options.budget.remaining)||options.budget.remaining<1)
+            throw new RuntimeFailure('BUDGET_EXCEEDED');
+          options.budget.remaining--;
         }
+        decisions++;
+        const started=performance.now(),off=clock.offMs;
+        const response=await inference(decide,instruction,structuredClone(evidence),signal,mode==='decide')
+          .finally(()=>{aiMs+=performance.now()-started-(clock.offMs-off)});
         signal.throwIfAborted();
         checkSource();
         if(mode==='decide'){

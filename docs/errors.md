@@ -57,7 +57,7 @@ Every producer is listed with its proving test in `test/journey-uncertain-regist
 | <a id="runtime_ai_timeout"></a>`RUNTIME_AI_TIMEOUT` | The decision passed its deadline before any browser action. | Safe to run again. Check provider latency. |
 | <a id="runtime_ai_cancelled"></a>`RUNTIME_AI_CANCELLED` | The run was cancelled before any browser action. | Safe to run again. |
 | <a id="runtime_ai_hook_failed"></a>`RUNTIME_AI_HOOK_FAILED` | A decision or inference hook failed. | Fix the hook. Its own effects are yours to check. |
-| <a id="runtime_ai_evidence_unavailable"></a>`RUNTIME_AI_EVIDENCE_UNAVAILABLE` | There was no usable page or response to decide on. | No action ran. Check the step before this one. |
+| <a id="runtime_ai_evidence_unavailable"></a>`RUNTIME_AI_EVIDENCE_UNAVAILABLE` | There was no usable page or response to decide on. | No action ran. Check the step before this one. A compiled page condition also stops here when its text is not found and the page shows a frame, because the frame could hold it. |
 | <a id="runtime_ai_invalid_step"></a>`RUNTIME_AI_INVALID_STEP` | The step cannot run as written. | Fix the YAML. Retrying unchanged fails again. |
 | <a id="runtime_ai_source_changed"></a>`RUNTIME_AI_SOURCE_CHANGED` | Project files changed during the run. | Review the change, then start a new run. |
 | <a id="runtime_ai_target_changed"></a>`RUNTIME_AI_TARGET_CHANGED` | The chosen element or page changed before the action. A check looks again first, up to three times. | No action ran. Wait for the page to settle. |

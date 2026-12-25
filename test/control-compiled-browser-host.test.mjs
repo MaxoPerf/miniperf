@@ -18,7 +18,7 @@ for(const driver of ['playwright','selenium','k6-browser'])test(driver+' evaluat
     if(req.url==='/favicon.ico')return res.writeHead(204).end();
     visits.push(req.url);
     res.writeHead(200,{'content-type':'text/html'}).end('<button>'+(req.url==='/order'?'Confirmed':'Waiting')+'</button>'+
-      (incomplete?'<input value="private">':''));
+      (incomplete?'<iframe srcdoc="Confirmed"></iframe>':''));
   }).listen(0,'127.0.0.1');
   await once(shop,'listening');
   t.after(()=>{shop.closeAllConnections();shop.close();});
@@ -45,7 +45,8 @@ for(const driver of ['playwright','selenium','k6-browser'])test(driver+' evaluat
   visits.length=0;
   incomplete=true;
   await assert.rejects(replay('incomplete'));
-  assert.deepEqual(visits,['/order']);
+  // The first rule finds its button. The second does not, and the frame could still hold it.
+  assert.deepEqual(visits,['/order','/waiting']);
   assert.ok(receipts.some(row=>row.event==='terminal'&&row.outcome==='operational_failure'));
 
   visits.length=receipts.length=0;
