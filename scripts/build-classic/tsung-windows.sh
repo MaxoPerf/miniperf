@@ -8,7 +8,8 @@ root="$work/root"; mkdir -p "$root" "$work/otp"
 tar -xzf "$linux" -C "$root"
 libraries=$(ls "$root/erlang/lib")
 rm -rf "$root/erlang" "$root/bin" # The start script is bash; MiniPerf starts erl.exe itself.
-unzip -q "$src/otp_win64_27.3.4.zip" -d "$work/otp"
+# Git Bash has no unzip; the tar of Windows reads zip files.
+/c/Windows/System32/tar.exe -xf "$(cygpath -w "$src/otp_win64_27.3.4.zip")" -C "$(cygpath -w "$work/otp")"
 mkdir -p "$root/erlang/lib"
 cp -R "$work/otp/bin" "$work/otp/releases" "$root/erlang/"
 mkdir -p "$root/erlang/erts-15.2.7"; cp -R "$work/otp/erts-15.2.7/bin" "$root/erlang/erts-15.2.7/"

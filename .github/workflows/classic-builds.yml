@@ -48,7 +48,7 @@ jobs:
         if: runner.os == 'Windows'
         with:
           msystem: MSYS
-          install: base-devel gcc perl
+          install: base-devel gcc perl libexpat-devel
       - name: Build under MSYS2 (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
