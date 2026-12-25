@@ -128,6 +128,8 @@ profile miniperf-browsers /home/*/.cache/miniperf/tools/runtimes/{chrome,edge}/*
 
 Then load it with `sudo apparmor_parser -r /etc/apparmor.d/miniperf-browsers`. It stays after a restart. If `XDG_CACHE_HOME` moves the cache, change the path in the profile. A Chrome or Edge that comes from its own package needs none of this: name Chrome with `chromeBinary`, and an installed Edge is used first. Firefox and Playwright tests are not affected.
 
+An installed Edge can stop with `Chrome instance exited` on Ubuntu 24.04 too: Ubuntu and the package of Edge each bring an AppArmor profile for it, and with two profiles neither applies. Turn off the one from Ubuntu: `sudo ln -s /etc/apparmor.d/msedge /etc/apparmor.d/disable/ && sudo apparmor_parser -R /etc/apparmor.d/msedge`.
+
 ## JMeter plugins
 
 The packaged `modules.jmeter.plugins` list contains nine entries in this order.
