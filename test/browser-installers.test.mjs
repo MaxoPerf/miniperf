@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -150,4 +151,19 @@ test('a refused browser download is reported with the words of the server, not w
   // As root, Playwright also gets its system packages; the message is the same.
   await assert.rejects(installPlaywrightBrowsers(command, dir, {...process.env, MINIPERF_DISABLE_DOWNLOADS: ''}),
     error => error.message.endsWith('chromium: Error: Download failed: server returned code 451'));
+});
+
+test('Chrome on Windows is prepared for its sandbox by its own setup program, whose exit code decides nothing', async t => {
+  if (process.platform === 'win32') return t.skip('shell script setup program');
+  const {browserPin, unpackWindowsChrome} = await import('../dist/installers/browsers.js');
+  assert.equal(browserPin('chrome', 'win32', 'x64').unpack, unpackWindowsChrome);
+  assert.equal(browserPin('chrome', 'linux', 'x64').unpack, undefined);
+  const dir = await scratch(t), zip = join(dir, 'chrome.zip'), stage = join(dir, 'stage');
+  await mkdir(stage);
+  execFileSync('python3', ['-I', '-c', `import zipfile, sys
+z = zipfile.ZipFile(sys.argv[1], 'w')
+i = zipfile.ZipInfo('chrome-win64/setup.exe'); i.create_system = 3; i.external_attr = 0o100755 << 16
+z.writestr(i, '#!/bin/sh\\nprintf %s "$1" > "$0.args"\\nexit 1\\n'); z.writestr('chrome-win64/chrome.exe', ''); z.close()`, zip]);
+  await unpackWindowsChrome(zip, stage);
+  assert.equal(await readFile(join(stage, 'chrome-win64', 'setup.exe.args'), 'utf8'), `--configure-browser-in-directory=${join(stage, 'chrome-win64')}`);
 });

@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, open, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
-import { PrerequisiteError } from '../tools.js';
+import { extractArchive, PrerequisiteError } from '../tools.js';
 import { runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import type { ArchivePin } from './table.js';
 
@@ -52,7 +52,19 @@ export function browserPin(name: BrowserTool, platform: string = process.platfor
   const part = cft[system as keyof typeof cft], file = `${name}-${part}.zip`;
   return { kind: 'archive', version, format: 'zip', links: true,
     check: name === 'chrome' ? chromeProgram[platform as keyof typeof chromeProgram] : 'chromedriver' + exe,
+    ...(name === 'chrome' && platform === 'win32' && { unpack: unpackWindowsChrome }),
     archive: { url: `https://storage.googleapis.com/chrome-for-testing-public/${version}/${part}/${file}`, sha256: (name === 'chrome' ? chromeSums : driverSums)[system]!, file } };
+}
+
+/**
+ * On Windows the sandbox of Chrome may not read an unpacked copy: its network process then dies at the start, and a page that is being
+ * opened at that moment is lost without an error. The setup program inside the archive gives the sandbox the right to read the folder.
+ */
+export async function unpackWindowsChrome(archive: string, stage: string, signal?: AbortSignal): Promise<void> {
+  await extractArchive(archive, stage, 'zip', signal, undefined, undefined, true);
+  const dir = join(stage, 'chrome-win64');
+  // It can end with an error although it did its work (Puppeteer sees the same), so its exit code decides nothing.
+  await exec(join(dir, 'setup.exe'), [`--configure-browser-in-directory=${dir}`], { signal, timeout: 60_000 }).catch(() => signal?.throwIfAborted());
 }
 
 // Microsoft publishes no checksums for msedgedriver. The digests were computed on the downloaded files.
