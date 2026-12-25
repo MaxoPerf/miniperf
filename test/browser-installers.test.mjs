@@ -140,3 +140,14 @@ test('a newer Ubuntu uses the Playwright builds for 24.04, and other systems kee
   for (const [release, arch] of [['ID=ubuntu\nVERSION_ID="24.04"\n', 'x64'], ['ID=debian\nVERSION_ID="13"\n', 'x64'], ['ID=fedora\nVERSION_ID=44\n', 'x64'],
     ['ID=ubuntu\nVERSION_ID="26.04"\n', 'riscv64'], ['', 'x64']]) assert.equal(playwrightPlatform(release, arch), undefined, release);
 });
+
+test('a refused browser download is reported with the words of the server, not with a call stack', async t => {
+  if (process.platform === 'win32') return t.skip('shell script program');
+  const {installPlaywrightBrowsers} = await import('../dist/executors/functional/browser-names.js');
+  const dir = await scratch(t), command = join(dir, 'playwright');
+  await writeFile(command, '#!/bin/sh\nprintf "Error: Download failed: server returned code 403\\n    at first (x.js:1:1)\\nError: Download failed: server returned code 451\\n    at IncomingMessage.emit (node:events:531:35)\\n" >&2\nexit 1\n');
+  await chmod(command, 0o755);
+  // As root, Playwright also gets its system packages; the message is the same.
+  await assert.rejects(installPlaywrightBrowsers(command, dir, {...process.env, MINIPERF_DISABLE_DOWNLOADS: ''}),
+    error => error.message.endsWith('chromium: Error: Download failed: server returned code 451'));
+});

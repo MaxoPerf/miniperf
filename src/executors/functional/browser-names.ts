@@ -65,6 +65,9 @@ export async function playwrightBrowsers(cwd: string): Promise<PlaywrightId[]> {
   return found.size ? [...found] : ['chromium'];
 }
 
+/** What the Playwright installer says about its last attempt, without the call stack behind it. */
+const reason = (stderr: string) => stderr.slice(Math.max(0, stderr.lastIndexOf('Error: '))).split('\n').filter(line => !/^\s+at /.test(line)).join('\n').trim().slice(0, 500);
+
 /**
  * Install what the project's Playwright needs, with the project's own `playwright` command, so the revisions match its version.
  * Playwright's own cache is used, so a present install is reused and a second run needs no network. The installed Edge is used;
@@ -86,7 +89,7 @@ export async function installPlaywrightBrowsers(command: string, cwd: string, en
     .catch(error => {
       // A missing command is reported by the test start itself, with its own name.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw new PrerequisiteError(`playwright could not install ${list.join(', ')}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error });
+      throw new PrerequisiteError(`playwright could not install ${list.join(', ')}: ${reason(String((error as { stderr?: string }).stderr || error))}`, { cause: error });
     });
   return result;
 }
