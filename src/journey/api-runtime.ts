@@ -205,6 +205,10 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
   return {evidence:snapshot,read,request};
 }
 
+/** A compiled check runs in this process, so it reads the response as received. Masking protects what a model sees. */
+const wholeResponse=(observationId:string,{status,body,redacted}:ApiRuntimeResponse)=>
+  ({domain:'http' as const,observationId,fresh:true,complete:true,redacted:redacted===true,status,body});
+
 /** The host evaluates read-only checks without admitting a provider. */
 export function compiledApiAssertion(predicate:Predicate,instruction:string,response:ApiRuntimeResponse,secrets:readonly string[]):ApiRuntimeReceipt {
   const observationId=randomUUID();
@@ -212,9 +216,8 @@ export function compiledApiAssertion(predicate:Predicate,instruction:string,resp
   try{
     if(/^\s*[\[{"]/.test(response.body))parseStrictJson(response.body);
     // Nothing leaves the process here. What the reviewed line says, such as a header value to send, is no secret to its own check.
-    const {evidence}=observation(observationId,'',response,secrets.filter(value=>!instruction.includes(value)),'assert');
-    const value=evaluatePredicate(predicate,{domain:'http',observationId,fresh:true,complete:true,redacted:evidence.redacted,
-      status:evidence.response.status,body:evidence.response.body},observationId);
+    observation(observationId,'',response,secrets.filter(value=>!instruction.includes(value)),'assert');
+    const value=evaluatePredicate(predicate,wholeResponse(observationId,response),observationId);
     if(typeof value!=='boolean')throw unsafe();
     return {...base,outcome:value?'passed':'assertion_failed',reasonCode:value?'assertion_passed':'RUNTIME_AI_ASSERTION_FALSE'};
   }catch{return {...base,outcome:'operational_failure',reasonCode:'RUNTIME_AI_EVIDENCE_UNAVAILABLE'};}
@@ -248,9 +251,8 @@ export async function evaluateApiRuntime(instruction:string,response:ApiRuntimeR
   }else if(mode!=='assert'&&mode!=='read'&&mode!=='decide')return receipt('RUNTIME_AI_INVALID_STEP');
   if(mode==='decide'&&options.predicate){
     try {
-      const observed=observation(observationId,instruction,response,options.secrets??[],mode,undefined,options.labels);
-      const value=evaluatePredicate(options.predicate,{domain:'http',observationId,fresh:true,complete:true,
-        redacted:observed.evidence.redacted,status:observed.evidence.response.status,body:observed.evidence.response.body},observationId);
+      observation(observationId,instruction,response,options.secrets??[],mode,undefined,options.labels);
+      const value=evaluatePredicate(options.predicate,wholeResponse(observationId,response),observationId);
       if(options.labels ? typeof value!=='string'||!options.labels.includes(value) : typeof value!=='boolean')throw Error('Invalid predicate value');
       return {...receipt('decided','passed'),value};
     } catch {return receipt('RUNTIME_AI_EVIDENCE_UNAVAILABLE');}

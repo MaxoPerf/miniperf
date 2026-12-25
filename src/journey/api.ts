@@ -1074,7 +1074,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(assignment?.broker||options.freeRuntime)return;
     for(const plan of bundle.plans){
       if(prepared&&resolvedLiveControls(plan).length){
-        if(typeof evaluator?.decideControl!=='function')throw Error('AI controls require an explicit runtime provider with decideControl.');
+        if(typeof evaluator?.decideControl!=='function')throw Error(resolvedLiveControls(plan)[0].path+': this question asks AI on every visit. Add mode: compiled to turn it into a reusable rule, or name the provider with --runtime-provider.');
         if(plan.executor!=='http'&&evaluator.supportsVision===false)throw Error('AI controls require a visual provider');
       }
       if(prepared?!plan.runtimeNodes?.size:!plan.resolution.some(step=>step.mode==='runtime'))continue;
