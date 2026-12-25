@@ -146,7 +146,7 @@ test('same edit and live requirement survive SDK, CLI, local MCP review and froz
   const snapshot=join(root,'snapshot');
   const archive=await freezeJourney(file,snapshot,preview.revision);
   assert.deepEqual(planJourney(join(snapshot,archive.entry))[0].controls,plan.controls);
-  await assert.rejects(runJourney(file,options),/explicit runtime provider/);
+  await assert.rejects(runJourney(file,options),/asks AI on every visit/);
   await writeFile(file,text);
   const stale=await call('journey_compile',{frozen:true});
   assert.equal(stale.isError,true);
@@ -238,7 +238,7 @@ test('authorized frozen HTTP run reports false, skipped arm and unknown charge t
   await compileJourney(file,{signal:t.signal});
   await assert.rejects(promisify(execFile)(process.execPath,[cli,'run',file,'--frozen','--output',join(root,'unauthorized'),'--json'],{
     timeout:20000,env:{...process.env,MINIPERF_RUNTIME_PROVIDER:'local',MINIPERF_RUNTIME_MODEL:'fixture',MINIPERF_RUNTIME_ENDPOINT:endpoint}
-  }),/explicit runtime provider/);
+  }),/asks AI on every visit/);
   assert.deepEqual(hits,['/order','/review']);
   assert.equal(calls,1);
   const json=await command(...args.slice(0,-1),join(root,'second'),'--progress','--json');

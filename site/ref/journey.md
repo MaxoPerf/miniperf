@@ -359,7 +359,7 @@ Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form
 
 Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
 
-A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. The effective mode defaults to `auto`; set `mode: compiled`, `compile-on-run`, `runtime`, or `auto` on the control to override an inherited mode. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
+A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. Without a mode, the question goes to AI on every visit, so `run` needs `--runtime-provider`. Set `mode: compiled` to turn it into a reusable rule that needs no AI during the run. `auto` and `compile-on-run` also work, and a mode on the control overrides an inherited one. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
 
 ### Fields in AI conditions
 
