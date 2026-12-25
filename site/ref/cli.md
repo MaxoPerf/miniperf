@@ -252,6 +252,7 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | Option | Effect |
 | --- | --- |
 | `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when something in the journey keeps `auto` at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+| `--step-events FILE` | With `run` on a local steps test, write one JSON line to `FILE` when a step starts, passes, fails or is skipped, and start the file again at each run. A line holds `v`, `ts` (epoch milliseconds), `user` (`w<core>-u<number>`), `iteration`, `transaction`, `step` (the step `id`, else its position), `label`, `state`, and for `passed` and `failed` also `elapsedMs`. A failed step adds `message`, for example `Status 200, expected 201`. Messages hold no secret, typed value or response body. Without the option nothing is written. |
 
 ```sh
 miniperf run journey.yaml --cores 4

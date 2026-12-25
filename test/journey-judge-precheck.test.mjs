@@ -3,10 +3,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runJudgePrecheck } from '../dist/journey/judge-precheck.js';
 import { judgeBlock } from '../dist/journey/judge-types.js';
+import { parseJsonPath } from '../dist/journey/jsonpath.js';
 import { validate, inferVersion } from '../dist/schemas/index.js';
 
 const api = (status, body, headers = {}) => ({ kind: 'api', status, headers, body });
-const checks = { status: 200, 'assert-jsonpath': [{ jsonpath: { keys: ['order', 'id'] }, 'expected-value': 7 }] };
+const checks = { status: 200, 'assert-jsonpath': [{ jsonpath: parseJsonPath('$.order.id'), 'expected-value': 7 }] };
 
 // feature: errorCodes/deterministic_precheck_failed
 test('failing status returns a tagged result and never throws', () => {

@@ -298,7 +298,7 @@ async function captureCase(dist,spec,certificate,work){
     try {
       const report=await executeProject(plan,{directory,signal:AbortSignal.timeout(10000),secrets:spec.secrets,env:spec.env?.(urls),
         maxResponseBytes:spec.maxResponseBytes,pluginHooks:plugins||undefined,sample:row=>{
-          const {timestampMs,elapsedMs,latencyMs,wallMs,...rest}=row;
+          const {timestampMs,elapsedMs,latencyMs,wallMs,connectMs,...rest}=row;
           samples.push(rest);
         }},spec.trace&&{runId:'golden',runnerId:'golden',trace:spec.trace});
       const {directory:_,...summary}=report;

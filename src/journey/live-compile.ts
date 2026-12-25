@@ -18,7 +18,7 @@ import {interruption} from './outcomes.js';
 import {redactEvidenceText} from '../evidence.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import type {BrowserContext,ElementHandle,Frame,Page} from 'playwright-core';
+import type {BrowserContext,ElementHandle,Frame,FrameLocator,Page} from 'playwright-core';
 import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {compiledApiAssertion,evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
@@ -48,11 +48,21 @@ type Settings={
   looking?:boolean;
   onQuestion?:QuestionHandler;signal:AbortSignal;trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
+  /** A page that the caller opened. The driver uses it and its context and never closes them. */
+  page?:Page;
+  /** Values the caller marks as private. Unlike the rest they are hidden whatever their length. */
+  mask?:readonly string[];
+  /** Origins the page may visit beside those the steps name. */
+  origins?:readonly string[];
+  /** First-row values of data columns, by `set.column`, for `${data.set.column}`. */
+  data?:Readonly<Record<string,string>>;
+  /** A script that the provider wrote is not run: it comes back with its line, and the caller decides. */
+  holdScripts?:boolean;
 };
 
 /** A selector that reads field values would tell the provider what they are. Escapes, namespaces and
  *  comments can hide the attribute name, and >> starts another selector engine. */
-function noValueSelector(css:unknown){
+export function noValueSelector(css:unknown){
   if(typeof css==='string'&&/>>|\/\*|\[\s*(?:\*?\|\s*)?value\b|\[[^\]]*\\/i.test(css))throw Error('a selector may not read field values');
 }
 
@@ -77,6 +87,7 @@ export function liveDriver(bundle:Project,options:Settings){
   const origins=new Set<string>();
   // An opaque origin ("null": about:blank, error pages, data:) names no destination and is never allowed.
   function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
+  for(const origin of options.origins??[])allowOrigin(origin);
   const farTabs:string[]=[];
   function checkOrigin(url:string){
     if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
@@ -151,7 +162,7 @@ export function liveDriver(bundle:Project,options:Settings){
         }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
           // HTTP requests. Compilation validates them and no page is observed.
         }else if(Array.isArray(ai.action)||ai.action==='click'){
-          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval')
+          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval'&&!options.holdScripts)
             throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert'&&
           !(options.looking&&ai.action==='type'))throw unsupported();
@@ -181,7 +192,12 @@ export function liveDriver(bundle:Project,options:Settings){
     sensitive.push(...vars.marksIn(value).filter(item=>!sensitive.includes(item)));
   }
   function keep(marked:unknown,value:unknown){if(marked===true)mark(value);}
-  const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...formMasks(plans)].filter(Boolean);
+  const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...(options.mask??[]),...formMasks(plans)].filter(Boolean);
+  for(const [name,value] of Object.entries(options.data??{})){
+    const [set,column]=name.split('.');
+    ((scope.data as Fields)[set] as Fields)[column]=value;
+    if(value)mark(value);
+  }
   let browser:Awaited<ReturnType<typeof launchBrowser>>|undefined;
   // A tab opened by a click is checked once it commits. One outside the named origins stops the compile.
   const tabChecks:Promise<void>[]=[];
@@ -211,7 +227,7 @@ export function liveDriver(bundle:Project,options:Settings){
   }
   async function session(){
     if(!browser){
-      browser=await launchBrowser(plan.browsers[0],config,options.signal);
+      browser=await launchBrowser(plan.browsers[0],config,options.signal,undefined,undefined,false,undefined,undefined,options.page);
       await browser.rememberMessages();
       browser.page.context().on('page',watch);
     }
@@ -496,6 +512,7 @@ export function liveDriver(bundle:Project,options:Settings){
     return {...current,packet};
   }
   let pending:Awaited<ReturnType<typeof look>>|undefined;
+  const held=new Set<string>();
   let choice:{element:ElementHandle;target:Target;id:string;page:Awaited<ReturnType<typeof observe>>} | undefined;
   const handles:ElementHandle[]=[];
   function checkDispatch(){
@@ -512,7 +529,7 @@ export function liveDriver(bundle:Project,options:Settings){
   // What the compile provider may see of the open page. Local input values are hidden like secrets.
   let seen:Seen|undefined;
   const local:string[]=[];
-  const secrets=()=>[...new Set([...sensitive,...vars.sensitive,...local])].filter(value=>value.length>=3);
+  const secrets=()=>[...new Set([...sensitive,...vars.sensitive,...local])].filter(value=>value.length>=3||!!options.mask?.includes(value));
   async function opened(){
     const active=await session();
     await active.settle();
@@ -520,13 +537,52 @@ export function liveDriver(bundle:Project,options:Settings){
     checkOrigin(active.page.url());
     return active.page;
   }
+  /** A frame is read when its origin is one the compile may use. A page without an address of its own (about:) belongs to the page around it. */
+  function frameAllowed(frame:Frame){
+    const url=frame.url();
+    return url.startsWith('about:')||origins.has(URL.parse(url)?.origin??'');
+  }
+  /**
+   * The view of the page, and below it the frames that the page itself cannot read (another origin, at any depth), each read from inside.
+   * Their numbers continue after the ones of the page, so one [n] names one element.
+   */
+  async function viewWithFrames(page:Page,hide:string[],maxBytes:number):Promise<Seen>{
+    const main=await pageView(page,hide,maxBytes);
+    const parts:{from:number;seen:Seen}[]=[];
+    const lines:string[]=[],number=(line:string)=>Number(/^\[(\d+)\]/.exec(line)?.[1]??0);
+    const mainTop=Math.max(0,...main.view.elements.map(number));
+    let top=mainTop,room=maxBytes-Buffer.byteLength(JSON.stringify(main.view)),cut=!!main.view.truncated;
+    for(const frame of page.frames()){
+      if(frame===page.mainFrame())continue;
+      const owner=await frame.frameElement().catch(()=>undefined);
+      const sealed=!!owner&&await owner.evaluate(node=>{try{return !(node as HTMLIFrameElement).contentDocument;}catch{return true;}}).catch(()=>false);
+      await owner?.dispose().catch(()=>{});
+      if(!sealed||!frameAllowed(frame))continue;
+      if(room<1024){cut=true;continue;}
+      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room);
+      const found=inside.view.elements.map(line=>line.replace(/^\[(\d+)\] /,(_,n)=>'['+(Number(n)+top)+'] (in a frame) '));
+      lines.push(...found);
+      room-=Buffer.byteLength(JSON.stringify(found));
+      cut||=!!inside.view.truncated;
+      parts.push({from:top,seen:inside});
+      top+=Math.max(0,...inside.view.elements.map(number));
+    }
+    return {
+      view:{...main.view,elements:[...main.view.elements,...lines],...(cut&&{truncated:true as const})},
+      async element(ref){
+        const part=parts.findLast(item=>ref>item.from);
+        return part&&ref>mainTop?part.seen.element(ref-part.from):main.element(ref);
+      },
+      dispose:()=>Promise.all([main.dispose(),...parts.map(part=>part.seen.dispose())]).then(()=>{})
+    };
+  }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
     async view(maxBytes:number){
       await forget();
       await seen?.dispose().catch(()=>{});
       // A page may still move on after a click, and the next one can be read.
-      for(let turn=0;;turn++)try{seen=await pageView(await opened(),secrets(),maxBytes);break;}
+      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
@@ -538,7 +594,7 @@ export function liveDriver(bundle:Project,options:Settings){
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
     // and requires exactly one element on the live page, so nothing is sent otherwise.
     /** The frame that the last target is in. */
-    frame:undefined as string|undefined,
+    frame:undefined as string[]|undefined,
     /** Takes back the answers that no question used, and says how many. */
     async disarm(){return (await session()).disarm();},
     /** Whether the next answers are only for questions that the page asked before. */
@@ -555,14 +611,14 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!from||!to||Object.keys(more).length)throw Error('drag needs "from" and "to", each with a ref or a css selector');
         const end=async(item:unknown)=>({at:(await looks.target({hover:item},sentence,checking)).hover,frame:looks.frame});
         const [source,target]=[await end(from),await end(to)];
-        if(source.frame!==target.frame)throw Error('both ends of a drag have to be in the same frame');
+        if(JSON.stringify(source.frame)!==JSON.stringify(target.frame))throw Error('both ends of a drag have to be in the same frame');
         return {drag:{source:source.at,target:target.at}};
       }
       if(kind==='upload'){
         const {file,...rest}=value as Fields;
         if(typeof file!=='string'||!namedFiles(sentence).includes(file))throw Error(unnamedFile);
         const {hover:field}=await looks.target({hover:rest},sentence,checking) as {hover:{css:string}};
-        const top=await opened(),frame=looks.frame?top.frameLocator('css='+looks.frame):top;
+        const top=await opened(),chain=(looks as {frame:string[]|undefined}).frame,frame=chain?chain.reduce((around:Page|FrameLocator,css)=>around.frameLocator('css='+css),top) as Page:top;
         const stop=(text:string)=>Object.assign(Error(text),{final:true});
         if(!await frame.locator('css='+field.css).evaluate(node=>node instanceof HTMLInputElement&&node.type==='file',undefined,{timeout:2000}))throw Error('upload needs the file input of the page');
         try{localFile(root,file);}catch{throw stop('There is no file '+file+' in the project folder');}
@@ -626,9 +682,16 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!item)throw Error('['+String(ref)+'] is not in the current view');
         const owner=await item.handle.ownerFrame();
         if(owner&&owner!==(page as Page).mainFrame()){
-          const box=owner.parentFrame()===(page as Page).mainFrame()?await targetSelector(page,{handle:await owner.frameElement() as ElementHandle,role:'',name:'',context:''},secrets()):undefined;
-          if(!box||!('css' in box))throw Error('no selector finds only the frame of ['+String(ref)+']');
-          looks.frame=box.css;
+          // The frames from the page down to the one of the element, each named inside the one around it.
+          const chain:string[]=[];
+          for(let frame:Frame|null=owner;frame&&frame!==(page as Page).mainFrame();frame=frame.parentFrame()){
+            const around=frame.parentFrame();
+            if(!around||!frameAllowed(frame))throw Error('the frame of ['+String(ref)+'] is not on an origin this compile may use. Add it to origins');
+            const box=await targetSelector(around,{handle:await frame.frameElement() as ElementHandle,role:'',name:'',context:''},secrets());
+            if(!box||!('css' in box))throw Error('no selector finds only the frame of ['+String(ref)+']');
+            chain.unshift(box.css);
+          }
+          looks.frame=chain;
           page=owner;
           item.handle=await inFrame(item.handle,owner);
         }
@@ -805,6 +868,8 @@ export function liveDriver(bundle:Project,options:Settings){
         return;
       }
       if(kind!=='browser')throw unsupported();
+      // The rest of a line that holds a script is not run either: it may depend on what the script does.
+      if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step))){held.add(path);return;}
       const active=await session();
       const {id,label,hooks,headers:_,save,sensitive:marked,directives,instructions,...action}=step;
       await active.setHeaders(layersFor(headers.get(path)!));

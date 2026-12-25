@@ -16,6 +16,7 @@ import {estimateRuntime,estimateBillable,sharedBudget,excessDecisionPath,decisio
 import {readSnapshot,type Pins} from './flow-storage.js';
 import {parseOnFailure,parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
+import {projectSource} from './request-list.js';
 import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isMap,isNode,isScalar,LineCounter,parseDocument,visit} from 'yaml';
@@ -185,7 +186,7 @@ export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,fil
 export interface LoadOverride {users?:number;durationMs?:number}
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[],load?:LoadOverride) {
-  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary,false,load);
+  return parseProject(projectSource(file),file,selected,browserOverride,temporary,false,load);
 }
 
 export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins|((key:string)=>string|undefined)=false,load?:LoadOverride) {

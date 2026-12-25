@@ -25,7 +25,7 @@ The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/to
 To bake engines into an image or to prepare an offline machine, install them from pinned files into one folder. Each engine goes to `TOOLS_DIR/<engine>/<version>/`, and `tools.json` lists the name, version, source and SHA-256 of every downloaded file. Node packages are listed with their npm integrity value instead. That value is a SHA-512 digest of the package file, which npm checks on install, and it is accepted as the integrity check for these packages. The versions apiritif 1.1.3 and selenium 4.55.0 are the latest at lock time; they are accepted pins.
 
 ```bash
-miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov,cpython,java,dotnet,chrome,chromedriver,geckodriver \
+miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov,cpython,java,java8,maven,dotnet,chrome,chromedriver,firefox,geckodriver,msedgedriver \
   --tools-dir /opt/maxoperf/tools
 ```
 
@@ -43,10 +43,13 @@ To let the `ab`, `siege` and `tsung` executors use the installed copy, set `MINI
 | `mocha`, `playwright` | 11.1.0, 1.63.0 | `<engine>/<version>/node_modules/`, installed by `npm ci` from a lock file. Playwright browsers are not part of it |
 | `cpython` | 3.11.18 | `cpython/3.11.18/`, a private CPython 3.11 (python-build-standalone) |
 | `java` | 17.0.21.1 | `java/17.0.21.1/`, an Eclipse Temurin 17 JDK with `javac` (on macOS the home is `Contents/Home`) |
+| `java8` | 8u514 | `java8/8u514/`, Eclipse Temurin 8 (Azul Zulu 8 on Apple silicon). Grinder 3.11 does not start on Java 9 or newer |
+| `maven` | 3.9.9 | `maven/3.9.9/`, Apache Maven for the generated Gatling build |
 | `dotnet` | 8.0.428 | `dotnet/8.0.428/`, the .NET 8 SDK |
 | `chrome`, `chromedriver` | 159.0.8154.112 | `<engine>/159.0.8154.112/`, Chrome for Testing and the ChromeDriver of the same version. Install both: a driver must match its browser |
 | `ab`, `siege`, `tsung` | 2.4.66, 4.1.6, 1.8.0 | `<engine>/<version>/bin/<engine>`. These projects publish source only, so MiniPerf builds them from pinned source in `.github/workflows/classic-builds.yml` and publishes checksummed archives (`<tool>-<version>-<os>-<arch>.tar.gz`, release `tools-<date>`). Siege and Tsung are GPL: the release holds their source and the build scripts. Tsung carries its own Erlang/OTP 27. A system without a published build stops with the reason and a container command |
-| `geckodriver` | 0.37.1 | `geckodriver/0.37.1/`, the driver for Firefox (the Firefox browser itself is not installed) |
+| `firefox`, `geckodriver` | 153.9.0esr, 0.37.1 | `firefox/153.9.0esr/` (Mozilla ESR) and the driver for it |
+| `msedgedriver` | 159.0.4402.72 | `msedgedriver/<version>/`, the driver for the installed Edge 159. Edge itself is never installed (see below) |
 | `apiritif`, `selenium`, `pytest`, `robot`, `locust`, `molotov` | 1.1.3, 4.55.0, 8.3.4, 7.2.2, 2.47.0, 2.6 | one shared folder `python/`, also for the packages they need. Put it on `PYTHONPATH` |
 
 A name without a version installs the first version of that row. An unknown engine or version stops with its name. A changed byte in a download, an archive entry that leaves the folder and a link in an archive all stop the install for that engine, and the other engines still run. Archives unpack only inside the folder.
@@ -61,8 +64,11 @@ An engine that needs Java or .NET finds it on `PATH` first. A machine without on
 | --- | --- | --- | --- |
 | CPython 3.11.18 | yes | yes | yes |
 | JDK 17.0.21.1 | yes | yes | yes |
+| JDK 8u514 (Grinder) | yes | yes | yes |
+| Maven 3.9.9 (Gatling) | yes | yes | yes |
 | .NET SDK 8.0.428 | yes | yes | yes |
-| Chrome for Testing 159 with ChromeDriver, geckodriver 0.37.1 | yes | yes | yes |
+| Chrome for Testing 159 with ChromeDriver, Firefox ESR 153.9.0 with geckodriver 0.37.1 | yes | yes | yes |
+| msedgedriver 159 for an installed Edge | yes (x64) | yes | yes (x64) |
 
 Archives may contain links (macOS Chrome and the runtimes do). MiniPerf accepts a link only when it is relative and points inside the same archive, and only for these downloads.
 
@@ -74,9 +80,31 @@ The runtimes are separate third-party downloads that keep their own licences and
 | Eclipse Temurin JDK 17 | [temurin17-binaries jdk-17.0.21.1+2](https://github.com/adoptium/temurin17-binaries/releases/tag/jdk-17.0.21.1%2B2) | GPL-2.0 with the Classpath Exception | SHA-256 from the release `.sha256.txt` files |
 | Chrome for Testing | [googlechromelabs.github.io/chrome-for-testing](https://googlechromelabs.github.io/chrome-for-testing/) | Chrome and ChromeDriver terms; the licences are in the archive | SHA-256 computed on the downloaded file, because the project publishes no checksums |
 | geckodriver | [mozilla/geckodriver v0.37.1](https://github.com/mozilla/geckodriver/releases/tag/v0.37.1) | MPL-2.0 | SHA-256 from the release page |
+| Eclipse Temurin JDK 8 and Azul Zulu 8 | [temurin8-binaries jdk8u514-b01](https://github.com/adoptium/temurin8-binaries/releases/tag/jdk8u514-b01), [cdn.azul.com](https://cdn.azul.com/zulu/bin/) | GPL-2.0 with the Classpath Exception | SHA-256 from the Temurin `.sha256.txt` files and from the Azul metadata API |
+| Apache Maven 3.9.9 | [archive.apache.org](https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/) | Apache-2.0 | Apache publishes SHA-512 only; the ZIP was checked against it and the SHA-256 computed then is the pin |
+| Firefox ESR | [archive.mozilla.org](https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/) | MPL-2.0 with the licences of its components in the archive | SHA-256 from the release `SHA256SUMS` |
+| msedgedriver | [msedgedriver.microsoft.com](https://msedgedriver.microsoft.com/) | Microsoft Edge WebDriver licence (in the archive) | SHA-256 computed on the downloaded file, because Microsoft publishes no checksums |
 | .NET SDK 8 | [builds.dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/8.0) | MIT, with the third-party notices in the archive | SHA-512 from the official `releases.json` was checked on each archive, and the SHA-256 computed then is the pin |
 
 A second install changes nothing and downloads nothing. With `MINIPERF_DISABLE_DOWNLOADS=1` an installed folder passes and an empty one fails with the engine name.
+
+## Browsers and drivers
+
+Selenium, WebdriverIO and Playwright tests install the browser that they name, and the driver that matches it, on first use. They run from the MiniPerf cache, and nothing else on the machine changes. A second run needs no network.
+
+| Browser | Where it comes from | Driver |
+| --- | --- | --- |
+| Chrome | Chrome for Testing 159 in the cache; or the Chrome that the test names (`chromeBinary`, `goog:chromeOptions.binary`) | ChromeDriver of the same major version |
+| Firefox | Firefox ESR 153.9.0 in the cache. Linux needs `tar` and `xz`; macOS mounts the disk image read-only; Windows runs Mozilla's installer in extract-only mode (no administrator rights) | geckodriver 0.37.1 |
+| Edge | The installed Edge only. Microsoft ships Edge through its own installer and licence, so MiniPerf keeps no private copy. A missing Edge stops the run with the install link | msedgedriver of the installed Edge's major version (159 is pinned; Linux has x64 only) |
+
+A browser that the test names gets the driver of its version. When MiniPerf has none for that major version, the run stops and says which version it has, instead of starting a driver that cannot work. A `driverPath` or a `wdio:*driverOptions.binary` that the test sets is used as it is. A `SE_CHROMEDRIVER` of a container image, a remote grid or a cloud provider leaves everything unchanged. With `MINIPERF_DISABLE_DOWNLOADS` and nothing in the cache, the system's own browser handling stays in charge.
+
+- Selenium (generated and your own Python tests): your test code is scanned for `webdriver.Chrome`, `Firefox` and `Edge` (and their options classes). Drivers go first on `PATH`; a single named browser is passed as `SE_BROWSER_PATH`.
+- WebdriverIO: every `capabilities` entry that names `chrome`, `firefox` or `MicrosoftEdge` gets the binary and the driver binary, unless it names them.
+- Playwright: `playwright.config.*` is scanned for the browsers it names (Chromium by default). They are installed with the project's own `playwright install`, into Playwright's own cache, so an install that is already there is reused. As root on Linux the system libraries come with it (`--with-deps`).
+- MiniPerf's own browser steps use the same rule through `ensurePlaywrightBrowser`: Playwright's cache first, then its install.
+- On Linux the browser in the cache needs system libraries. As root MiniPerf installs them. Otherwise it stops before the test and prints the one command, `npx playwright-core@<version> install-deps <browser>`. It never asks for a password.
 
 ## JMeter plugins
 
@@ -96,13 +124,13 @@ The `jpgc-json` 2.7 JSON-to-XML sampler also requires XOM. The baseline omits XO
 
 ## Functional runners
 
-On Linux x64 and arm64, a YAML execution that selects `mocha`, `newman`, `pytest` or `robot` can acquire its runner on first use. Supply the test script in the scenario. The JavaScript runners need Node.js and npm on `PATH`. The Python runners need Python 3.8 or newer at `python3`.
+On Linux, macOS and Windows, a YAML execution that selects `mocha`, `newman`, `pytest` or `robot` acquires its runner on first use. Supply the test script in the scenario. The JavaScript runners need Node.js and npm on `PATH`. The Python runners use a Python 3.8 or newer on `PATH` (`python3`, on Windows `python`); without one, MiniPerf installs its own pinned CPython into the tools folder and never changes the system. Managed pytest and Robot start as `python -m pytest` and `python -m robot` on every system, with their locked wheels on `PYTHONPATH`.
 
 | Executor | Managed version | Download and verification |
 | --- | --- | --- |
 | Mocha | 11.1.0 | npm installs the bundled lockfile into a temporary directory and checks SHA-512 integrity for each required package. |
 | Newman | 6.2.1 | npm uses the same isolated installation process with Newman's own lockfile. |
-| pytest | 8.3.4 | miniperf verifies the SHA-256 of pytest and its pinned dependency wheels from PyPI. The runner imports the wheels directly. |
+| pytest | 8.3.4 | miniperf verifies the SHA-256 of pytest and its pinned dependency wheels from PyPI. Python imports the wheels directly. |
 | Robot Framework | 7.2.2 | miniperf verifies the Robot wheel and the PyYAML 6.0.3 source archive from PyPI. It loads PyYAML's portable implementation for YAML variable files. |
 
 To prevent MiniPerf from fetching missing tools and packages across an entire run, set `MINIPERF_DISABLE_DOWNLOADS=1`. Every nonempty value, including `0`, disables downloads. Unset the variable to allow downloads again. This setting controls dependency acquisition. Tests can still contact their targets.
@@ -132,20 +160,19 @@ Generated JMeter gRPC scenarios use the pinned native sampler and the same tool 
 
 ## Python load runners
 
-Locust uses an existing executable on `PATH` or acquires its pinned 2.47.0 distribution automatically. Molotov requires an installed executable by default. To acquire Molotov 2.6, set `modules.molotov.auto-install: true`. For either runner, `modules.<executor>.path` or `MINIPERF_LOCUST_PATH` / `MINIPERF_MOLOTOV_PATH` selects a particular executable. The runner probes the selected tool before starting the workload. Use `version` to require an exact version. Use `auto-install: false` to require an existing installation.
+Locust and Molotov use an existing executable on `PATH` or acquire their pinned distributions (2.47.0 and 2.6) automatically on Linux, macOS and Windows. For either runner, `modules.<executor>.path` or `MINIPERF_LOCUST_PATH` / `MINIPERF_MOLOTOV_PATH` selects a particular executable. The runner probes the selected tool before starting the workload. Use `version` to require an exact version. Use `auto-install: false` to require an existing installation.
 
-Managed installations use CPython 3.11 with venv and ensurepip support on Linux x64 and arm64. Locust requires glibc 2.26 or later and Molotov requires glibc 2.17 or later. Set `python-path` to the interpreter if it is outside `PATH`. Each run verifies the original wheels and the Molotov source archive against SHA-256, installs them into a temporary virtual environment, then removes the environment after the workload. Molotov builds using the pinned setuptools and wheel distributions. The original verified files stay in the shared Python tool cache. Cache, mirror, proxy and downloads-disabled settings work as above. Mirrors serve the original files by basename.
+Managed installations use CPython 3.11 with venv and ensurepip support: one on `PATH`, or the private CPython 3.11.18 that MiniPerf installs into `<cache-dir>/runtimes` when there is none. They run on Linux x64 and arm64 (Locust needs glibc 2.26 or later, Molotov glibc 2.17 or later), macOS x64 and arm64, and Windows x64. Every package has a wheel with a SHA-256 for each of these systems; where a package has no wheel for a system, the newest version that has one is pinned (macOS uses gevent 25.5.1 and geventhttpclient 2.5.1). The workload starts the module with the environment's Python (`python -m locust`) on every system. Set `python-path` to the interpreter if it is outside `PATH`. Each run verifies the original wheels and the Molotov source archive against SHA-256, installs them into a temporary virtual environment, then removes the environment after the workload. Molotov builds using the pinned setuptools and wheel distributions. The original verified files stay in the shared Python tool cache. Cache, mirror, proxy and downloads-disabled settings work as above. Mirrors serve the original files by basename.
 
 ```yaml
 modules:
   molotov:
-    auto-install: true
     version: '2.6'
     cache-dir: /srv/test-cache/miniperf/tools
     downloads-disabled: true
 ```
 
-With a warm cache this example runs offline. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. CI tests the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15.
+With a warm cache this example runs offline. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. CI tests the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15. The macOS and Windows files are checked with `pip download --platform` for each system against their hashes; they have not run on those systems yet.
 
 ## Workload settings for k6 scripts
 

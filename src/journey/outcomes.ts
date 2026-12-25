@@ -21,7 +21,7 @@ export function interruption(error:unknown) {
   if(error.name==='UncertainError'||error instanceof RuntimeFailure&&error.message.endsWith('_UNCERTAIN'))return 'uncertain';
 }
 
-const networkCode=/^(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|UND_ERR_\w+|ERR_TLS_\w+|CERT_\w+|\w*_SIGNATURE\w*|WEBSOCKET_CONNECT_FAILED)$/;
+export const networkCode=/^(?:ECONNREFUSED|ECONNRESET|ECONNABORTED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|UND_ERR_\w+|ERR_TLS_\w+|CERT_\w+|\w*_SIGNATURE\w*|WEBSOCKET_CONNECT_FAILED)$/;
 
 /** A step that did not give the expected answer. Anything not listed here ends the run, whatever the rules say. */
 export function isStepFailure(error:unknown):boolean {

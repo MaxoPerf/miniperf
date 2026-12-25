@@ -24,7 +24,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
-import type {liveDriver,LiveEvidence} from './live-compile.js';
+import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
@@ -48,11 +48,36 @@ export interface CompileProgress {
   /** What MiniPerf does for the provider right now, such as "Taking a screenshot". */
   activity?:string;
 }
+/** What the compiler uses of a page: the driver of an open Playwright page (`liveDriver`) or of a page that answers by messages (`sessionDriver`). */
+export interface LiveDriver{
+  forced:boolean;
+  looks:{
+    hide(values:readonly string[]):void;
+    view(maxBytes:number):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
+    gone():Promise<string[]>;
+    dom(css?:string,part?:number):Promise<{dom:string;part:number;parts:number}>;
+    image(full:boolean):Promise<string>;
+    frame:string[]|undefined;
+    disarm():Promise<number>;
+    onlyKnown(only:boolean):Promise<void>;
+    asked():Promise<string[]>;
+    target(action:Record<string,unknown>,sentence:string,checking:boolean):Promise<Record<string,unknown>>;
+  };
+  forget():Promise<void>;
+  traverse(dispatch:(path:string,step:Record<string,unknown>)=>Promise<void>,target?:string,range?:ReadonlySet<string>):Promise<void>;
+  resolveClick(instruction:string,path:string):Promise<{actions:Entry['actions'];answer?:SelectionAnswer}|undefined>;
+  evidence(done?:object[]):Promise<LiveEvidence>;
+  execute(step:Record<string,unknown>,path:string,generated?:boolean,suggest?:boolean,guarded?:boolean):Promise<void>;
+  finish():Promise<void>;
+  close():Promise<void>;
+}
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
 /** One English line as this compilation resolved it. */
-export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
+export type CompiledLine=OpenLine&{/** The id of the step, as the lock keeps it. */id?:string;result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
   provider:string;actions?:Entry['actions'];predicate?:Predicate;
+  /** The choice of the person when two controls matched. The click names it as `elementId`. */
+  answer?:SelectionAnswer;
   /** Positions of actions that were used to find the target. */
   explored?:number[];
   /** A write method the sentence does not name. A terminal always asks before it runs. */
@@ -78,7 +103,7 @@ export interface CompileOptions {
   /** HTTP scenarios compile steps with ai.allow into requests. */
   api?:boolean;
   onRuntimeStep?:(step:object,path:string,mode:string)=>void;
-  live?:ReturnType<typeof liveDriver>;
+  live?:LiveDriver;
   onProgress?:(event:CompileProgress)=>void;
   /** Plugin hooks around each compiled AI line. */
   pluginHooks?:import('../plugin-hooks.js').PluginHookRunner;
@@ -448,7 +473,7 @@ export function assertSafePrompt(input:string, where:string) {
       'Log in as ${secret.USER} with password ${secret.PASS}. Use ${secret.PIN} as the PIN. Click #id. '+
       'Click button "Label", Click link "Label", Click "Label", Click the "Label" button. Assert text "Saved". Wait for #id. Open https://example.test/page. '+
       'To check a message about a password, write its text as the page shows it: Assert text "Wrong password". '+
-      'Rewrite the step and its directives in these forms. See "Instructions that mention sensitive fields" in docs/journeys.md.');
+      'Rewrite the step and its directives in these forms. See "Instructions that mention sensitive fields" in the MiniPerf documentation.');
   }
 }
 
@@ -2106,12 +2131,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     show('Opening "'+clean(/"([^"]*)"/.exec(line??'')?.[1]??(target as {name?:string;css?:string}).name??(target as {css?:string}).css)+'"');
                   }
                   const frame=looking.looks.frame;
+                  // One switch for each frame from the page down, so a frame inside a frame is entered from the one around it.
+                  const enter=(frame??[]).map(css=>({switchFrame:{css}}));
                   if(frame&&kinds)throw Error(where+': action does not fit an element of a frame');
                   try{
                     // An answer is for the question that was shown, not for another one.
                     if(answers.length)await looking.looks.onlyKnown(isDeepStrictEqual(action,asker));
                     for(const answer of answers)await looking.execute({...metadata,...answer},pathId,true,true,true);
-                    if(frame)await looking.execute({...metadata,switchFrame:{css:frame}},pathId,true,true,true);
+                    for(const step of enter)await looking.execute({...metadata,...step},pathId,true,true,true);
                     try{await looking.execute({...metadata,...action},pathId,true,true,true);}
                     finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
                   }
@@ -2138,9 +2165,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   if(frame){
                     // Stay in the frame for the steps that follow in it.
-                    const open=done.findLast(framed)&&done.findLast(item=>'switchFrame' in item&&item.switchFrame!=='default');
-                    if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(open,{switchFrame:{css:frame}}))done.pop();
-                    else done.push({switchFrame:{css:frame}});
+                    // The frames that the last stretch in a frame entered, when the steps so far end by leaving it.
+                    let inside:object[]=[],left:object[]=[];
+                    for(const item of done){
+                      if('switchFrame' in item)item.switchFrame==='default'?(left=inside,inside=[]):inside.push(item);
+                    }
+                    if(isDeepStrictEqual(done.at(-1),{switchFrame:'default'})&&isDeepStrictEqual(left,enter))done.pop();
+                    else done.push(...enter);
                   }
                   if(taken.length){done.push(...taken);questions=0;asker=undefined;}
                   if(more)explored.push(done.length);
@@ -2328,8 +2359,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
-        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,instruction,provider:compiled.provider,actions:compiled.actions,
-          ...(explored.length&&{explored}),
+        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,id,instruction,provider:compiled.provider,actions:compiled.actions,
+          ...(explored.length&&{explored}),...(compiled.answer&&{answer:compiled.answer}),
           ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
           ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
         if('runtime' in compiled.actions[0]){

@@ -483,7 +483,7 @@ Failure recovery: `docs/errors.md`.
 | `at-least` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
 | `at-most` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
 | `auto-assert-ok` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | auto-assert-ok removes the status check from the Apiritif script |
-| `auto-install` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `auto-install` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed on every system unless refused, with the chosen Python |
 | `autodetect-xml` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | autodetect-xml decides whether the testng.xml next to the script is used |
 | `body-file` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `bridge-token` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | bridge settings choose the worker and how long it waits |
@@ -615,7 +615,7 @@ Failure recovery: `docs/errors.md`.
 | `proxy2jmx` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
 | `public-report` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
 | `pytest` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
-| `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed on every system unless refused, with the chosen Python |
 | `query-key-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `ramp-up` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
 | `ramp-up-exclude` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |

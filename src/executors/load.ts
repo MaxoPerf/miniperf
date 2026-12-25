@@ -605,7 +605,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
         throw Error('auto-install must be boolean');
       const tool = await resolveLoadPython(this.id, this.managedLocust ? {...settings,'auto-install':false} : settings, {...process.env,...this.executionEnv},
         typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), context.signal);
-      this.binary = tool.path;
+      this.binary = tool.path; prefixArgs = tool.prefix;
       this.pythonWorkDir = tool.workDir;
     }
     if (this.id === 'k6' && this.maxControlVUs !== undefined) {

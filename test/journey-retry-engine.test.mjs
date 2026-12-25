@@ -230,7 +230,7 @@ test('local and managed workers preserve uncertainty without repeating a write o
   const run=async(name,assignment)=>{
     const directory=join(cwd,name);
     await assert.rejects(runJourney(file,{directory,assignment,signal:t.signal,frozen:true,secrets:{KEY:'private-key'}}),
-      assignment?/Managed journey action failed/:/uncertain/);
+      assignment?/Managed action failed/:/uncertain/);
     const events=await rows(directory,'journey-outcomes');
     const errors=(await rows(directory,'maxoperf-errors')).filter(row=>row.label!=='COMBINED');
     assert.doesNotMatch(JSON.stringify({events,errors}),/private-key|127\.0\.0\.1/);

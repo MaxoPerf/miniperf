@@ -33,8 +33,9 @@ import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
 import { durationMs } from '../plan.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
-import { ensureRuntime } from '../installers/runtimes.js';
-import { functionalCommand, isFunctionalTool, resolveFunctionalTool } from '../prerequisites/functional.js';
+import { ensureBrowser, ensureRuntime } from '../installers/runtimes.js';
+import { installPlaywrightBrowsers, seleniumBrowsers, seleniumBrowserSetup, withPathFirst } from './functional/browser-names.js';
+import { functionalCommand, isFunctionalTool, resolveFunctionalTool, resolvePytestPackages } from '../prerequisites/functional.js';
 import { stableLabelCatalogId, errorSignature, reasonPhrase } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
@@ -155,7 +156,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let command = robotInterpreter ?? (settings.command as string | undefined) ?? (['junit', 'testng'].includes(executor) ? 'java' : ['nunit', 'xunit'].includes(executor) ? 'dotnet' : ['selenium', 'apiritif'].includes(executor) ? 'pytest' : executor);
     const prepareCommand = !robotInterpreter && settings.command === undefined && isFunctionalTool(executor)
       ? async (workDir: string, context: LifecycleContext) => (await resolveFunctionalTool(executor, settings, workDir, context.signal)).path
-      : undefined;
+      : settings.command === undefined && (executor === 'selenium' || executor === 'apiritif')
+        ? async (workDir: string, context: LifecycleContext) => (await resolvePytestPackages(executor, settings, workDir, context.signal)).path
+        : undefined;
     if (['nunit','xunit'].includes(executor) && settings.testFilter !== undefined && typeof settings.testFilter !== 'string') throw new Error('testFilter must be a string');
     if (executor === 'junit' && typeof settings.consoleJar !== 'string') throw new Error('JUnit requires moduleSettings.consoleJar');
     if (executor === 'testng' && !wrappedTestng && (typeof settings.testngClasspath !== 'string' || typeof settings.testClass !== 'string')) throw new Error('TestNG requires moduleSettings.testngClasspath and testClass');
@@ -178,6 +181,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let observedMissingSource = false;
     let publishEnvironment:Record<string,string>|undefined;
     let missingCaptureBrowser: 'Firefox' | 'Safari' | undefined;
+    let browserSetup: Awaited<ReturnType<typeof seleniumBrowserSetup>> | undefined;
       let seleniumTransactions: {path: string; labels: string[]} | undefined;
     let providerSession: SeleniumSession | undefined;
     let dir = '', child: ChildProcess | undefined, close: Promise<{ code: number | null; signal: NodeJS.Signals | null }> | undefined;
@@ -191,6 +195,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         // A JDK (JUnit and TestNG compile) or the .NET SDK that is not on PATH comes from the MiniPerf cache.
         if (settings.command === undefined && ['junit', 'testng'].includes(executor)) await ensureRuntime('java', {signal: context.signal});
         if (settings.command === undefined && ['nunit', 'xunit'].includes(executor)) await ensureRuntime('dotnet', {signal: context.signal});
+        // Browsers and drivers: the ones that a test names are installed on first use and run from the MiniPerf cache.
+        if (executor === 'playwright' && settings.command === undefined) await installPlaywrightBrowsers(command, cwd, process.env, context.signal);
+        if (requestedExecutor === 'selenium' && !generated && settings.remoteUrl === undefined && settings.provider === undefined) browserSetup = await seleniumBrowserSetup(await seleniumBrowsers(script), context.signal);
         if (executor === 'apiritif' && !generated && !script.endsWith('.py') && !(await stat(script)).isDirectory())
           throw new Error('Apiritif requires a Python pytest script or directory');
         if (executor === 'newman') {
@@ -270,10 +277,13 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             }
             for (const [key,value] of [['firefoxBinary',settings.firefoxBinary],['geckodriverPath',geckodriverPath]])
               if (value !== undefined && typeof value !== 'string') throw new Error(`Invalid ${key}`);
+            // The browser and the driver of its version come from the MiniPerf cache, unless the test names them.
+            const browserPaths = remoteUrl !== undefined || journey.browser === 'safari' || process.env.SE_CHROMEDRIVER ? {}
+              : await ensureBrowser(firefox ? 'firefox' : 'chrome', {binary: (firefox ? settings.firefoxBinary : settings.chromeBinary) as string | undefined, driver: (firefox ? geckodriverPath : driverPath) as string | undefined, signal: context.signal});
             if (usesPublisher) publishEnvironment = {MINIPERF_SELENIUM_PUBLISH_ENDPOINT:typeof execution.publishUrl === 'string' ? execution.publishUrl : ''};
             const publisherCommand=usesPublisher ? [process.execPath,fileURLToPath(new URL('./functional/selenium-publisher-worker.js',import.meta.url))] : undefined;
             const templateVariables = Object.keys(journey.variables).filter(key => !Object.hasOwn(execution[seleniumRow]?.variables ?? {}, key));
-            const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:settings.chromeBinary ?? null, remoteUrl:remoteUrl ?? null, capabilities:{...(journey as {capabilities?:object}).capabilities,...remoteCapabilities}, driverPath:(firefox ? geckodriverPath : driverPath) ?? null, firefoxBinary:settings.firefoxBinary ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
+            const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:(firefox ? settings.chromeBinary : browserPaths.binary ?? settings.chromeBinary) ?? null, remoteUrl:remoteUrl ?? null, capabilities:{...(journey as {capabilities?:object}).capabilities,...remoteCapabilities}, driverPath:(firefox ? geckodriverPath : driverPath) ?? browserPaths.driver ?? null, firefoxBinary:(firefox ? browserPaths.binary ?? settings.firefoxBinary : settings.firefoxBinary) ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
             apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));
@@ -290,8 +300,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         const childEnv = generated && executor==='selenium'
           ? seleniumEnvironment(context,base) : recordingEnvironment(context,base);
         const nativeEnv = executor==='nunit' || executor==='xunit' ? dotnetEnvironment(childEnv) : childEnv;
-        const invocation = functionalCommand(executor, command, args);
-        child = spawn(invocation.file, invocation.args, { cwd, env: { ...nativeEnv, ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,nativeEnv.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,nativeEnv.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,nativeEnv)), ...(executor === 'playwright' && playwrightMetricsEnv(nativeEnv.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        const invocation = functionalCommand(executor, command, args, nativeEnv);
+        child = spawn(invocation.file, invocation.args, { cwd, env: { ...invocation.env, ...browserSetup?.env, ...withPathFirst(invocation.env, browserSetup?.dirs ?? []), ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,invocation.env.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,invocation.env.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,invocation.env)), ...(executor === 'playwright' && playwrightMetricsEnv(invocation.env.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         if (apiritifCapture) {
           const stream = child.stdio[3];
           if (!stream || !('read' in stream)) throw new Error('Missing Apiritif capture pipe');

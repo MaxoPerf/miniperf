@@ -12,18 +12,20 @@ import { runtimePin } from './pins-runtimes.js';
 /** One downloaded file and the digest it must have. */
 export interface PinnedFile { url: string; sha256: string; file: string }
 /** An archive that unpacks into `<tools-dir>/<engine>/<version>`. A single top folder is removed. */
-export interface ArchivePin { kind: 'archive'; version: string; format: 'tar.gz' | 'zip'; archive: PinnedFile; check: string; extra?: readonly JmeterPluginFile[]; links?: boolean }
+export interface ArchivePin { kind: 'archive'; version: string; format: 'tar.gz' | 'zip'; archive: PinnedFile; check: string; extra?: readonly JmeterPluginFile[]; links?: boolean;
+  /** For an archive that no tar or zip reader opens (Firefox): puts its files into the empty stage folder instead. */
+  unpack?: (archive: string, stage: string, signal?: AbortSignal) => Promise<void> }
 /** Packages that npm installs from a lock file into `<tools-dir>/<engine>/<version>`. */
 export interface NpmPin { kind: 'npm'; version: string; lock: { packages: Record<string, unknown> }; check: string }
 /** Locked Python packages that all share `<tools-dir>/python`. `packages` are the names this engine adds. */
-export interface PythonPin { kind: 'python'; version: string; packages: readonly string[] }
+export interface PythonPin { kind: 'python'; version: string; packages: readonly string[]; rows?: typeof pythonLock; python?: string }
 export type EnginePin = ArchivePin | NpmPin | PythonPin;
 
 const name = (url: string) => decodeURIComponent(url.split('/').at(-1)!);
 const archive = (url: string, sha256: string): PinnedFile => ({ url, sha256, file: name(url) });
 const native = (tool: string): ArchivePin => {
   const key = `${tool}:${process.platform}:${process.arch}`, m = nativeToolManifests[key];
-  if (!m) throw new Error(`No ${tool} distribution for ${process.platform}/${process.arch}`);
+  if (!m) throw new Error(`${tool} has no build for ${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}. Use the container image.`);
   const parts = m.executable.split('/');
   return { kind: 'archive', version: m.version, format: m.format, archive: archive(m.url, m.sha256), check: parts.slice(parts.length > 1 ? 1 : 0).join('/') };
 };
@@ -50,10 +52,14 @@ export const enginePins: Readonly<Record<string, readonly (() => EnginePin)[]>> 
       'fa71e8e47d6ab7f3401b91f0087c20d6964e08712e303faeb1f12ea6e5d25ccd') })],
   cpython: [() => runtimePin('cpython')],
   java: [() => runtimePin('java')],
+  java8: [() => runtimePin('java8')],
+  maven: [() => runtimePin('maven')],
   dotnet: [() => runtimePin('dotnet')],
   chrome: [() => browserPin('chrome')],
   chromedriver: [() => browserPin('chromedriver')],
   geckodriver: [() => browserPin('geckodriver')],
+  firefox: [() => browserPin('firefox')],
+  msedgedriver: [() => browserPin('msedgedriver')],
   ab: [() => classicPin('ab')],
   siege: [() => classicPin('siege')],
   tsung: [() => classicPin('tsung')],

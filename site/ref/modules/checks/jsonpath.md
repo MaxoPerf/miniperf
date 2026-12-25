@@ -28,7 +28,8 @@ Run `miniperf run jsonpath.yaml`. The run completes one iteration.
 
 ## Limits and errors
 
-- A string `expectedValue` is compared with the text of the value, unless the path has `[*]`. Other values use deep equality.
+- A string `expectedValue` is compared with the text of a single number, boolean, null or text at the path, so `expectedValue: "2"` matches the number `2`. Other values use deep equality, so `expectedValue: 2` does not match the text `"2"`. A path that can match several values (`*`, slices, unions, `..`, filters) gives a list that the expected value must equal as a whole.
+- Filters such as `$.items[?(@.kind=='a' && @.price>10)].id` and descent such as `$..id` work. In a filter a number never equals a text. See [JSONPath syntax](ref-journey.html#jsonpath-syntax).
 - A response that is not JSON fails.
 - A map such as `assertJsonpath: {$.state: confirmed}` is short for one check per path.
 

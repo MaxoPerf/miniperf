@@ -86,7 +86,6 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
     'AI steps':{row:'executor: http\n    concurrency: 64',env:{PATH:cli.root},args:['--runtime-provider','local','--runtime-model','fixture','--runtime-endpoint',url+'v1'],step:'\n    - ai: {instruction: The status is 200, action: assert, mode: runtime}'},
     tools:{top:'tools:\n  calc: {module: ./calc.mjs}',args:['--trust-tools']},
     'MCP servers':{top:'mcp:\n  shop: {command: node, args: [shop.mjs]}',args:['--trust-tools']},
-    'failed-exchange capture':{env:{MAXOPERF_RUNNER_ERROR_BODY_CAPTURE:'1'}},
   };
   for(const [reason,{row='concurrency: 64',args=[],plugin,env,...extra}] of Object.entries(cases)){
     const dir=await project(row,extra);

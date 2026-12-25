@@ -13,6 +13,8 @@ import type {JourneyOutcome} from './outcomes.js';
 import {toleratedBy} from './criteria.js';
 import {pacerControls} from './pacing.js';
 import {defaultPartLimitMs} from './part-limits.js';
+import {errorSignature,reasonPhrase} from '../error-identity.js';
+import type {FailurePreview} from './http-evidence.js';
 import {countSteps,type Project} from './project.js';
 import {prepareDatasets} from './variables.js';
 
@@ -26,6 +28,10 @@ const actors:{id:string;counts:()=>Counts;registration?:NativeControlRegistratio
   own?:Record<string,unknown>;asking?:Promise<void>;last?:Omit<Pool,'finished'>}[]=[];
 const counting:(()=>Counts)[]=[];
 let rows:SampleObservation[]=[],outcomes:JourneyOutcome[]=[],batch=0,failureSent=false,ready=false;
+// What the store keeps for an error is its first exchange and its last five, so that is all a thread holds and sends.
+type Exchange={sample:SampleObservation;preview:FailurePreview};
+const errors=new Map<string,Exchange[]>();
+let firsts:Exchange[]=[],tooMany=false;
 const unacked=new Set<number>();
 const commands=new Map<number,AbortController>();
 let held:Promise<void>|undefined,release:(()=>void)|undefined;
@@ -49,9 +55,11 @@ function flush(){
     if(actor.registration)void ask(execution);
     return pool(execution);
   });
-  if(rows.length)unacked.add(batch);
-  post({type:'samples',batch:batch++,rows,outcomes,throughMs:Date.now(),pools});
-  rows=[];outcomes=[];
+  const exchanges=[...firsts,...[...errors.values()].flat()];
+  if(rows.length||exchanges.length)unacked.add(batch);
+  post({type:'samples',batch:batch++,rows,outcomes,throughMs:Date.now(),pools,...(exchanges.length&&{exchanges})});
+  rows=[];outcomes=[];firsts=[];
+  for(const key of errors.keys())errors.set(key,[]);
 }
 // Users wait, never rows. A stopped run lets them go at once.
 function wake(){
@@ -88,6 +96,24 @@ const core:Core={
       begin=resolve;
       if(abort.signal.aborted)resolve(Date.now());
     });
+  },
+  exchange(sample,preview){
+    if(!sample.error)return;
+    const key=JSON.stringify([sample.scenarioId,sample.label,sample.stepLabel,errorSignature(sample.error.code,reasonPhrase(sample.error.code,sample.error.message))]);
+    let recent=errors.get(key);
+    if(!recent){
+      // The store keeps 500 errors, so a thread never needs more.
+      if(errors.size>=500){
+        if(!tooMany)warn('Failed-request evidence reached its limit of distinct errors; further new errors are not retained.');
+        tooMany=true;
+        return;
+      }
+      errors.set(key,recent=[]);
+      firsts.push({sample,preview});
+      return;
+    }
+    recent.push({sample,preview});
+    if(recent.length>5)recent.shift();
   },
   held(){
     if(full())return held??=new Promise(resolve=>{release=resolve;});
@@ -147,7 +173,7 @@ port.on('message',async(message:ToWorker)=>{
 });
 
 const masked=(error:unknown)=>Object.values(options.secrets??{}).filter(Boolean)
-  .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Journey failed');
+  .reduce((text,secret)=>text.replaceAll(secret,'[REDACTED]'),error instanceof Error?error.message:'Test failed');
 const warn=(message:string)=>post({type:'warning',message});
 const failures=collectFailures();
 let totals={users:0,completed:0,failed:0,cancelled:0,failedIterations:0};

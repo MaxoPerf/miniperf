@@ -187,9 +187,11 @@ test('Windows runs a configured Newman or Mocha JavaScript entrypoint through No
   t.after(()=>Object.defineProperty(process,'platform',platform));
   const script=join(tmpdir(),'collection.cjs');
   for(const tool of ['newman','mocha']) {
-    assert.deepEqual(functionalCommand(tool,script,['--version']),{file:process.execPath,args:[script,'--version']});
+    const {file,args}=functionalCommand(tool,script,['--version']);
+    assert.deepEqual({file,args},{file:process.execPath,args:[script,'--version']});
   }
-  assert.deepEqual(functionalCommand('pytest',script,['--version']),{file:script,args:['--version']});
+  const {file,args}=functionalCommand('pytest',script,['--version']);
+  assert.deepEqual({file,args},{file:script,args:['--version']});
 });
 
 test('Windows discovers an npm-installed Newman or Mocha NAME.cmd shim on PATH',async t=>{

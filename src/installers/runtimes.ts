@@ -1,12 +1,17 @@
+import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
-import { delimiter, dirname, join } from 'node:path';
+import { basename, delimiter, dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
 import { PrerequisiteError } from '../tools.js';
+import { browserPin, driverTool, type BrowserTool } from './browsers.js';
 import { installEngine } from './index.js';
 import { runtimeProgram, runtimeVersions, type RuntimeName } from './pins-runtimes.js';
 
 /** What each runtime must provide on PATH before MiniPerf brings its own. JUnit and TestNG compile, so they need javac. */
-const programs: Record<RuntimeName, readonly string[]> = { java: ['java', 'javac'], dotnet: ['dotnet'], cpython: ['python3'] };
+const programs: Record<RuntimeName, readonly string[]> = { java: ['java', 'javac'], dotnet: ['dotnet'], cpython: ['python3'], java8: ['java'], maven: ['mvn'] };
 
 const toolsDir = (env: NodeJS.ProcessEnv) => join(env.XDG_CACHE_HOME || join(homedir(), '.cache'), 'miniperf', 'tools', 'runtimes');
 
@@ -21,13 +26,143 @@ export async function ensureRuntime(name: RuntimeName, opts: { need?: readonly s
   const need = opts.need ?? programs[name];
   const found = await Promise.all(need.map(program => pathExecutable(program, env[pathKey] ?? '', platform)));
   if (found.every(Boolean)) return undefined;
-  if (downloadsDisabled(env)) throw new PrerequisiteError(`${name} (${need.filter((_, i) => !found[i]).join(', ')}) is not on PATH and downloads are disabled; install it or unset MINIPERF_DISABLE_DOWNLOADS`);
   const dir = toolsDir(env);
-  await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy });
+  // With downloads off, a copy that is already in the cache still starts; a missing one stops and names the program.
+  await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy }).catch(error => {
+    if (!downloadsDisabled(env)) throw error;
+    throw new PrerequisiteError(`${name} (${need.filter((_, i) => !found[i]).join(', ')}) is not on PATH and downloads are disabled; install it or unset MINIPERF_DISABLE_DOWNLOADS`, { cause: error });
+  });
   const root = join(dir, name, runtimeVersions[name]);
   const program = runtimeProgram(name, root, platform);
   env[pathKey] = [dirname(program), env[pathKey] ?? ''].filter(Boolean).join(delimiter);
   if (name === 'java') env.JAVA_HOME = dirname(dirname(program));
   if (name === 'dotnet') env.DOTNET_ROOT = root;
   return root;
+}
+
+const exec = promisify(execFile);
+
+/** An engine from the table (Grinder) in the MiniPerf cache. Returns its folder. */
+export async function ensureEngine(name: string, opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string> {
+  const dir = toolsDir(opts.env ?? process.env);
+  const [entry] = await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy });
+  return join(dir, name, entry!.version);
+}
+
+export type BrowserName = 'chrome' | 'firefox' | 'edge';
+export interface BrowserPaths { binary?: string; driver?: string }
+
+/** The version of a browser program. Windows programs print nothing for `--version`, so their file version is read instead. */
+export async function browserVersion(binary: string, platform: NodeJS.Platform = process.platform): Promise<string | undefined> {
+  const text = platform === 'win32'
+    ? (await exec('powershell', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Item -LiteralPath $env:MINIPERF_BROWSER).VersionInfo.ProductVersion'],
+        { env: { ...process.env, MINIPERF_BROWSER: binary }, timeout: 30_000 }).catch(() => ({ stdout: '' }))).stdout
+    : (await exec(binary, ['--version'], { timeout: 30_000 }).catch(() => ({ stdout: '' }))).stdout;
+  return /\d+\.\d+(?:\.\d+)*/.exec(text)?.[0];
+}
+
+/** Edge keeps no private copy: Microsoft ships it only through its own installer and licence. Use the installed one. */
+export function findEdge(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | undefined {
+  const files = platform === 'win32'
+    ? [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean).map(root => join(root!, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
+    : platform === 'darwin' ? ['/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge']
+    : ['/opt/microsoft/msedge/msedge', '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable'];
+  return files.find(file => existsSync(file));
+}
+
+const edgeMissing = () => new PrerequisiteError('Microsoft Edge is not installed, and MiniPerf cannot keep a private copy of it (Microsoft ships Edge only through its own installer). '
+  + 'Install Edge from https://www.microsoft.com/edge and run again; MiniPerf then installs the msedgedriver that matches it.');
+
+/** Linux browsers need system libraries. As root they are installed with Playwright's list; otherwise stop before the test with the one command. */
+async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', signal?: AbortSignal): Promise<void> {
+  if (process.platform !== 'linux') return;
+  const missing = (await exec('ldd', [binary], { timeout: 30_000 }).then(r => r.stdout, () => '')).split('\n').filter(line => line.includes('not found')).map(line => line.trim().split(' ')[0]);
+  if (!missing.length) return;
+  const core = dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
+  const version = (createRequire(import.meta.url)('playwright-core/package.json') as { version: string }).version;
+  if (process.getuid?.() !== 0) throw new PrerequisiteError(`${basename(binary)} needs system libraries that are missing (${missing.join(', ')}). MiniPerf never asks for a password. Run once as root: npx playwright-core@${version} install-deps ${kind}`);
+  await exec(process.execPath, [join(core, 'cli.js'), 'install-deps', kind], { signal, timeout: 600_000 })
+    .catch(error => { throw new PrerequisiteError(`Could not install the system libraries of ${kind}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+}
+
+/**
+ * The browser and the driver that match it, for one test run. A browser the test names (`binary`) is used as it is and gets the driver of its
+ * version. Otherwise the pinned browser comes from the MiniPerf cache. A driver the test names (`driver`) is used as it is.
+ * Without downloads and without a cached copy nothing is changed, so the system's own browser handling stays in charge.
+ */
+export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<BrowserPaths> {
+  const env = opts.env ?? process.env, dir = toolsDir(env);
+  const program = (tool: BrowserTool) => join(dir, tool, browserPin(tool).version, browserPin(tool).check);
+  // Fetch one pinned tool when it is not cached yet. Undefined when downloads are off and the cache has nothing.
+  const get = async (tool: BrowserTool) => {
+    if (!existsSync(program(tool))) {
+      if (downloadsDisabled(env)) return undefined;
+      await installEngine(tool, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy });
+    }
+    return program(tool);
+  };
+  let binary = opts.binary, version: string | undefined;
+  // A browser and a driver that the test names both are used as they are, without running either.
+  if (binary && opts.driver) return { binary, driver: opts.driver };
+  if (binary) version = await browserVersion(binary);
+  else if (name === 'edge') {
+    binary = findEdge(env);
+    if (!binary) throw edgeMissing();
+    version = await browserVersion(binary);
+  } else {
+    binary = await get(name);
+    version = binary && browserPin(name).version;
+    if (binary && name !== 'firefox') await ensureLibraries(binary, 'chromium', opts.signal);
+    if (binary && name === 'firefox') await ensureLibraries(binary, 'firefox', opts.signal);
+  }
+  if (opts.driver) return { binary, driver: opts.driver };
+  if (!binary) return {};
+  // A browser that the test names must have a driver of its version. Say so when MiniPerf has none.
+  const tool = driverTool(name, name === 'firefox' ? undefined : version);
+  return { binary, driver: await get(tool) };
+}
+
+/** Playwright browsers for the engine and for Playwright tests. Playwright's own cache is used, so a present install is reused. */
+export async function ensurePlaywrightBrowser(id: 'chromium' | 'firefox' | 'webkit' | 'chrome' | 'msedge', opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<string | undefined> {
+  const env = opts.env ?? process.env;
+  const require = createRequire(import.meta.url);
+  const registry = require('playwright-core/lib/server/registry/index').registry;
+  const found = () => { const path = registry.findExecutable(id)?.executablePath() as string | undefined; return path && existsSync(path) ? path : undefined; };
+  let path = found();
+  if (path) return path;
+  // An installed Chrome or Edge is the user's. Chrome falls back to the pinned copy; Edge cannot.
+  if (id === 'msedge') throw edgeMissing();
+  if (id === 'chrome') return (await ensureBrowser('chrome', { env, signal: opts.signal })).binary;
+  if (downloadsDisabled(env)) throw new PrerequisiteError(`${id} is not installed and downloads are disabled; unset MINIPERF_DISABLE_DOWNLOADS or run: npx playwright-core install ${id}`);
+  const core = dirname(require.resolve('playwright-core/package.json'));
+  await exec(process.execPath, [join(core, 'cli.js'), 'install', id], { env, signal: opts.signal, timeout: 600_000 })
+    .catch(error => { throw new PrerequisiteError(`Could not install ${id}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+  path = found();
+  if (!path) throw new PrerequisiteError(`${id} is still missing after its install`);
+  await ensureLibraries(path, id === 'firefox' ? 'firefox' : 'chromium', opts.signal);
+  return path;
+}
+
+/** The `java` program for Grinder, which needs exactly Java 8: one on PATH if it is Java 8, otherwise the pinned copy from the cache. */
+export async function ensureJava8(opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string> {
+  const env = opts.env ?? process.env;
+  const system = await pathExecutable('java', Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '');
+  // `java -version` writes to stderr, as `1.8.0_xxx` for Java 8 and `17.0.1` for newer ones.
+  if (system && /version "1\.8\./.test((await exec(system, ['-version'], { timeout: 30_000 }).then(r => r.stderr, error => String((error as { stderr?: string }).stderr ?? '')))))
+    return system;
+  return runtimeProgram('java8', await ensureEngine('java8', opts));
+}
+
+/**
+ * Maven for a build when none is on PATH. It is started through its class loader launcher, not its `mvn` or `mvn.cmd` script,
+ * so the same command works on every system and needs no shell. Returns the program (Java) and the arguments to put before Maven's own.
+ */
+export async function managedMaven(env: NodeJS.ProcessEnv, project: string, signal?: AbortSignal): Promise<{ binary: string; args: string[]; repository: string } | undefined> {
+  const path = Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '';
+  if (await pathExecutable('mvn', path)) return undefined;
+  const home = await ensureEngine('maven', { env, signal });
+  const java = env.JAVA_HOME ? join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable('java', path);
+  if (!java) throw new PrerequisiteError('Maven needs Java, and no Java was found');
+  return { binary: java, repository: join(dirname(dirname(home)), 'maven-repository'), args: ['-classpath', join(home, 'boot', 'plexus-classworlds-2.8.0.jar'), `-Dclassworlds.conf=${join(home, 'bin', 'm2.conf')}`,
+    `-Dmaven.home=${home}`, `-Dmaven.multiModuleProjectDirectory=${project}`, 'org.codehaus.plexus.classworlds.launcher.Launcher'] };
 }

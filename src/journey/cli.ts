@@ -135,6 +135,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
   --cores N|auto        Run the users of a local HTTP journey on N worker threads, 1 to 64 (default: auto)
   --platform-run        A platform started this run: allow its secrets, config values, tunnels, error bodies and runtime broker without a review (not with --frozen)
+  --step-events FILE    Write one JSON line when a step starts, passes, fails or is skipped, for a live view
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
   --output DIR          Save run samples or write a new native export directory
@@ -285,7 +286,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str,'platform-run':flag
+    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str,'step-events':str,'platform-run':flag
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -313,6 +314,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if(v.plugin&&(command!=='run'||v.executor!==undefined)) throw Error('Use --plugin with a journey run');
   if(v.cores!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --cores with a journey run');
+  if(v['step-events']!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --step-events with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
@@ -1035,7 +1037,11 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
+        // The engine appends. Every run starts the file again.
+        const stepEvents=v['step-events']===undefined?undefined:resolve(v['step-events']);
+        if(stepEvents)writeFileSync(stepEvents,'',{mode:0o600});
         const report=await runJourney(file,{...settings,...sharing,
+          ...(stepEvents&&{stepEvents}),
           // A managed worker keeps one core and its output unchanged.
           cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin}),confirmActions,
           onProgress:event=>{

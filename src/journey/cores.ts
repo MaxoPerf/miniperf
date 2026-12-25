@@ -8,6 +8,7 @@ import type {SampleObservation} from '../results.js';
 import {checkProject} from './engine.js';
 import {pluginRefs} from './engine-parts.js';
 import type {KeyedFailure} from './failures.js';
+import type {FailurePreview} from './http-evidence.js';
 import type {JourneyOutcome} from './outcomes.js';
 import {journeyActor} from './pacing.js';
 import {countSteps,type Project} from './project.js';
@@ -20,7 +21,7 @@ export interface CoreStart {
   partition:{index:number;count:number};
   runId:string;
   options:{secrets?:Record<string,string>;env?:Record<string,string>;profile?:string;tunnel?:Record<string,string>;
-    planExecutor?:boolean;trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
+    planExecutor?:boolean;platformRun?:boolean;capture?:boolean;stepEvents?:string;trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
   /** The `fail` rules, for a step that may fail without ending its user. */
   tolerated?:readonly {tier:string;label?:string}[];
   /** The plugins the caller named. The journey's own are in the bundle. */
@@ -31,7 +32,9 @@ export interface CoreStart {
 export type ToParent=
   |{type:'ready';controls:NativeControlRegistration['capabilities'][]}
   /** Every sample not yet sent is at or after `throughMs`. */
-  |{type:'samples';batch:number;rows:SampleObservation[];outcomes:JourneyOutcome[];throughMs:number;pools:Pool[]}
+  |{type:'samples';batch:number;rows:SampleObservation[];outcomes:JourneyOutcome[];throughMs:number;pools:Pool[];
+    /** Failed exchanges, already reduced to what the store keeps. A batch with them counts for back pressure. */
+    exchanges?:{sample:SampleObservation;preview:FailurePreview}[]}
   |{type:'users';active:number;failed:number}
   |{type:'control';id:number;execution:number;receipt:{status:string;reason?:string;observed?:Record<string,unknown>};pool:Pool}
   /** A part could not be created. Sent instead of `ready`, before traffic. Already masked. */
@@ -51,7 +54,7 @@ export type ToWorker=
   |{type:'cancel';id:number}
   |{type:'abort'}|{type:'drain'};
 
-type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean;capture?:boolean};
+type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean};
 
 /** What keeps a run on one core: what the journey uses, and what to remove. */
 function blocker(bundle:Project,context:Context):[string,string]|undefined {
@@ -77,7 +80,6 @@ function blocker(bundle:Project,context:Context):[string,string]|undefined {
   if(plans.some(plan=>plan.pacing.initialConcurrency!==undefined))return found('initialConcurrency','initialConcurrency');
   if(plans.some(plan=>plan.pacing.rampWorkers!==undefined))return found('rampWorkers','rampWorkers');
   if(context.debug)return found('debugging','debugging');
-  if(context.capture&&checked.journeyEvidenceEligible)return found('failed-exchange capture');
 }
 
 /** How many threads run the users. An explicit number that cannot be used fails, `auto` explains itself. */
@@ -132,6 +134,8 @@ export interface CoreHost {
   record:(event:JourneyOutcome)=>Promise<unknown>;
   /** Hands a saved sample to the journey outputs. Waits while they are behind. */
   output?:(sample:SampleObservation)=>Promise<unknown>;
+  /** The one store of failed exchanges, when the run captures. */
+  exchange?:(sample:SampleObservation,preview:FailurePreview)=>void;
 }
 
 // Threads take the Node.js options of this process. Profiling, inspector and inline script options are for this process only,
@@ -252,10 +256,11 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
         run.sample?.(row);
       }
       for(const outcome of message.outcomes)saved.push(host.record(outcome));
+      for(const item of message.exchanges??[])host.exchange?.(item.sample,item.preview);
       state.pools=message.pools;
       state.throughMs=message.throughMs;
       const done=Promise.all(saved).then(()=>{
-        if(message.rows.length&&!state.gone)state.thread.postMessage({type:'ack',batch:message.batch});
+        if((message.rows.length||message.exchanges)&&!state.gone)state.thread.postMessage({type:'ack',batch:message.batch});
       },error=>{writeError??=error;abort();}).finally(()=>pending.delete(done));
       pending.add(done);
     }else if(message.type==='users'){

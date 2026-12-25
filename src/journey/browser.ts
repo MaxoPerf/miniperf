@@ -12,7 +12,7 @@ import {chmod, constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFi
 import {join, parse, resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
-import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
+import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Dialog, type Frame, type Locator, type Page} from 'playwright-core';
 import {optionsSchema,browserActions} from './declarations.js';
 import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
@@ -368,7 +368,7 @@ export const cloudSessionProviders:BrowserSessionProvider[]=sessionProviderNames
   .map(name=>providerPart<()=>BrowserSessionProvider>('sessionProviders',name)());
 /** WebDriver-only vendors never serve journeys, even before an adapter exists. */
 const webDriverOnly=new Set(['saucelabs','appium']);
-const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
+const playwrightOnly='tests with steps require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
 
 /** Reads the `env:NAME` credential. Only NAME appears in errors, never the value. */
 function resolveCredentialsRef(ref:string|undefined):void {
@@ -377,7 +377,7 @@ function resolveCredentialsRef(ref:string|undefined):void {
   if(!process.env[name]) throw new SessionError('auth-failed','Missing '+name);
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun, open?:Page) {
   signal.throwIfAborted();
   const validated=validateBrowser(name,options);
   const {normalized,engine,timeout,device,channel}=validated;
@@ -403,7 +403,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const video=dir && recording?.video ? dir : config.video;
   let providerSession:{manager:BrowserSessionManager,id:string}|undefined;
   const releaseProvider=()=>providerSession?providerSession.manager.close(providerSession.id):Promise.resolve();
-  if(config.provider) {
+  if(config.provider&&!open) {
     const id=config.provider;
     if(webDriverOnly.has(id)) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
     const manager=new BrowserSessionManager(cloudSessionProviders);
@@ -422,8 +422,11 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   let browser: Browser;
   const launchTimeout=fixture ? Math.max(15000,timeout) : timeout;
+  // A page of the caller: its browser and context stay theirs. Closing this session only lets go of them.
+  const lent=open?.context().browser()??undefined;
+  requireInput(!open||lent,'the open page has no browser to share');
   try {
-    browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
+    browser = lent ? lent : config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
         // The CLI owns cancellation and must finish publishing recordings and results before exit.
         await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
@@ -448,7 +451,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function finishContext() {
     try {
       if (tracing) await context?.tracing.stop({path:trace});
-    } finally { await context?.close(); }
+    } finally { if(!open) await context?.close(); }
     // With browserType.connect the video artifact lives on the server until explicitly saved.
     if(video && config.wsEndpoint) {
       for(const tab of await journeyWindows(remotePages)) {
@@ -462,9 +465,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   function close():Promise<void> {
     return closing ??= (async () => {
       signal.removeEventListener('abort',cancel);
+      if(open){
+        context?.off('page',answerDialogs);
+        for(const [tab,onDialog] of lentTabs) tab.off('dialog',onDialog);
+      }
       try {
         try { await finishContext(); }
-        finally { try { await browser.close(); } finally { await releaseProvider(); } }
+        finally { try { if(!open) await browser.close(); } finally { await releaseProvider(); } }
         if(dir && trace && tracing) {
           await copyFile(trace,join(dir,'trace.zip'),constants.COPYFILE_EXCL);
           await rm(trace);
@@ -488,19 +495,22 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const unanswered:string[]=[];
   const raised=new Set<string>();
   let known=false;
+  const lentTabs:[Page,(dialog:Dialog)=>void][]=[];
   function answerDialogs(tab:Page){
-    tab.on('dialog',dialog => {
+    const onDialog=(dialog:Dialog) => {
       // While a line is compiled, an answer is only for a question that was shown to the provider.
       const text=dialog.message().slice(0,300),next=known&&!raised.has(text)?undefined:dialogs.shift();
       raised.add(text);
       if(!next&&['confirm','prompt'].includes(dialog.type()))unanswered.push(text);
       (next?.mode==='accept'?dialog.accept(next.prompt):dialog.dismiss()).catch(() => { /* already handled or page closed */ });
-    });
+    };
+    tab.on('dialog',onDialog);
+    if(open)lentTabs.push([tab,onDialog]);
   }
   try {
     signal.throwIfAborted();
     requireInput(!config.version || browser.version() === config.version,'browser version mismatch');
-    context = await browser.newContext({
+    context = open ? open.context() : await browser.newContext({
       ...device,
       ...(fixture?{offline:true,serviceWorkers:"block" as const,acceptDownloads:false,javaScriptEnabled:fixtureScripts}:{}),
       viewport:config.viewport ?? device?.viewport,
@@ -509,7 +519,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       recordHar:har ? {path:har,content:'omit'} : undefined,
       recordVideo:video ? {dir:video} : undefined
     });
-    context.setDefaultTimeout(timeout);
+    if(!open) context.setDefaultTimeout(timeout);
     if(video && config.wsEndpoint) context.on('page',tab=>remotePages.push(tab));
     if (trace) {
       await context.tracing.start({snapshots:true,screenshots:true});
@@ -517,7 +527,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
     context.on('page',answerDialogs);
     if(deterministic) await installDeterminism(context,deterministic);
-    page = await context.newPage();
+    page = open ?? await context.newPage();
+    if(open) answerDialogs(open);
     if(fixture) await fixture(page);
     signal.throwIfAborted();
   } catch (error) {
@@ -651,7 +662,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function blockServiceWorkers() {
     function block() {
       if (typeof ServiceWorkerContainer === 'function') ServiceWorkerContainer.prototype.register = () =>
-        Promise.reject(new DOMException('Service workers are blocked while journey headers are active','SecurityError'));
+        Promise.reject(new DOMException('Service workers are blocked while header rules are active','SecurityError'));
     }
     const registered = session.addInitScript(block);
     // The context call also visits a tab that never initialized (see journeyWindows), one tab at a time, and
@@ -1138,7 +1149,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   function checkRedirects() {
     if (!unsupported) return;
     unsupported = false;
-    throw new Error('Journey headers cannot follow a browser redirect in '+browser.browserType().name()+
+    throw new Error('Header rules cannot follow a browser redirect in '+browser.browserType().name()+
       '. The redirected request was blocked. Use a Chromium browser or open the destination directly.');
   }
   // The page keeps the messages that an action brings up, also on the page it opens. Only a test that checks one pays for it.
@@ -1175,7 +1186,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
           if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
-            requireInput(scope!==undefined,'script variables require a journey');
+            requireInput(scope!==undefined,'script variables require a test');
             changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
             if(action==='assertEval'&&!changes.ok)mismatch();
             return changes.value;

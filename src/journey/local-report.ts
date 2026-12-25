@@ -174,14 +174,12 @@ function validate(row:Row) {
   const transaction=row.sample_kind==='transaction';
   const request=row.executor!=='journey'&&row.sample_kind==='request';
   if(row.executor==='journey'){
-    const journeyRequest=row.sample_kind==='request';
-    check(row.scenario_id===row.scenario_ref && !Object.keys(replayFields).some(key=>
-      Object.hasOwn(row,key)&&!(journeyRequest&&(key==='avg_lt'||key==='Latency'))),
+    // Latency belongs to a request. Users, bytes and connect time are on every tier.
+    check(row.scenario_id===row.scenario_ref && (row.sample_kind==='request'||row.avg_lt===undefined&&row.Latency===undefined),
       'inconsistent journey dimensions');
-    if(journeyRequest){
-      nativeMetrics(row);
+    nativeMetrics(row);
+    if(row.sample_kind==='request')
       check(row.Latency===undefined||row.Latency<=row.elapsed||same(row.Latency,row.elapsed),'invalid journey latency');
-    }
   }else nativeMetrics(row);
   check(!transaction || row.step_label==='','inconsistent dimensions');
   // Engine transaction timings keep fractions: their bins truncate and their extrema round, within 1 ms.
@@ -283,19 +281,17 @@ function reconcile(whole:Row,parts:Row[]) {
   if(request)check(same(whole.sumsq_rt_ms,parts.reduce((s,p)=>s+p.sumsq_rt_ms,0))&&
       whole.min_rt_ms===Math.min(...parts.map(p=>p.min_rt_ms))&&whole.max_rt_ms===Math.max(...parts.map(p=>p.max_rt_ms)),
     'inconsistent request timing rollup');
-  if(whole.executor!=='journey'||whole.sample_kind==='request'){
-    for(const field of ['avg_lt','avg_ct','bytes'] as const){
-      const metric=whole[field];
-      const available=parts.every(p=>p[field]!==undefined);
-      check(available===(metric!==undefined),'inconsistent native metric coverage');
-      if(metric===undefined)continue;
-      const expected=parts.reduce((s,p)=>s+p[field]!*(field==='bytes'?1:p.count),0);
-      check(field==='bytes'?metric===expected:same(metric*total,expected),'inconsistent native metric rollup');
-    }
-    const gauges=mergeGauges(parts.map(nativeMetrics));
-    check(isDeepStrictEqual(gauges[gaugeReadings],mergeGauges([nativeMetrics(whole)])[gaugeReadings]),
-      'inconsistent concurrency rollup');
+  for(const field of ['avg_lt','avg_ct','bytes'] as const){
+    const metric=whole[field];
+    const available=parts.every(p=>p[field]!==undefined);
+    check(available===(metric!==undefined),'inconsistent native metric coverage');
+    if(metric===undefined)continue;
+    const expected=parts.reduce((s,p)=>s+p[field]!*(field==='bytes'?1:p.count),0);
+    check(field==='bytes'?metric===expected:same(metric*total,expected),'inconsistent native metric rollup');
   }
+  const gauges=mergeGauges(parts.map(nativeMetrics));
+  check(isDeepStrictEqual(gauges[gaugeReadings],mergeGauges([nativeMetrics(whole)])[gaugeReadings]),
+    'inconsistent concurrency rollup');
   check(whole.count===total && (whole.executor==='journey'?whole.sum_rt_ms===sum:same(whole.sum_rt_ms,sum)) && isDeepStrictEqual(whole.rt_hist,hist) &&
     isDeepStrictEqual(whole.response_code_counts??null,combineResponseCodes(parts.map(r=>r.response_code_counts))),
     'inconsistent outcome or COMBINED rollup');

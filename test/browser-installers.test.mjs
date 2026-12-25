@@ -1,0 +1,99 @@
+// tier: integration
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { browserPin, driverTool } from '../dist/installers/browsers.js';
+import { browserVersion, ensureBrowser, findEdge } from '../dist/installers/runtimes.js';
+import { playwrightBrowsers, seleniumBrowsers, withPathFirst } from '../dist/executors/functional/browser-names.js';
+import { installWdioBrowsers } from '../dist/executors/functional/wdio.js';
+
+const exec = promisify(execFile);
+const scratch = async t => { const dir = await mkdtemp(join(tmpdir(), 'miniperf-browsers-')); t.after(() => rm(dir, {recursive: true, force: true, maxRetries: 10})); return dir; };
+
+test('the driver is chosen by the version of the browser, and a version without a pinned driver says which one exists', () => {
+  assert.equal(driverTool('chrome', '159.0.8154.112'), 'chromedriver');
+  assert.equal(driverTool('edge', '159.0.4402.1'), 'msedgedriver');
+  assert.equal(driverTool('firefox', '128.0'), 'geckodriver');
+  assert.throws(() => driverTool('chrome', '140.0.1.2'), /No chromedriver is known for chrome 140\.0\.1\.2: MiniPerf has chromedriver 159 only/);
+  assert.throws(() => driverTool('edge', undefined), /No msedgedriver is known for edge \(unknown version\)/);
+});
+
+test('Firefox is pinned with the publisher digest for each system and unpacks without administrator rights', () => {
+  const linux = browserPin('firefox', 'linux', 'x64'), windows = browserPin('firefox', 'win32', 'x64');
+  assert.match(linux.archive.url, /^https:\/\/archive\.mozilla\.org\/pub\/firefox\/releases\/153\.9\.0esr\/linux-x86_64\/en-US\/firefox-153\.9\.0esr\.tar\.xz$/);
+  assert.equal(linux.archive.sha256, '59d3245692ab4522bac50a8fe06d55e5783f95fe0bae9416bc93b113d3d8bc99');
+  assert.equal(windows.check, 'firefox.exe');
+  assert.equal(windows.archive.file, 'Firefox Setup 153.9.0esr.exe');
+  assert.equal(browserPin('firefox', 'darwin', 'arm64').check, 'Contents/MacOS/firefox');
+  assert.equal(typeof linux.unpack, 'function');
+});
+
+test('msedgedriver has a build for Windows, macOS and Linux x64 and none for Linux arm64', () => {
+  assert.match(browserPin('msedgedriver', 'win32', 'x64').archive.url, /\/159\.0\.4402\.72\/edgedriver_win64\.zip$/);
+  assert.match(browserPin('msedgedriver', 'darwin', 'arm64').archive.url, /\/edgedriver_mac64_m1\.zip$/);
+  assert.equal(browserPin('msedgedriver', 'win32', 'x64').check, 'msedgedriver.exe');
+  assert.throws(() => browserPin('msedgedriver', 'linux', 'arm64'), /msedgedriver has no build for linux-arm64/);
+});
+
+test('the Firefox tarball unpacks into a stage folder through the system tar', async t => {
+  if (process.platform !== 'linux') return t.skip('linux unpack step');
+  const {unpackFirefox} = await import('../dist/installers/browsers.js');
+  const dir = await scratch(t), src = join(dir, 'src');
+  await mkdir(join(src, 'firefox'), {recursive: true});
+  await writeFile(join(src, 'firefox', 'firefox'), '#!/bin/sh\n');
+  await exec('tar', ['-cJf', join(dir, 'f.tar.xz'), '-C', src, 'firefox']);
+  await mkdir(join(dir, 'stage'));
+  await unpackFirefox('linux', join(dir, 'f.tar.xz'), join(dir, 'stage'));
+  assert.equal(await readFile(join(dir, 'stage', 'firefox', 'firefox'), 'utf8'), '#!/bin/sh\n');
+  await assert.rejects(unpackFirefox('linux', join(dir, 'src', 'firefox', 'firefox'), join(dir, 'stage')), /tar could not unpack Firefox/);
+});
+
+test('a version is read from the program, and a named browser without a pinned driver stops before the test', async t => {
+  if (process.platform === 'win32') return t.skip('shell script program');
+  const dir = await scratch(t), chrome = join(dir, 'chrome');
+  await writeFile(chrome, '#!/bin/sh\necho "Google Chrome 140.0.7000.1"\n'); await chmod(chrome, 0o755);
+  assert.equal(await browserVersion(chrome), '140.0.7000.1');
+  await assert.rejects(ensureBrowser('chrome', {binary: chrome, env: {...process.env, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /No chromedriver is known for chrome 140\.0\.7000\.1/);
+  // A driver that the test names is used as it is.
+  assert.deepEqual(await ensureBrowser('chrome', {binary: chrome, driver: '/x/chromedriver'}), {binary: chrome, driver: '/x/chromedriver'});
+});
+
+test('Edge is never copied: a missing Edge stops with how to install it, and downloads off leave the system in charge', async t => {
+  const dir = await scratch(t), env = {...process.env, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'};
+  if (!findEdge(env)) await assert.rejects(ensureBrowser('edge', {env}), /Microsoft Edge is not installed, and MiniPerf cannot keep a private copy of it/);
+  assert.deepEqual(await ensureBrowser('chrome', {env}), {});
+  assert.deepEqual(await ensureBrowser('firefox', {env}), {});
+});
+
+test('the browsers that Python tests and Playwright configs name are found', async t => {
+  const dir = await scratch(t);
+  await writeFile(join(dir, 'test_a.py'), 'from selenium import webdriver\nd = webdriver.Chrome()\n');
+  await mkdir(join(dir, 'sub')); await writeFile(join(dir, 'sub', 'test_b.py'), 'o = FirefoxOptions()\nEdgeOptions()\n');
+  assert.deepEqual((await seleniumBrowsers(dir)).sort(), ['chrome', 'edge', 'firefox']);
+  assert.deepEqual(await seleniumBrowsers(join(dir, 'test_a.py')), ['chrome']);
+  assert.deepEqual(await playwrightBrowsers(dir), ['chromium']);
+  await writeFile(join(dir, 'playwright.config.ts'), "projects:[{use:{...devices['Desktop Firefox']}},{use:{...devices['iPhone 13']}},{use:{channel:'msedge'}}]");
+  assert.deepEqual((await playwrightBrowsers(dir)).sort(), ['firefox', 'msedge', 'webkit']);
+  assert.deepEqual(withPathFirst({Path: 'C:\\x'}, ['D:\\d']), {Path: 'D:\\d' + (process.platform === 'win32' ? ';' : ':') + 'C:\\x'});
+  assert.deepEqual(withPathFirst({PATH: '/x'}, []), {});
+});
+
+test('WebdriverIO capabilities get the cached browser and driver; a grid or a driver already named is left alone', async t => {
+  const dir = await scratch(t), chrome = join(dir, 'chrome');
+  if (process.platform === 'win32') return t.skip('shell script program');
+  await writeFile(chrome, '#!/bin/sh\necho "Chromium 159.0.1.1"\n'); await chmod(chrome, 0o755);
+  const caps = [{browserName: 'chrome', 'goog:chromeOptions': {binary: chrome}}, {browserName: 'chrome', 'wdio:chromedriverOptions': {binary: '/mine'}}, {browserName: 'safari'}];
+  const saved = process.env.XDG_CACHE_HOME; process.env.XDG_CACHE_HOME = dir; process.env.MINIPERF_DISABLE_DOWNLOADS = '1';
+  t.after(() => { if (saved === undefined) delete process.env.XDG_CACHE_HOME; else process.env.XDG_CACHE_HOME = saved; delete process.env.MINIPERF_DISABLE_DOWNLOADS; });
+  const out = await installWdioBrowsers({capabilities: caps});
+  // With downloads off and nothing cached there is no driver to add; the named ones stay as they are.
+  assert.deepEqual(out.capabilities[1], caps[1]);
+  assert.deepEqual(out.capabilities[2], caps[2]);
+  assert.equal(out.capabilities[0]['goog:chromeOptions'].binary, chrome);
+  const remote = {hostname: 'grid', capabilities: caps};
+  assert.equal(await installWdioBrowsers(remote), remote);
+});

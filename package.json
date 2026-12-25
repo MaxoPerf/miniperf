@@ -35,6 +35,10 @@
       "types": "./dist/compiler/index.d.ts",
       "import": "./dist/compiler/index.js"
     },
+    "./compiler/server": {
+      "types": "./dist/compiler/server.d.ts",
+      "import": "./dist/compiler/server.js"
+    },
     "./schemas": {
       "types": "./dist/schemas/index.d.ts",
       "import": "./dist/schemas/index.js"

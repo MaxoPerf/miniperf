@@ -40,6 +40,7 @@ miniperf inspect journey-results --tier=step --filter=failed_assertion > asserti
 | --- | --- |
 | Load, functional executor or replay | `settings.artifactsDir` resolves from the working directory. Default local time pattern is `%Y-%m-%d_%H-%M-%S.%f`. The log prints the resolved directory. |
 | Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
+| Steps test rows | Every transaction, step and request row of a steps test carries `concurrency` (users running now, summed over cores), `bytes` (received body, decoded) and `avg_ct` (connect time in seconds, `0` when the connection was already open). A step or transaction reports the sum of its requests. Error rows carry a cause of at most 500 characters, such as `Status 200, expected 201`, `Text "welcome" not found`, `connect ECONNREFUSED` or `Element not found: #buy`. |
 | Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
 
 ## Read a failure and compare runs

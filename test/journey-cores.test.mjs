@@ -112,7 +112,7 @@ test('every feature that needs one core says so, and auto shows it',()=>{
   }
   assert.throws(()=>choose(refused['shared variables'],4),
     {message:'Cannot use 4 cores: this journey uses shared variables. Remove --cores or the shared variables.'});
-  for(const [reason,context] of [['debugging',{debug:true}],['failed-exchange capture',{capture:true}],
+  for(const [reason,context] of [['debugging',{debug:true}],
     ['hooks',{pluginHooks:true}]])
     assert.deepEqual(choose(journey(),'auto',context),{count:1,reason});
   assert.deepEqual(choose(journey(),'auto',{managed:true}),{count:1,reason:'a managed run'});

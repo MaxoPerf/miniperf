@@ -136,7 +136,7 @@ export async function executeNativeJourney(plan:Journey,yaml:string,assignment:O
       scenarioId:plan.scenarioId??plan.name,scenarioRef:plan.name,label:plan.name,
       executor:assignment?'http':driver,sampleKind:'request',stepLabel:plan.name,
       timestampMs:Math.max(Date.now(),closed),elapsedMs:0,outcome:'failed_error_code',
-      error:{code:'UNCERTAIN',message:'Journey outcome uncertain. Check effects before retrying.'}
+      error:{code:'UNCERTAIN',message:'Result unknown. Check for side effects before you run it again.'}
     };
     track(writer.add(observation));
     options.sample?.(observation);

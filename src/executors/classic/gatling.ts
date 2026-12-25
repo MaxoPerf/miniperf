@@ -1,6 +1,8 @@
 import {gatlingGroups, type GatlingGroups} from './gatling-groups.js';
+import {ensureRuntime,managedMaven} from '../../installers/runtimes.js';
+import {downloadsDisabled} from '../../native-tools.js';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {closeSync,existsSync,openSync} from 'node:fs';
+import {closeSync,existsSync,openSync,writeFileSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join,relative,resolve,sep} from 'node:path';
@@ -26,6 +28,7 @@ class Gatling implements LifecycleInstance {
   private evidence?: GatlingEvidence;
   private bufferSize?:number;
   private interrupted=false;
+  private maven?:string[];private online=false;
   async prepare(context: LifecycleContext) {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('Gatling requires scenarioId');
     const scenario = mapping(this.config.scenario, 'scenario');
@@ -108,6 +111,8 @@ class Gatling implements LifecycleInstance {
       throw new Error('Invalid Gatling Java or Maven path');
     this.repository = repo ? resolve(project, repo) : undefined;
     this.env = fixed?.env ?? {...process.env, ...(java && {JAVA_HOME:resolve(project, java)}), ...(this.repository && {REPO_HOME:this.repository})};
+    // A JDK (Maven compiles the simulation) that is neither configured nor on PATH comes from the MiniPerf cache.
+    if (!java && !this.env.JAVA_HOME) await ensureRuntime('java', {env:this.env, signal:context.signal});
     for (const [key,value] of Object.entries(mapping(this.config.env,'execution env'))) {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || !['string','number','boolean'].includes(typeof value))
         throw new Error('Invalid execution environment entry');
@@ -164,12 +169,21 @@ class Gatling implements LifecycleInstance {
       // -f always directs Maven to the private POM and its own target directory.
       this.project = basename(this.binary) === 'mvnw' && this.binary.includes(sep) ? dirname(this.binary) : this.stagedProject;
     }
+    // Without Maven on PATH (and no project wrapper) the pinned Maven comes from the MiniPerf cache.
+    if (this.binary === 'mvn' && !this.legacy) {
+      const maven = await managedMaven(this.env, this.project, context.signal);
+      if (maven) {
+        this.binary = maven.binary; this.maven = maven.args;
+        // Its own repository (unless the settings name one) is filled online on the first run; later runs are offline again.
+        if (!this.repository) { this.repository = maven.repository; this.online = !existsSync(join(maven.repository,'.miniperf-ready')) && !downloadsDisabled(this.env); }
+      }
+    }
     if (this.config.captureErrorBodies === true && !this.evidence)
       await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:dynamic ? 'Gatling failed-exchange capture unavailable for CSV or correlated requests to protect dynamic values' : generated ? 'Gatling failed-exchange capture unavailable with custom JVM logging' : 'Gatling native result logs do not contain failed-exchange bodies for authored simulations'});
   }
   async startup(context: LifecycleContext) {
     if (context.signal.aborted) throw context.signal.reason ?? new Error('Run aborted');
-    const args = this.legacy ?? ['-o', ...(this.stagedProject ? ['-B', '-f', join(this.stagedProject,'pom.xml')] : []),
+    const args = this.legacy ?? [...(this.online ? [] : ['-o']), ...(this.stagedProject ? ['-B', '-f', join(this.stagedProject,'pom.xml')] : []),
       ...(this.repository ? [`-Dmaven.repo.local=${this.repository}`] : []), 'gatling:test',
       ...(this.bufferSize !== undefined ? [`-Dgatling.data.file.bufferSize=${this.bufferSize}`] : []),
       ...(this.className ? [`-Dgatling.simulationClass=${this.className}`] : []), `-Dgatling.resultsFolder=${join(this.dir,'results')}`, '-Dgatling.noReports=true'];
@@ -177,9 +191,9 @@ class Gatling implements LifecycleInstance {
     try {
       const err = openSync(join(this.dir,'stderr.log'), 'w', 0o600);
       try {
-        this.child = spawn(this.binary, args, {cwd:this.project, env:this.env, stdio:['ignore',out,err], detached:process.platform !== 'win32'});
+        this.child = spawn(this.binary, [...(this.maven ?? []), ...args], {cwd:this.project, env:this.env, stdio:['ignore',out,err], detached:process.platform !== 'win32'});
         this.child.once('error', error => { this.childError = error; });
-        this.child.once('close', (code,signal) => { this.code = code; this.signalName = signal; this.done = true; });
+        this.child.once('close', (code,signal) => { this.code = code; this.signalName = signal; this.done = true; if (code === 0 && this.online) try { writeFileSync(join(this.repository!,'.miniperf-ready'), ''); } catch { /* the next run fills it again */ } });
       } finally { closeSync(err); }
     } finally { closeSync(out); }
   }

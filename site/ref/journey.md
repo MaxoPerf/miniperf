@@ -239,7 +239,7 @@ Place these inside `request`. Put a step’s `id`, `label`, `hooks` and `save` a
 | `params`, `query` | A map or a nonempty list of `[name, value]` pairs appended after existing URL parameters. Values accept strings, numbers, booleans and variable interpolation. Pair names must be nonempty literal strings. A name cannot appear in both fields. |
 | `headers` | String, number, boolean or null per header. Null removes an inherited value. |
 | `auth` | Either `{bearer: "${secret.TOKEN}"}` or `{username: demo, password: "${secret.PASSWORD}"}`. Sets Authorization. |
-| `body` | Raw string. Choose at most one body format. |
+| `body` | Raw string, sent as written, also with `GET` and `HEAD`. Choose at most one body format. Without a `Content-Type` header, the `miniperf` command sends `text/plain;charset=UTF-8`. A run that a platform started (`--platform-run`) sends no content type of its own. Set the header when the server needs one. |
 | `json` | JSON value. Sets application/json unless a content type already exists. |
 | `form` | Scalar fields encoded as URL form data. |
 | `multipart` | Scalar fields or file entries with `filename`, `content`, optional `type` and `encoding`. Use `utf8` by default or `base64`. MiniPerf supplies the boundary. |
@@ -298,15 +298,30 @@ A managed run does not stop for these new checks. It prints the step position on
 | `extractCssJquery` | Map of names to a CSS selector or `{expression, attribute}`. Without `attribute`, the text of the element is saved. |
 | Outer `save` | Save the response mapping containing `status`, text `body`, `headers`, `extracted` and, when retry is configured, `attempts`. Treat the full response as potentially sensitive. |
 
-JSON paths start with `$`. Use `$.books[0].id` for simple fields or `$["book.list"][0]["in stock"]` for punctuation and spaces. Object wildcards and filters are unsupported. For a path without `[*]`, string expectations compare against the string form of the result. Other expectations use deep equality. A missing extraction fails unless a default is present. A JSON null counts as a present value. A default cannot repair malformed JSON.
-
 The three keys <a id="field-request-extractRegexp"></a>`extractRegexp`, <a id="field-request-extractXpath"></a>`extractXpath` and <a id="field-request-extractCssJquery"></a>`extractCssJquery` follow the JMeter defaults and also accept `matchNo`, `default` and `sensitive`. With no match they save `default`, or `NOT_FOUND` when it is missing, and the step continues. To fail on a miss, use the same selectors under `extract` without a default, as in [extract values from a response](../guides/extract-values.md).
+
+### JSONPath syntax
+
+JSON paths start with `$`. Use `$.books[0].id` for simple fields or `$["book.list"][0]["in stock"]` for punctuation and spaces. A missing extraction fails unless a default is present. A JSON null counts as a present value. A default cannot repair malformed JSON.
+
+| Syntax | Meaning |
+| --- | --- |
+| `$.a.b`, `$["a b"]`, `$.list[0]`, `$.list[-1]` | A field, a quoted field, an index, an index from the end. One match. |
+| `$.list[*]`, `$.object.*` | `[*]` takes the entries of an array and nothing from an object. `.*` takes the entries of an array and the values of an object. |
+| `$.list[1:3]`, `$.list[:2]`, `$.list[::2]`, `$.list[::-1]` | A slice: start, end and step. |
+| `$.list[0,2]`, `$["a","b"]` | A union of indexes or fields, in the order written. |
+| `$..id`, `$.tree..id`, `$..[0]`, `$..*` | Recursive descent: the selector applies to the value and every level below it. |
+| `$.list[?(@.kind=='a')]` | A filter. `@` is the entry under test and `$` the whole document. |
+
+A filter compares with `==`, `!=`, `<`, `<=`, `>` and `>=`, combines tests with `&&` and `||`, negates with `!` and groups with parentheses: `$.items[?(@.kind=='a' && (@.price>10 || @.id==1))].id`. A path alone, as in `[?(@.tags)]`, tests that it exists. Text is quoted with `'` or `"`. Numbers, `true`, `false` and `null` are written as in JSON. Both sides of a comparison are single values. MiniPerf reads a filter itself and never runs it as script, so `eval`, calls, arithmetic and regular-expression operators are not part of the syntax and a path that uses them is refused when the file loads.
+
+**How values compare.** In a filter a number and a text never convert: `@.id==1` does not match the text `"1"`, and `<` or `>` order two numbers or two texts only. In `expectedValue`, a text compares with the text form of a single number, boolean or null at the path, so `expectedValue: "2"` matches the number `2` and `expectedValue: "2.0"` does not. A number or any other value compares by deep equality, so `expectedValue: 2` does not match the text `"2"`. An object or an array is never equal to a text. A path with several matches gives a list, and the expectation must equal the whole list, including types and order.
 
 ### JSONPath array projections
 
-Use `$.books[*].id` to collect IDs in array order. An assertion compares the entire array, including types and duplicates. Each `[*]` visits only array entries. Missing fields contribute no match. Zero matches count as missing. Use `{jsonpath: "$.books[*].id", default: []}` to accept an empty result.
+Use `$.books[*].id` to collect IDs in array order. A path that can match several values (`*`, slices, unions, `..` and filters) gives a list. An assertion compares the entire list, including types and duplicates. Missing fields contribute no match. Zero matches count as missing. Use `{jsonpath: "$.books[*].id", default: []}` to accept an empty result.
 
-A request with projections allows 16 projected paths of up to 32 segments each. Assertions and extracts together may visit 4,096 array entries via `[*]`, including repeated visits. The JSON response must have unique object keys and fit within 1 MiB, 32 nesting levels, 32,768 keys and 32,768 containers. A smaller configured byte limit still applies. Reduce the page size or select a specific index if you reach a limit.
+A request with projections allows 16 projected paths of up to 32 segments each. Assertions and extracts together may look at 4,096 entries through `*`, slices, unions and filters, including repeated visits. Recursive descent may visit 100,000 nodes, and one step may match at most 4,096 values. A request that goes past a limit fails and names it. The JSON response must have unique object keys and fit within 1 MiB, 32 nesting levels, 32,768 keys and 32,768 containers. A smaller configured byte limit still applies. Reduce the page size or select a specific index if you reach a limit.
 
 ## Control flow and conditions
 

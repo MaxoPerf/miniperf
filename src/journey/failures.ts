@@ -10,7 +10,7 @@ import {published} from '../schemas/index.js';
 import {num,pad,safe,width} from '../terminal/chart.js';
 import {preparedHttpAssertion} from './control.js';
 import {privateField} from './api-native-payload.js';
-import {interruption} from './outcomes.js';
+import {interruption,networkCode} from './outcomes.js';
 import {browserActions} from './declarations.js';
 
 export interface StepFailure {
@@ -154,7 +154,7 @@ const maskQuery=(value:string)=>value.replace(/([?&][^=&#\s(]*=)(?!\$\{[^}]*\}(?
 const limit=200;
 const cut=(value:string)=>value.length>limit?value.slice(0,limit)+'…':value;
 /** Mask first: a secret cut in half would pass the mask. */
-function masker(secrets:readonly string[]){
+export function masker(secrets:readonly string[]){
   const ordered=[...new Set(secrets)].filter(Boolean).sort((a,b)=>b.length-a.length);
   return (value:string)=>redactEvidenceText(ordered.reduce((out,secret)=>out.replaceAll(secret,'[redacted]'),value))
     .replaceAll('[REDACTED]','[redacted]');
@@ -175,6 +175,41 @@ function shown(value:unknown,mask:(value:string)=>string){
     return typeof item==='number'||typeof item==='boolean'?(mask(String(item))===String(item)?item:'[redacted]'):item;
   }
   return clean(JSON.stringify(deep(value,0)),mask);
+}
+
+const capital=(text:string)=>text.charAt(0).toUpperCase()+text.slice(1);
+const opening=/^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT)$/;
+/**
+ * The text of a failed sample, for the run page and the result files. It names the cause in fixed words and the
+ * values the author wrote. It never holds a response body, a typed value or a secret: `mask` hides every known one.
+ */
+export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Fields):string {
+  const interrupted=interruption(error);
+  const detail=failureOf(error);
+  let message:string;
+  const own=error instanceof Error&&(error as {safeMessage?:boolean}).safeMessage===true?error.message:undefined;
+  if(interrupted==='uncertain')message='Result unknown. Check for side effects before you run it again.';
+  else if(detail?.reason==='element not found'){
+    const subject=step&&authored(step,detail).subject;
+    message='Element not found'+(subject&&!credentialName(subject)?': '+maskQuery(subject):'');
+  }else if(interrupted==='timed_out')message=own??'Step timed out';
+  else if(detail&&!detail.sensitive&&detail.reason!==undefined&&(detail.field==='body'||detail.field==='headers'||detail.field==='status')
+    &&typeof detail.expected==='string'&&/^(?:expected|unwanted) (?:text|pattern)/.test(detail.reason)){
+    const [,wanted,kind]=/^(expected|unwanted) (text|pattern)/.exec(detail.reason)!;
+    message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'?capital(kind):kind)+' "'+detail.expected+'" '+(wanted==='expected'?'not found':'found');
+  }else if(detail&&!detail.sensitive&&detail.field==='status'&&typeof detail.actual==='number'){
+    message='Status '+detail.actual+(detail.reason==='status must differ'?' is not allowed':detail.expected===undefined?'':', expected '+String(detail.expected));
+  }else if(detail?.reason!==undefined)message=capital(step?lateReason(step,detail.reason):detail.reason);
+  else{
+    let code:string|undefined;
+    for(let at:unknown=error,depth=0;!code&&depth<4&&at instanceof Error;depth++,at=at.cause){
+      const value=(at as {code?:unknown}).code;
+      if(typeof value==='string'&&networkCode.test(value))code=value;
+    }
+    message=code?(opening.test(code)?'connect ':'Network error ')+code:capital(own??reasonOf(error,undefined));
+  }
+  const text=safe(maskQuery(mask(message)));
+  return text.length>500?text.slice(0,499)+'…':text;
 }
 
 /** Put the place in the file, and what the author expected there, before the message of a step that failed while compiling. */

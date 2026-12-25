@@ -8,12 +8,14 @@ import { devNull } from 'node:os';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
 import { runtimePin, runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import { cachedPackageFile, extractArchive, PrerequisiteError } from '../tools.js';
+import { npmInvocation } from '../prerequisites/npm.js';
 import { enginePins, pythonRows, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
 
 const exec = promisify(execFile);
 interface ToolFile { source: string; sha256?: string; integrity?: string }
 interface ToolEntry { name: string; version: string; files: ToolFile[] }
-export interface InstallOptions { toolsDir: string; signal?: AbortSignal; offline?: boolean; proxy?: string; python?: string }
+/** `mirror` is tried before the publisher: a folder URL that serves the pinned files by name (and an npm registry for npm engines). */
+export interface InstallOptions { toolsDir: string; signal?: AbortSignal; offline?: boolean; proxy?: string; mirror?: string; python?: string }
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const exists = (path: string) => stat(path).then(() => true, () => false);
@@ -34,7 +36,7 @@ async function done(dir: string, marker: string, check: string): Promise<boolean
 }
 
 async function fetchPinned(file: {url: string; sha256: string; file: string}, opts: InstallOptions, extraUrls: readonly string[] = []) {
-  const urls = [file.url, ...extraUrls];
+  const urls = [...(opts.mirror ? [new URL(file.file, opts.mirror).href] : []), file.url, ...extraUrls];
   return cachedPackageFile(join(opts.toolsDir, '.downloads', file.sha256, file.file),
     {urls, sha256: file.sha256, proxy: opts.proxy, offline: opts.offline || downloadsDisabled(process.env), signal: opts.signal});
 }
@@ -48,7 +50,9 @@ async function installArchive(name: string, pin: ArchivePin, opts: InstallOption
   await mkdir(dirname(target), {recursive: true});
   const stage = await mkdtemp(join(dirname(target), `.stage-${pin.version}-`));
   try {
-    await extractArchive(await fetchPinned(pin.archive, opts), stage, pin.format, opts.signal, undefined, undefined, pin.links);
+    const file = await fetchPinned(pin.archive, opts);
+    if (pin.unpack) await pin.unpack(file, stage, opts.signal);
+    else await extractArchive(file, stage, pin.format, opts.signal, undefined, undefined, pin.links);
     const top = await readdir(stage);
     const root = top.length === 1 && (await stat(join(stage, top[0]!))).isDirectory() ? join(stage, top[0]!) : stage;
     for (const extra of pin.extra ?? []) await cp(await fetchPinned(extra, opts), join(root, 'lib', 'ext', extra.file));
@@ -72,9 +76,18 @@ async function installNpm(name: string, pin: NpmPin, opts: InstallOptions): Prom
     await writeFile(join(stage, 'package.json'), JSON.stringify({...pin.lock.packages[''] as object, private: true}));
     await writeFile(join(stage, 'package-lock.json'), JSON.stringify(pin.lock));
     // npm checks the integrity of each tarball from the lock file.
-    await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(stage, '.npm-cache')],
-      {cwd: stage, signal: opts.signal, timeout: 120_000, env: {...process.env, ...(opts.proxy ? {npm_config_proxy: opts.proxy, npm_config_https_proxy: opts.proxy} : {})}})
-      .catch(error => { throw new PrerequisiteError(`npm could not install ${name}: ${String((error as {stderr?: string}).stderr ?? error).slice(0, 400)}`, {cause: error}); });
+    const env = {...process.env, ...(opts.proxy ? {npm_config_proxy: opts.proxy, npm_config_https_proxy: opts.proxy} : {})};
+    // The mirror registry is tried first and the publisher's registry after it, as for every other pinned file.
+    for (const registry of opts.mirror ? [opts.mirror, undefined] : [undefined]) {
+      try {
+        const npm = await npmInvocation(['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(stage, '.npm-cache'), ...(registry ? ['--registry', registry] : [])], env);
+        await exec(npm.file, npm.args, {cwd: stage, signal: opts.signal, timeout: 120_000, env});
+        break;
+      } catch (error) {
+        if (registry && !opts.signal?.aborted) { await rm(join(stage, 'node_modules'), {recursive: true, force: true}); continue; }
+        throw new PrerequisiteError(`npm could not install ${name}: ${String((error as {stderr?: string}).stderr ?? error).slice(0, 400)}`, {cause: error});
+      }
+    }
     await rm(join(stage, '.npm-cache'), {recursive: true, force: true});
     await writeFile(join(stage, '.miniperf-pin'), marker);
     await rm(target, {recursive: true, force: true});
@@ -85,7 +98,7 @@ async function installNpm(name: string, pin: NpmPin, opts: InstallOptions): Prom
 }
 
 async function installPython(name: string, pin: PythonPin, opts: InstallOptions): Promise<ToolEntry[]> {
-  const rows = pythonRows();
+  const rows = pin.rows ?? pythonRows();
   if (!rows.some(r => r.arch === process.arch)) throw new PrerequisiteError(`${name} has no managed packages for ${process.platform}/${process.arch}`);
   const target = join(opts.toolsDir, 'python');
   const marker = sha(JSON.stringify(rows.map(r => r.sha256)));
@@ -101,7 +114,7 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
   const system = opts.python ?? await pathExecutable('python3.11', search) ?? await pathExecutable(windows ? 'python' : 'python3', search);
   const versionOf = async (python?: string) => python ? (await exec(python, ['-I', '-c', 'import sys;print("%d.%d" % sys.version_info[:2])']).catch(() => ({stdout: ''}))).stdout.trim() : '';
   let python = system;
-  if (await versionOf(python) !== '3.11') {
+  if (await versionOf(python) !== (pin.python ?? '3.11')) {
     if (opts.python) throw new PrerequisiteError(`${name} needs Python 3.11 for its locked packages; ${opts.python} is not 3.11`);
     const runtime = await installArchive('cpython', runtimePin('cpython'), opts);
     entries.push(runtime);
@@ -135,6 +148,13 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
 export async function installEngine(spec: string, opts: InstallOptions, table: typeof enginePins = enginePins): Promise<ToolEntry[]> {
   const {name, pin} = selectPin(spec, table);
   opts = {...opts, toolsDir: resolve(opts.toolsDir)};
+  if (opts.mirror) {
+    let url: URL;
+    try { url = new URL(opts.mirror); } catch { throw new PrerequisiteError('Invalid native tool mirror'); }
+    if (!['http:', 'https:'].includes(url.protocol)) throw new PrerequisiteError('Invalid native tool mirror');
+    if (!url.pathname.endsWith('/')) url.pathname += '/';
+    opts.mirror = url.href;
+  }
   await mkdir(opts.toolsDir, {recursive: true});
   try {
     const added = pin.kind === 'python' ? await installPython(name, pin, opts)

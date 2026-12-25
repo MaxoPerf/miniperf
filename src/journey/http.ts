@@ -9,7 +9,9 @@ import {addAbortListener} from 'node:events';
 import {createHmac} from 'node:crypto';
 import {AssertionError} from 'node:assert';
 import {noteFailure,type Detail} from './failures.js';
+import {timeConnect} from './samples.js';
 import {isDeepStrictEqual} from 'node:util';
+import {entryLimit,nodeLimit,parseJsonPath,selectJsonPath} from './jsonpath.js';
 import {parseCookie, Headers} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
@@ -22,7 +24,7 @@ import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts;
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean;
   /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -55,29 +57,10 @@ function queryEntries(params?:z.infer<typeof queryFields>,query?:z.infer<typeof 
   if (!Array.isArray(params) && !Array.isArray(query)) return Object.entries({...params,...query});
   return [...first,...second];
 }
-const wildcard=Symbol('array wildcard');
-type PathField=string|number|typeof wildcard;
-
-// Consume one complete selector at a time. Never skip malformed segments or
-// treat dots and brackets inside a quoted field as another traversal.
-function pathFields(expr:string) {
-  if (!expr.startsWith('$')) return;
-  const segment=/\.([\w-]+)|\[(\d+|\*)\]|\['((?:[^'\\\p{Cc}]|\\['\\])*)'\]|\["((?:[^"\\\p{Cc}]|\\["\\])*)"\]/uy;
-  const keys:PathField[]=[];
-  segment.lastIndex=1;
-  while (segment.lastIndex<expr.length) {
-    const match=segment.exec(expr);
-    if (!match) return;
-    keys.push(match[2]==='*' ? wildcard : match[2]!==undefined ? Number(match[2]) : match[1] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
-  }
-  const project=keys.includes(wildcard);
-  if(project && keys.length>32) return;
-  return {keys,project};
-}
 const path = z.string().transform((expr,ctx)=>{
-  const parsed=pathFields(expr);
+  const parsed=parseJsonPath(expr);
   if(parsed)return parsed;
-  ctx.addIssue({code:'custom',message:'Expected JSONPath fields, quoted keys, array indices or [*] (32 segments maximum for projections)'});
+  ctx.addIssue({code:'custom',message:'Expected JSONPath: fields, quoted keys, indices, [*], slices, unions, .. or [?filters] (32 segments maximum for lists)'});
   return z.NEVER;
 });
 const sensitive = z.boolean().optional();
@@ -161,7 +144,7 @@ const schema = z.strictObject({
 type Spec = z.infer<typeof schema>;
 export const requestKeys=[...Object.keys(schema.shape),'judge'];
 const issueMessage=(issue:z.core.$ZodIssue)=>
-  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
+  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments when it can match several values) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
     : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
 
 /** The offline request check. A value holding ${...} is only known at run time, so it is not type checked.
@@ -349,7 +332,7 @@ export const builtinResponseParts={
     jsonpath:(row:z.infer<typeof jsonCheck>,index:number,read:Read)=>{
       const value = read.lookup(row.jsonpath), expected = row['expected-value'];
       const matched = value !== undefined && (expected === undefined ||
-        (typeof expected === 'string' && !row.jsonpath.project ? String(value) === expected : isDeepStrictEqual(value,expected)));
+        (typeof expected === 'string' && !row.jsonpath.project ? (typeof value !== 'object' || value === null) && String(value) === expected : isDeepStrictEqual(value,expected)));
       if (matched !== (row.validate ?? true)) read.fail('JSONPath did not match (assert-jsonpath['+index+'])',{
         reason:row.validate===false?'JSON value must not match':value===undefined&&expected===undefined?'JSON value missing':'JSON value differs',
         field:'jsonpath',check:index,...(expected!==undefined&&{expected}),actual:value,
@@ -389,32 +372,16 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     throw noteFailure(Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status}),detail);
   }
   let parsed:unknown;
-  let remaining=4096;
-  function lookup({keys,project}:z.infer<typeof path>) {
+  const budget={entries:entryLimit,nodes:nodeLimit};
+  function lookup(expr:z.infer<typeof path>) {
     if (parsed === undefined) {
       try { parsed = projecting ? parseStrictJson(body) : JSON.parse(body); }
       catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response',{reason:'response is not JSON'}); }
     }
-    const matches:unknown[]=[];
-    // Only wildcard paths recurse, bounded by the validated segment count.
-    function select(item:unknown, start:number) {
-      for(let i=start;i<keys.length;i++){
-        const field=keys[i];
-        if(field===wildcard){
-          if(!Array.isArray(item))return;
-          remaining-=item.length;
-          if(remaining<0)fail('JSONPath expansion exceeded 4096 array entries per response');
-          for(const child of item)select(child,i+1);
-          return;
-        }
-        if(typeof field==='number'&&!Array.isArray(item))return;
-        if(!item||typeof item!=='object'||!Object.hasOwn(item,field))return;
-        item=(item as Record<string,unknown>)[field];
-      }
-      matches.push(item);
-    }
-    select(parsed,0);
-    return project && matches.length ? matches : matches[0];
+    let matches:unknown[];
+    try {matches=selectJsonPath(expr,parsed,budget);}
+    catch(error) {return fail((error as Error).message);}
+    return expr.project && matches.length ? matches : matches[0];
   }
   // Without its loaded part, a plugin row would match nothing and pass.
   function plugged(kind:'extractors'|'checks',row:PluginRow,key:string) {
@@ -559,7 +526,6 @@ const failed=(cause:unknown)=>new TypeError('fetch failed',{cause});
 async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fallback:Transport=defaultTransport){
   const {method,body,signal}=request;
   if(unsupported.has(method))throw new TypeError("'"+method+"' HTTP method is unsupported.");
-  if(body!==undefined&&(method==='GET'||method==='HEAD'))throw new TypeError('Request with GET/HEAD method cannot have body.');
   const plugin=parts?.transport;
   let handed=false;
   try{
@@ -720,6 +686,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   // Only multipart is async. No other request may yield before it is sent, so a same-tick abort stays uncertain.
   const encoded = encodeBody(spec);
   let {body,type} = encoded instanceof Promise ? await encoded : encoded;
+  if (ctx.platformRun && spec.body !== undefined) type = undefined;
   if (spec.sign && spec.multipart) throw Error('sign cannot cover a multipart body. Use json, body or form.');
   if (spec.sign) ctx.onSensitive?.(spec.sign.secret,true);
   let trace = ctx.trace;
@@ -755,7 +722,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
     const wire=wireHeaders(outgoing,target.protocol==='https:',method,payload,type);
-    try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts,ctx.builtin?.transport);}
+    try{response=await timeConnect(ctx.timing,()=>fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts,ctx.builtin?.transport));}
     catch(error){
       // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
       if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
@@ -828,6 +795,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
             withoutCredentials(ctx.parts!.redact,wire,pluginHeaders(response.headers)));
           throw new TypeError('terminated',{cause:error});
         }
+        if(ctx.timing)ctx.timing.bytes=size;
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
         text=utf8.decode(Buffer.concat(chunks));
       }

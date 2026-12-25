@@ -25,11 +25,11 @@ test('each runtime has a pinned archive for every system, chosen by platform and
     const pin = runtimePin(name, platform, arch);
     assert.match(pin.archive.sha256, /^[0-9a-f]{64}$/, `${name} ${platform}-${arch}`);
     assert.match(pin.archive.url, /^https:\/\//);
-    assert.equal(pin.format, platform === 'win32' && name !== 'cpython' ? 'zip' : 'tar.gz', `${name} ${platform}`);
+    assert.equal(pin.format, (platform === 'win32' && name !== 'cpython') || name === 'maven' ? 'zip' : 'tar.gz', `${name} ${platform}`);
     assert.equal(pin.version, runtimeVersions[name]);
     urls.add(pin.archive.url);
   }
-  assert.equal(urls.size, 15, 'no two systems share a file');
+  assert.equal(urls.size, 21, 'no two systems share a file (Maven is one ZIP for all)');
   assert.match(runtimePin('cpython', 'darwin', 'arm64').archive.url, /aarch64-apple-darwin-install_only\.tar\.gz$/);
   assert.match(runtimePin('cpython', 'win32', 'x64').archive.url, /x86_64-pc-windows-msvc-install_only\.tar\.gz$/);
   assert.match(runtimePin('java', 'linux', 'arm64').archive.url, /jdk_aarch64_linux_hotspot/);
@@ -148,12 +148,14 @@ test('Chrome and ChromeDriver are one pair, and each system has its own file and
   assert.equal(browserVersions.chrome, browserVersions.chromedriver);
   const files = new Set();
   for (const [platform, arch] of systems) for (const name of Object.keys(browserVersions)) {
+    // Microsoft has no msedgedriver (and no Edge) for Linux on arm64.
+    if (name === 'msedgedriver' && platform === 'linux' && arch === 'arm64') { assert.throws(() => browserPin(name, platform, arch), /msedgedriver has no build for linux-arm64/); continue; }
     const pin = browserPin(name, platform, arch);
     assert.match(pin.archive.sha256, /^[0-9a-f]{64}$/);
     assert.match(pin.archive.url, /^https:\/\//);
     files.add(pin.archive.sha256);
   }
-  assert.equal(files.size, 14, 'the two Mac builds of geckodriver are one universal file');
+  assert.equal(files.size, 22, 'the two Mac builds of geckodriver and of Firefox are one universal file each');
   assert.equal(browserPin('chrome', 'darwin', 'arm64').check, 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
   assert.equal(browserPin('chrome', 'win32', 'x64').check, 'chrome.exe');
   assert.equal(browserPin('chromedriver', 'win32', 'x64').check, 'chromedriver.exe');

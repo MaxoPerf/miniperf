@@ -628,7 +628,7 @@ These go under `modules.<executor>`. `remote-*` stands for `remote-jmeter`, `rem
 | `downloads-disabled` | Managed tools | `true` refuses to download and uses only what is installed. |
 | `java-path` | `jmeter` | Java executable to use. |
 | `python-path` | `locust`, `molotov` | Python executable used to build the run environment. |
-| `auto-install` | `locust`, `molotov` | Install the engine into a temporary environment. Default `true` for Locust only. |
+| `auto-install` | `locust`, `molotov` | Install the engine into a temporary environment on Linux, macOS and Windows. Default `true`; `false` requires an installed engine. |
 | `disable-native-api` | `k6` | `true` turns off the k6 control API that live reporting reads. |
 | `miniperf-read-body-files` | `gatling` | Boolean, default false. Enable only to [read request body files](../../docs/gatling-generated.md) from a trusted project. |
 | `java-home` | `gatling` | Java installation. `MINIPERF_GATLING_JAVA_HOME` is the fallback. |

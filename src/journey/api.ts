@@ -34,13 +34,14 @@ import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
+import {sessionDriver} from './session-driver.js';
 import {createTools} from './tools.js';
 import {compilationInputs,writtenAddresses,coordinationDigest} from './dependencies.js';
 import {basename,dirname,join,relative,resolve} from 'node:path';
 import {shellQuote} from './failures.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {compiledOperation,beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine} from './compile.js';
+import {compiledOperation,beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine,type LiveDriver} from './compile.js';
 import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
@@ -89,10 +90,16 @@ type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
   /** A page that the caller opened for a live compile. It is used and never closed. */
   page?:import('playwright-core').Page;
+  /** A page that answers by messages, instead of `page`. Not every kind of step and look works on it. */
+  session?:import('./page-session.js').PageSession;
   /** Private values of the caller. They are hidden from the provider and the page view whatever their length. */
   mask?:readonly string[];
   /** Origins that a live compile may visit beside those the steps name. */
   origins?:readonly string[];
+  /** First-row values of data columns, by `set.column`. They answer `${data.set.column}` while compiling and are never written down. */
+  data?:Readonly<Record<string,string>>;
+  /** A script that the provider wrote is returned with the line and not run. A line the caller passes in `kept` runs. */
+  holdScripts?:boolean;
   /** Each line as the compile ends it, also when a later line fails. */
   onLine?:(line:CompiledLine)=>void;
   /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
@@ -403,11 +410,13 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
   }
   // One driver per scenario. Auto uses the first browser of a scenario.
-  const drivers=new Map<string,ReturnType<typeof liveDriver>>();
-  const driver=(plan:Project['plans'][number])=>liveDriver(
-    {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
-    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
-      looking:(compiler as {replies?:2}|undefined)?.replies===2});
+  const drivers=new Map<string,LiveDriver>();
+  const driver=(plan:Project['plans'][number]):LiveDriver=>{
+    const scenario={...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]};
+    const settings={...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
+      looking:(compiler as {replies?:2}|undefined)?.replies===2};
+    return options.session?sessionDriver(scenario,{...settings,session:options.session}):liveDriver(scenario,settings);
+  };
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
   const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{}),...(options.mask??[])];
@@ -1100,8 +1109,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   }
   const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment&&!assignment.platformRun,
     // Only plugins that bring hooks keep a run on one core.
-    pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug,
-    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'||!!assignment?.captureErrorBodies});
+    pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug});
   const several=!!cores&&cores.count>1;
   // Data sources get the run id, so it is chosen before the engine starts.
   const runId=assignment?undefined:options.controls?.runId??randomUUID();
@@ -1226,7 +1234,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
           settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
             maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
-            pluginDir:options.pluginDir,planExecutor:!!assignment},
+            pluginDir:options.pluginDir,planExecutor:!!assignment,platformRun:!!assignment?.platformRun,capture:!!host.exchange,stepEvents:options.stepEvents},
           plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
           onWarning:options.onWarning,sample,onFailures:collected?.merge,
           tolerated,

@@ -229,7 +229,7 @@ scenarios:
     assert.ok(sent.outcomes.some(row=>row.outcome==='timed_out'));
     assert.ok(!sent.outcomes.some(row=>row.outcome==='uncertain'));
     const generic=await run('click: {locators: [{css: "#missing"}, {css: "#alsomissing"}], timeout: 700ms}','array');
-    assert.equal(generic.errors.at(-1).responseMessage,'Journey action timed out');
+    assert.equal(generic.errors.at(-1).responseMessage,'Step timed out');
   });
 }
 

@@ -2,7 +2,7 @@ import { PrerequisiteError } from '../tools.js';
 import type { ArchivePin } from './table.js';
 
 /** Runtimes that MiniPerf installs for an engine that needs one. Each is a pinned archive for one system and processor. */
-export const runtimeVersions = { cpython: '3.11.18', java: '17.0.21.1', dotnet: '8.0.428' } as const;
+export const runtimeVersions = { cpython: '3.11.18', java: '17.0.21.1', dotnet: '8.0.428', java8: '8u514', maven: '3.9.9' } as const;
 export type RuntimeName = keyof typeof runtimeVersions;
 
 const systems = ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64'] as const;
@@ -30,6 +30,23 @@ const javaFiles: Record<RuntimeSystem, [string, string]> = {
   'win32-x64': ['x64_windows_hotspot_17.0.21.1_2.zip', 'eafba0944f777abdc74d5aad16049c9b5a1275b6ce99e2939ba9f7f3e6f08c87'],
 };
 
+// Grinder 3.11 refuses to start on Java 9 or newer, so it gets its own Java 8: Eclipse Temurin 8u514, and Azul Zulu 8 for Apple
+// silicon (Temurin has no 8 build for it). The digests are from the .sha256.txt files of Temurin and the metadata API of Azul.
+const temurin8 = 'https://github.com/adoptium/temurin8-binaries/releases/download/jdk8u514-b01/OpenJDK8U-jdk_';
+const zulu8 = 'https://cdn.azul.com/zulu/bin/';
+const java8Files: Record<RuntimeSystem, [string, string]> = {
+  'linux-x64': ['x64_linux_hotspot_8u514b01.tar.gz', '27eda854481d20806d918b30cdd417c6bed4fd15882e24f3595dc8ae7fb5d095'],
+  'linux-arm64': ['aarch64_linux_hotspot_8u514b01.tar.gz', '41e3284f630ba8d3543e7f7395ae433406bedff926c23ce70a97373aa8930f92'],
+  'darwin-x64': ['x64_mac_hotspot_8u514b01.tar.gz', 'c365dded7ceab54c69de6834ba59ff9405c21731770bd929c19b82106e72c7fd'],
+  'darwin-arm64': ['zulu8.98.0.201-ca-jdk8.0.514-macosx_aarch64.tar.gz', '792935f732653f5c4fd4cdc68e3ade65cb1fa1fda6b6769fc5dd8098b330b298'],
+  'win32-x64': ['x64_windows_hotspot_8u514b01.zip', 'c26f8d03fdebd096851fd1affedf1bffea065073931caa898ea4af64d06e8a47'],
+};
+
+// Apache Maven runs the Gatling build. Apache publishes SHA-512 only; each archive was checked against it and the SHA-256 was computed then.
+// The ZIP is used on every system: the tarball lists one folder twice, which the extractor refuses.
+const maven = 'https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.';
+const mavenSum = '4ec3f26fb1a692473aea0235c300bd20f0f9fe741947c82c1234cefd76ac3a3c';
+
 // .NET SDK 8. Microsoft publishes SHA-512 only; each archive was checked against it and the SHA-256 was computed then.
 const dotnet = 'https://builds.dotnet.microsoft.com/dotnet/Sdk/8.0.428/dotnet-sdk-8.0.428-';
 const dotnetFiles: Record<RuntimeSystem, [string, string]> = {
@@ -48,6 +65,8 @@ export function runtimePin(name: RuntimeName, platform: string = process.platfor
   const version = runtimeVersions[name];
   const format = system.startsWith('win32') ? 'zip' : 'tar.gz';
   if (name === 'cpython') return { kind: 'archive', version, format: 'tar.gz', links: true, archive: file(pbs, [pythonFiles[system][0] + '-install_only.tar.gz', pythonFiles[system][1]]), check: system.startsWith('win32') ? 'python.exe' : 'bin/python3' };
+  if (name === 'maven') return { kind: 'archive', version, format: 'zip', links: true, archive: file(maven, ['zip', mavenSum]), check: 'boot/plexus-classworlds-2.8.0.jar' };
+  if (name === 'java8') return { kind: 'archive', version, format, links: true, archive: file(system === 'darwin-arm64' ? zulu8 : temurin8, java8Files[system]), check: join(javaHomeSuffix(system), 'bin', exe(system, 'java')) };
   if (name === 'java') return { kind: 'archive', version, format, links: true, archive: file(temurin, javaFiles[system]), check: join(javaHomeSuffix(system), 'bin', exe(system, 'java')) };
   return { kind: 'archive', version, format, links: true, archive: file(dotnet, dotnetFiles[system]), check: exe(system, 'dotnet') };
 }
@@ -61,6 +80,7 @@ export function runtimeProgram(name: RuntimeName, root: string, platform: string
   const win = platform === 'win32';
   const system = `${platform}-x64`;
   if (name === 'cpython') return join(root, win ? 'python.exe' : 'bin/python3');
-  if (name === 'java') return join(root, javaHomeSuffix(system), 'bin', win ? 'java.exe' : 'java');
+  if (name === 'maven') return join(root, 'bin', win ? 'mvn.cmd' : 'mvn');
+  if (name === 'java' || name === 'java8') return join(root, javaHomeSuffix(system), 'bin', win ? 'java.exe' : 'java');
   return join(root, win ? 'dotnet.exe' : 'dotnet');
 }
