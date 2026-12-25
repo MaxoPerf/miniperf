@@ -46,15 +46,26 @@ export function localHttpAssertion(request:PredicateRequest):Predicate|undefined
   return status?validatePredicate({version:1,domain:'http',cases:[{test:{kind:'status',equals:Number(status[1])},value:true}]},request):localPredicate(request);
 }
 
-/** Evaluate only complete, unredacted, fresh evidence; never infer a missing value. */
+/** Reads a page rule. Labels and domain are checked again, because the rule comes from a lock file. */
+export function evaluatePage(rule:Predicate,content:{text:string;elements:readonly {role:string;name:string}[];complete:boolean},
+  observationId:string,labels?:readonly string[]):boolean|string {
+  if(rule.cases.some(({test})=>test.kind!=='text'&&(test.kind!=='element'||['text','generic'].includes(test.role))))throw Error('Invalid page rule');
+  const value=evaluatePredicate(rule,{domain:'browser',observationId,fresh:true,complete:content.complete,redacted:false,
+    elements:content.elements,body:content.text},observationId);
+  if(labels?typeof value!=='string'||!labels.includes(value):typeof value!=='boolean')throw Error('Invalid decision');
+  return value;
+}
+
+/** Evaluate only unredacted, fresh evidence. Never infer a missing value: "not found" needs the complete evidence. */
 export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,observationId:string):boolean|string {
-  if(!evidence||evidence.fresh!==true||evidence.complete!==true||evidence.redacted!==false||typeof observationId!=='string'||!observationId||observationId.length>64||evidence.observationId!==observationId||rule.domain!==evidence.domain)throw Error('Predicate evidence unavailable');
-  const parsed=predicateSchema.parse(rule);
+  if(!evidence||evidence.fresh!==true||typeof evidence.complete!=='boolean'||evidence.domain==='http'&&!evidence.complete||evidence.redacted!==false||typeof observationId!=='string'||!observationId||observationId.length>64||evidence.observationId!==observationId||rule.domain!==evidence.domain)throw Error('Predicate evidence unavailable');
+  const parsed=predicateSchema.parse(rule),page=rule.domain==='browser';
+  const found=(match:boolean)=>{if(!match&&!evidence.complete)throw Error('Incomplete evidence');return match;};
   const matches=parsed.cases.filter(({test})=>{
     if(test.kind==='status') {if(!Number.isInteger(evidence.status)||evidence.status!<100||evidence.status!>599)throw Error('Missing status');return evidence.status===test.equals;}
-    if(test.kind==='element') {if(!Array.isArray(evidence.elements)||evidence.elements.length>10000||evidence.elements.some(e=>!e||typeof e.role!=='string'||e.role.length>64||typeof e.name!=='string'||e.name.length>128))throw Error('Missing elements');const count=evidence.elements.filter(e=>e.role===test.role&&e.name===test.name).length;if(count>1)throw Error('Ambiguous element');return count===1;}
-    if(typeof evidence.body!=='string'||Buffer.byteLength(evidence.body)>32768)throw Error('Missing body');
-    if(test.kind==='text')return evidence.body.includes(test.contains);
+    if(test.kind==='element') {if(!Array.isArray(evidence.elements)||evidence.elements.length>10000||evidence.elements.some(e=>!e||typeof e.role!=='string'||e.role.length>64||typeof e.name!=='string'||e.name.length>128))throw Error('Missing elements');return found(evidence.elements.some(e=>e.role===test.role&&e.name===test.name));}
+    if(typeof evidence.body!=='string'||Buffer.byteLength(evidence.body)>(page?262144:32768))throw Error('Missing body');
+    if(test.kind==='text')return found(evidence.body.includes(page?test.contains.replace(/\s+/g,' '):test.contains));
     let value:unknown=parseStrictJson(evidence.body);
     for(const key of apiCorrelationPath(test.path)!) {
       if(key==='length'&&Array.isArray(value)){value=value.length;continue;}

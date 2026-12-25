@@ -66,6 +66,8 @@ test('k6 drives the only Chrome target, while the host independently masks pixel
         assert.deepEqual(data.viewport,{width:800,height:600});
         assert.deepEqual(data.elements.filter(row=>row.clickable).map(row=>row.name),['Continue']);
         assert.ok(!JSON.stringify(data).includes('account balance'));
+        assert.match(data.predicateText,/\[REDACTED\] Continue/);
+        assert.equal(data.predicateComplete,false,'text without the secret cannot prove that something is missing');
         const png=PNG.sync.read(Buffer.from(data.pngBase64,'base64'));
         for(const y of [15,52]){
           const offset=(png.width*y+20)*4;
@@ -210,17 +212,19 @@ test('compiled page predicates use complete fresh evidence without provider call
   const {evaluateCompiledPageControl}=await import('../dist/journey/browser-control-evidence.js');
   const observationId='current-page';
   const pngBase64=PNG.sync.write(new PNG({width:1,height:1})).toString('base64');
-  const evidence={schemaVersion:2,mode:'decide',observationId,viewport:{width:1,height:1},elements:[],pngBase64,predicateComplete:true,predicateText:'Order confirmed'};
+  const evidence={schemaVersion:2,mode:'decide',observationId,viewport:{width:1,height:1},elements:[],pngBase64,predicateComplete:true,predicateText:'Order confirmed',predicateElements:[]};
   const predicate={version:1,domain:'browser',cases:[{test:{kind:'text',contains:'confirmed'},value:true}]};
   const options={signal:t.signal,timeoutMs:1000,secrets:[],budget:{remaining:0}};
   const evaluate=e=>evaluateCompiledPageControl({question:'Confirmed?'},e,observationId,predicate,options);
   assert.equal((await evaluate(evidence)).value,true);
   assert.equal((await evaluate({...evidence,predicateText:'Order pending'})).value,false);
-  assert.equal((await evaluate({...evidence,predicateComplete:false})).outcome,'operational_failure');
+  assert.equal((await evaluate({...evidence,predicateComplete:false})).value,true);
+  assert.equal((await evaluate({...evidence,predicateComplete:false,predicateText:'Order pending'})).outcome,'operational_failure');
   assert.equal((await evaluate({...evidence,maskBounds:[[0,0,1,1]]})).outcome,'operational_failure');
-  assert.equal((await evaluateCompiledPageControl({question:'Confirmed?'},evidence,observationId,predicate,{...options,secrets:['confirmed']})).outcome,'operational_failure');
+  assert.equal((await evaluateCompiledPageControl({question:'Confirmed?'},evidence,observationId,predicate,{...options,secrets:['Confirmed']})).outcome,'operational_failure');
   assert.equal((await evaluate({...evidence,observationId:'stale'})).outcome,'operational_failure');
   assert.equal((await evaluate({...evidence,predicateText:undefined})).outcome,'operational_failure');
+  assert.equal((await evaluate({...evidence,predicateElements:undefined})).outcome,'operational_failure');
   assert.equal(options.budget.remaining,0);
 });
 

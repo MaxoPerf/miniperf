@@ -208,3 +208,23 @@ test('SDK control rejects malformed choices before inference',async t=>{
     assert.equal(budget.remaining,1);
   }
 });
+
+// A compiled check read the copy that is masked for models, so any web address in a response stopped the run.
+test('a compiled check reads a response that a model would see masked',async t=>{
+  const {compiledApiAssertion}=await import('../dist/journey/api-runtime.js');
+  const body=JSON.stringify({items:[{category:'Clothing',imageUrl:'https://images.example/cap?w=400'}]});
+  const rule=(test,domain='http')=>({version:1,domain,cases:[{test,value:true}]});
+  const decide=(predicate,response={status:200,body})=>evaluateApiControl('Is it clothing?',response,
+    {signal:t.signal,allowRuntime:true,budget:{remaining:0},predicate});
+  for(const [check,expected] of [
+    [{kind:'text',contains:'Clothing'},true],
+    [{kind:'text',contains:'Toys'},false],
+    [{kind:'json',path:'$.items[0].imageUrl',equals:'https://images.example/cap?w=400'},true],
+  ]){
+    assert.equal(compiledApiAssertion(rule(check),'Is it clothing?',{status:200,body},[]).outcome,expected?'passed':'assertion_failed');
+    const {outcome,value,decisions}=await decide(rule(check));
+    assert.deepEqual([outcome,value,decisions],['passed',expected,0]);
+  }
+  // A driver that already masked the response cannot support a local answer.
+  assert.equal((await decide(rule({kind:'text',contains:'Clothing'}),{status:200,body,redacted:true})).reasonCode,'RUNTIME_AI_EVIDENCE_UNAVAILABLE');
+});
