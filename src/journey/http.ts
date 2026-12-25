@@ -97,10 +97,17 @@ const pluginRow = {plugin:z.string(), with:z.record(z.string(),z.unknown()).opti
 // Plugin rows are read under `extract` only, which the project check covers.
 export const pluginExtracts = z.record(extractionName,z.union([extraction,z.strictObject({...pluginRow,sensitive})]));
 const contains = z.union([z.string(),z.array(z.string()).min(1)]);
+// The same pattern language, limits and time bound as the regex extractors.
+const emptyResponse={body:'',headers:[],status:200,url:''};
+const pattern = z.string().min(1).max(4096).refine(source=>{
+  try {matches({kind:'regex',source,subject:'body',template:'$0$'},emptyResponse,false);return true;}
+  catch {return false;}
+},'Invalid regex');
 const check = z.strictObject({
   subject:z.enum(['http-code','body','headers']).optional(), contains:contains.optional(),
+  matches:z.array(pattern).min(1).optional(),
   status:z.number().int().optional(), not:z.boolean().optional(),
-}).refine(row => row.contains !== undefined || row.status !== undefined);
+}).refine(row => row.contains !== undefined || row.status !== undefined || row.matches !== undefined);
 const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
 const anyCheck = z.union([check,z.strictObject(pluginRow)]);
 // Shared with the WebSocket and gRPC steps.
@@ -287,6 +294,17 @@ const contained=(text:string,row:z.infer<typeof check>,read:Read,index:number,su
       // Cookie and credential headers never reach a screen.
       actual:subject==='headers'?Array.from(read.headers,([key,v])=>key+': '+(privateField.test(key)?'[redacted]':v)).join('\n'):text});
 };
+function matched(row:z.infer<typeof check>,read:Read,index:number,subject:'http-code'|'headers'|'body'){
+  for(const [part,source] of (row.matches??[]).entries()){
+    let found:boolean;
+    try {found=matches({kind:'regex',source,subject,template:'$0$'},{body:read.body,headers:read.headers,status:read.status,url:read.url},false).length>0;}
+    catch(error) {return read.fail((error as Error).message+' (assert matches)',{reason:'pattern could not be evaluated',field:subject==='http-code'?'status':subject,check:index,part});}
+    if(found===!!row.not)read.fail('unexpected '+subject,{
+      reason:row.not?'unwanted pattern found':'expected pattern not found',field:subject==='http-code'?'status':subject,check:index,part,expected:source,
+      actual:subject==='headers'?Array.from(read.headers,([key,v])=>key+': '+(privateField.test(key)?'[redacted]':v)).join('\n'):
+        subject==='http-code'?String(read.status):read.body});
+  }
+}
 const unread=(name:string):Detail=>({reason:'missing extraction',field:'extraction',name});
 const missing=(name:string,selector:object,read:Read):[string,unknown][]=>
   'default' in selector?[[name,selector.default]]:read.fail('missing extraction for '+name,unread(name));
@@ -319,10 +337,15 @@ export const builtinResponseParts={
       if((expected===read.status)===!!not) read.fail('status '+read.status,{reason:not?'status must differ':'unexpected status',field:'status',
         ...(index!==undefined&&{check:index}),expected,actual:read.status});
     },
-    'http-code':(row:z.infer<typeof check>,read:Read,index:number)=>contained(String(read.status),row,read,index,'http-code'),
-    headers:(row:z.infer<typeof check>,read:Read,index:number)=>
-      contained(Array.from(read.headers,([key,v])=>key+': '+v).join('\n'),row,read,index,'headers'),
-    body:(row:z.infer<typeof check>,read:Read,index:number)=>contained(read.body,row,read,index,'body'),
+    'http-code':(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(String(read.status),row,read,index,'http-code');matched(row,read,index,'http-code');
+    },
+    headers:(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(Array.from(read.headers,([key,v])=>key+': '+v).join('\n'),row,read,index,'headers');matched(row,read,index,'headers');
+    },
+    body:(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(read.body,row,read,index,'body');matched(row,read,index,'body');
+    },
     jsonpath:(row:z.infer<typeof jsonCheck>,index:number,read:Read)=>{
       const value = read.lookup(row.jsonpath), expected = row['expected-value'];
       const matched = value !== undefined && (expected === undefined ||

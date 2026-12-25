@@ -366,7 +366,8 @@ export async function extractArchive(source:string, target:string, format:'zip'|
         const isDir = entry.fileName.endsWith('/');
         const mode = entry.externalFileAttributes >>> 16;
         const kind = mode & 0o170000;
-        if (kind && kind !== (isDir ? 0o040000 : 0o100000)) throw new Error('Unsafe archive link or special entry');
+        // Some ZIP tools write all mode bits on a folder entry. A folder holds no data, so only that case passes.
+        if (kind && kind !== (isDir ? 0o040000 : 0o100000) && !(isDir && kind === 0o170000)) throw new Error('Unsafe archive link or special entry');
         if (isDir && entry.uncompressedSize !== 0) throw new Error('Invalid ZIP directory');
         const name = entry.fileName.replace(/^(?:\.\/)+/, '');
         if (!name && isDir) {

@@ -47,7 +47,7 @@ import {createRequestParts,pluginSteps,protocolRequest,type ProtocolKind} from '
 import {inspectors,type RequestParts} from './http-transport.js';
 import {supportsControlEvidence,checkBrowserKeys,checkStepAction,sharedAction,type ActionKind,browserConfiguration,requiresBrowser,fields,list,positive,only,type Fields,type Journey,type Project} from './project.js';
 import {transactionOnly} from './criteria.js';
-import {assign,createVariables,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
+import {assign,createVariables,DatasetExhausted,MissingVariable,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {prepareRequest} from './http-prepare.js';
@@ -743,8 +743,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         async decision() {throw Error('AI controls require the decision runtime');},
         async transaction(s,position) {
           const label=String(s.transaction);
-          await measure(position,'transaction',label,undefined,()=>hooks.phase('Transaction',()=>
-            hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers],position+'.',stepSignal,knownOrigin,occurrence))));
+          try {
+            await measure(position,'transaction',label,undefined,()=>hooks.phase('Transaction',()=>
+              hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers],position+'.',stepSignal,knownOrigin,occurrence))));
+          } catch(error) {
+            // The failed sample and the skipped steps are written. The user goes on with the next transaction.
+            if(!await continues(error))throw error;
+            continued=true;
+          }
         },
         async loop(s,position) {
           let visited=false,pass=0;
@@ -1307,6 +1313,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       await rest();
       if(plan.mixed)mixed.sync(scope);
     }
+    // With `onFailure: next-transaction` a failed step ends only its transaction.
+    let continued=false;
+    async function continues(error:unknown){
+      if(plan.onFailure!=='next-transaction'||userSignal.aborted||drained(error)||!(isStepFailure(error)||error instanceof MissingVariable)||browser?.lost)return false;
+      // A missed deadline closes the session. The next transaction opens a new one.
+      if(browser?.closed){await browser.close().catch(()=>{});browser=undefined;}
+      return true;
+    }
     // A failed assertion or cleanup is still a failure after this user was cancelled.
     function drained(error:unknown){
       return cancel.signal.aborted&&!signal.aborted&&!(error instanceof AggregateError)&&
@@ -1324,7 +1338,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     try {
       if(!await pacer.admit(index,1,retire)) return;
       if(coordinator)await refresh();
-      scope=iteration(1);
+      try {scope=iteration(1);}
+      catch(error) {if(error instanceof DatasetExhausted&&error.stop)return;throw error;}
       await hooks.phase('User',async()=>{
         // A reserved slot is active only once its data and setup hooks succeeded.
         started?.();
@@ -1336,7 +1351,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(!await pacer.admit(index,i,retire)) break;
             iterationNumber=i;
             if(coordinator)await refresh();
-            scope=iteration(i);
+            // The end of the rows of a dataset with `exhaustion: stop` ends this user without a failed sample.
+            try {scope=iteration(i);}
+            catch(error) {if(error instanceof DatasetExhausted&&error.stop)break;throw error;}
           }
           const began=performance.now();
           try {
@@ -1346,9 +1363,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               else await measure('root','transaction',name,undefined,()=>hooks.phase('Transaction',()=>walk(plan.steps,name,headers)));
             })));
             completed++;
+            // A target that fails at once must not be called in a tight loop for the whole duration.
+            if(continued){
+              continued=false;
+              if(plan.pacing.durationMs!==null&&performance.now()-began<100)await delay(100,undefined,{signal:userSignal});
+            }
           } catch(error) {
             // A stop or the end of the drain time is no failed step, although its error may look like one.
-            if(!userSignal.aborted&&!drained(error)&&counted.has(error as object)&&isStepFailure(error)&&!browser?.lost){
+            if(!userSignal.aborted&&!drained(error)&&(counted.has(error as object)&&isStepFailure(error)||plan.onFailure==='next-transaction'&&(isStepFailure(error)||error instanceof MissingVariable))&&!browser?.lost){
               failedIterations++;
               // A missed deadline closes the session. The next iteration opens a new one.
               if(browser?.closed){await browser.close().catch(()=>{});browser=undefined;}

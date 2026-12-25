@@ -22,6 +22,7 @@ import { createAppiumService } from './services/appium.js';
 import { createShellService, type ShellOptions } from './services/shell.js';
 import { createMonitoringService, type MonitoringOptions, type MonitoringSample } from './services/monitoring.js';
 import { createInfluxReporter } from './services/influx.js';
+import { installEngine } from './installers/index.js';
 
 export interface BuiltinOptions extends ShellOptions, Pick<MonitoringOptions,'monitorPermissions'|'monitorSources'|'onMonitoringGap'|'onMonitorHealth'> {
   recorder?: RecorderScope;
@@ -129,7 +130,14 @@ export function createBuiltinService(name:string, spec:Record<string,unknown>, o
     return {async prepare(context) {
       const offline = settings.offline === true || downloadsDisabled(process.env);
       const tools = new Map(Object.entries(options.installTools ?? {}));
-      if (!options.installTools) {
+      const toolsDir = settings['tools-dir'];
+      if (toolsDir !== undefined && (typeof toolsDir !== 'string' || !toolsDir)) throw new TypeError('install-checker tools-dir must be a folder');
+      // With a folder, every listed engine (name or name@version) is installed there from its pinned files.
+      if (typeof toolsDir === 'string') {
+        for (const spec of include) tools.set(spec, async () => {
+          for (const tool of await installEngine(spec, {toolsDir, signal: context.signal, offline})) if (tool.name === spec.split('@')[0]) options.output(`${spec}: installed ${tool.version} in ${toolsDir}`);
+        });
+      } else if (!options.installTools) {
         for (const [alias,id] of installableModules(options.toolSettings))
           tools.set(alias,()=>checkBuiltinTool(alias,id,options,context.signal,offline));
       }

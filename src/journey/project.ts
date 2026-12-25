@@ -14,7 +14,7 @@ import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
 import {estimateRuntime,estimateBillable,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
-import {parsePacing,parseThinkTime} from './pacing.js';
+import {parseOnFailure,parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
 import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
@@ -65,6 +65,8 @@ export interface Journey {
   sources?:ReturnType<typeof resolveFlows>['sources'];
   runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
   mixed?:'protocol'|'browser';
+  /** After a failed transaction the user goes on with the next one. */
+  onFailure?:'next-transaction';
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
@@ -231,7 +233,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   if(load)overrideLoad(execution,scenarios,selected,load);
   try{for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
-    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler'],'execution',['execution',index]);
+    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler','onFailure','on-failure'],'execution',['execution',index]);
     checkDriverScheduler(row,index,text,file);
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
@@ -245,6 +247,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const scenario=fields(scenarios[name],name);
     const load=mixedLoad(scenario.load,name);
     if(load?.duration!==undefined&&row.duration!==undefined)throw new InvalidJourney(name+': set the duration once, in load.duration or in execution');
+    const onFailure=addressed(()=>parseOnFailure(row));
     const pacing=parsePacing(load?.duration!==undefined?{...row,duration:load.duration}:row);
     if(row.browser!==undefined&&!allocated.has(name))allocated.set(name,[]);
     if(row.browser!==undefined&&(browserOverride!==undefined||scenario.browsers!==undefined))
@@ -341,7 +344,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       only(scenario,['steps','flowSnapshot'],'native browser scenario');
       only(project,['version','name','execution','scenarios'],'native browser project');
     }
-    const base={...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
+    const base={...(onFailure&&{onFailure}),...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
     // A load block splits one scenario into a protocol pool and a browser pool of one run.
     if(load){
       if(driver||row.executor==='http')throw new InvalidJourney(name+': load needs a journey execution, not a native API driver or executor: http');

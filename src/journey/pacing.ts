@@ -1,8 +1,18 @@
 import {normalizeTiming} from './timing-keys.js';
+import {YamlKeyConflict} from './yaml-keys.js';
 import {setImmediate as yieldTurn, setTimeout as sleep} from 'node:timers/promises';
 import type {NativeControlRegistration,Scheduler} from '@maxoperf/miniperf-sdk';
 import {bounded} from './part-limits.js';
 import {durationMs as milliseconds} from '../plan.js';
+
+/** `onFailure` of an execution row: `stop` (the default) or `next-transaction`. */
+export function parseOnFailure(row:Record<string,unknown>):'next-transaction'|undefined {
+  if(Object.hasOwn(row,'onFailure')&&Object.hasOwn(row,'on-failure'))throw new YamlKeyConflict('onFailure','on-failure');
+  const value=Object.hasOwn(row,'onFailure')?row.onFailure:row['on-failure'];
+  if(value===undefined||value==='stop')return;
+  if(value==='next-transaction')return value;
+  throw Error('onFailure must be stop or next-transaction');
+}
 
 export function parsePacing(input: Record<string,unknown>) {
   const row=normalizeTiming(input);

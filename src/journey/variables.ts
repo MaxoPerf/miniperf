@@ -28,15 +28,18 @@ function checkKey(key: string) {
   if (!key || ['__proto__', 'constructor', 'prototype'].includes(key)) throw new Error('Invalid variable name');
 }
 
+/** A value that no earlier step has set. With `onFailure: next-transaction` it fails its own transaction only. */
+export class MissingVariable extends Error {}
+
 function lookup(scope: Scope, path: string): unknown {
   if (path === 'env' || path === 'secret' || path === 'tunnel') throw new Error('Use a named credential reference');
   let value: unknown = scope;
   for (const part of path.split('.')) {
     checkKey(part);
-    if (!value || typeof value !== 'object' || !Object.hasOwn(value, part)) throw new Error(`Unknown variable: ${path}`);
+    if (!value || typeof value !== 'object' || !Object.hasOwn(value, part)) throw new MissingVariable(`Unknown variable: ${path}`);
     value = (value as Scope)[part];
   }
-  if (value === undefined || typeof value === 'function') throw new Error(`Missing variable: ${path}`);
+  if (value === undefined || typeof value === 'function') throw new MissingVariable(`Missing variable: ${path}`);
   return value;
 }
 
@@ -276,18 +279,18 @@ export interface VariableOptions {
   partition?: {index:number; count:number};
 }
 
-function rowsFromFile(root:string, file:unknown): Scope[] {
+function rowsFromFile(root:string, file:unknown, delimiter?:string): Scope[] {
   if (typeof file !== 'string' || !file) throw new Error('Expected dataset file path');
   const base=realpathSync(root);
   const path=realpathSync(resolve(base,file));
   const rel=relative(base,path);
   if (isAbsolute(rel) || rel==='..' || rel.startsWith('..'+sep)) throw new Error('Dataset outside project');
   if (!statSync(path).isFile()) throw new Error('Expected regular dataset file');
-  return parseDatasetCsv(readFileSync(path,'utf8'));
+  return parseDatasetCsv(readFileSync(path,'utf8'),delimiter);
 }
 
-export function parseDatasetCsv(text:string):Scope[]{
-  const [names,...rows]=parseCsvRows(text.replace(/^\uFEFF/,''),true,'dataset',{skipBlankLines:true});
+export function parseDatasetCsv(text:string,delimiter=','):Scope[]{
+  const [names,...rows]=parseCsvRows(text.replace(/^\uFEFF/,''),true,'dataset',{skipBlankLines:true,delimiter});
   if (!names || new Set(names).size!==names.length) throw new Error('Missing or duplicate CSV column names');
   names.forEach(checkKey);
   return rows.map((row,i)=>{
@@ -302,10 +305,13 @@ export class PluginDatasetUnavailable extends Error {
 }
 export class DatasetExhausted extends Error {
   readonly diagnostic;
-  constructor(name:string,required?:number,available?:number){
+  /** With `exhaustion: stop` the end of the rows ends the user and is no failure. */
+  readonly stop:boolean;
+  constructor(name:string,required?:number,available?:number,stop=false){
     // Without counts, the rows ran out during the run.
     const detail=required===undefined ? '' : 'needs '+required+' rows, found '+available;
     super('Dataset exhausted: '+name+(detail && ' '+detail));
+    this.stop=stop;
     // Dataset names and record contents belong to the workspace.
     this.diagnostic={code:'dataset_exhausted',message:'A dataset '+(detail||'ran out of rows during the run')+'.'};
   }
@@ -314,8 +320,18 @@ export class DatasetExhausted extends Error {
 /** `miniperf:rows` and `miniperf:file`: where the rows of a dataset without `generate` or a plugin come from. */
 export const builtinDataSources={
   rows:(spec:Scope,_root:string):unknown=>spec.rows,
-  file:(spec:Scope,root:string):unknown=>rowsFromFile(root,spec.file),
+  file:(spec:Scope,root:string):unknown=>rowsFromFile(root,spec.file,csvDelimiter(spec)),
 };
+
+/** `delimiter` of a file dataset: one character or `tab`. */
+function csvDelimiter(spec:Scope):string|undefined {
+  const {delimiter}=spec;
+  if(delimiter===undefined)return;
+  const one=delimiter==='tab'?'\t':delimiter;
+  if(typeof one!=='string'||[...one].length!==1||/["\r\n]/.test(one))
+    throw new Error('delimiter must be one character other than a quote or a line break, or tab');
+  return one;
+}
 
 function dataset(name:string, raw:unknown, root:string, partition:Required<VariableOptions>['partition'], source?:DataSource,
   read=builtinDataSources) {
@@ -324,11 +340,14 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
   const allocation = spec.allocation ?? 'unique-per-user';
   const exhaustion = spec.exhaustion ?? 'error';
   if ((allocation!=='unique-per-user' && allocation!=='unique-per-iteration') ||
-      (exhaustion!=='error' && exhaustion!=='reuse') ||
+      (exhaustion!=='error' && exhaustion!=='reuse' && exhaustion!=='stop') ||
       ['rows','file','generate','plugin'].filter(k=>Object.hasOwn(spec,k)).length!==1 ||
       (Object.hasOwn(spec,'with')&&!Object.hasOwn(spec,'plugin')) ||
-      Object.keys(spec).some(k=>!['rows','file','generate','plugin','with','allocation','exhaustion'].includes(k)))
+      Object.keys(spec).some(k=>!['rows','file','generate','plugin','with','allocation','exhaustion','delimiter'].includes(k)))
     throw new Error('Invalid dataset declaration: '+name);
+  if (Object.hasOwn(spec,'delimiter')&&!Object.hasOwn(spec,'file'))
+    throw new Error('Dataset '+name+': delimiter needs a file');
+  try {csvDelimiter(spec);} catch(error) {throw new Error('Dataset '+name+': '+(error as Error).message);}
   const generated=spec.generate===undefined ? undefined : mapping(spec.generate,'Dataset generator');
   const plugin=spec.plugin!==undefined;
   if (plugin&&!source) return {name,allocation,requireRows(_count:number){},next(_plannedIndex?:number):unknown{
@@ -345,7 +364,7 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
   let cursor=0;
   return {name,allocation, requireRows(wanted:number){
     const required=exhaustion==='reuse'?1:wanted;
-    if (!generated && count<required)
+    if (!generated && exhaustion!=='stop' && count<required)
       throw new DatasetExhausted(name,required,count);
   }, next(plannedIndex?:number) {
     // Timed sessions consume a worker-local stripe. Fixed plans can address
@@ -362,10 +381,10 @@ function dataset(name:string, raw:unknown, root:string, partition:Required<Varia
     const first=whole?0:start,step=whole?1:stride;
     const available=Math.ceil((count-first)/step);
     if (available<=0 || (index>=available && exhaustion!=='reuse'))
-      throw new DatasetExhausted(name);
+      throw new DatasetExhausted(name,undefined,undefined,exhaustion==='stop');
     const at=first+(index%available)*step;
     const found=source ? source.row(at) : rows[at];
-    if (source&&found===undefined) throw new DatasetExhausted(name);
+    if (source&&found===undefined) throw new DatasetExhausted(name,undefined,undefined,exhaustion==='stop');
     return structuredClone(mapping(found,'Dataset row'));
   }};
 }

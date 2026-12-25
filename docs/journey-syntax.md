@@ -57,7 +57,7 @@ miniperf check journey.yaml
 | `variablesLifetime` | `iteration` or `virtualUser`: how long a variable is kept. | `variablesLifetime: virtualUser` |
 | `config` | Values you read as `${config.NAME}`. | `config: {origin: "http://localhost:3000"}` |
 | `profiles` | Named sets of `config` values, chosen with `--profile`. | `profiles: {local: {config: {origin: "http://localhost:3000"}}}` |
-| `datasets` | Rows of test data for users and iterations. | `datasets: {readers: {rows: [{name: Ada}]}}` |
+| `datasets` | Rows of test data for users and iterations. `exhaustion` is `error` (default), `reuse` or `stop`: with `stop` a user whose rows have run out ends without a failed sample, and the run completes when all users ended. A `file` is read with `delimiter`, one character or `tab` (default `,`). | `datasets: {people: {file: people.csv, allocation: unique-per-iteration, exhaustion: stop, delimiter: ";"}}` |
 | `pages` | Named page elements from page map files or inline. | [Page maps](https://miniperf.io/library/guide-page-map.html) |
 | `tools` | Your own functions, packages, MCP methods or HTTP tools. | `tools: {catalog: {module: ./catalog.mjs}}` |
 | `mcp` | MCP servers that tools use. | `mcp: {servers: {shop: {url: "http://127.0.0.1:8787/mcp"}}}` |
@@ -86,6 +86,22 @@ miniperf check journey.yaml
 | `executor` | `journey`, `browser` or `http`. | `executor: http` |
 | `driver` | Run the journey with `k6`, `jmeter`, `locust`, `gatling`, `playwright`, `selenium` or `k6-browser`. The HTTP engines need `executor: http`. | `driver: k6` |
 | `browser` | Browser for this row. | `browser: chrome` |
+| `onFailure` | What a user does after a failed step. `stop` (default) ends the user. `next-transaction` writes the failed sample, skips the rest of that transaction and goes on with the next one. A failure outside a transaction ends only that iteration. Failed samples then leave the exit code alone, and failure criteria decide it. | `onFailure: next-transaction` |
+
+```yaml
+version: 1
+execution:
+  - {scenario: shop, executor: http, concurrency: 10, holdFor: 5m, onFailure: next-transaction}
+scenarios:
+  shop:
+    steps:
+      - transaction: login
+        steps:
+          - {label: login, request: {url: "https://shop.example/login", status: 200, assert: {matches: ["welcome .*"]}}}
+      - transaction: cart        # runs although login failed
+        steps:
+          - {label: cart, request: {url: "https://shop.example/cart"}}
+```
 
 `--users` and `--duration` replace the load of a file with one execution row.
 
@@ -182,7 +198,7 @@ scenarios:
 | `cookieTransfer` | Carry cookies to or from the browser: `from-browser`, `to-browser` or `both`. | `cookieTransfer: both` |
 | `retry` | Try a GET or HEAD again on 429, 502, 503 or 504. | `retry: {attempts: 3, delayMs: 200, statuses: [503]}` |
 | `status` | Expected status code. | `status: 201` |
-| `assert` | Text the body or headers must contain. | `assert: {contains: ready}` |
+| `assert` | Text the body or headers must contain (`contains`) or match (`matches`, a list of regular expressions searched in the text, with the limits of `extractRegexp`). `not: true` turns both around. | `assert: {matches: ["welcome .*"]}` |
 | `assertJsonpath` | JSON values to check. | `assertJsonpath: [{jsonpath: $.ok, expectedValue: true}]` |
 | `extract`, `extractJsonpath` | Save values from the answer as variables. | `extract: {token: $.token}` |
 | `extractRegexp`, `extractXpath`, `extractCssJquery` | Save values from text, XML or HTML. | [API assertions and extraction](https://miniperf.io/library/ref-journey.html#api-assertions-extraction-and-saved-responses) |

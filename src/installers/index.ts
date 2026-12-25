@@ -1,0 +1,143 @@
+import { createHash } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { promisify } from 'node:util';
+import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { cachedPackageFile, extractArchive, PrerequisiteError } from '../tools.js';
+import { enginePins, pythonLock, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
+
+const exec = promisify(execFile);
+interface ToolFile { source: string; sha256?: string; integrity?: string }
+interface ToolEntry { name: string; version: string; files: ToolFile[] }
+export interface InstallOptions { toolsDir: string; signal?: AbortSignal; offline?: boolean; proxy?: string; python?: string }
+
+const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const exists = (path: string) => stat(path).then(() => true, () => false);
+
+/** `name` or `name@version`. An unknown engine or version stops with its name. */
+export function selectPin(spec: string, table: typeof enginePins = enginePins): {name: string; pin: EnginePin} {
+  const [name, version, ...rest] = spec.split('@');
+  const pins = Object.hasOwn(table, name!) ? table[name!]!.map(make => make()) : undefined;
+  if (!pins || rest.length) throw new PrerequisiteError(`Unknown engine ${JSON.stringify(spec)}; known: ${Object.keys(table).join(', ')}`);
+  const pin = version === undefined ? pins[0] : pins.find(p => p.version === version);
+  if (!pin) throw new PrerequisiteError(`${name} ${version} is not available; known versions: ${pins.map(p => p.version).join(', ')}`);
+  return {name: name!, pin};
+}
+
+// A folder is done when its marker holds the digest of everything pinned for it. Then nothing is fetched.
+async function done(dir: string, marker: string, check: string): Promise<boolean> {
+  return await readFile(join(dir, '.miniperf-pin'), 'utf8').catch(() => '') === marker && await exists(join(dir, check));
+}
+
+async function fetchPinned(file: {url: string; sha256: string; file: string}, opts: InstallOptions, extraUrls: readonly string[] = []) {
+  const urls = [file.url, ...extraUrls];
+  return cachedPackageFile(join(opts.toolsDir, '.downloads', file.sha256, file.file),
+    {urls, sha256: file.sha256, proxy: opts.proxy, offline: opts.offline || downloadsDisabled(process.env), signal: opts.signal});
+}
+
+async function installArchive(name: string, pin: ArchivePin, opts: InstallOptions): Promise<ToolEntry> {
+  const files = [pin.archive, ...(pin.extra ?? [])];
+  const entry: ToolEntry = {name, version: pin.version, files: files.map(f => ({source: f.url, sha256: f.sha256}))};
+  const target = join(opts.toolsDir, name, pin.version);
+  const marker = sha(JSON.stringify(entry.files));
+  if (await done(target, marker, pin.check)) return entry;
+  await mkdir(dirname(target), {recursive: true});
+  const stage = await mkdtemp(join(dirname(target), `.stage-${pin.version}-`));
+  try {
+    await extractArchive(await fetchPinned(pin.archive, opts), stage, pin.format, opts.signal);
+    const top = await readdir(stage);
+    const root = top.length === 1 && (await stat(join(stage, top[0]!))).isDirectory() ? join(stage, top[0]!) : stage;
+    for (const extra of pin.extra ?? []) await cp(await fetchPinned(extra, opts), join(root, 'lib', 'ext', extra.file));
+    if (!await exists(join(root, pin.check))) throw new PrerequisiteError(`${name} ${pin.version} archive lacks ${pin.check}`);
+    await writeFile(join(root, '.miniperf-pin'), marker);
+    await rm(target, {recursive: true, force: true});
+    await rename(root, target);
+  } finally { await rm(stage, {recursive: true, force: true}); }
+  return entry;
+}
+
+async function installNpm(name: string, pin: NpmPin, opts: InstallOptions): Promise<ToolEntry> {
+  const packages = Object.entries(pin.lock.packages).filter(([path]) => path) as [string, {resolved: string; integrity: string}][];
+  const entry: ToolEntry = {name, version: pin.version, files: packages.map(([, p]) => ({source: p.resolved, integrity: p.integrity}))};
+  const target = join(opts.toolsDir, name, pin.version);
+  const marker = sha(JSON.stringify(entry.files));
+  if (await done(target, marker, pin.check)) return entry;
+  if (opts.offline || downloadsDisabled(process.env)) throw new PrerequisiteError(`${name} is not installed and downloads are disabled`);
+  const stage = await mkdtemp(join(opts.toolsDir, `.stage-${name}-`));
+  try {
+    await writeFile(join(stage, 'package.json'), JSON.stringify({...pin.lock.packages[''] as object, private: true}));
+    await writeFile(join(stage, 'package-lock.json'), JSON.stringify(pin.lock));
+    // npm checks the integrity of each tarball from the lock file.
+    await exec('npm', ['ci', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', join(stage, '.npm-cache')],
+      {cwd: stage, signal: opts.signal, timeout: 120_000, env: {...process.env, ...(opts.proxy ? {npm_config_proxy: opts.proxy, npm_config_https_proxy: opts.proxy} : {})}})
+      .catch(error => { throw new PrerequisiteError(`npm could not install ${name}: ${String((error as {stderr?: string}).stderr ?? error).slice(0, 400)}`, {cause: error}); });
+    await rm(join(stage, '.npm-cache'), {recursive: true, force: true});
+    await writeFile(join(stage, '.miniperf-pin'), marker);
+    await rm(target, {recursive: true, force: true});
+    await mkdir(dirname(target), {recursive: true});
+    await rename(stage, target);
+  } finally { await rm(stage, {recursive: true, force: true}); }
+  return entry;
+}
+
+async function installPython(name: string, pin: PythonPin, opts: InstallOptions): Promise<ToolEntry[]> {
+  if (process.platform !== 'linux' || (process.arch !== 'x64' && process.arch !== 'arm64'))
+    throw new PrerequisiteError(`${name} has no managed packages for ${process.platform}/${process.arch}`);
+  const rows = pythonLock.filter(r => r.arch === 'any' || r.arch === process.arch);
+  const target = join(opts.toolsDir, 'python');
+  const marker = sha(JSON.stringify(rows.map(r => r.sha256)));
+  const file = (r: typeof rows[number]) => ({source: r.url, sha256: r.sha256});
+  const own = rows.filter(r => pin.packages.includes(r.name));
+  const entries: ToolEntry[] = [{name, version: pin.version, files: own.map(file)}, {name: 'python', version: '3.11', files: rows.map(file)}];
+  if (own.length !== pin.packages.length || own[0]!.version !== pin.version && own[0]!.name === pin.packages[0])
+    throw new PrerequisiteError(`${name} ${pin.version} is missing from the package lock`);
+  if (await readFile(join(target, '.miniperf-pin'), 'utf8').catch(() => '') === marker) return entries;
+  const search = process.env.PATH ?? '';
+  const python = opts.python ?? await pathExecutable('python3.11', search) ?? await pathExecutable('python3', search);
+  const version = python ? (await exec(python, ['-I', '-c', 'import sys;print("%d.%d" % sys.version_info[:2])']).catch(() => ({stdout: ''}))).stdout.trim() : '';
+  if (version !== '3.11') throw new PrerequisiteError(`${name} needs Python 3.11 for its locked packages; found ${version || 'none'}`);
+  const stage = await mkdtemp(join(opts.toolsDir, '.stage-python-'));
+  try {
+    const group = async (sdist: boolean) => {
+      const lines: string[] = [];
+      for (const r of rows.filter(row => Boolean((row as {sdist?: boolean}).sdist) === sdist)) {
+        const file = await fetchPinned({url: r.url, sha256: r.sha256, file: decodeURIComponent(r.url.split('/').at(-1)!)}, opts);
+        lines.push(`${pathToFileURL(file).href} --hash=sha256:${r.sha256}`);
+      }
+      if (!lines.length) return;
+      await writeFile(join(stage, 'requirements.txt'), lines.join('\n') + '\n');
+      // Source packages build against the setuptools and wheel that the first group installed.
+      await exec(python!, ['-I', '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-cache-dir', 'install', '--no-index', '--no-deps',
+        '--no-build-isolation', '--require-hashes', '--target', join(stage, 'site'), '-r', join(stage, 'requirements.txt')],
+        {cwd: stage, signal: opts.signal, timeout: 120_000, env: {...process.env, PIP_CONFIG_FILE: '/dev/null', ...(sdist ? {PYTHONPATH: join(stage, 'site')} : {})}})
+        .catch(error => { throw new PrerequisiteError(`pip could not install the packages of ${name}: ${String((error as {stderr?: string}).stderr ?? error).slice(-400)}`, {cause: error}); });
+    };
+    await group(false); await group(true);
+    await writeFile(join(stage, 'site', '.miniperf-pin'), marker);
+    await rm(target, {recursive: true, force: true});
+    await rename(join(stage, 'site'), target);
+  } finally { await rm(stage, {recursive: true, force: true}); }
+  return entries;
+}
+
+/** Install one engine into the folder and record it in `tools.json`. A second install fetches nothing. */
+export async function installEngine(spec: string, opts: InstallOptions, table: typeof enginePins = enginePins): Promise<ToolEntry[]> {
+  const {name, pin} = selectPin(spec, table);
+  opts = {...opts, toolsDir: resolve(opts.toolsDir)};
+  await mkdir(opts.toolsDir, {recursive: true});
+  try {
+    const added = pin.kind === 'python' ? await installPython(name, pin, opts)
+      : [await (pin.kind === 'archive' ? installArchive(name, pin, opts) : installNpm(name, pin, opts))];
+    const path = join(opts.toolsDir, 'tools.json');
+    const known: ToolEntry[] = (JSON.parse(await readFile(path, 'utf8').catch(() => '{"tools":[]}')).tools as ToolEntry[])
+      .filter(t => !added.some(a => a.name === t.name && a.version === t.version));
+    const text = JSON.stringify({tools: [...known, ...added].sort((a, b) => (a.name + a.version).localeCompare(b.name + b.version))}, null, 1) + '\n';
+    if (text !== await readFile(path, 'utf8').catch(() => '')) await writeFile(path, text);
+    return added;
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') throw error;
+    throw new PrerequisiteError(`${spec}: ${error instanceof Error ? error.message : String(error)}`, {cause: error});
+  } finally { await rm(join(opts.toolsDir, '.downloads'), {recursive: true, force: true}); }
+}

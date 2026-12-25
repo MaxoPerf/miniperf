@@ -20,6 +20,32 @@ A program found on `PATH` takes precedence over the managed distribution. If it 
 
 The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/tools` when `XDG_CACHE_HOME` is absent. The resolver accepts an alternate cache, HTTP(S) proxy, mirror base URL and cancellation signal. MiniPerf tries the mirror first, then the upstream URL. For the built-in JMeter distribution it also tries `dlcdn.apache.org` and the Apache archive with the same version and checksum. Custom distributions keep their own source URLs. Archive SHA-256, extracted contents and version are checked before use, including on warm cache reads. Downloads-disabled and offline operation permit verified cache hits and fail when no usable executable or cache is available.
 
+## Install engines into a folder
+
+To bake engines into an image or to prepare an offline machine, install them from pinned files into one folder. Each engine goes to `TOOLS_DIR/<engine>/<version>/`, and `tools.json` lists the name, version, source and SHA-256 of every downloaded file. Node packages are listed with their npm integrity value instead.
+
+```bash
+miniperf --install-tools \
+  -o modules.install-checker.include=k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov \
+  -o modules.install-checker.tools-dir=/opt/maxoperf/tools
+```
+
+| Engine | Version | Where it lands |
+| --- | --- | --- |
+| `k6` | 0.54.0 | `k6/0.54.0/k6` |
+| `vegeta` | 12.13.0 | `vegeta/12.13.0/vegeta` |
+| `jmeter` | 5.6.3 (default) or `jmeter@5.5` | `jmeter/<version>/`, with the default plugins, their libraries and the protocol plugins in `lib/ext` |
+| `gatling` | 3.9.5 | `gatling/3.9.5/` (needs Java to run) |
+| `grinder` | 3.11 | `grinder/3.11/` (needs Java to run) |
+| `mocha`, `playwright` | 11.1.0, 1.63.0 | `<engine>/<version>/node_modules/`, installed by `npm ci` from a lock file. Playwright browsers are not part of it |
+| `apiritif`, `selenium`, `pytest`, `robot`, `locust`, `molotov` | 1.1.3, 4.55.0, 8.3.4, 7.2.2, 2.47.0, 2.6 | one shared folder `python/`, also for the packages they need. Put it on `PYTHONPATH` |
+
+A name without a version installs the first version of that row. An unknown engine or version stops with its name. A changed byte in a download, an archive entry that leaves the folder and a link in an archive all stop the install for that engine, and the other engines still run. Archives unpack only inside the folder.
+
+The Python packages are locked wheels for CPython 3.11 on Linux x64 and arm64, plus three source packages that build offline. The install needs `python3.11` (or `python3` of that version) with pip. Java for JMeter, Gatling and Grinder, and browsers, are installed by other steps.
+
+A second install changes nothing and downloads nothing. With `MINIPERF_DISABLE_DOWNLOADS=1` an installed folder passes and an empty one fails with the engine name.
+
 ## JMeter plugins
 
 The packaged `modules.jmeter.plugins` list contains nine entries in this order.
