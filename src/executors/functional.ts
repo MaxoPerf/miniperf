@@ -33,6 +33,7 @@ import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
 import { durationMs } from '../plan.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
+import { ensureRuntime } from '../installers/runtimes.js';
 import { functionalCommand, isFunctionalTool, resolveFunctionalTool } from '../prerequisites/functional.js';
 import { stableLabelCatalogId, errorSignature, reasonPhrase } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
@@ -187,6 +188,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
+        // A JDK (JUnit and TestNG compile) or the .NET SDK that is not on PATH comes from the MiniPerf cache.
+        if (settings.command === undefined && ['junit', 'testng'].includes(executor)) await ensureRuntime('java', {signal: context.signal});
+        if (settings.command === undefined && ['nunit', 'xunit'].includes(executor)) await ensureRuntime('dotnet', {signal: context.signal});
         if (executor === 'apiritif' && !generated && !script.endsWith('.py') && !(await stat(script)).isDirectory())
           throw new Error('Apiritif requires a Python pytest script or directory');
         if (executor === 'newman') {

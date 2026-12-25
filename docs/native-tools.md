@@ -22,13 +22,16 @@ The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/to
 
 ## Install engines into a folder
 
-To bake engines into an image or to prepare an offline machine, install them from pinned files into one folder. Each engine goes to `TOOLS_DIR/<engine>/<version>/`, and `tools.json` lists the name, version, source and SHA-256 of every downloaded file. Node packages are listed with their npm integrity value instead.
+To bake engines into an image or to prepare an offline machine, install them from pinned files into one folder. Each engine goes to `TOOLS_DIR/<engine>/<version>/`, and `tools.json` lists the name, version, source and SHA-256 of every downloaded file. Node packages are listed with their npm integrity value instead. That value is a SHA-512 digest of the package file, which npm checks on install, and it is accepted as the integrity check for these packages. The versions apiritif 1.1.3 and selenium 4.55.0 are the latest at lock time; they are accepted pins.
 
 ```bash
-miniperf --install-tools \
-  -o modules.install-checker.include=k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov \
-  -o modules.install-checker.tools-dir=/opt/maxoperf/tools
+miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov,cpython,java,dotnet,chrome,chromedriver,geckodriver \
+  --tools-dir /opt/maxoperf/tools
 ```
+
+`--tools-dir` makes the word after `--install-tools` an engine list. Without it, that word is a config file and the present check runs. The same install works with `-o modules.install-checker.include=LIST -o modules.install-checker.tools-dir=DIR`.
+
+To let the `ab`, `siege` and `tsung` executors use the installed copy, set `MINIPERF_TOOLS_DIR` to the same folder. Order of choice: the `path` setting, `MINIPERF_AB_PATH` (or `_SIEGE_PATH`, `_TSUNG_PATH`), the copy in `MINIPERF_TOOLS_DIR`, then the program on `PATH`. The Tsung executor then also uses the DTD that ships in the archive.
 
 | Engine | Version | Where it lands |
 | --- | --- | --- |
@@ -38,11 +41,40 @@ miniperf --install-tools \
 | `gatling` | 3.9.5 | `gatling/3.9.5/` (needs Java to run) |
 | `grinder` | 3.11 | `grinder/3.11/` (needs Java to run) |
 | `mocha`, `playwright` | 11.1.0, 1.63.0 | `<engine>/<version>/node_modules/`, installed by `npm ci` from a lock file. Playwright browsers are not part of it |
+| `cpython` | 3.11.18 | `cpython/3.11.18/`, a private CPython 3.11 (python-build-standalone) |
+| `java` | 17.0.21.1 | `java/17.0.21.1/`, an Eclipse Temurin 17 JDK with `javac` (on macOS the home is `Contents/Home`) |
+| `dotnet` | 8.0.428 | `dotnet/8.0.428/`, the .NET 8 SDK |
+| `chrome`, `chromedriver` | 159.0.8154.112 | `<engine>/159.0.8154.112/`, Chrome for Testing and the ChromeDriver of the same version. Install both: a driver must match its browser |
+| `ab`, `siege`, `tsung` | 2.4.66, 4.1.6, 1.8.0 | `<engine>/<version>/bin/<engine>`. These projects publish source only, so MiniPerf builds them from pinned source in `.github/workflows/classic-builds.yml` and publishes checksummed archives (`<tool>-<version>-<os>-<arch>.tar.gz`, release `tools-<date>`). Siege and Tsung are GPL: the release holds their source and the build scripts. Tsung carries its own Erlang/OTP 27. A system without a published build stops with the reason and a container command |
+| `geckodriver` | 0.37.1 | `geckodriver/0.37.1/`, the driver for Firefox (the Firefox browser itself is not installed) |
 | `apiritif`, `selenium`, `pytest`, `robot`, `locust`, `molotov` | 1.1.3, 4.55.0, 8.3.4, 7.2.2, 2.47.0, 2.6 | one shared folder `python/`, also for the packages they need. Put it on `PYTHONPATH` |
 
 A name without a version installs the first version of that row. An unknown engine or version stops with its name. A changed byte in a download, an archive entry that leaves the folder and a link in an archive all stop the install for that engine, and the other engines still run. Archives unpack only inside the folder.
 
-The Python packages are locked wheels for CPython 3.11 on Linux x64 and arm64, plus three source packages that build offline. The install needs `python3.11` (or `python3` of that version) with pip. Java for JMeter, Gatling and Grinder, and browsers, are installed by other steps.
+The Python packages are locked wheels for CPython 3.11 on Linux x64 and arm64, macOS x64 and arm64, and Windows x64, plus three source packages that build offline. A row of the lock that names a system replaces the general row of the same package for that system. macOS has no wheel of gevent 26.9.0, so macOS locks gevent 25.5.1 with geventhttpclient 2.5.1, and macOS x64 locks cryptography 48.0.1 with pyOpenSSL 26.2.0, the newest sets that have wheels. Windows adds colorama. The install uses `python3.11` (or `python3` or `python` of that version) with pip when the machine has one. Without it MiniPerf installs its own `cpython` into the same folder first and uses that.
+
+### Runtimes that engines need
+
+An engine that needs Java or .NET finds it on `PATH` first. A machine without one gets the pinned copy in `~/.cache/miniperf/tools` (or `$XDG_CACHE_HOME/miniperf/tools`), and nothing else on the machine changes. JMeter, JUnit, TestNG, NUnit and xUnit do this on their first run. JMeter 5.5 and 5.6.3, Gatling 3.9.5, Grinder, JUnit and TestNG all run on the one JDK 17, and JUnit and TestNG compile, so the install is a JDK and a Java runtime alone does not count. With `MINIPERF_DISABLE_DOWNLOADS=1` a missing runtime stops the run before any traffic and names the program. A system without a build (for example Windows on ARM) stops with `java has no build for windows-arm64. Use the container image.`
+
+| Runtime | Linux x64, arm64 | macOS x64, arm64 | Windows x64 |
+| --- | --- | --- | --- |
+| CPython 3.11.18 | yes | yes | yes |
+| JDK 17.0.21.1 | yes | yes | yes |
+| .NET SDK 8.0.428 | yes | yes | yes |
+| Chrome for Testing 159 with ChromeDriver, geckodriver 0.37.1 | yes | yes | yes |
+
+Archives may contain links (macOS Chrome and the runtimes do). MiniPerf accepts a link only when it is relative and points inside the same archive, and only for these downloads.
+
+The runtimes are separate third-party downloads that keep their own licences and notices inside the unpacked folder.
+
+| Runtime | Source | Licence | Pinned by |
+| --- | --- | --- | --- |
+| CPython | [python-build-standalone 20261215](https://github.com/astral-sh/python-build-standalone/releases/tag/20261215) | Python Software Foundation License, with the licences of the bundled libraries in the archive | SHA-256 from the release `SHA256SUMS` |
+| Eclipse Temurin JDK 17 | [temurin17-binaries jdk-17.0.21.1+2](https://github.com/adoptium/temurin17-binaries/releases/tag/jdk-17.0.21.1%2B2) | GPL-2.0 with the Classpath Exception | SHA-256 from the release `.sha256.txt` files |
+| Chrome for Testing | [googlechromelabs.github.io/chrome-for-testing](https://googlechromelabs.github.io/chrome-for-testing/) | Chrome and ChromeDriver terms; the licences are in the archive | SHA-256 computed on the downloaded file, because the project publishes no checksums |
+| geckodriver | [mozilla/geckodriver v0.37.1](https://github.com/mozilla/geckodriver/releases/tag/v0.37.1) | MPL-2.0 | SHA-256 from the release page |
+| .NET SDK 8 | [builds.dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/8.0) | MIT, with the third-party notices in the archive | SHA-512 from the official `releases.json` was checked on each archive, and the SHA-256 computed then is the pin |
 
 A second install changes nothing and downloads nothing. With `MINIPERF_DISABLE_DOWNLOADS=1` an installed folder passes and an empty one fails with the engine name.
 

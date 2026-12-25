@@ -89,6 +89,8 @@ export interface Core {
 }
 
 interface RunOptions {
+  /** Rows carry the executor of the plan. Set on every thread of a platform run, where only the main thread has the assignment. */
+  planExecutor?:boolean;
   /** Internal: this process is one thread of a run on several cores. */
   core?:Core;
   /** Internal: `run` runs the users on `count` threads, and this process only writes. */
@@ -654,7 +656,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const interrupted=interruption(error);
         const wallMs=Math.round(performance.now()-start),overhead=overheadMs-overheadBefore;
         const sample:SampleObservation={
-          scenarioId:plan.scenarioId??name,scenarioRef:name,executor:assignment?plan.executor:'journey',label,stepLabel,sampleKind:kind,
+          scenarioId:plan.scenarioId??name,scenarioRef:name,executor:assignment||options.planExecutor?plan.executor:'journey',label,stepLabel,sampleKind:kind,
           timestampMs:Date.now(),elapsedMs:Math.max(0,wallMs-overhead),...(overhead&&{wallMs}),...timing,
           outcome:error===undefined?'passed':error instanceof Error&&error.name==='AssertionError'?'failed_assertion':'failed_error_code',
           ...(code?{responseCode:code}:{}),

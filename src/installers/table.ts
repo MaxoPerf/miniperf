@@ -3,13 +3,16 @@ import { protocolPlugins } from '../executors/load/jmeter-protocol-plugins.js';
 import { jmeterCommonPlugin, type JmeterPluginFile } from '../executors/load/jmeter-plugins.js';
 import { nativeToolManifests } from '../native-tools.js';
 import mochaLock from '../prerequisites/mocha-lock.json' with { type: 'json' };
+import { classicPin } from './classic.js';
 import playwrightLock from './playwright-lock.json' with { type: 'json' };
 import pythonLock from './python-lock.json' with { type: 'json' };
+import { browserPin } from './browsers.js';
+import { runtimePin } from './pins-runtimes.js';
 
 /** One downloaded file and the digest it must have. */
 export interface PinnedFile { url: string; sha256: string; file: string }
 /** An archive that unpacks into `<tools-dir>/<engine>/<version>`. A single top folder is removed. */
-export interface ArchivePin { kind: 'archive'; version: string; format: 'tar.gz' | 'zip'; archive: PinnedFile; check: string; extra?: readonly JmeterPluginFile[] }
+export interface ArchivePin { kind: 'archive'; version: string; format: 'tar.gz' | 'zip'; archive: PinnedFile; check: string; extra?: readonly JmeterPluginFile[]; links?: boolean }
 /** Packages that npm installs from a lock file into `<tools-dir>/<engine>/<version>`. */
 export interface NpmPin { kind: 'npm'; version: string; lock: { packages: Record<string, unknown> }; check: string }
 /** Locked Python packages that all share `<tools-dir>/python`. `packages` are the names this engine adds. */
@@ -45,6 +48,15 @@ export const enginePins: Readonly<Record<string, readonly (() => EnginePin)[]>> 
   grinder: [() => ({ kind: 'archive', version: '3.11', format: 'zip', check: 'lib/grinder.jar',
     archive: archive('https://downloads.sourceforge.net/project/grinder/The%20Grinder%203/3.11/grinder-3.11-binary.zip',
       'fa71e8e47d6ab7f3401b91f0087c20d6964e08712e303faeb1f12ea6e5d25ccd') })],
+  cpython: [() => runtimePin('cpython')],
+  java: [() => runtimePin('java')],
+  dotnet: [() => runtimePin('dotnet')],
+  chrome: [() => browserPin('chrome')],
+  chromedriver: [() => browserPin('chromedriver')],
+  geckodriver: [() => browserPin('geckodriver')],
+  ab: [() => classicPin('ab')],
+  siege: [() => classicPin('siege')],
+  tsung: [() => classicPin('tsung')],
   mocha: [() => ({ kind: 'npm', version: '11.1.0', lock: mochaLock, check: 'node_modules/mocha/package.json' })],
   playwright: [() => ({ kind: 'npm', version: '1.63.0', lock: playwrightLock, check: 'node_modules/playwright/package.json' })],
   apiritif: [() => ({ kind: 'python', version: '1.1.3', packages: ['apiritif'] })],
@@ -55,3 +67,12 @@ export const enginePins: Readonly<Record<string, readonly (() => EnginePin)[]>> 
   molotov: [() => ({ kind: 'python', version: '2.6', packages: ['molotov'] })],
 };
 export { pythonLock };
+
+/** The locked packages for this system. A row with an `os` is only for that system and replaces the same package of a general row. */
+export function pythonRows(platform: string = process.platform, arch: string = process.arch) {
+  const system = (r: (typeof pythonLock)[number]) => (r as {os?: string}).os ?? (r.arch === 'any' ? platform : 'linux');
+  const fits = (r: (typeof pythonLock)[number]) => system(r) === platform && (r.arch === 'any' || r.arch === arch);
+  const rows = pythonLock.filter(fits);
+  const own = new Set(rows.filter(r => (r as {os?: string}).os).map(r => r.name));
+  return rows.filter(r => (r as {os?: string}).os || !own.has(r.name));
+}

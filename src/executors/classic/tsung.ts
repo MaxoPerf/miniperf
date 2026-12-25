@@ -1,4 +1,5 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import {classicInstalled} from '../../installers/classic.js';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -161,7 +162,8 @@ class Tsung implements LifecycleInstance {
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported tsung load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('tsung requires scenarioId');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
-    const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
+    const installed=classicInstalled('tsung');
+    const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??installed??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
     const scenario=mapping(this.config.scenario,'scenario');
     const native=scenario.script!==undefined;
     const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];
@@ -176,7 +178,7 @@ class Tsung implements LifecycleInstance {
       const text=nativePlan(source,override?loadPhase(this.config):undefined);
       if(override)generated=text;
     }else{
-      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd',this.dir);
+      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(installed&&binary===installed?join(installed,'..','..','share','tsung','tsung-1.0.dtd'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
     }
     if(!native&&Array.isArray(scenario.requests))this.requestsPerUser=scenario.requests.length;
     if(generated!==undefined){

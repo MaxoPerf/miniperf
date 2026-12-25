@@ -87,6 +87,14 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** A page that the caller opened for a live compile. It is used and never closed. */
+  page?:import('playwright-core').Page;
+  /** Private values of the caller. They are hidden from the provider and the page view whatever their length. */
+  mask?:readonly string[];
+  /** Origins that a live compile may visit beside those the steps name. */
+  origins?:readonly string[];
+  /** Each line as the compile ends it, also when a later line fails. */
+  onLine?:(line:CompiledLine)=>void;
   /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
   confirmActions?:(lines:CompiledLine[])=>Promise<void>;
   /** Lines that need the page. Return to open a browser for them, or throw to write nothing. */
@@ -402,7 +410,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
       looking:(compiler as {replies?:2}|undefined)?.replies===2});
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
-  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
+  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{}),...(options.mask??[])];
   /** Read before anything of the site is sent to a provider, so that their values can be left out. */
   const readSecrets=async()=>{
     if(!options.secretSource||secrets!==options.secrets)return;
@@ -422,7 +430,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
-      askClicks:!!options.onQuestion,kept,onLine:line=>lines.push(line),
+      askClicks:!!options.onQuestion,kept,onLine:line=>{lines.push(line);options.onLine?.(line);},
       needsPage:pass||precheck?undefined:()=>{},
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,
@@ -986,22 +994,24 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   function checkRuntimeAccess(runtime:boolean){
-    if(assignment?.captureErrorBodies&&(overrides||assignment.nativeApiEngine||
+    // A platform run started this run itself: secrets, config values, tunnels, capture and a broker may meet. A resource grant never does.
+    const reviewed=!assignment?.platformRun;
+    if(reviewed&&assignment?.captureErrorBodies&&(overrides||assignment.nativeApiEngine||
        tunnels||grant||Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length))
       throw Error('Managed capture requires isolated frozen HTTP steps without external bindings');
     if(runtime&&assignment?.partition&&(!assignment.broker||assignment.releasedAtUnixMs===undefined))
       throw Error('Partitioned runtime AI requires a managed broker and shared release time');
     if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
-    if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+    if(reviewed&&assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
       throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
     // With a resource grant the only secrets are reviewed MCP tunnel tokens, keyed by tunnel alias.
     if(grant&&(localOverrides||assignment.broker||runtime||
       Object.keys(options.secrets??{}).some(alias=>!Object.hasOwn(grant.origins,alias))||
       !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
       throw Error('Incompatible managed MCP resource grant');
-    if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
+    if(reviewed&&assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
       throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
-    if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
+    if(reviewed&&assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
       throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   }
   checkRuntimeAccess(runtime);
@@ -1013,7 +1023,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       [alias,Object.hasOwn(tokens,alias)?{origin:url,token:tokens[alias]}:url]));
     options={...options,secrets:{}};
   }
-  if(assignment?.captureErrorBodies){
+  if(assignment?.captureErrorBodies&&!assignment.platformRun){
     const {bindings}=previewJourneyBundle(path);
     if(bindings.env.length||bindings.secret.length||bundle.plans.some(plan=>tunnelNames(bundle,plan).length))
       throw Error('Managed capture does not support project bindings');
@@ -1088,10 +1098,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
-  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment,
+  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment&&!assignment.platformRun,
     // Only plugins that bring hooks keep a run on one core.
     pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug,
-    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'});
+    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'||!!assignment?.captureErrorBodies});
   const several=!!cores&&cores.count>1;
   // Data sources get the run id, so it is chosen before the engine starts.
   const runId=assignment?undefined:options.controls?.runId??randomUUID();
@@ -1216,7 +1226,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
           settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
             maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
-            pluginDir:options.pluginDir},
+            pluginDir:options.pluginDir,planExecutor:!!assignment},
           plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
           onWarning:options.onWarning,sample,onFailures:collected?.merge,
           tolerated,

@@ -239,7 +239,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
     if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
-       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&Object.hasOwn(row,key))))
+       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&key!=='onFailure'&&key!=='on-failure'&&Object.hasOwn(row,key))))
       throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');

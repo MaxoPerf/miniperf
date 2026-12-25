@@ -4,9 +4,11 @@ import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } fr
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
+import { devNull } from 'node:os';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { runtimePin, runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import { cachedPackageFile, extractArchive, PrerequisiteError } from '../tools.js';
-import { enginePins, pythonLock, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
+import { enginePins, pythonRows, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
 
 const exec = promisify(execFile);
 interface ToolFile { source: string; sha256?: string; integrity?: string }
@@ -46,7 +48,7 @@ async function installArchive(name: string, pin: ArchivePin, opts: InstallOption
   await mkdir(dirname(target), {recursive: true});
   const stage = await mkdtemp(join(dirname(target), `.stage-${pin.version}-`));
   try {
-    await extractArchive(await fetchPinned(pin.archive, opts), stage, pin.format, opts.signal);
+    await extractArchive(await fetchPinned(pin.archive, opts), stage, pin.format, opts.signal, undefined, undefined, pin.links);
     const top = await readdir(stage);
     const root = top.length === 1 && (await stat(join(stage, top[0]!))).isDirectory() ? join(stage, top[0]!) : stage;
     for (const extra of pin.extra ?? []) await cp(await fetchPinned(extra, opts), join(root, 'lib', 'ext', extra.file));
@@ -83,9 +85,8 @@ async function installNpm(name: string, pin: NpmPin, opts: InstallOptions): Prom
 }
 
 async function installPython(name: string, pin: PythonPin, opts: InstallOptions): Promise<ToolEntry[]> {
-  if (process.platform !== 'linux' || (process.arch !== 'x64' && process.arch !== 'arm64'))
-    throw new PrerequisiteError(`${name} has no managed packages for ${process.platform}/${process.arch}`);
-  const rows = pythonLock.filter(r => r.arch === 'any' || r.arch === process.arch);
+  const rows = pythonRows();
+  if (!rows.some(r => r.arch === process.arch)) throw new PrerequisiteError(`${name} has no managed packages for ${process.platform}/${process.arch}`);
   const target = join(opts.toolsDir, 'python');
   const marker = sha(JSON.stringify(rows.map(r => r.sha256)));
   const file = (r: typeof rows[number]) => ({source: r.url, sha256: r.sha256});
@@ -95,9 +96,17 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
     throw new PrerequisiteError(`${name} ${pin.version} is missing from the package lock`);
   if (await readFile(join(target, '.miniperf-pin'), 'utf8').catch(() => '') === marker) return entries;
   const search = process.env.PATH ?? '';
-  const python = opts.python ?? await pathExecutable('python3.11', search) ?? await pathExecutable('python3', search);
-  const version = python ? (await exec(python, ['-I', '-c', 'import sys;print("%d.%d" % sys.version_info[:2])']).catch(() => ({stdout: ''}))).stdout.trim() : '';
-  if (version !== '3.11') throw new PrerequisiteError(`${name} needs Python 3.11 for its locked packages; found ${version || 'none'}`);
+  const windows = process.platform === 'win32';
+  // The system CPython 3.11 wins. Without one, MiniPerf installs its own into the tools folder.
+  const system = opts.python ?? await pathExecutable('python3.11', search) ?? await pathExecutable(windows ? 'python' : 'python3', search);
+  const versionOf = async (python?: string) => python ? (await exec(python, ['-I', '-c', 'import sys;print("%d.%d" % sys.version_info[:2])']).catch(() => ({stdout: ''}))).stdout.trim() : '';
+  let python = system;
+  if (await versionOf(python) !== '3.11') {
+    if (opts.python) throw new PrerequisiteError(`${name} needs Python 3.11 for its locked packages; ${opts.python} is not 3.11`);
+    const runtime = await installArchive('cpython', runtimePin('cpython'), opts);
+    entries.push(runtime);
+    python = runtimeProgram('cpython', join(opts.toolsDir, 'cpython', runtimeVersions.cpython));
+  }
   const stage = await mkdtemp(join(opts.toolsDir, '.stage-python-'));
   try {
     const group = async (sdist: boolean) => {
@@ -111,7 +120,7 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
       // Source packages build against the setuptools and wheel that the first group installed.
       await exec(python!, ['-I', '-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-cache-dir', 'install', '--no-index', '--no-deps',
         '--no-build-isolation', '--require-hashes', '--target', join(stage, 'site'), '-r', join(stage, 'requirements.txt')],
-        {cwd: stage, signal: opts.signal, timeout: 120_000, env: {...process.env, PIP_CONFIG_FILE: '/dev/null', ...(sdist ? {PYTHONPATH: join(stage, 'site')} : {})}})
+        {cwd: stage, signal: opts.signal, timeout: 120_000, env: {...process.env, PIP_CONFIG_FILE: devNull, ...(sdist ? {PYTHONPATH: join(stage, 'site')} : {})}})
         .catch(error => { throw new PrerequisiteError(`pip could not install the packages of ${name}: ${String((error as {stderr?: string}).stderr ?? error).slice(-400)}`, {cause: error}); });
     };
     await group(false); await group(true);

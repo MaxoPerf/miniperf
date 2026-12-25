@@ -296,6 +296,7 @@ Select a preset with either dash count. For example, `-install-tools` and `--ins
 | Alias | Setting |
 | --- | --- |
 | `-install-tools` | Check selected prerequisites and exit before starting workload or shell services. Tool downloads and plugin installers can run. |
+| `-install-tools LIST --tools-dir DIR` | Install the engines in `LIST` (`k6,jmeter@5.5,locust`) from pinned files into `DIR`. Each engine lands in `DIR/<engine>/<version>`, and `DIR/tools.json` lists every file with its checksum. Without `--tools-dir`, `LIST` is read as a config file as before. |
 | `-local` | Choose local provisioning. |
 | `-cloud` | Choose the workload cloud provisioner. The separate `miniperf cloud` subcommands manage MaxoPerf exchange and launch. |
 | `-locations` | Ask the cloud provisioner to list eligible locations. |

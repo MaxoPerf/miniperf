@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.35.0",
+  "$id": "urn:miniperf:journey-project:1.36.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -157,7 +157,8 @@
       "type": "object"
     },
     "datasets": {
-      "type": "object"
+      "type": "object",
+      "description": "Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used)."
     },
     "pages": {
       "type": "object"
@@ -827,6 +828,22 @@
           ],
           "additionalProperties": false,
           "description": "A plugin that decides when users start."
+        },
+        "onFailure": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "next-transaction"
+          ],
+          "description": "What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict."
+        },
+        "on-failure": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "next-transaction"
+          ],
+          "description": "What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict."
         }
       },
       "required": [
@@ -975,6 +992,14 @@
             "required": [
               "browser",
               "ramp-workers"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onFailure",
+              "on-failure"
             ]
           }
         }

@@ -37,10 +37,14 @@ async function fixture(t, {entries = {'tool-1.0/bin/tool': '#!/bin/sh\necho tool
 }
 
 test('every pinned file has a SHA-256 and the contract versions are present', () => {
-  const versions = Object.fromEntries(Object.entries(enginePins).map(([name, pins]) => [name, pins.map(make => make().version)]));
+  // ab, Siege and Tsung have a pin only on a system with a published build; test/classic-installers.test.mjs covers them.
+  const own = Object.entries(enginePins).filter(([name]) => !['ab', 'siege', 'tsung'].includes(name));
+  const versions = Object.fromEntries(own.map(([name, pins]) => [name, pins.map(make => make().version)]));
   assert.deepEqual(versions, {k6: ['0.54.0'], vegeta: ['12.13.0'], jmeter: ['5.6.3', '5.5'], gatling: ['3.9.5'], grinder: ['3.11'], mocha: ['11.1.0'],
-    playwright: ['1.63.0'], apiritif: ['1.1.3'], selenium: ['4.55.0'], pytest: ['8.3.4'], robot: ['7.2.2'], locust: ['2.47.0'], molotov: ['2.6']});
-  for (const make of Object.values(enginePins).flat()) {
+    playwright: ['1.63.0'], apiritif: ['1.1.3'], selenium: ['4.55.0'], pytest: ['8.3.4'], robot: ['7.2.2'], locust: ['2.47.0'], molotov: ['2.6'],
+    cpython: ['3.11.18'], java: ['17.0.21.1'], dotnet: ['8.0.428'],
+    chrome: ['159.0.8154.112'], chromedriver: ['159.0.8154.112'], geckodriver: ['0.37.1']});
+  for (const make of own.flatMap(([, pins]) => pins)) {
     const pin = make();
     for (const file of pin.kind === 'archive' ? [pin.archive, ...(pin.extra ?? [])] : []) assert.match(file.sha256, /^[0-9a-f]{64}$/, file.file);
     if (pin.kind === 'npm') for (const [path, entry] of Object.entries(pin.lock.packages)) if (path) assert.match(entry.integrity, /^sha512-/, path);

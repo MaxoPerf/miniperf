@@ -509,10 +509,12 @@ export function validate(id: string, version: string, value: unknown): string[] 
     return ['AI control output requires '+id+' '+modes];
   if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
     return ['Invalid control summary'];
-  const prompts=['1.33.0','1.34.0','1.35.0'].includes(version);
-  if(id==='journey-project'&&version!=='1.35.0'&&hasJourneyFeature(value,'release135'))
+  const prompts=['1.33.0','1.34.0','1.35.0','1.36.0'].includes(version);
+  if(id==='journey-project'&&version!=='1.36.0'&&hasJourneyFeature(value,'release136'))
+    return ['onFailure requires journey-project 1.36.0'];
+  if(id==='journey-project'&&!['1.35.0','1.36.0'].includes(version)&&hasJourneyFeature(value,'release135'))
     return ['baseURL, short forms, text criteria and any sentence as a step require journey-project 1.35.0'];
-  if(id==='journey-project'&&!['1.34.0','1.35.0'].includes(version)&&hasJourneyFeature(value,'release134'))
+  if(id==='journey-project'&&!['1.34.0','1.35.0','1.36.0'].includes(version)&&hasJourneyFeature(value,'release134'))
     return ['Engine plugins require journey-project 1.34.0'];
   if(id==='journey-project'&&!prompts&&hasJourneyFeature(value,'release133'))
     return ['AI modes and prompt shorthand require journey-project 1.33.0'];
@@ -650,7 +652,7 @@ const uses135=(scope:Record<string,unknown>)=>typeof scope.request==='string'||[
 });
 const newRule=(rule:unknown)=>typeof rule==='string'||record(rule)&&(!('stop' in rule)||
   !['p100','hits','fail'].includes(String(rule.subject))||rule.tier!==undefined&&rule.tier!=='transaction');
-function hasJourneyFeature(project:unknown,field:'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release136'|'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   if(field==='release134'){
     if(!record(project))return false;
     const named=(row:unknown)=>record(row)&&typeof row.plugin==='string';
@@ -714,6 +716,7 @@ function hasJourneyFeature(project:unknown,field:'release135'|'release134'|'rele
     return record(project)&&(chosen(project)||[project.scenarios,project.execution].some(group=>
       record(group)||Array.isArray(group)?Object.values(group as object).some(chosen):false));
   }
+  if(field==='release136')return record(project)&&Array.isArray(project.execution)&&project.execution.some(row=>record(row)&&('onFailure' in row||'on-failure' in row));
   if(field==='release135'&&record(project)&&('baseURL' in project||'base-url' in project||
     Array.isArray(project.reporting)&&project.reporting.some(entry=>record(entry)&&Array.isArray(entry.criteria)&&entry.criteria.some(newRule))))return true;
   if(field==='release124')return record(project)&&Array.isArray(project.reporting)&&project.reporting.some(
@@ -880,6 +883,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release136'))return '1.36.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release135'))return '1.35.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release134'))return '1.34.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release133'))return '1.33.0';
@@ -972,7 +976,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   const walk = (a: Schema, b: Schema, path: string) => {
     // Compare the entire historical step grammar after peeling off exactly the
     // newly claimed action forms. Narrowing a legacy branch still fails.
-    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0'].includes(newVersion)){
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0','1.36.0'].includes(newVersion)){
       for(const selector of [...(newVersion==='1.32.0'?[]:scalarSelectors),...controlSelectors]){
         if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
         if(same(a.if,selector)&&a.then&&a.else&&Object.keys(a).length===3){

@@ -98,6 +98,7 @@ Run performance tests from configuration files, URLs, scripts, or result files.
 
 Long options and built-in aliases accept one or two dashes unless noted.
   -install-tools, --install-tools  Check and install configured tools
+  --install-tools LIST --tools-dir DIR  Install the engines in LIST (name or name@version, comma separated) into DIR
 
 Options:
   -h, --help               Show the short help and exit
@@ -122,13 +123,15 @@ const flags = {
   '--help':'help', '--version':'version',
 } as const;
 const legacyNames = ['--log','--option',...Object.keys(flags).filter(name=>name!=='--version')];
-const fullNames = new Set([...legacyNames,'--allow-monitor','--version','--exclude-failed-transactions']);
+const fullNames = new Set([...legacyNames,'--allow-monitor','--tools-dir','--version','--exclude-failed-transactions']);
 
 /** Parse argv excluding the executable and script names. */
 export function parseArguments(argv: readonly string[]): Arguments {
   const result: Arguments = { configFiles: [], aliases: [], overrides: [], logFile: null, quiet: false, verbose: false, noSystemConfigs: false, help: false, version: false };
   let deferredAlias:string|undefined;
   let positionalOnly = false;
+  // A list after --install-tools is an engine list only when --tools-dir names the folder; otherwise it is a config file.
+  const hasToolsDir = argv.some(arg => arg !== '--' && /^--tools-dir(=|$)/.test(longOption(arg)));
   for (let i = 0; i < argv.length; i++) {
     let arg = argv[i];
     if (positionalOnly) { result.configFiles.push(arg); continue; }
@@ -136,8 +139,15 @@ export function parseArguments(argv: readonly string[]): Arguments {
     const canonical=longOption(arg);
     const option=canonical.split('=',1)[0];
     if(fullNames.has(option))arg=canonical;
+    if(canonical==='--tools-dir' || canonical.startsWith('--tools-dir=')){
+      const value=canonical==='--tools-dir' ? argv[++i] : canonical.slice(12);
+      if(!value)throw new CliArgumentError('--tools-dir requires a folder');
+      result.overrides.push(`modules.install-checker.tools-dir=${value}`);
+      continue;
+    }
     if(canonical.startsWith('--') && Object.hasOwn(builtinAliases,canonical.slice(2))){
       result.aliases.push(canonical.slice(2));
+      if(canonical==='--install-tools' && hasToolsDir && argv[i+1] && !argv[i+1].startsWith('-')) result.overrides.push(`modules.install-checker.include=${argv[++i]}`);
       continue;
     }
     if (arg === '--exclude-failed-transactions') {
@@ -187,6 +197,7 @@ export function parseArguments(argv: readonly string[]): Arguments {
     else if (arg.startsWith('-') && arg !== '-') throw new CliArgumentError(`Unknown option: ${arg}`);
     else result.configFiles.push(arg);
   }
+  if(hasToolsDir && !result.aliases.includes('install-tools'))throw new CliArgumentError('--tools-dir needs --install-tools');
   if(deferredAlias && (!result.configFiles.length||result.help||result.version))throw new CliArgumentError(`Unknown option: ${deferredAlias}`);
   return result;
 }

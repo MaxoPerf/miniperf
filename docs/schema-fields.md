@@ -553,7 +553,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.35.0, owner miniperf. Unknown fields are rejected.
+Version 1.36.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -570,7 +570,7 @@ Version 1.35.0, owner miniperf. Unknown fields are rejected.
 | `workspace` | object | no | none |  |
 | `config` | object | no | none |  |
 | `profiles` | object | no | none |  |
-| `datasets` | object | no | none |  |
+| `datasets` | object | no | none | Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used). |
 | `pages` | object | no | none |  |
 | `tools` | object | no | none |  |
 | `mcp` | object | no | none |  |
@@ -633,6 +633,7 @@ Changes:
 - 1.33.0: Choose AI execution modes and guidance on questions, write natural prompts, and declare ordered runtime actions or exact HTTP requests. Migrating from 1.32.0: remove or rename `#ai.instructions`, `#ai.directives`, `#ai.mode`, `#ai.instruction`, `#ai.action`, `#ai.compiled`, `#ai.input`, `#ai.tools`, `#ai.formInputs`, `#ai.form-inputs`, `#ai.data`, `#ai.allow`, `#ai.ai_fallback`, `#ai.heal`; check the value of `#ai`.
 - 1.34.0: Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs. Migrating from 1.33.0: no declared field was removed, newly required or retyped.
 - 1.35.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled. Migrating from 1.34.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
+- 1.36.0: Go on after a failed step with execution onFailure, end a user quietly at the end of its data with dataset exhaustion: stop, read a file with another delimiter, and match response text with assert.matches. Migrating from 1.35.0: no declared field was removed, newly required or retyped.
 
 ## `journey-run-result`
 

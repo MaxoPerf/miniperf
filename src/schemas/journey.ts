@@ -1025,7 +1025,25 @@ function shortFormSchema(){
   ]};
   return schema;
 }
+// onFailure on an execution, and the text of the end-of-data and text-match options.
+function loadBehaviourSchema(){
+  const schema=structuredClone(shortFormSchema()) as unknown as Shape&{allOf?:Shape[];properties:Record<string,Shape>;$defs:{execution:Shape&{properties:Record<string,Shape>}}};
+  schema.$id='urn:miniperf:journey-project:1.36.0';
+  const added=withYamlAliases({type:'object',properties:{onFailure:{type:'string',enum:['stop','next-transaction'],
+    description:'What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict.'}}});
+  Object.assign(schema.$defs.execution.properties,added.properties);
+  const row=schema.$defs.execution as {allOf?:Shape[]};
+  row.allOf=[...row.allOf??[],...added.allOf as Shape[]];
+  schema.properties.datasets={...schema.properties.datasets,description:
+    'Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used).'};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.36.0' as const,
+    changes:'Go on after a failed step with execution onFailure, end a user quietly at the end of its data with dataset exhaustion: stop, read a file with another delimiter, and match response text with assert.matches.',
+    schema:loadBehaviourSchema(),
+  },
   {
     kind:'project', version:'1.35.0' as const,
     changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled.',

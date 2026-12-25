@@ -1,9 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { constants, createReadStream, createWriteStream } from 'node:fs';
-import { chmod, lstat, mkdir, utimes, mkdtemp, open, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, symlink, utimes, mkdtemp, open, readFile, readdir, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, posix } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { crc32 } from 'node:zlib';
@@ -36,7 +36,7 @@ export interface ToolInstallOptions {
   /** A verified interpreter for a packaged entrypoint, e.g. java -jar ApacheJMeter.jar. */
   probeRuntime?: {path:string; args:readonly string[]};
   /** A digest-pinned archive containing an executable and its supporting files. */
-  archive?: { format: 'tar.gz' | 'zip'; executable: string; executableSha256?: string };
+  archive?: { format: 'tar.gz' | 'zip'; executable: string; executableSha256?: string; /** Accept links that stay inside the archive (runtimes ship them). */ links?: boolean };
   offline?: boolean;
   /** Explicit HTTP(S) proxy URL, including credentials if needed. */
   proxy?: string;
@@ -325,7 +325,12 @@ function safePath(value: string): boolean {
     !/^[a-zA-Z]:/.test(value) && value.split('/').every(part => part !== '' && part !== '..' && part !== '.') && !value.includes('\0');
 }
 
-export async function extractArchive(source:string, target:string, format:'zip'|'tar.gz', signal?:AbortSignal, budget={count:0,size:0}, preserveMode=true): Promise<void> {
+function unsafeLink(name: string, target: string, hard: boolean): boolean {
+  const resolved = posix.normalize(hard ? target : posix.join(posix.dirname(name), target));
+  return !target || target.includes('\\') || target.includes('\0') || target.startsWith('/') || /^[a-zA-Z]:/.test(target) || resolved === '..' || resolved.startsWith('../');
+}
+
+export async function extractArchive(source:string, target:string, format:'zip'|'tar.gz', signal?:AbortSignal, budget={count:0,size:0}, preserveMode=true, links=false): Promise<void> {
   checkAbort(signal);
   await mkdir(target, { recursive: true });
   const seen = new Set<string>();
@@ -344,6 +349,12 @@ export async function extractArchive(source:string, target:string, format:'zip'|
         if ((name === '.' || name === './') && entry.type === 'Directory') {
           if (++budget.count > MAX_ARCHIVE_ENTRIES || entry.size !== 0) throw new Error('Invalid TAR root directory');
           return false;
+        }
+        if (links && (entry.type === 'SymbolicLink' || entry.type === 'Link')) {
+          // A link may only point inside the archive: relative, never above its root.
+          if (unsafeLink(name, String((entry as {linkpath?: string}).linkpath ?? ''), entry.type === 'Link')) throw new Error('Unsafe archive link or special entry');
+          validate(name, 'file', 0);
+          return true;
         }
         if (entry.type !== 'File' && entry.type !== 'Directory') throw new Error('Unsafe archive link or special entry');
         validate(name, entry.type === 'File' ? 'file' : 'directory', entry.size);
@@ -366,6 +377,20 @@ export async function extractArchive(source:string, target:string, format:'zip'|
         const isDir = entry.fileName.endsWith('/');
         const mode = entry.externalFileAttributes >>> 16;
         const kind = mode & 0o170000;
+        if (links && !isDir && kind === 0o120000) {
+          // A symbolic link in a ZIP (macOS frameworks): its data is the target path.
+          const name = entry.fileName.replace(/^(?:\.\/)+/, '');
+          if (entry.uncompressedSize > 1024) throw new Error('Unsafe archive link or special entry');
+          const stream = await new Promise<NodeJS.ReadableStream>((resolve, reject) => zip.openReadStream(entry, (err, stream) => err ? reject(err) : resolve(stream!)));
+          const chunks: Buffer[] = [];
+          for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+          const linkTo = Buffer.concat(chunks).toString('utf8');
+          if (unsafeLink(name, linkTo, false)) throw new Error('Unsafe archive link or special entry');
+          validate(name, 'file', 0);
+          await mkdir(dirname(join(target, name)), { recursive: true });
+          await symlink(linkTo, join(target, name));
+          continue;
+        }
         // Some ZIP tools write all mode bits on a folder entry. A folder holds no data, so only that case passes.
         if (kind && kind !== (isDir ? 0o040000 : 0o100000) && !(isDir && kind === 0o170000)) throw new Error('Unsafe archive link or special entry');
         if (isDir && entry.uncompressedSize !== 0) throw new Error('Invalid ZIP directory');
@@ -399,6 +424,8 @@ async function sameTree(reference: string, cached: string, signal?: AbortSignal)
     const expected = join(reference, entry.name), actual = join(cached, entry.name);
     if (entry.isDirectory()) {
       if (!await sameTree(expected, actual, signal)) return false;
+    } else if (entry.isSymbolicLink()) {
+      if (!(await lstat(actual)).isSymbolicLink() || await readlink(actual) !== await readlink(expected)) return false;
     } else {
       const file = await lstat(actual), original = await lstat(expected);
       if (!file.isFile() || !original.isFile() || file.size !== original.size ||
@@ -424,7 +451,7 @@ async function verifyArchive(destination: string, opts: ToolInstallOptions, pref
     const archive = join(destination, 'archive');
     if (await digest(archive, opts.signal) !== opts.sha256.toLowerCase()) return undefined;
     scratch = await mkdtemp(prefix);
-    await extractArchive(archive, scratch, opts.archive!.format, opts.signal);
+    await extractArchive(archive, scratch, opts.archive!.format, opts.signal, undefined, undefined, opts.archive!.links);
     const files = join(destination, 'files');
     if (!await sameTree(scratch, files, opts.signal)) return undefined;
     return await probe(await archiveExecutable(files, opts), opts);
@@ -511,7 +538,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
         const target = join(staging, opts.archive ? 'archive' : 'binary');
         await download(url, target, opts, opts.retries);
         if (opts.archive) {
-          await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal);
+          await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal, undefined, undefined, opts.archive.links);
           const executable = await archiveExecutable(join(staging, 'files'), opts);
           await probe(executable, opts);
         } else {

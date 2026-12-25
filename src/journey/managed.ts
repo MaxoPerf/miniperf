@@ -83,18 +83,21 @@ function takeBindings(name:string,limit:number,parse:(value:unknown)=>Record<str
   } catch {throw Error(message);}
 }
 
-// A platform-started run carries more bindings than a reviewed one.
-const platformBindingBytes=256*1024;
+// A platform-started run carries more bindings than a reviewed one: names up to 128 characters, and any text
+// without NUL, such as a certificate with line breaks.
+const platformBindingBytes=16*1024*1024;
+const platformBindingCount=4096;
+const platformName=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function parsePlatformEnv(value:unknown):Record<string,string>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error();
   const keys=Object.keys(value).sort();
-  if(!keys.length||keys.length>4096||Reflect.ownKeys(value).length!==keys.length)throw Error();
+  if(!keys.length||keys.length>platformBindingCount||Reflect.ownKeys(value).length!==keys.length)throw Error();
   const result:Record<string,string>={};
   for(const key of keys){
     const item=(value as Record<string,unknown>)[key];
-    if(!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)||['__proto__','prototype','constructor'].includes(key)||
-        typeof item!=='string'||!item.length||/\p{Cc}/u.test(item))throw Error();
+    if(!platformName.test(key)||['__proto__','prototype','constructor'].includes(key)||
+        typeof item!=='string'||!item||item.includes('\0'))throw Error();
     result[key]=item;
   }
   return result;
@@ -103,7 +106,7 @@ function parsePlatformEnv(value:unknown):Record<string,string>{
 function parsePlatformTunnels(value:unknown):Record<string,string>{
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error();
   const names=Object.keys(value).sort();
-  if(!names.length||names.length>4096||Reflect.ownKeys(value).length!==names.length)throw Error();
+  if(!names.length||names.length>platformBindingCount||Reflect.ownKeys(value).length!==names.length)throw Error();
   const origins:Record<string,string>={};
   for(const name of names){
     const item=(value as Record<string,unknown>)[name];
@@ -145,19 +148,18 @@ export function takeTunnelOrigins(platform=false){
 }
 
 const maxSecretBytes=65536;
-const maxPlatformSecretBytes=1024*1024;
 
 export function parseSecretBindings(bytes:Buffer,platform=false):Record<string,string> {
   try {
-    if(bytes.length>(platform?maxPlatformSecretBytes:maxSecretBytes))throw Error();
+    if(bytes.length>(platform?platformBindingBytes:maxSecretBytes))throw Error();
     const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
     const values=JSON.parse(raw);
     if(!values||typeof values!=='object'||Array.isArray(values))throw Error();
     const keys=Object.keys(values).sort();
-    if(!keys.length||keys.length>(platform?256:32))throw Error();
+    if(!keys.length||keys.length>(platform?platformBindingCount:32))throw Error();
     for(const key of keys){
       const value=values[key];
-      if(!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(key)||['__proto__','prototype','constructor'].includes(key)||
+      if(!(platform?platformName:/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/).test(key)||['__proto__','prototype','constructor'].includes(key)||
           typeof value!=='string'||!value||value.includes('\0'))throw Error();
     }
     // A round trip also rejects duplicate keys, alternate escapes and trailing data.
@@ -169,7 +171,7 @@ export function parseSecretBindings(bytes:Buffer,platform=false):Record<string,s
 // A Node supervisor's extra stdio pipe is a socket pair on Unix. Never accept
 // a file path or a caller-selected descriptor, even with a valid JSON payload.
 export async function readManagedSecrets(signal:AbortSignal,platform=false):Promise<Record<string,string>> {
-  const bytes=Buffer.alloc(platform?maxPlatformSecretBytes:maxSecretBytes);
+  const bytes=Buffer.alloc(platform?platformBindingBytes:maxSecretBytes);
   let pipe:Socket|undefined;
   try {
     const fd=fstatSync(3);

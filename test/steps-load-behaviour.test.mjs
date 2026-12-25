@@ -2,9 +2,9 @@
 // A load test goes on after a failed step, stops quietly at the end of its data and matches text by pattern.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -176,7 +176,7 @@ test('--platform-run bindings: larger limits, a private file for config values, 
   const bytes=Buffer.from(JSON.stringify(secrets));
   assert.equal(Object.keys(parseSecretBindings(bytes,true)).length,200);
   assert.throws(()=>parseSecretBindings(bytes),/Invalid managed secret bindings/);
-  const many=Buffer.from(JSON.stringify(Object.fromEntries(Array.from({length:257},(_,i)=>['S'+String(i).padStart(3,'0'),'v']))));
+  const many=Buffer.from(JSON.stringify(Object.fromEntries(Array.from({length:4097},(_,i)=>['S'+String(i).padStart(4,'0'),'v']))));
   assert.throws(()=>parseSecretBindings(many,true),/Invalid managed secret bindings/);
 
   const dir=await mkdtemp(join(tmpdir(),'platform-env-'));
@@ -207,4 +207,133 @@ test('a managed run keeps one core, an ordinary run may use several',()=>{
   const bundle=parseProject('version: 1\nexecution:\n  - {scenario: s, executor: http, concurrency: 64, iterations: 2}\nscenarios:\n  s:\n    steps:\n      - request: https://example.test/\n','x.yaml');
   assert.throws(()=>chooseCores(bundle,{cores:2,managed:true}),/managed run/);
   assert.equal(chooseCores(bundle,{cores:2,managed:false}).count,2);
+});
+
+const chrome={skip:!process.env.MINIPERF_TEST_CHROME,timeout:120000};
+test('browser: a failure in the middle skips the rest of its transaction and the next one runs',chrome,async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'steps-load-browser-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  const server=createServer((req,res)=>{seen.push(req.url);res.setHeader('content-type','text/html');res.end('<h1>ok</h1>');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const file=join(dir,'shop.yaml');
+  await writeFile(file,stringify({version:1,browser:{executablePath:process.env.MINIPERF_TEST_CHROME},baseURL:base,scenarios:{shop:{steps:[
+    {transaction:'login',steps:[{go:'/login'}]},
+    {transaction:'boom',steps:[{go:'/boom'},{wait:{css:'#missing',timeout:'1s'}},{go:'/never'}]},
+    {transaction:'cart',steps:[{go:'/cart'}]}]}},
+  execution:[{scenario:'shop',executor:'browser',iterations:2,concurrency:1,onFailure:'next-transaction'}]}));
+  const samples=[];
+  const report=await runJourney(file,{directory:join(dir,'out'),signal:t.signal,trustTools:true,frozen:true,sample:s=>samples.push(s)});
+  assert.equal(report.completed,2);
+  assert.equal(seen.filter(url=>url==='/cart').length,2);
+  assert.ok(!seen.includes('/never'));
+  assert.deepEqual([...new Set(samples.filter(s=>s.sampleKind==='transaction'&&s.outcome!=='passed').map(s=>s.label))],['boom']);
+});
+
+test('the command of an installed package: a platform run on 2 cores with 200 secrets, 100 KiB of config values',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'platform-cores-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  const server=createServer((req,res)=>{seen.push([req.headers['x-secret'],req.headers['x-config']]);res.end('ok');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  const secrets=Object.fromEntries(Array.from({length:200},(_,i)=>['S'+String(i).padStart(3,'0'),'secret-value-'+i]));
+  const config=Object.fromEntries(Array.from({length:100},(_,i)=>['C'+String(i).padStart(3,'0'),String(i%10).repeat(1000)]));
+  const file=join(dir,'shop.yaml'),manifest=join(dir,'manifest.json'),envFile=join(dir,'env.json'),out=join(dir,'out');
+  await writeFile(file,stringify({version:1,scenarios:{shop:{steps:[{request:{url:base+'/',
+    headers:{'X-Secret':'${secret.S199}','X-Config':'${env.C099}'}}}]}},
+  execution:[{scenario:'shop',executor:'http',concurrency:4,iterations:10}]}));
+  await writeFile(manifest,JSON.stringify({version:1,scenarios:[{executor:'http',scenarioRef:'shop',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001'}]}));
+  await writeFile(envFile,JSON.stringify(config),{mode:0o600});
+  const run=(extra,flags)=>new Promise((done,fail)=>{
+    const child=spawn(process.execPath,[cli,'run',file,'--json','--output',out,...flags],{cwd:dir,stdio:['ignore','pipe','pipe','pipe'],
+      env:{PATH:process.env.PATH,HOME:dir,MAXOPERF_RUN_ID:'run-1',MAXOPERF_RUNNER_ID:'worker-1',MAXOPERF_SCENARIO_MANIFEST:manifest,
+        MAXOPERF_SECRET_FD:'3',MAXOPERF_PUBLIC_ENV_FILE:envFile,...extra}});
+    let text='';
+    child.stdout.on('data',d=>{text+=d;});child.stderr.on('data',d=>{text+=d;});
+    child.stdio[3].on('error',()=>{});
+    child.stdio[3].end(JSON.stringify(secrets));
+    child.on('error',fail);child.on('close',code=>done({code,text}));
+  });
+  // Without the option every refusal stays, and nothing is sent.
+  const refused=await run({},['--frozen']);
+  assert.notEqual(refused.code,0);
+  assert.deepEqual(seen,[]);
+  await writeFile(envFile,JSON.stringify(config),{mode:0o600});
+  const done=await run({},['--platform-run','--cores','2']);
+  assert.equal(done.code,0,done.text);
+  assert.equal(JSON.parse(done.text).completed,40);
+  assert.equal(seen.length,40);
+  assert.ok(seen.every(([secret,value])=>secret==='secret-value-199'&&value==='9'.repeat(1000)));
+  assert.ok(!done.text.includes('secret-value-199'));
+  await assert.rejects(stat(envFile),{code:'ENOENT'});
+  // The rows of every thread carry the executor and the scenario of the plan.
+  const rows=(await readFile(join(out,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+  assert.ok(rows.length>0);
+  assert.ok(rows.every(row=>row.executor==='http'&&row.scenario_ref==='shop'&&row.scenario_id==='scn-0000000001'),JSON.stringify(rows[0]));
+});
+
+test('a platform run combines a secret, a config value, a tunnel, body capture and a broker; a reviewed run refuses each',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'platform-combined-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const seen=[];
+  const server=createServer((req,res)=>{seen.push([req.url,req.headers['x-secret'],req.headers['x-config'],req.headers['x-tunnel']]);if(req.url==='/fail'){res.writeHead(500).end('echo '+req.headers['x-secret']);return;}res.end('ok');});
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const origin='http://127.0.0.1:'+server.address().port,shop='https://shop.example.test';
+  const file=join(dir,'shop.yaml'),manifestPath=join(dir,'manifest.json');
+  await writeFile(file,stringify({version:1,scenarios:{shop:{steps:[{transaction:'a',steps:[{label:'a',request:{url:origin+'/a',headers:{'X-Tunnel':'${tunnel.shop}','X-Secret':'${secret.PASS}','X-Config':'${env.NAME}'}}}]},
+    {transaction:'f',steps:[{label:'f',request:{url:origin+'/fail',status:200,headers:{'X-Secret':'${secret.PASS}'}}}]}]}},
+    execution:[{scenario:'shop',executor:'http',concurrency:1,iterations:1,onFailure:'next-transaction'}]}));
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executor:'http',scenarioRef:'shop',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001'}]}));
+  const assignment={runId:'run-1',runnerId:'worker-1',manifestPath,captureErrorBodies:true,broker:{path:'/unused',handshake:'a'.repeat(64)}};
+  const settings=(extra={})=>({directory:join(dir,'out'+Math.random()),signal:t.signal,secrets:{PASS:'sekret-pw-1'},env:{NAME:'n'},tunnels:{shop},...extra});
+  // The same bindings without the option stay refused, one reviewed refusal after the other.
+  for(const [name,change,message] of [
+    ['capture, secret and tunnel',{},/Managed capture requires isolated frozen/],
+    ['secret with a broker',{assignment:{...assignment,captureErrorBodies:false},tunnels:undefined,env:{}},/Managed secrets require isolated frozen/],
+    ['tunnel without --frozen',{assignment:{...assignment,captureErrorBodies:false,broker:undefined},secrets:{},env:{},frozen:false},/Managed tunnel origins require isolated frozen/]])
+    await assert.rejects(runJourney(file,settings({assignment,frozen:true,...change})),message,name);
+  assert.deepEqual(seen,[]);
+  const out=join(dir,'ran');
+  const report=await runJourney(file,settings({directory:out,assignment:{...assignment,platformRun:true}}));
+  assert.equal(report.completed,1);
+  assert.deepEqual(seen,[['/a','sekret-pw-1','n',shop],['/fail','sekret-pw-1',undefined,undefined]]);
+  // The failed exchange is kept without the secret, and no file holds it.
+  let files=0;
+  for(const name of await readdir(out,{recursive:true})){
+    if(!(await stat(join(out,name))).isFile())continue;
+    files++;
+    assert.ok(!(await readFile(join(out,name))).includes('sekret-pw-1'),name);
+  }
+  assert.ok(files>0);
+  // A resource grant is never part of a platform run.
+  await assert.rejects(runJourney(file,settings({assignment:{...assignment,platformRun:true,resourceGrant:{origins:{shop},revision:'x'.repeat(64)}}})),/Invalid platform run/);
+});
+
+test('a user that ends on its own leaves the ramp pool open for the others',async()=>{
+  const {journeyPool}=await import('../dist/journey/pool.js');
+  const pacer={signal:new AbortController().signal,deadline:performance.now()+60000,control:{capabilities:[]},snapshot:()=>({})};
+  const gates=[],retired=[];
+  const pool=journeyPool(pacer,[0,1,2],3,(slot,first,retire)=>new Promise(done=>{
+    gates[slot]=done;
+    retire.addEventListener('abort',()=>{retired.push(slot);done();});
+  }));
+  const run=pool.run();
+  let finished=false;
+  run.then(()=>{finished=true;});
+  await new Promise(done=>setTimeout(done,20));
+  gates[0]();
+  await new Promise(done=>setTimeout(done,20));
+  assert.deepEqual(retired,[]);
+  assert.equal(finished,false);
+  gates[1]();gates[2]();
+  await run;
+  assert.deepEqual(retired,[]);
 });

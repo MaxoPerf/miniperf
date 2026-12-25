@@ -20,7 +20,7 @@ export interface CoreStart {
   partition:{index:number;count:number};
   runId:string;
   options:{secrets?:Record<string,string>;env?:Record<string,string>;profile?:string;tunnel?:Record<string,string>;
-    trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
+    planExecutor?:boolean;trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
   /** The `fail` rules, for a step that may fail without ending its user. */
   tolerated?:readonly {tier:string;label?:string}[];
   /** The plugins the caller named. The journey's own are in the bundle. */

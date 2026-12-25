@@ -1,0 +1,96 @@
+# Builds ab, Siege and Tsung from pinned source for each system, and publishes the archives as a release `tools-<date>`.
+# A branch that changes the build scripts builds and tests, and publishes nothing. A release is started by hand. The publish job prints the SHA-256 lines for src/installers/pins-classic.ts.
+name: Classic tool builds
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['scripts/build-classic/**', '.github/workflows/classic-builds.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release when every build and smoke test passed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
+        tool: [ab, siege, tsung]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - name: Fetch the pinned sources
+        run: node scripts/build-classic/fetch.mjs ${{ matrix.tool }} "$RUNNER_TEMP/src"
+      - name: Build in Ubuntu 22.04 (Linux) or on the runner (macOS)
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sh scripts/build-classic/linux-container.sh ${{ matrix.tool }} "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          else
+            sh scripts/build-classic/${{ matrix.tool }}.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          fi
+      - name: Smoke test the archive against a loopback server
+        run: node scripts/build-classic/smoke.mjs ${{ matrix.tool }} "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out/*.tar.gz
+  # Can Siege and Tsung run on Windows at all? The result is read from the log; nothing is published from here.
+  windows-probe:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    continue-on-error: true
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: msys2/setup-msys2@v2
+        with:
+          install: base-devel gcc make autoconf automake libtool openssl-devel
+      - name: Siege 4.1.6 (POSIX source) under MSYS2
+        run: |
+          curl -fsSL -o siege.tgz https://download.joedog.org/siege/siege-4.1.6.tar.gz
+          echo "309d589bfc819b6f15d2e5e8591b3c0c6f693624f5060eeac067a4d9a7757de9  siege.tgz" | sha256sum -c
+          tar -xzf siege.tgz && cd siege-4.1.6 && ./configure && make && ./src/siege --version
+      - name: Tsung needs Erlang on Windows
+        shell: pwsh
+        run: |
+          choco install erlang --no-progress -y
+          erl -noshell -eval 'io:format("~s~n",[erlang:system_info(otp_release)]),halt().'
+          Write-Output "Tsung 1.8.0 has no Windows release; its start script is bash and uses hostname -s and ssh. The result of the next step decides."
+      - name: Tsung 1.8.0 build under MSYS2
+        run: |
+          curl -fsSL -o tsung.tgz https://github.com/processone/tsung/archive/refs/tags/v1.8.0.tar.gz
+          echo "6c55df48b82f185dfd60ae7271e09bbc25c6c8bc568bb8bfc0cdb056d77c3899  tsung.tgz" | sha256sum -c
+          tar -xzf tsung.tgz && cd tsung-1.8.0 && ./configure --with-erlang="$(cygpath -u 'C:/Program Files/Erlang OTP/bin')" && make && ./tsung.sh -v
+  publish:
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+      - name: Release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="tools-$(date -u +%F)"
+          (cd archives && sha256sum *.tar.gz | tee SHA256SUMS)
+          gh release create "$tag" archives/*.tar.gz archives/SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "Classic tools $tag" \
+            --notes "ab 2.4.66 (Apache-2.0), Siege 4.1.6 and Tsung 1.8.0 (GPL; source in the *-source archives). Set classicRelease.tag to $tag and add the SHA-256 lines to classicBuilds."
