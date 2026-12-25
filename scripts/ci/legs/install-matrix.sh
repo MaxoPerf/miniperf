@@ -10,6 +10,12 @@ packages="$RUNNER_TEMP/install-matrix-packages"
 rm -rf "$packages"; mkdir -p "$packages"
 (cd packages/sdk && npm pack --ignore-scripts --pack-destination "$packages" > /dev/null)
 npm pack --ignore-scripts --pack-destination "$packages" > /dev/null
+if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
+  # The profile that the documentation gives a user of this Ubuntu, for the caches of the rows. This proves the documented text.
+  sed -n '/^abi </,/^}/p' docs/native-tools.md | sed 's#/home/\*/\.cache/#/**/#' | sudo tee /etc/apparmor.d/miniperf-browsers
+  grep -q '^profile miniperf-browsers /\*\*/miniperf/tools/' /etc/apparmor.d/miniperf-browsers
+  sudo apparmor_parser -r /etc/apparmor.d/miniperf-browsers
+fi
 echo "Install matrix for $system, changed: $MINIPERF_INSTALL_CHANGED"
 export MINIPERF_INSTALL_PACKAGES="$packages" MINIPERF_INSTALL_TMP="$RUNNER_TEMP"
 node --test --test-concurrency=1 --test-timeout=1500000 --test-reporter=./scripts/ci/require-all-tests.mjs test/install-matrix.test.mjs || status=1

@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { browserPin, driverTool } from '../dist/installers/browsers.js';
-import { browserVersion, ensureBrowser, findEdge } from '../dist/installers/runtimes.js';
+import { blockedSandbox, browserVersion, ensureBrowser, findEdge } from '../dist/installers/runtimes.js';
 import { playwrightBrowsers, seleniumBrowsers, withPathFirst } from '../dist/executors/functional/browser-names.js';
 import { installWdioBrowsers } from '../dist/executors/functional/wdio.js';
 
@@ -99,6 +99,13 @@ test('WebdriverIO capabilities get the cached browser and driver; a grid or a dr
   assert.equal(out.capabilities[0]['goog:chromeOptions'].binary, chrome);
   const remote = {hostname: 'grid', capabilities: caps};
   assert.equal(await installWdioBrowsers(remote), remote);
+});
+
+test('a blocked browser sandbox is named with its fix, only where it can be the cause', () => {
+  assert.match(blockedSandbox({platform: 'linux', uid: 1000, restricted: '1\n'}), /once as root: https:\/\/miniperf\.io\/library\/docs-native-tools\.html#a-browser-that-ubuntu-does-not-start$/);
+  assert.equal(blockedSandbox({platform: 'linux', uid: 1000, restricted: '0\n'}), undefined);
+  assert.equal(blockedSandbox({platform: 'linux', uid: 0, restricted: '1'}), undefined);
+  assert.equal(blockedSandbox({platform: 'darwin', uid: 501}), undefined);
 });
 
 test('a newer Ubuntu uses the Playwright builds for 24.04, and other systems keep the choice of Playwright', async () => {

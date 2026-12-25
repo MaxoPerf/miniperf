@@ -156,7 +156,8 @@ if (wanted || changed) {
     };
     // First run: empty cache, network on.
     check('cold', await run(runEnv, work, ['-n', sample.run]));
-    const cached = await tree(m.cache);
+    // Playwright keeps its browsers in its own folder of the user's cache, which each system has elsewhere.
+    const cached = [...await tree(m.cache), ...(await Promise.all([['Library', 'Caches'], ['AppData', 'Local']].map(at => tree(join(m.home, ...at)).catch(() => [])))).flat()];
     for (const name of row.cache) assert.ok(cached.some(file => file.split('/').includes(name)),
       `${row.name}: nothing in the MiniPerf cache for ${name}; it holds ${[...new Set(cached.filter(file => !file.includes('_cacache')).map(file => file.split('/').slice(0, 6).join('/')))].slice(0, 40).join(' ')}`);
     if (row.variant) {
@@ -166,7 +167,9 @@ if (wanted || changed) {
       // The browser and its driver have the same major version, from the cache.
       // Edge comes from the cache when the machine has none (a hosted runner has one, and then the installed Edge is the one that ran).
       const systemEdge = ['/opt/microsoft/msedge/msedge', '/Applications/Microsoft Edge.app'].some(file => existsSync(file)) || process.platform === 'win32';
-      const names = row.executor === 'k6' ? ['chrome'] : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? ['msedgedriver', ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
+      // k6 takes the Chrome of the machine first, and a hosted macOS or Windows runner has one.
+      const systemChrome = ['/Applications/Google Chrome.app', join(process.env.ProgramFiles ?? '/none', 'Google', 'Chrome', 'Application', 'chrome.exe')].some(file => existsSync(file));
+      const names = row.executor === 'k6' ? (systemChrome ? [] : ['chrome']) : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? ['msedgedriver', ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
       if (row.executor !== 'playwright') for (const name of names) {
         const v = await version(tools, name);
         assert.ok(v, `${row.name}: ${name} is not in the MiniPerf cache`);

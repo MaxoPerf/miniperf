@@ -113,6 +113,21 @@ A browser that the test names gets the driver of its version. When MiniPerf has 
 - A k6 script that imports `k6/browser` gets the pinned Chrome from the cache as `K6_BROWSER_EXECUTABLE_PATH`, unless you set that variable or k6 finds a Chrome or Chromium itself.
 - JUnit uses the console launcher jar of `moduleSettings.consoleJar` when you set one, otherwise the pinned jar from the cache. TestNG uses `testngClasspath`, `additional-classpath`, `CLASSPATH` or `/opt/maxoperf/testng` when present, otherwise the pinned TestNG with its libraries from the cache.
 
+### A browser that Ubuntu does not start
+
+Ubuntu 23.10 and later stop the sandbox of a Chrome or Edge that is not installed system-wide. Selenium then reports `Chrome instance exited`, k6 exits with code 108, and WebdriverIO ends without a sample. MiniPerf prints a warning and leaves the sandbox on. Allow only the browsers in the MiniPerf cache, once, as root. Save this file as `/etc/apparmor.d/miniperf-browsers`:
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+
+profile miniperf-browsers /home/*/.cache/miniperf/tools/{chrome,edge}/** flags=(unconfined) {
+  userns,
+}
+```
+
+Then load it with `sudo apparmor_parser -r /etc/apparmor.d/miniperf-browsers`. It stays after a restart. If `XDG_CACHE_HOME` moves the cache, change the path in the profile. A Chrome or Edge that comes from its own package needs none of this: name Chrome with `chromeBinary`, and an installed Edge is used first. Firefox and Playwright tests are not affected.
+
 ## JMeter plugins
 
 The packaged `modules.jmeter.plugins` list contains nine entries in this order.

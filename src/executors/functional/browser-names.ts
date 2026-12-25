@@ -71,7 +71,7 @@ export async function playwrightBrowsers(cwd: string): Promise<PlaywrightId[]> {
  */
 export async function installPlaywrightBrowsers(command: string, cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Record<string, string>> {
   const ids = await playwrightBrowsers(cwd);
-  const edge = ids.includes('msedge') && !findEdge(env) ? (await ensureBrowser('edge', { env, signal, driver: false })).binary : undefined;
+  const edge = ids.includes('msedge') && !findEdge(env) ? (await ensureBrowser('edge', { env, signal, driver: false, sandbox: false })).binary : undefined;
   const result: Record<string, string> = edge ? { MINIPERF_EDGE_PATH: edge } : {};
   const install = ids.filter(id => id !== 'msedge');
   if (!install.length) return result;

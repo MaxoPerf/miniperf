@@ -1,6 +1,6 @@
 import './playwright-platform.js';
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
 import { basename, delimiter, dirname, join } from 'node:path';
@@ -128,14 +128,34 @@ async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', sig
 }
 
 /**
+ * Why a Chrome or Edge from the MiniPerf cache may not start: Ubuntu 23.10 and later let only programs with an AppArmor profile open
+ * the namespaces of the browser's sandbox. MiniPerf never turns the sandbox off on its own. Undefined when nothing blocks it.
+ */
+export function blockedSandbox(system: { platform?: string; uid?: number; restricted?: string } = {}): string | undefined {
+  const { platform = process.platform, uid = process.getuid?.() } = system;
+  if (platform !== 'linux' || uid === 0) return undefined;
+  let { restricted } = system;
+  if (restricted === undefined) try { restricted = readFileSync('/proc/sys/kernel/apparmor_restrict_unprivileged_userns', 'utf8'); } catch { return undefined; }
+  return restricted.trim() !== '1' ? undefined
+    : 'This Linux blocks the sandbox of a browser that is not installed system-wide. If the browser does not start, allow the browsers of MiniPerf once as root: https://miniperf.io/library/docs-native-tools.html#a-browser-that-ubuntu-does-not-start';
+}
+let sandboxTold = false;
+function tellBlockedSandbox(): void {
+  const reason = sandboxTold ? undefined : blockedSandbox();
+  if (!reason) return;
+  sandboxTold = true;
+  process.stderr.write(`WARNING: ${reason}\n`);
+}
+
+/**
  * The browser and the driver that match it, for one test run. A browser the test names (`binary`) is used as it is and gets the driver of its
  * version. Otherwise the pinned browser comes from the MiniPerf cache. A driver the test names (`driver`) is used as it is.
  * An installed browser of another version than the pinned driver comes back without a driver: Selenium and WebdriverIO then fetch the one
  * that fits, which keeps working when Chrome or Edge updates itself.
  * Without downloads and without a cached copy nothing is changed, so the system's own browser handling stays in charge.
- * `driver: false` asks for the browser only.
+ * `driver: false` asks for the browser only. `sandbox: false` is for a caller that starts it without the sandbox, as Playwright does.
  */
-export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string | false; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<BrowserPaths> {
+export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string | false; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string; sandbox?: false } = {}): Promise<BrowserPaths> {
   const env = opts.env ?? process.env, dir = toolsDir(env);
   const program = (tool: BrowserTool) => join(dir, tool, browserPin(tool).version, browserPin(tool).check);
   // Fetch one pinned tool when it is not cached yet. Undefined when downloads are off and the cache has nothing.
@@ -147,6 +167,7 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
     return program(tool);
   };
   let binary = opts.binary, version: string | undefined;
+  const pinned = !binary && name !== 'firefox';
   // A browser and a driver that the test names both are used as they are, without running either.
   if (binary && opts.driver) return { binary, driver: opts.driver };
   if (binary) version = await browserVersion(binary);
@@ -166,6 +187,7 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
     if (binary && name !== 'firefox') await ensureLibraries(binary, 'chromium', opts.signal);
     if (binary && name === 'firefox') await ensureLibraries(binary, 'firefox', opts.signal);
   }
+  if (pinned && binary?.startsWith(dir) && opts.sandbox !== false) tellBlockedSandbox();
   if (opts.driver) return { binary, driver: opts.driver };
   if (!binary) return {};
   if (opts.driver === false) return { binary };
@@ -185,7 +207,7 @@ export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env
   let path = found();
   if (path) return path;
   // An installed Chrome or Edge is the user's. Without one, MiniPerf's own copy is used.
-  if (id === 'msedge' || id === 'chrome') return (await ensureBrowser(id === 'chrome' ? 'chrome' : 'edge', { env, signal: opts.signal, driver: false })).binary;
+  if (id === 'msedge' || id === 'chrome') return (await ensureBrowser(id === 'chrome' ? 'chrome' : 'edge', { env, signal: opts.signal, driver: false, sandbox: false })).binary;
   const core = dirname(require.resolve('playwright-core/package.json'));
   // Another Playwright release would install revisions that this one does not start.
   const { version } = require('playwright-core/package.json') as { version: string };

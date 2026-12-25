@@ -484,7 +484,7 @@
 "library/docs-native-api-parity.md": [],
 "library/docs-native-reports.html": ["connection-time-criteria-during-replay", "end-of-a-molotov-json-report", "find-the-report-for-your-executor", "gatling-groups", "how-snapshot-replay-works", "import-saved-results", "merge-completed-worker-reports", "replay-a-completed-native-report", "replay-completed-master-deltas", "replay-completed-remote-cases", "replay-functional-ldjson", "replay-native-k6-json", "review-before-sharing", "select-the-input-for-replay"],
 "library/docs-native-reports.md": [],
-"library/docs-native-tools.html": ["browsers-and-drivers", "functional-runners", "install-engines-into-a-folder", "jmeter-plugins", "python-load-runners", "runtimes-that-engines-need", "workload-settings-for-k6-scripts"],
+"library/docs-native-tools.html": ["a-browser-that-ubuntu-does-not-start", "browsers-and-drivers", "functional-runners", "install-engines-into-a-folder", "jmeter-plugins", "python-load-runners", "runtimes-that-engines-need", "workload-settings-for-k6-scripts"],
 "library/docs-native-tools.md": [],
 "library/docs-phantom-phout.html": [],
 "library/docs-phantom-phout.md": [],
