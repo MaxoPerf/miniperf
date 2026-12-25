@@ -66,6 +66,8 @@ test('k6 drives the only Chrome target, while the host independently masks pixel
         assert.deepEqual(data.viewport,{width:800,height:600});
         assert.deepEqual(data.elements.filter(row=>row.clickable).map(row=>row.name),['Continue']);
         assert.ok(!JSON.stringify(data).includes('account balance'));
+        assert.match(data.predicateText,/\[REDACTED\] Continue/);
+        assert.equal(data.predicateComplete,false,'text without the secret cannot prove that something is missing');
         const png=PNG.sync.read(Buffer.from(data.pngBase64,'base64'));
         for(const y of [15,52]){
           const offset=(png.width*y+20)*4;
