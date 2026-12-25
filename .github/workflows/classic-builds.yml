@@ -106,5 +106,5 @@ jobs:
         run: |
           tag="tools-$(date -u +%F)"
           (cd archives && sha256sum *.tar.gz | tee SHA256SUMS)
-          gh release create "$tag" archives/*.tar.gz archives/SHA256SUMS --repo "$GITHUB_REPOSITORY" --title "Classic tools $tag" \
-            --notes "ab 2.4.66 (Apache-2.0), Siege 4.1.6 and Tsung 1.8.0 (GPL; source in the *-source archives). Set classicRelease.tag to $tag and add the SHA-256 lines to classicBuilds."
+          gh release create "$tag" archives/*.tar.gz archives/SHA256SUMS --repo "$GITHUB_REPOSITORY" --latest=false --title "Classic tools $tag" \
+            --notes "ab 2.4.66 (Apache-2.0), Siege 4.1.6 and Tsung 1.8.0 (GPL; source in the *-source archives). The Windows archives contain the MSYS2 runtime (LGPL) or Erlang/OTP 27.3.4 (Apache-2.0). Set classicRelease.tag to $tag and add the SHA-256 lines to classicBuilds."
