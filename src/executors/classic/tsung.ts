@@ -152,8 +152,8 @@ async function userStats(path:string) {
   return {peaks,started};
 }
 
-/** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. Windows has no bash. */
-export function windowsArguments(root:string,id:string,file:string,logs:string):string[]{
+/** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. MiniPerf starts its own copy this way: Windows has no bash, and the script fails in a folder with a space. */
+export function erlangArguments(root:string,id:string,file:string,logs:string):string[]{
   const text=(value:string)=>`"${value.replaceAll('\\','/')}"`;
   const modules=(name:string)=>join(root,'lib','tsung',`${name}-${classicVersions.tsung}`,'ebin');
   const settings={web_gui:'false',keep_web_gui:'false',smp_disable:'true',debug_level:'5',warm_time:'1',exclude_tag:'""',config_file:text(file),log_dir:text(`${logs}/`),mon_file:'"tsung.log"'};
@@ -174,6 +174,7 @@ class Tsung implements LifecycleInstance {
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
     const installed=classicInstalled('tsung');
     const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??installed??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
+    const home=installed&&binary===installed?join(installed,'..','..',...(process.platform==='win32'?['..']:[])):undefined;
     const scenario=mapping(this.config.scenario,'scenario');
     const native=scenario.script!==undefined;
     const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];
@@ -188,14 +189,15 @@ class Tsung implements LifecycleInstance {
       const text=nativePlan(source,override?loadPhase(this.config):undefined);
       if(override)generated=text;
     }else{
-      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(installed&&binary===installed?join(installed,'..','..',...(process.platform==='win32'?['..']:[]),'share','tsung','tsung-1.0.dtd').replaceAll('\\','/'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
+      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(home?join(home,'share','tsung','tsung-1.0.dtd').replaceAll('\\','/'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
     }
     if(!native&&Array.isArray(scenario.requests))this.requestsPerUser=scenario.requests.length;
     if(generated!==undefined){
       this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
     const id=randomBytes(4).toString('hex');
-    this.args=process.platform==='win32'&&binary===installed?windowsArguments(join(binary,'..','..','..'),id,this.file,logs):['-n','-i',id,'-f',this.file,'-l',logs,'start'];
+    if(home)this.binary=join(home,'erlang','bin',process.platform==='win32'?'erl.exe':'erl');
+    this.args=home?erlangArguments(home,id,this.file,logs):['-n','-i',id,'-f',this.file,'-l',logs,'start'];
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'tsung',message:'Tsung protocol dump has no captured failed-exchange bodies'});
   }
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
