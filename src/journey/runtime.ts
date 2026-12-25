@@ -1,5 +1,6 @@
 import {captureFailed} from './baseline-diff.js';
-import {evaluatePage} from './predicate.js';
+import {evaluatePage,type PageNode} from './predicate.js';
+import {ancestorTest,readPage} from './page-look.js';
 import {validControlLabels} from './control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
 import {PNG} from 'pngjs';
@@ -200,7 +201,7 @@ export function pageContent() {
   const roles:Record<string,string>={A:'link',BUTTON:'button',IMG:'img',LI:'listitem',ARTICLE:'article',MAIN:'region',
     INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox',H1:'heading',H2:'heading',H3:'heading',H4:'heading',H5:'heading',H6:'heading'};
   const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]');
-  const texts=[document.body?.innerText??''],elements:{role:string;name:string}[]=[];
+  const texts=[document.body?.innerText??''],elements:{role:string;name:string}[]=[],hidden:{role:string;name:string}[]=[];
   // Text in a frame belongs to another document. Without it, "not found" is no answer.
   let complete=true;
   const roots:(Document|ShadowRoot)[]=[document];
@@ -214,13 +215,54 @@ export function pageContent() {
       if(width>1&&height>1&&shown(el))complete=false;
     }
     const role=el.getAttribute('role')?.trim().split(/\s/)[0].slice(0,64)||roles[el.tagName];
-    if(!role||!shown(el)||el.closest('[aria-hidden=true]'))continue;
-    const name=el.getAttribute('aria-label')||(el.matches('input,textarea,select')?el.getAttribute('placeholder')||el.getAttribute('name')
-      :el.getAttribute('alt')||el.innerText);
-    elements.push({role,name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,128)});
+    if(!role)continue;
+    const away=!shown(el)||!!el.closest('[aria-hidden=true]');
+    const name=(el.getAttribute('aria-label')||(el.matches('input,textarea,select')?el.getAttribute('placeholder')||el.getAttribute('name')
+      :el.getAttribute('alt')||(el as HTMLElement).innerText||el.textContent)||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').replace(/\s+/g,' ').trim().slice(0,128);
+    if(away){
+      // A hidden element is there, and a rule may say so. A checkbox or a button input is named as the page view names it.
+      const kind=el.matches('input')?(el.getAttribute('type')??'').toLowerCase():'';
+      const named=el.getAttribute('role')?role:{checkbox:'checkbox',radio:'radio',button:'button',submit:'button',reset:'button'}[kind as 'checkbox']??role;
+      if(hidden.length<2000)hidden.push({role:named,name});
+      continue;
+    }
+    elements.push({role,name:(el.getAttribute('aria-label')||(el.matches('input,textarea,select')?el.getAttribute('placeholder')||el.getAttribute('name')
+      :el.getAttribute('alt')||el.innerText)||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,128)});
   }
   const text=texts.join('\n').replace(/\s+/g,' ');
-  return {text:text.slice(0,65536),elements:elements.slice(0,10000),complete:complete&&text.length<=65536&&elements.length<=10000};
+  return {text:text.slice(0,65536),elements:elements.slice(0,10000),hidden,complete:complete&&text.length<=65536&&elements.length<=10000};
+}
+
+/**
+ * The elements as the page view of the compile names them and the state of each, in one function that stands alone in the page
+ * (the isolated world of a control takes no handle and no closure). Field values are read here only: a password is never read.
+ */
+const pageNodes=new Function('input',`
+  const ancestorTest=${ancestorTest};
+  const readPage=${readPage};
+  const {rows,elements}=readPage({secrets:input.secrets,dom:false,within:ancestorTest()});
+  return rows.map((row,at)=>{
+    const el=elements[at],field=el.matches('input,textarea,select')&&el.type!=='password';
+    return {role:row.role,name:row.name.slice(0,128),shown:true,text:(el.matches('input,textarea,select')?'':el.innerText??'').replace(/\\s+/g,' ').trim().slice(0,512),
+      ...row.state.includes('disabled')&&{disabled:true},
+      ...(row.state.includes('checked')||row.state.includes('unchecked'))&&{checked:row.state.includes('checked')},
+      ...field&&{value:String(el.value??'').slice(0,512)}};
+  });
+`) as (input:{secrets:string[]})=>PageNode[];
+
+/**
+ * What a compiled condition reads: `pageContent`, the elements with the state of each (shown ones as the page view names them,
+ * hidden ones beside them), the address and the title. It stays on this machine. Never add it to what a model gets.
+ */
+export async function pageFacts(page:Page,clean:(text:string)=>string=text=>text){
+  const handle=await page.evaluateHandle(pageContent);
+  const content=await handle.evaluate(value=>value).finally(()=>handle.dispose());
+  const seen=await page.evaluateHandle(pageNodes,{secrets:[]});
+  const shown=await seen.evaluate(value=>value).finally(()=>seen.dispose());
+  const nodes=([...shown,...content.hidden.map(item=>({...item,shown:false}))] as PageNode[]).slice(0,10000)
+    .map(node=>({...node,name:clean(node.name),...node.text!==undefined&&{text:clean(node.text)},...node.value!==undefined&&{value:clean(node.value)}}));
+  const {hidden:_,...rest}=content;
+  return {...rest,nodes,url:clean(page.url()),title:clean(await page.title())};
 }
 
 export function sameTargets(a:ReturnType<typeof snapshot>,b:ReturnType<typeof snapshot>){
@@ -439,9 +481,8 @@ async function execute(invocationId:string,mode:string,instruction:string,input:
       checkSource();
       let value:boolean|string;
       try {
-        const handle=await page.evaluateHandle(pageContent);
-        try {value=evaluatePage(options.predicate,await handle.evaluate(content=>content),observationId,labels);}
-        finally {await handle.dispose();}
+        value=evaluatePage(options.predicate,options.predicate.version===2?await pageFacts(page):await page.evaluateHandle(pageContent).then(async handle=>{
+          try {return await handle.evaluate(content=>content);}finally {await handle.dispose();}}),observationId,labels);
       } catch {throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
       signal.throwIfAborted();checkSource();
       if(page.url()!==url)throw new RuntimeFailure('TARGET_CHANGED');

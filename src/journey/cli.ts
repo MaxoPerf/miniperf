@@ -1,4 +1,5 @@
 import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
+import {describeTest} from './predicate.js';
 import {parse as parseYaml} from 'yaml';
 import {isDeepStrictEqual} from 'node:util';
 import {expandNativeApi} from './api-native-flows.js';
@@ -239,8 +240,7 @@ function readable(action:Record<string,unknown>){
   return kind+' '+JSON.stringify(value);
 }
 function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][number]){
-  const text=test.kind==='json'?test.path+' equals '+JSON.stringify(test.equals):test.kind==='status'?'status equals '+test.equals:
-    test.kind==='text'?'text contains '+JSON.stringify(test.contains):test.role+' "'+test.name+'" is visible';
+  const text=describeTest(test);
   return value===true?text:text+' means '+value;
 }
 /** What each new line will do, for review before it runs. */

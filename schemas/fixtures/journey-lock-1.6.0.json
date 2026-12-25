@@ -1,0 +1,73 @@
+[
+  {
+    "id": "journey-lock",
+    "version": "1.6.0",
+    "value": {
+      "version": 1,
+      "compiler": "1.0.0",
+      "scenarios": {
+        "shop": {
+          "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "steps": [
+            {
+              "id": "steps[0]",
+              "sourceHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "outputHash": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+              "provider": "provider",
+              "actions": [
+                {
+                  "doubleClick": {
+                    "css": "#row"
+                  }
+                },
+                {
+                  "mouseOut": {
+                    "css": "#menu"
+                  }
+                },
+                {
+                  "scriptEval": {
+                    "vars": {},
+                    "code": "window.scrollTo(0, 0);"
+                  }
+                },
+                {
+                  "openWindow": {
+                    "target": "https://help.example.com"
+                  }
+                },
+                {
+                  "switchWindow": {
+                    "target": "1"
+                  }
+                },
+                {
+                  "storeText": {
+                    "css": "#order"
+                  },
+                  "save": "ORDER"
+                },
+                {
+                  "assertTitle": {
+                    "expected": "Shop"
+                  }
+                },
+                {
+                  "assertPageContains": {
+                    "text": "Thanks",
+                    "ignoreCase": true
+                  }
+                },
+                {
+                  "assertEval": {
+                    "expression": "location.href.includes(\"/done\")"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  }
+]

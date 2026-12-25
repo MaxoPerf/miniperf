@@ -40,7 +40,7 @@ type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
 
 // The one ancestor test, run in the page: an element or text node matches when it or anything around it
 // does, also through a slot, out of a shadow root and out of a frame of the same origin.
-function ancestorTest(){
+export function ancestorTest(){
   return (node:globalThis.Node|null,selector:string)=>{
     for(;node;node=(node as Element).assignedSlot??node.parentElement??(node.getRootNode() as ShadowRoot).host??
         node.ownerDocument?.defaultView?.frameElement??null)
@@ -52,7 +52,7 @@ type Within=ReturnType<typeof ancestorTest>;
 
 // Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boolean;within:Within}){
+export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boolean;within:Within}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));

@@ -12,8 +12,9 @@ test('unstructured agent receives the complete predicate reply contract', async 
   const agent=join(dir,'agent');
   await writeFile(agent,`#!/usr/bin/env node
 let input=''; for await (const chunk of process.stdin) input+=chunk;
-for (const part of ['"predicate":null','"version":1','"domain":"http"','"cases"','"kind":"json"','"kind":"status"','"kind":"text"','"kind":"element"','"domain":"browser"','exact label']) if (!input.includes(part)) process.exit(1);
 const data=JSON.parse(input.slice(input.lastIndexOf('\\n')+1));
+// A browser question gets the page tests of version 2; an HTTP one gets the tests of version 1. Each must arrive whole.
+for (const part of (data.domain==='browser'?['"predicate":null','"version":2','"domain":"browser"','"cases"','"kind":"element"','"kind":"text"','"kind":"count"','"kind":"page"','exact label']:['"predicate":null','"version":1','"domain":"http"','"cases"','"kind":"json"','"kind":"status"','"kind":"text"','exact label'])) if (!input.includes(part)) process.exit(1);
 let predicate;
 if(data.question==='unknown') predicate=null;
 else if(data.domain==='http') predicate={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:'confirmed'},value:true}]};

@@ -88,6 +88,8 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** False when the test may not decide anything while it runs: a line is then compiled to fixed steps or it fails. */
+  runtime?:boolean;
   /** A page that the caller opened for a live compile. It is used and never closed. */
   page?:import('playwright-core').Page;
   /** A page that answers by messages, instead of `page`. Not every kind of step and look works on it. */
@@ -452,7 +454,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     const source=readFileSync(bundle.file,'utf8');
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
-      evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
+      evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
       onRuntimeStep:(step,path,mode)=>{
         const ai=fields(fields(step,'step').ai,'ai');
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;

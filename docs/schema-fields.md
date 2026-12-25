@@ -441,7 +441,7 @@ Changes:
 
 ## `journey-lock`
 
-Version 1.5.0, owner miniperf. Unknown fields are rejected.
+Version 1.6.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -457,6 +457,7 @@ Changes:
 - 1.3.0: Lock stated pauses, one literal page script for an explicit script step, and ordered HTTP requests compiled for an HTTP scenario. Migrating from 1.2.0: check the value of `#__schema1.actions`.
 - 1.4.0: Lock deterministic control predicates, authorized runtime resolutions, inactive rules, browser reads and HTTP assertion rules. Migrating from 1.3.0: check the value of `#__schema1.actions`.
 - 1.5.0: Lock a choice in a list (select), a hover, a drag, an upload, a check of what a field holds (assertValue), a frame (switchFrame) and the answer to a dialog, which a compile provider asks for by element, and requests with a saved token, headers, a JSON body and checks of the answer. Migrating from 1.4.0: check the value of `#__schema1.actions`.
+- 1.6.0: Lock the other pointer steps (double click, right click, press, release and leave), submit, editing an editable area, a pause or a page script of a fixed template inside a line, windows, a value kept in a variable, output, and checks of the title, the text of the page and the address. Migrating from 1.5.0: check the value of `#__schema1.actions`.
 
 ## `journey-native-control-map`
 

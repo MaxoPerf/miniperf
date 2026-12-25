@@ -1,4 +1,4 @@
-import {publishedPredicate} from './journey-rule.js';
+import {publishedPredicate,publishedAnyPredicate} from './journey-rule.js';
 import {lockSchema} from '../journey/artifacts.js';
 import {decisionFields,decisionGrant,reviewedControls} from './cloud-controls.js';
 import {addedProjectEvents} from '../journey/declarations.js';
@@ -478,11 +478,23 @@ export function published<T>(id: string, value: T): T {
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
 }
+function hasPageRule(value:unknown){
+  const lock=value as {scenarios?:Record<string,{controls?:{predicate?:{version?:unknown}}[];inactiveControls?:{predicate?:{version?:unknown}}[]}|null>}|null;
+  return Object.values(lock?.scenarios??{}).some(scenario=>[...scenario?.controls??[],...scenario?.inactiveControls??[]].some(rule=>rule?.predicate?.version===2));
+}
 function hasPointerAction(value:unknown){
   type Lock={scenarios?:Record<string,{steps?:{actions?:unknown[]}[];inactive?:{actions?:unknown[]}[]}|null>};
   return Object.values((value as Lock|null)?.scenarios??{}).some(scenario=>
     [scenario?.steps,scenario?.inactive].some(list=>Array.isArray(list)&&list.some(step=>Array.isArray(step?.actions)&&
       step.actions.some(action=>!!action&&typeof action==='object'&&('select' in action||'hover' in action||'drag' in action||'upload' in action||'assertValue' in action||'switchFrame' in action||'dialog' in action)))));
+}
+const lineKeys=['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow',
+  'screenshot','echoString','storeAttribute','storeTitle','storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','storeEval','assertEval','assertTitle','assertPageContains'];
+function hasLineAction(value:unknown){
+  type Lock={scenarios?:Record<string,{steps?:{actions?:unknown[]}[];inactive?:{actions?:unknown[]}[]}|null>};
+  return Object.values((value as Lock|null)?.scenarios??{}).some(scenario=>
+    [scenario?.steps,scenario?.inactive].some(list=>Array.isArray(list)&&list.some(step=>Array.isArray(step?.actions)&&
+      step.actions.some(action=>!!action&&typeof action==='object'&&(lineKeys.some(key=>key in action)||'save' in action)))));
 }
 export function validate(id: string, version: string, value: unknown): string[] {
   const entry = entryFor(id, version);
@@ -492,16 +504,18 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   // An older reader names the version it lacks, not only the shape it cannot read.
-  if(id==='journey-lock'&&version!=='1.5.0'&&hasPointerAction(value))return ['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
+  if(id==='journey-lock'&&!['1.5.0','1.6.0'].includes(version)&&hasPointerAction(value))return ['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
+  if(id==='journey-lock'&&version!=='1.6.0'&&hasLineAction(value))return ['the steps of a line (double click, windows, variables, output and checks of the page) require journey-lock 1.6.0'];
+  if(id==='journey-lock'&&version!=='1.6.0'&&hasPageRule(value))return ['rules of version 2 (more page tests, such as a number of elements, the address or a state) require journey-lock 1.6.0'];
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
   // The generated grammar cannot encode all Zod refinements, including
   // safe JSON paths, reserved names and distinct case outputs.
-  if(id==='journey-lock'&&(version==='1.4.0'||version==='1.5.0')){
+  if(id==='journey-lock'&&(version==='1.4.0'||version==='1.5.0'||version==='1.6.0')){
     const lock=lockSchema.safeParse(value);
     if(!lock.success)return ['Invalid journey lock'];
     for(const scenario of Object.values(lock.data.scenarios)){
       for(const rule of [...scenario.controls??[],...scenario.inactiveControls??[]])
-        if(rule.mode==='compiled'&&!publishedPredicate.safeParse(rule.predicate).success)return ['Invalid control rule at '+rule.path];
+        if(rule.mode==='compiled'&&!(version==='1.6.0'?publishedAnyPredicate:publishedPredicate).safeParse(rule.predicate).success)return ['Invalid control rule at '+rule.path];
     }
   }
   const modes=modeOutputVersion(id,value);
@@ -933,6 +947,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.3.0',value).length)return '1.3.0';
     if(!validate(id,'1.4.0',value).length)return '1.4.0';
     if(id==='journey-lock'&&!validate(id,'1.5.0',value).length)return '1.5.0';
+    if(id==='journey-lock'&&!validate(id,'1.6.0',value).length)return '1.6.0';
     if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
@@ -1038,8 +1053,8 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // to existing parameter types, required keys or constraints still fail.
       else if(key==='additionalProperties'&&
         ((source?.id==='journey-project'&&path==='$/$defs/tool/functions')||
-         (typeof before.$id==='string'&&/^urn:miniperf:journey-lock:1\.[0-4]\.0$/.test(before.$id)&&
-          /^urn:miniperf:journey-lock:1\.[45]\.0$/.test(String(after.$id))&&path==='$/scenarios'))&&
+         (typeof before.$id==='string'&&/^urn:miniperf:journey-lock:1\.[0-5]\.0$/.test(before.$id)&&
+          /^urn:miniperf:journey-lock:1\.[456]\.0$/.test(String(after.$id))&&path==='$/scenarios'))&&
         (a[key] as Schema)?.additionalProperties===false&&(b[key] as Schema)?.additionalProperties===false)
         walk(a[key] as Schema,b[key] as Schema,path+'/*');
       // Runtime already rejects generated action lists. Only the exact
@@ -1087,6 +1102,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
         if(b.anyOf.length>a.anyOf.length)additive=true;
       }
+      // The forms of a saved control are compared one by one, so a rule that gains a branch inside one is seen as an addition.
+      else if(key==='anyOf'&&/^\$\/scenarios\/\*\/(?:controls|inactiveControls)\/\*$/.test(path)&&
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===b.anyOf.length)
+        a.anyOf.forEach((choice:Schema,i:number)=>walk(choice,(b.anyOf as Schema[])[i],path));
       // The forms of an ai step are compared one by one, so a new pin choice inside one is seen as an addition.
       else if(key==='anyOf'&&source?.id==='journey-project'&&path==='$/$defs/ai'&&
           Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===b.anyOf.length)

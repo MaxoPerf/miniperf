@@ -13,22 +13,50 @@ const test=z.union([
   ...httpTest.options,
   z.strictObject({kind:z.literal('element'),role:z.string().min(1).max(64),name:z.string().min(1).max(128)}),
 ]);
+const value=z.union([z.boolean(),z.string().max(64)]);
 export const predicateSchema=z.strictObject({
   version:z.literal(1),domain:z.enum(['http','browser']),
-  cases:z.array(z.strictObject({test,value:z.union([z.boolean(),z.string().max(64)])})).min(1).max(100),
+  cases:z.array(z.strictObject({test,value})).min(1).max(100),
 });
-export type Predicate=z.infer<typeof predicateSchema>;
-export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal};
-export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[]};
+// Version 2 is a page rule with more tests. Older readers refuse it by its version, they never read it as another rule.
+const negated=z.literal(true).optional();
+const element={role:z.string().min(1).max(64),name:z.string().min(1).max(128)};
+const compare=z.enum(['contains','equals','startsWith','endsWith']);
+export const pageTest=z.union([
+  z.strictObject({kind:z.literal('text'),contains:z.string().min(1).max(512),not:negated}),
+  z.strictObject({kind:z.literal('element'),...element,is:z.enum(['visible','present','enabled','checked']).optional(),not:negated}),
+  z.strictObject({kind:z.literal('says'),...element,contains:z.string().min(1).max(512),not:negated}),
+  z.strictObject({kind:z.literal('value'),...element,op:compare,text:z.string().max(512),not:negated}),
+  z.strictObject({kind:z.literal('page'),field:z.enum(['url','title']),op:compare,text:z.string().min(1).max(512),not:negated}),
+  z.strictObject({kind:z.literal('count'),role:element.role,name:element.name.optional(),op:z.enum(['==','!=','>','>=','<','<=']),n:z.int().min(0).max(10000)}),
+]);
+export const pagePredicateSchema=z.strictObject({
+  version:z.literal(2),domain:z.literal('browser'),
+  cases:z.array(z.strictObject({test:pageTest,value})).min(1).max(100),
+});
+export const anyPredicateSchema=z.union([predicateSchema,pagePredicateSchema]);
+export type Predicate=z.infer<typeof anyPredicateSchema>;
+export type PageView={url:string;title:string;elements:readonly string[];truncated?:true};
+export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal;
+  /** The page as the compile sees it, with the same masking as a line gets. It is untrusted data and never changes the question. */
+  page?:PageView;
+  /** The lines inside the block, so that the rule can name what they act on. Untrusted like the page. */
+  body?:readonly string[]};
+export type PageNode={role:string;name:string;shown:boolean;text?:string;disabled?:true;checked?:boolean;value?:string};
+export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[];
+  nodes?:readonly PageNode[];url?:string;title?:string};
 
 export function validatePredicateRequest(request:PredicateRequest):void {
+  const page=request?.page,body=request?.body;
+  if(page!==undefined&&(request.domain!=='browser'||!page||typeof page.url!=='string'||typeof page.title!=='string'||!Array.isArray(page.elements)||page.elements.length>512||page.elements.some(x=>typeof x!=='string'||x.length>400)||page.url.length>2000||page.title.length>400)||
+    body!==undefined&&(!Array.isArray(body)||body.length>32||body.some(x=>typeof x!=='string'||x.length>2000)))throw Error('Invalid predicate binding');
   if(!request || !['http','browser'].includes(request.domain) || !['auto','compiled','compile-on-run'].includes(request.mode) || typeof request.question!=='string' || !request.question.trim() || request.question.length>2000 || !Array.isArray(request.guidance) || request.guidance.length>32 || request.guidance.some(x=>typeof x!=='string'||x.length>2000) || (request.labels!==undefined&&!validControlLabels(request.labels))) throw Error('Invalid predicate binding');
 }
 export function validatePredicate(raw:unknown,request:PredicateRequest):Predicate {
   validatePredicateRequest(request);
-  const result=predicateSchema.parse(raw);
+  const result=anyPredicateSchema.parse(raw);
   if(result.domain!==request.domain) throw Error('Invalid predicate binding');
-  if(result.cases.some(c=>request.domain==='browser' ? !['element','text'].includes(c.test.kind) : c.test.kind==='element')) throw Error('Invalid predicate domain');
+  if(result.cases.some(c=>request.domain==='browser' ? !['element','text','says','value','page','count'].includes(c.test.kind) : ['element','says','value','page','count'].includes(c.test.kind))) throw Error('Invalid predicate domain');
   if(request.labels ? result.cases.length!==request.labels.length || result.cases.some(c=>typeof c.value!=='string'||!request.labels!.includes(c.value)) || new Set(result.cases.map(c=>c.value)).size!==request.labels.length : result.cases.length!==1||result.cases[0].value!==true) throw Error('Invalid predicate output');
   return result;
 }
@@ -47,19 +75,64 @@ export function localHttpAssertion(request:PredicateRequest):Predicate|undefined
 }
 
 /** Reads a page rule. Labels and domain are checked again, because the rule comes from a lock file. */
-export function evaluatePage(rule:Predicate,content:{text:string;elements:readonly {role:string;name:string}[];complete:boolean},
+export function evaluatePage(rule:Predicate,content:{text:string;elements:readonly {role:string;name:string}[];complete:boolean;nodes?:readonly PageNode[];url?:string;title?:string},
   observationId:string,labels?:readonly string[]):boolean|string {
-  if(rule.cases.some(({test})=>test.kind!=='text'&&(test.kind!=='element'||['text','generic'].includes(test.role))))throw Error('Invalid page rule');
+  if(rule.version===1&&rule.cases.some(({test})=>test.kind!=='text'&&(test.kind!=='element'||['text','generic'].includes(test.role))))throw Error('Invalid page rule');
   const value=evaluatePredicate(rule,{domain:'browser',observationId,fresh:true,complete:content.complete,redacted:false,
-    elements:content.elements,body:content.text},observationId);
+    elements:content.elements,body:content.text,...content.nodes&&{nodes:content.nodes},...content.url!==undefined&&{url:content.url},...content.title!==undefined&&{title:content.title}},observationId);
   if(labels?typeof value!=='string'||!labels.includes(value):typeof value!=='boolean')throw Error('Invalid decision');
   return value;
+}
+
+const same=(op:string,have:string,want:string)=>op==='equals'?have===want:op==='startsWith'?have.startsWith(want):op==='endsWith'?have.endsWith(want):have.includes(want);
+const squash=(text:string)=>text.replace(/\s+/g,' ').trim();
+/** One test of a version 2 page rule. Never answers "not there" from evidence that is not complete. */
+function pageTestHolds(test:z.infer<typeof pageTest>,evidence:PredicateEvidence):boolean {
+  const known=(hit:boolean)=>{if(!hit&&!evidence.complete)throw Error('Incomplete evidence');return hit;};
+  const nodes=()=>{if(!Array.isArray(evidence.nodes)||evidence.nodes.length>10000)throw Error('Missing elements');return evidence.nodes;};
+  const named=(item:PageNode,rule:{role:string;name:string})=>item.role===rule.role&&item.name===rule.name;
+  let hit:boolean;
+  switch(test.kind){
+    case 'text':
+      if(typeof evidence.body!=='string'||Buffer.byteLength(evidence.body)>262144)throw Error('Missing body');
+      hit=known(evidence.body.includes(squash(test.contains)));break;
+    case 'element':{
+      const is=test.is??'visible',all=Array.isArray(evidence.nodes)?evidence.nodes:undefined;
+      if(!all){
+        // Without the other states, only a visible element of the old rule can be read.
+        if(is!=='visible'||!Array.isArray(evidence.elements))throw Error('Missing elements');
+        hit=known(evidence.elements.some(item=>named({...item,shown:true},test)));break;
+      }
+      hit=known(nodes().some(item=>named(item,test)&&(is==='present'||is==='visible'&&item.shown||is==='enabled'&&!item.disabled||is==='checked'&&item.checked===true)));break;
+    }
+    case 'says':hit=known(nodes().some(item=>named(item,test)&&item.shown&&(item.text??item.name).includes(squash(test.contains))));break;
+    case 'value':hit=known(nodes().some(item=>named(item,test)&&item.value!==undefined&&same(test.op,item.value,test.text)));break;
+    case 'page':{
+      const have=test.field==='url'?evidence.url:evidence.title;
+      if(typeof have!=='string')throw Error('Missing page');
+      hit=same(test.op,have,test.text);break;
+    }
+    case 'count':{
+      if(!evidence.complete)throw Error('Incomplete evidence');
+      const n=nodes().filter(item=>item.shown&&item.role===test.role&&(test.name===undefined||item.name===test.name)).length;
+      hit=test.op==='=='?n===test.n:test.op==='!='?n!==test.n:test.op==='>'?n>test.n:test.op==='>='?n>=test.n:test.op==='<'?n<test.n:n<=test.n;
+      return hit;
+    }
+  }
+  return 'not' in test&&test.not===true?!hit:hit;
 }
 
 /** Evaluate only unredacted, fresh evidence. Never infer a missing value: "not found" needs the complete evidence. */
 export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,observationId:string):boolean|string {
   if(!evidence||evidence.fresh!==true||typeof evidence.complete!=='boolean'||evidence.domain==='http'&&!evidence.complete||evidence.redacted!==false||typeof observationId!=='string'||!observationId||observationId.length>64||evidence.observationId!==observationId||rule.domain!==evidence.domain)throw Error('Predicate evidence unavailable');
-  const parsed=predicateSchema.parse(rule),page=rule.domain==='browser';
+  const parsed=anyPredicateSchema.parse(rule),page=rule.domain==='browser';
+  if(parsed.version===2){
+    if(evidence.domain!=='browser')throw Error('Predicate evidence unavailable');
+    const holds=parsed.cases.filter(({test})=>pageTestHolds(test,evidence));
+    if(parsed.cases.length===1&&parsed.cases[0].value===true)return holds.length===1;
+    if(holds.length!==1)throw Error('Ambiguous classification');
+    return holds[0].value;
+  }
   const found=(match:boolean)=>{if(!match&&!evidence.complete)throw Error('Incomplete evidence');return match;};
   const matches=parsed.cases.filter(({test})=>{
     if(test.kind==='status') {if(!Number.isInteger(evidence.status)||evidence.status!<100||evidence.status!>599)throw Error('Missing status');return evidence.status===test.equals;}
@@ -78,4 +151,20 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
   if(parsed.cases.length===1&&parsed.cases[0].value===true)return matches.length===1;
   if(matches.length!==1)throw Error('Ambiguous classification');
   return matches[0].value;
+}
+
+const verbs:Record<string,[string,string]>={contains:['contains','contain'],equals:['equals','equal'],startsWith:['starts with','start with'],endsWith:['ends with','end with']};
+/** A test in plain words, for a person who reviews the rule. */
+export function describeTest(test:Predicate['cases'][number]['test']):string {
+  const no='not' in test&&test.not===true;
+  switch(test.kind){
+    case 'json':return test.path+' equals '+JSON.stringify(test.equals);
+    case 'status':return 'status equals '+test.equals;
+    case 'text':return 'text '+(no?'does not contain ':'contains ')+JSON.stringify(test.contains);
+    case 'element':return test.role+' "'+test.name+'" is '+(no?'not ':'')+(('is' in test&&test.is)||'visible');
+    case 'says':return test.role+' "'+test.name+'" '+(no?'does not say ':'says ')+JSON.stringify(test.contains);
+    case 'value':return test.role+' "'+test.name+'" '+(no?'does not have a value that '+verbs[test.op][1]:'has a value that '+verbs[test.op][0])+' '+JSON.stringify(test.text);
+    case 'page':return 'the '+test.field+' '+(no?'does not '+verbs[test.op][1]:verbs[test.op][0])+' '+JSON.stringify(test.text);
+    case 'count':return 'the number of '+test.role+'s'+(test.name===undefined?'':' named "'+test.name+'"')+' '+test.op+' '+test.n;
+  }
 }

@@ -16,7 +16,10 @@ export const pageEvidence=z.strictObject({
     .refine(rows=>Buffer.byteLength(JSON.stringify(rows))<=10240),
   maskBounds:z.array(z.tuple([z.number(),z.number(),z.number().nonnegative(),z.number().nonnegative()])).max(128).optional(),
   predicateComplete:z.boolean().optional(),predicateText:z.string().max(65536).optional(),
-  predicateElements:z.array(z.strictObject({role:z.string().max(64),name:z.string().max(128)})).max(10000).optional(),pngBase64:z.string().max(2796204),labels:z.array(z.string().max(64)).optional()
+  predicateElements:z.array(z.strictObject({role:z.string().max(64),name:z.string().max(128)})).max(10000).optional(),
+  predicateNodes:z.array(z.strictObject({role:z.string().max(64),name:z.string().max(128),shown:z.boolean(),text:z.string().max(512).optional(),
+    disabled:z.literal(true).optional(),checked:z.boolean().optional(),value:z.string().max(512).optional()})).max(10000).optional(),
+  predicateUrl:z.string().max(2000).optional(),predicateTitle:z.string().max(400).optional(),pngBase64:z.string().max(2796204),labels:z.array(z.string().max(64)).optional()
 });
 
 // Native adapters capture and mask pixels in the browser. Reject unexpected
@@ -35,7 +38,7 @@ export async function evaluatePageControl(node:{question:string;labels?:string[]
     options.secrets.some(value=>value&&(node.question.includes(value)||labels?.some(label=>label.includes(value))||elements.some(el=>el.name.includes(value))))||
     elements.some(({ref,bounds:[x,y,w,h]},i)=>ref!=='e-'+(i+1)||x+w>viewport.width||y+h>viewport.height))
     throw Error('Invalid browser evidence');
-  const {maskBounds,predicateComplete:_,predicateText:__,predicateElements:___,...observation}=structuredClone(evidence);
+  const {maskBounds,predicateComplete:_,predicateText:__,predicateElements:___,predicateNodes:____,predicateUrl:_____,predicateTitle:______,...observation}=structuredClone(evidence);
   observation.pngBase64=maskImage(pngBase64,{viewport,masks:maskBounds??[]}).toString('base64');
   if(options.budget.remaining<1||options.timeoutMs<1)throw Error('Decision unavailable');
   const signal=AbortSignal.any([options.signal,AbortSignal.timeout(options.timeoutMs)]);
@@ -68,14 +71,14 @@ export async function evaluateCompiledPageControl(node:{question:string;labels?:
     }):Promise<ApiRuntimeReceipt>{
   try {
     options.signal.throwIfAborted();
-    const {viewport,elements,pngBase64,predicateComplete:complete,predicateText:text,predicateElements:named}=evidence, png=Buffer.from(pngBase64,'base64');
+    const {viewport,elements,pngBase64,predicateComplete:complete,predicateText:text,predicateElements:named,predicateNodes:nodes,predicateUrl:url,predicateTitle:title}=evidence, png=Buffer.from(pngBase64,'base64');
     if(options.timeoutMs<1 || complete===undefined || text===undefined || !named || evidence.observationId!==observationId ||
       !isDeepStrictEqual(node.labels,evidence.labels) || evidence.maskBounds?.length ||
       png.length<33 || png.length>2097152 || png.toString('base64')!==pngBase64 ||
       png.readUInt32BE(16)!==viewport.width || png.readUInt32BE(20)!==viewport.height ||
       options.secrets.some(value=>value&&(node.question.includes(value)||node.labels?.some(label=>label.includes(value)))) ||
       elements.some(({ref,bounds:[x,y,w,h]},i)=>ref!=='e-'+(i+1)||x+w>viewport.width||y+h>viewport.height)) throw Error('Incomplete browser evidence');
-    const value=evaluatePage(predicate,{complete,text,elements:named},observationId,node.labels);
+    const value=evaluatePage(predicate,{complete,text,elements:named,...nodes&&{nodes},...url!==undefined&&{url},...title!==undefined&&{title}},observationId,node.labels);
     return {decisions:0,aiMs:0,observationId,outcome:'passed',reasonCode:'decided',value};
   } catch {
     return {decisions:0,aiMs:0,observationId,outcome:'operational_failure',reasonCode:options.signal.aborted?'RUNTIME_AI_CANCELLED':'RUNTIME_AI_EVIDENCE_UNAVAILABLE'};

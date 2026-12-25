@@ -1,11 +1,11 @@
 import {runtimeSequenceSchema} from '../journey/runtime-sequence.js';
-import {publishedPredicate} from './journey-rule.js';
+import {publishedPredicate,publishedAnyPredicate} from './journey-rule.js';
 import {controlLabel,controlDestinationPattern} from '../journey/control.js';
 import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions} from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions,nextActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -594,8 +594,8 @@ function pausedScriptLockSchema(includeReads=false){
   return schema;
 }
 // 1.5.0: select, hover, drag, upload, assertValue, switchFrame and dialog.
-function pointerLockSchema(){
-  const schema=predicateLockSchema();
+function pointerLockSchema(predicate:typeof publishedPredicate|typeof publishedAnyPredicate=publishedPredicate){
+  const schema=predicateLockSchema(predicate);
   const added=[currentActions,answeredActions].map(item=>{
     const {$schema,...definition}=z.toJSONSchema(item);
     return definition;
@@ -609,10 +609,24 @@ function pointerLockSchema(){
   visit(schema);
   return {...schema,$id:'urn:miniperf:journey-lock:1.5.0'};
 }
-function predicateLockSchema(){
+// 1.6.0: what a line can also do: double click, right click, mouse down, up and out, submit, editing, a pause or a script of a fixed template
+// inside a line, windows, values kept in variables, output, and checks of the title, the page text and the address.
+function lineLockSchema(){
+  const schema=pointerLockSchema(publishedAnyPredicate);
+  const {$schema,...definition}=z.toJSONSchema(nextActions);
+  function visit(node:unknown){
+    if(!node||typeof node!=='object')return;
+    Object.values(node).forEach(visit);
+    const {properties}=node as {properties?:Record<string,unknown>};
+    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(definition);
+  }
+  visit(schema);
+  return {...schema,$id:'urn:miniperf:journey-lock:1.6.0'};
+}
+function predicateLockSchema(predicate:typeof publishedPredicate|typeof publishedAnyPredicate=publishedPredicate){
   const schema=pausedScriptLockSchema(true);
   const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
-  const compiled=compiledControlEntry.extend({predicate:publishedPredicate});
+  const compiled=compiledControlEntry.extend({predicate});
   const active=z.union([compiled,controlEntry.options[1]]);
   for(const [key,item] of [['controls',active],['inactiveControls',compiled]] as const){
     const {$schema,...definition}=z.toJSONSchema(item);
@@ -1266,6 +1280,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.6.0' as const,
+    schema:lineLockSchema(),
+    changes:'Lock the other pointer steps (double click, right click, press, release and leave), submit, editing an editable area, a pause or a page script of a fixed template inside a line, windows, a value kept in a variable, output, and checks of the title, the text of the page and the address.',
   },
   {
     kind:'lock',version:'1.5.0' as const,

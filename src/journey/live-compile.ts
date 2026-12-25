@@ -7,6 +7,7 @@ import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
 import {scriptAccess} from './script-vars.js';
+import {ownScript,addressesIn} from './line-steps.js';
 import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,runControlStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
 import {admitFreeRuntime,type FreeRuntimeOptions} from './free-runtime.js';
@@ -99,7 +100,12 @@ export function liveDriver(bundle:Project,options:Settings){
   function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
   for(const origin of options.origins??[])allowOrigin(origin);
   const farTabs:string[]=[];
+  // A click that the line asked for may lead out of the named origins. The click is kept. Another tab that it opened is closed and the page that
+  // opened it stays the page of the compile; a page that left in its own tab is not known, so the next line fails and says so (unless it is a go).
+  let away:string|undefined,lastClick=0;
+  const expectedAway:string[]=[];
   function checkOrigin(url:string){
+    if(away)throw Error('The click on the line before led to '+away+', which this scenario does not name. Add that address to the origins, or start this line with a go to an address that is named.');
     if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
   }
@@ -184,7 +190,7 @@ export function liveDriver(bundle:Project,options:Settings){
           !(options.looking&&ai.action==='type'))throw unsupported();
         // Instructions and directives name the origins a browser pass may visit.
         for(const text of [typeof step.ai==='string'?step.ai:ai.instruction,...(Array.isArray(ai.directives)?ai.directives:[])])
-          for(const [url] of String(text??'').matchAll(/https?:\/\/[^\s"'`<>)\]]+/g))allowOrigin(url.replace(/[.,;:!?]+$/,''));
+          for(const url of addressesIn(String(text??'')))allowOrigin(url);
       }
       if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
         if(!scriptAccess(step)) throw unsupported();
@@ -226,7 +232,7 @@ export function liveDriver(bundle:Project,options:Settings){
     const verify=()=>{
       const url=tab.url();
       if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
-      farTabs.push(url);
+      if(Date.now()-lastClick>8000)farTabs.push(url);else expectedAway.push(url);
       tab.close().catch(()=>{});
     };
     tab.on('framenavigated',frame=>{if(frame===tab.mainFrame())verify();});
@@ -241,6 +247,15 @@ export function liveDriver(bundle:Project,options:Settings){
       await Promise.allSettled([...openTabs].map(tab=>tab.close()));
       checkOrigin('about:blank');
     }
+  }
+  /** After a click: whether it left the named origins in a tab of its own, or in the tab of the page. */
+  async function afterClick(){
+    lastClick=Date.now();
+    const active=await session();
+    await active.settle();
+    await Promise.all(tabChecks);
+    const url=active.page.url();
+    if(url&&url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))away=url;
   }
   async function session(){
     if(!browser){
@@ -750,6 +765,10 @@ export function liveDriver(bundle:Project,options:Settings){
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});
         if(!readable)throw Error('assertValue needs a field that is no password field; use assertText for text of the page');
       }
+      // An editable area that is no field takes its text with editContent: a type step finds no field there.
+      if(kind==='type'&&typeof found.css==='string'&&typeof rest.value==='string'&&
+        await page.locator('css='+found.css).evaluate(node=>!(node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement)&&(node as HTMLElement).isContentEditable,undefined,{timeout:2000}).catch(()=>false))
+        return {editContent:{...found,...rest}};
       const state=kind==='wait'?stateWait(rest.condition,String(found.css)):undefined;
       return {[kind]:{...found,...rest,...(kind==='wait'&&{condition:rest.condition??'visible',timeout:rest.timeout??'30s'}),...state}};
     }
@@ -918,7 +937,7 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       if(kind!=='browser')throw unsupported();
       // The rest of a line that holds a script is not run either: it may depend on what the script does.
-      if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step))){held.add(path);return;}
+      if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step)&&!ownScript(step))){held.add(path);return;}
       const active=await session();
       const {id,label,hooks,headers:_,save,sensitive:marked,directives,instructions,...action}=step;
       await active.setHeaders(layersFor(headers.get(path)!));
@@ -968,8 +987,10 @@ export function liveDriver(bundle:Project,options:Settings){
               .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
             if(!same) throw Error('Invalid or changed live target. Review the current page.');
             checkDispatch();
+            lastClick=Date.now();
             try {await active.clickObserved(target);}
             finally {await release();}
+            await afterClick();
             if(typeof save==='string') assign(scope,save,undefined);
             return;
           }
@@ -977,10 +998,15 @@ export function liveDriver(bundle:Project,options:Settings){
         }else if(pending) await forget();
         checkDispatch();
         const access=scriptAccess(action);
-        if(access&&(!options.trustTools||generated)) throw unsupported();
+        if(access&&!ownScript(action)&&(!options.trustTools||generated)) throw unsupported();
         const resolved=access?action:fields(resolve(action),'live browser action');
         const files=uploadFiles(action);
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
+        // The window that the click opened is on an origin that is not named, and was closed: the step is kept, and what follows is not known.
+        if('switchWindow' in action&&expectedAway.length&&Number((action.switchWindow as Fields|undefined)?.target)>=active.page.context().pages().length){
+          away=expectedAway.at(-1);
+          return;
+        }
         const result=await active.execute(resolved,scope);
         keep(marked,result);
         // What a step read from a cookie, from storage or with a script may be a token that the page shows. It is hidden from now on.
@@ -990,10 +1016,18 @@ export function liveDriver(bundle:Project,options:Settings){
         if(typeof save==='string') assign(scope,save,result);
       };
       const checked=guarded||!!options.owned;
-      if(checked)checkOrigin(active.page.url());
+      const leaving='go' in action&&!!away;
+      if(checked&&!leaving)checkOrigin(active.page.url());
+      if(leaving)away=undefined;
+      if('click' in action)lastClick=Date.now();
       await dispatch();
+      if('click' in action)await afterClick();
       await clean(false);
-      if(checked){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
+      if(checked&&!away){
+        await active.settle();await Promise.all(tabChecks);
+        const url=active.page.url();
+        if(expectedAway.length&&url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))away=url;else checkOrigin(url);
+      }
     },
     async finish(){await clean(true);},
     async close(){

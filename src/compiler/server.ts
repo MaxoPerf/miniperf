@@ -1,5 +1,7 @@
 // The compiler for a server: sentences in, steps out, on a page that the caller has already opened.
 // Node only. The browser-safe line reader stays in `./index.js`.
+import {ownScript,addressesIn} from '../journey/line-steps.js';
+import {certainFlowCall} from '../journey/prompt-source.js';
 import {createHash} from 'node:crypto';
 import {copyFile,mkdir,mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -16,6 +18,7 @@ import type {CompileQuestion,QuestionHandler} from '../journey/questions.js';
 import {redactor} from '../journey/page-look.js';
 import {failureOf} from '../journey/failures.js';
 import {interruption} from '../journey/outcomes.js';
+import type {Predicate} from '../journey/predicate.js';
 
 type Row=Record<string,unknown>;
 type Provider={compile?:(...args:never[])=>Promise<unknown[]>;
@@ -43,6 +46,11 @@ export interface LineResult{lineId:string;status:'compiled'|'reused'|'runtime'|'
    * does not have, because a line of mode `runtime` before it does not run here). A failed line with none of these has no `reason`.
    */
   reason?:'timeout'|'not-found'|'ambiguous'|'assertion'|'refused'|'budget'|'provider'|'runtime-page';
+  /**
+   * On the header of an If or While that the compile turned into a fixed rule over the page: the rule (`{version:1|2,domain:'browser',cases}`).
+   * A run reads it without AI. It is absent when the condition is an expression of the step language or is decided while the test runs.
+   */
+  condition?:Predicate;
   /** On a line of status `runtime`: whether it checks (`assert`), acts (`act`, a click) or reads or types. It is the kind that the run uses. */
   kind?:'assert'|'act'|'read'|'type';
   error?:string;
@@ -236,10 +244,10 @@ function reasonOf(error:unknown,text:string,provider:string|undefined):LineResul
   if(/\borigins?\b|\bReview\b|not allowed|refus|--trust-tools|may only|cannot set/i.test(text))return 'refused';
 }
 
-type Piece={lineId:string;text:string;depth?:number;mode?:CompileLine['mode'];guidance?:string[];pin?:CompileLine['pin']};
+type Piece={lineId:string;text:string;depth?:number;mode?:CompileLine['mode'];guidance?:string[];pin?:CompileLine['pin'];sentence?:true};
 function rows(lines:Piece[]):AIEditorLine[]{
   return lines.map(line=>({lineId:line.lineId,text:directiveStep(line.text)?'Wait 1s':line.text,transaction:'Main',...(line.depth?{depth:line.depth}:{}),
-    ...(line.mode?{executionMode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{}),...(line.pin?{pin:line.pin}:{})}));
+    ...(line.mode?{executionMode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{}),...(line.pin?{pin:line.pin}:{}),...(line.sentence?{sentence:true as const}:{})}));
 }
 const reasonText=(error:unknown)=>String((error as Error)?.message??error).replace(/^AI instructions line \d+: /,'');
 /** Why the sentence of a line cannot be compiled, whatever the page shows: it holds a password, or it is no plain instruction. */
@@ -323,7 +331,7 @@ function project(input:CompileLinesInput,places:Place[]){
 const toConfig=(text:string)=>text.replace(/\$\{vs\.([A-Za-z_][\w-]*)\}/g,'${config.vs_$1}');
 const viaConfig=(rows:Row[])=>JSON.parse(toConfig(JSON.stringify(rows))) as Row[];
 const fromConfig=(rows:Row[])=>JSON.parse(JSON.stringify(rows).replace(/\$\{config\.vs_([A-Za-z_][\w-]*)\}/g,'${vs.$1}')) as Row[];
-const urlsIn=(text:string)=>[...text.matchAll(/https?:\/\/[^\s"'`<>)\]]+/g)].map(found=>URL.parse(found[0].replace(/[.,;:!?]+$/,''))?.origin).filter((origin):origin is string=>!!origin&&origin!=='null');
+const urlsIn=(text:string)=>addressesIn(text).map(address=>URL.parse(address)?.origin).filter((origin):origin is string=>!!origin&&origin!=='null');
 const hasControl=(steps:unknown[]):boolean=>steps.some(row=>{
   const step=row as Row;
   return !!step.if&&typeof step.if==='object'&&'ai' in (step.if as object)||childSlots(step).some(slot=>hasControl(slot.steps));
@@ -510,7 +518,10 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
       const typed=bySecret(line.text);
       if(typed&&!known.has(typed.name)){stopped={lineId:line.lineId,error:'This line names the secret '+typed.name+', which the caller did not give'};break;}
       const text=typed?'Type ${secret.'+typed.name+'} into the '+typed.field+' field':line.text;
-      const prepared={lineId:line.lineId,text:toConfig(named(text)),...(line.depth?{depth:line.depth}:{}),
+      // "Use ORDER as the discount code" calls a flow only when a flow of that name is given.
+      const call=/^use\s+(.+?)\s*$/i.exec(text.trim())?.[1];
+      const sentence=call!==undefined&&!certainFlowCall(text)&&!input.flows.some(flow=>call.toLowerCase()===flow.name.toLowerCase()||call.toLowerCase().startsWith(flow.name.toLowerCase()+' with '));
+      const prepared={lineId:line.lineId,text:toConfig(named(text)),...(sentence?{sentence:true as const}:{}),...(line.depth?{depth:line.depth}:{}),
         // The question of an If or While is turned into a rule by the provider, unless the line says it is decided on each run.
         ...(line.mode?{mode:line.mode}:header&&aiControl(line.text)?{mode:'auto' as const}:{}),
         ...(line.guidance?.length?{guidance:line.guidance.map(item=>toConfig(named(item)))}:{}),...(line.pin?{pin:line.pin}:{})};
@@ -648,14 +659,14 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
       const origins=[...input.origins??[],...sentenceOrigins,...input.references.filter(ref=>ref.kind!=='secret'&&ref.kind!=='data'&&ref.value).flatMap(ref=>urlsIn(ref.value!)),
         ...remote?await sessionOrigin(remote):pageOrigin(page)];
       const settings:Parameters<typeof compileJourney>[1]={
-        signal,live:true,trustTools:true,allowGenerated:true,sharePage:true,holdScripts:true,owned:true,liveControls:true,mask,
+        signal,live:true,trustTools:true,...(input.runtime.allowed?{}:{runtime:false}),allowGenerated:true,sharePage:true,holdScripts:true,owned:true,liveControls:true,mask,
         onMark:value=>{if(!mask.includes(value))mask.push(value);},
         ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
         browsers:[remote?'chromium':browserOf(page)],origins,
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
         ...(provider?{compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>}:{}),onQuestion,
         // A condition that the provider cannot turn into a rule is decided on the page.
-        ...(controls?{evaluateRuntime:true,authorizeRuntimeControl:()=>true,runtimeProvider:{...input.provider.supportsVision===false?{supportsVision:false}:{},
+        ...(controls?{evaluateRuntime:true,authorizeRuntimeControl:()=>input.runtime.allowed||!!input.provider.decideControl,runtimeProvider:{...input.provider.supportsVision===false?{supportsVision:false}:{},
           decideControl:decideControl??(async()=>{throw Error('This provider can neither turn the question of an If or While into a rule (compilePredicate) nor decide it (decideControl)');})} as never}:{}),
         ...(Object.keys(input.pages).length?{suggestPages:true}:{}),
         untaken:(path,error)=>{
@@ -676,14 +687,20 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
           if(event.activity)input.onEvent({lineId,type:'activity',activity:clean(event.activity)});
         },
         onLine:line=>{
+          // The rule of an If or While belongs to its header. It has no step of its own.
+          if(line.predicate&&!line.actions){
+            const header=lineAt(line.path);
+            if(header!==undefined&&!results.has(header))ended(header,{lineId:header,status:'compiled',steps:[],condition:line.predicate});
+            return;
+          }
           const lineId=ownerOf(line.id);
           if(lineId===undefined)return;
           const actions=line.actions??[];
-          if(actions[0]&&'runtime' in actions[0])return ended(lineId,{lineId,status:'runtime',steps:[]});
+          if(actions[0]&&'runtime' in actions[0])return ended(lineId,input.runtime.allowed?{lineId,status:'runtime',steps:[]}:{lineId,status:'failed',steps:[],reason:'refused',error:input.runtime.reason??'This line decides while the test runs, which is not allowed here'});
           const chosen=line.answer?.optionId;
           const steps=fromConfig((chosen?actions.map(action=>'click' in action?{click:{...action.click,elementId:chosen}}:action):actions) as Row[]);
           // A page script that the provider wrote runs in the page of the person who owns it, so it was not run: the caller decides.
-          const script=line.provider!=='native'&&steps.some(step=>['scriptEval','storeEval','assertEval'].some(key=>key in step));
+          const script=line.provider!=='native'&&steps.some(step=>['scriptEval','storeEval','assertEval'].some(key=>key in step)&&!ownScript(step));
           if(line.id!==lineId){
             // A line of a flow that a `Use` line called: its steps belong to that line.
             begin(lineId);
