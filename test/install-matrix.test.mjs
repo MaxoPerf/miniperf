@@ -178,6 +178,7 @@ if (wanted || changed) {
     const cached = [...await tree(m.cache), ...(await Promise.all([['Library', 'Caches'], ['AppData', 'Local']].map(at => tree(join(m.home, ...at)).catch(() => [])))).flat()];
     for (const name of row.cache) assert.ok(cached.some(file => file.split('/').includes(name)),
       `${row.name}: nothing in the MiniPerf cache for ${name}; it holds ${[...new Set(cached.filter(file => !file.includes('_cacache')).map(file => file.split('/').slice(0, 6).join('/')))].slice(0, 40).join(' ')}`);
+    let drifted = false;
     if (row.variant) {
       const agents = hits.filter(hit => hit.url.startsWith('/page')).map(hit => hit.agent);
       assert.ok(agents.some(agent => browserAgent[row.variant].test(agent)), `${row.name}: no page request from ${row.variant}: ${JSON.stringify(hits)}`);
@@ -187,8 +188,10 @@ if (wanted || changed) {
       const systemEdge = ['/opt/microsoft/msedge/msedge', '/Applications/Microsoft Edge.app'].some(file => existsSync(file)) || process.platform === 'win32';
       // k6 takes the Chrome of the machine first, and a hosted runner has one.
       const systemChrome = ['/opt/google/chrome/chrome', '/Applications/Google Chrome.app', join(process.env.ProgramFiles ?? '/none', 'Google', 'Chrome', 'Application', 'chrome.exe')].some(file => existsSync(file));
-      // An installed Edge of another major version than the pinned driver gets its driver from Selenium Manager, not from the cache; the session that ran shows that it fits.
-      const names = row.executor === 'k6' ? (systemChrome ? [] : ['chrome']) : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? [...(systemEdge && major(agent) !== major(browserVersions.msedgedriver) ? [] : ['msedgedriver']), ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
+      // An installed Edge of another major version than the pinned driver gets its driver from Selenium or WebdriverIO, not from the cache; the session that ran shows that it fits.
+      const edge = /Edg\/(\d+)/.exec(agent)?.[1];
+      drifted = row.variant === 'edge' && row.executor !== 'playwright' && systemEdge && Number(edge) !== major(browserVersions.msedgedriver);
+      const names = row.executor === 'k6' ? (systemChrome ? [] : ['chrome']) : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? [...(drifted ? [] : ['msedgedriver']), ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
       if (row.executor !== 'playwright') for (const name of names) {
         const v = await version(tools, name);
         assert.ok(v, `${row.name}: ${name} is not in the MiniPerf cache`);
@@ -201,7 +204,12 @@ if (wanted || changed) {
     await rm(join(work, 'artifacts'), {recursive: true, force: true, maxRetries: 20, retryDelay: 500});
     const dead = 'http://127.0.0.1:9';
     const offline = {...runEnv, MINIPERF_DISABLE_DOWNLOADS: '1', HTTP_PROXY: dead, HTTPS_PROXY: dead, http_proxy: dead, https_proxy: dead, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1'};
-    await check('offline', await run(offline, work, ['-n', sample.run]));
+    const again = await run(offline, work, ['-n', sample.run]);
+    // Hosted machines get a new Edge at their own pace. Without downloads there is no driver for it, and the run must say so.
+    if (drifted) {
+      assert.notEqual(again.code, 0, again.out);
+      assert.match(again.out.replace(/\s+/g, ' '), /No msedgedriver is known for edge \d[\d.]*: MiniPerf has msedgedriver \d+ only\. Use edge \d+, or set the driver path of the test/, row.name);
+    } else await check('offline', again);
     assert.deepEqual((await tree(m.cache)).filter(file => !before.includes(file) && !/(^|\/)(Cache|GPUCache|Crashpad|ShaderCache)\b/.test(file)).slice(0, 20), [], `${row.name}: the offline run wrote into the cache`);
   }); });
 
