@@ -90,12 +90,12 @@ const script=(code:string|undefined):Row=>{
 
 const elementKinds=['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','storeText','storeValue','storeAttribute'] as const;
 const pageKinds=['pause','scroll','back','forward','refresh','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow','screenshot','echo','storeTitle',
-  'storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','assertTitle','assertPage','assertUrl','storeCount','assertCount','assertScroll'] as const;
+  'storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','switchFrame','assertTitle','assertPage','assertUrl','storeCount','assertCount','assertScroll'] as const;
 /** The kinds that need a place on the page (a ref or a css), and the ones that do not. */
 export const ownKinds:readonly string[]=[...elementKinds,...pageKinds];
 /** Kinds that change the page or send something to it. A line that only checks never does these. */
 export const ownActing=['doubleClick','contextClick','mouseDown','mouseUp','submit','editContent','scriptEval','openWindow','switchWindow','closeWindow',
-  'resizeWindow','maximizeWindow','setCookie','clearCookies'] as const;
+  'resizeWindow','maximizeWindow','setCookie','clearCookies','switchFrame'] as const;
 
 const said=(instruction:string,text:string,fold=false)=>fold?instruction.toLowerCase().includes(text.toLowerCase()):instruction.includes(text);
 const need=(instruction:string,text:unknown,what:string,fold=false)=>{
@@ -193,6 +193,18 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       if(!Number.isInteger(width)||!Number.isInteger(height)||(width as number)<100||(height as number)<100||(width as number)>10000||(height as number)>10000)
         throw Error('resizeWindow needs "width" and "height" in pixels');
       return {resizeWindow:{width,height}};
+    }
+    case 'switchFrame':{
+      // Back to the page, a frame by the element that the view lists, by its name or by its place on the page (from 0).
+      if(value==='default'||value==='page')return {switchFrame:'default'};
+      const {name,index,...place}=body;
+      if(name!==undefined)return {switchFrame:{target:'name='+need(instruction,name,'the name of the frame')}};
+      if(index!==undefined){
+        if(!Number.isInteger(index)||(index as number)<0||(index as number)>50)throw Error('the index of a frame is a number from 0');
+        if(!/(?:^|\W)(?:index|number|no\.?|#)?\s*=?\s*(?:\d+|zero|first|second|third|fourth|fifth|sixth)(?!\p{L})/iu.test(instruction))throw Error('the place of the frame has to be written in the instruction');
+        return {switchFrame:{target:'index='+index}};
+      }
+      return {switchFrame:{css:await aim('hover',place)}};
     }
     case 'maximizeWindow':return {maximizeWindow:true};
     case 'screenshot':return {screenshot:true};

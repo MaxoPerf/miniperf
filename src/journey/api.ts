@@ -102,6 +102,8 @@ type CompileSettings=Settings & {
   data?:Readonly<Record<string,string>>;
   /** A script that the provider wrote is returned with the line and not run. A line the caller passes in `kept` runs. */
   holdScripts?:boolean;
+  /** The element that the user picked for the line at this path, as locators. An action of the line on an element acts on it. */
+  pinOf?:(path:string)=>readonly {by:string;value:string}[]|undefined;
   /** Awaited before each step that a live compile runs. A rejection stops the step. */
   beforeStep?:()=>Promise<void>;
   /** Each line as the compile ends it, also when a later line fails. */
@@ -454,7 +456,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     const source=readFileSync(bundle.file,'utf8');
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
-      evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
+      evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,...(options.pinOf&&{pinOf:options.pinOf}),
       onRuntimeStep:(step,path,mode)=>{
         const ai=fields(fields(step,'step').ai,'ai');
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;

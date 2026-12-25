@@ -83,6 +83,7 @@ const lineActions=[
   z.strictObject({closeWindow:z.union([z.literal(true),z.strictObject({target:windowNumber})])}),
   z.strictObject({resizeWindow:z.strictObject({width:z.int().min(100).max(10000),height:z.int().min(100).max(10000)})}),
   z.strictObject({maximizeWindow:z.literal(true)}),
+  z.strictObject({switchFrame:z.strictObject({target:z.string().regex(/^(?:name=[^\u0000-\u001f]{1,100}|index=\d{1,2})$/)})}),
   z.strictObject({screenshot:z.literal(true)}),
   z.strictObject({echoString:z.strictObject({text})}),
   z.strictObject({storeText:css1,save:variable}),

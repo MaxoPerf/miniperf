@@ -1,5 +1,5 @@
 import {formMasks} from './form-masks.js';
-import {stateWait,wordsOf} from './check-lines.js';
+import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
 import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
@@ -99,6 +99,9 @@ export function liveDriver(bundle:Project,options:Settings){
   // An opaque origin ("null": about:blank, error pages, data:) names no destination and is never allowed.
   function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
   for(const origin of options.origins??[])allowOrigin(origin);
+  // "*" lets links lead to any address of http and https. A secret is still typed only on an origin that is named.
+  const anywhere=options.origins?.includes('*')===true;
+  const namedOrigin=(origin:string)=>origins.has(origin)||anywhere&&/^https?:\/\//.test(origin);
   const farTabs:string[]=[];
   // A click that the line asked for may lead out of the named origins. The click is kept. Another tab that it opened is closed and the page that
   // opened it stays the page of the compile; a page that left in its own tab is not known, so the next line fails and says so (unless it is a go).
@@ -106,13 +109,13 @@ export function liveDriver(bundle:Project,options:Settings){
   const expectedAway:string[]=[];
   function checkOrigin(url:string){
     if(away)throw Error('The click on the line before led to '+away+', which this scenario does not name. Add that address to the origins, or start this line with a go to an address that is named.');
-    if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
+    if(farTabs.length||url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
   }
   // A destination of a step that the caller saved has to be an origin that the caller gave.
   function ownedOrigin(url:string,relativeTo?:string){
     const parsed=URL.parse(url,relativeTo);
-    if(parsed&&parsed.origin!=='null'&&!origins.has(parsed.origin))
+    if(parsed&&parsed.origin!=='null'&&!namedOrigin(parsed.origin))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to the origins of the call.');
   }
   const rules=[project,plan.scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
@@ -231,7 +234,7 @@ export function liveDriver(bundle:Project,options:Settings){
     if(tab.isClosed())openTabs.delete(tab);
     const verify=()=>{
       const url=tab.url();
-      if(!url||url==='about:blank'||origins.has(URL.parse(url)?.origin??''))return;
+      if(!url||url==='about:blank'||namedOrigin(URL.parse(url)?.origin??''))return;
       if(Date.now()-lastClick>8000)farTabs.push(url);else expectedAway.push(url);
       tab.close().catch(()=>{});
     };
@@ -255,7 +258,7 @@ export function liveDriver(bundle:Project,options:Settings){
     await active.settle();
     await Promise.all(tabChecks);
     const url=active.page.url();
-    if(url&&url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))away=url;
+    if(url&&url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))away=url;
   }
   async function session(){
     if(!browser){
@@ -591,7 +594,7 @@ export function liveDriver(bundle:Project,options:Settings){
   /** A frame is read when its origin is one the compile may use. A page without an address of its own (about:) belongs to the page around it. */
   function frameAllowed(frame:Frame){
     const url=frame.url();
-    return url.startsWith('about:')||origins.has(URL.parse(url)?.origin??'');
+    return url.startsWith('about:')||namedOrigin(URL.parse(url)?.origin??'');
   }
   /**
    * The view of the page, and below it the frames that the page itself cannot read (another origin, at any depth), each read from inside.
@@ -638,6 +641,17 @@ export function liveDriver(bundle:Project,options:Settings){
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
     },
+    async pinned(locators:readonly {by:string;value:string}[]){
+      const css=locators.flatMap(({by,value})=>by==='id'?['[id='+JSON.stringify(value)+']']:by==='css'?[value]:by==='name'?['[name='+JSON.stringify(value)+']']:[]);
+      if(!css.length||!seen)return undefined;
+      const found:number[]=[];
+      for(let ref=1;ref<=seen.view.elements.length+64&&found.length<2;ref++){
+        const part=await seen.element(ref).catch(()=>undefined);
+        if(!part)continue;
+        if(await part.handle.evaluate((node,list)=>list.some(item=>{try{return (node as Element).matches(item);}catch{return false;}}),css).catch(()=>false))found.push(ref);
+      }
+      return found.length===1?found[0]:undefined;
+    },
     /** Messages that the last action brought up and that are gone again. */
     async gone(){return goneTexts(await opened(),secrets());},
     async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
@@ -652,7 +666,7 @@ export function liveDriver(bundle:Project,options:Settings){
     async onlyKnown(only:boolean){(await session()).onlyKnown(only);},
     /** Questions that the browser asked and that nobody answered. */
     async asked(){return (await session()).asked();},
-    async target(action:Fields,sentence:string,checking:boolean):Promise<Fields>{
+    async target(action:Fields,sentence:string,checking:boolean,order?:boolean):Promise<Fields>{
       looks.frame=undefined;
       if('dialog' in action)return action;
       const [kind,value]=Object.entries(action)[0]??[];
@@ -679,6 +693,8 @@ export function liveDriver(bundle:Project,options:Settings){
       const {ref,css,role,name,...rest}=value as Fields;
       let page:Page|Frame=await opened();
       noValueSelector(css);
+      if(anywhere&&kind==='type'&&String(rest.value).includes('${secret.')&&!origins.has(URL.parse(page.url())?.origin??''))
+        throw Error('a secret is only typed on a page of an origin that a line or the caller names, not on any address');
       const oneLine=async(selector:string)=>{
         const fields=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>node instanceof HTMLInputElement?{hidden:node.type==='password',
           words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
@@ -690,7 +706,7 @@ export function liveDriver(bundle:Project,options:Settings){
         if(count<0)throw Error('invalid selector '+what);
         // A selector that never matched anything would always report something as gone.
         if(absent&&!count){
-          if(!checking)return;
+          if(!checking||order&&foundByWords(what,sentence))return;
           // It has to name words of the sentence, inside elements that the page has.
           const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
           const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');
@@ -698,6 +714,7 @@ export function liveDriver(bundle:Project,options:Settings){
             around&&!/[\s>+~]$/.test(around)&&await page.locator('css='+around).count().catch(()=>0))return;
           throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
         }
+        if(!count&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(count!==1)throw Error(what+' matches '+count+' elements, not one');
       };
       let found:Fields;
@@ -841,6 +858,7 @@ export function liveDriver(bundle:Project,options:Settings){
       choice={element:selected.element,target,id:selected.id,page:current};
       return {actions:[{click:target}],answer};
     },
+    declared:()=>Object.keys(options.variables??{}),
     async evidence(done?:object[]):Promise<LiveEvidence>{
       if(options.sharePage===false||!options.allowGenerated)
         throw Error('Review page sharing and generated actions before enabling --allow-generated, without --no-share-page.');
@@ -1026,7 +1044,7 @@ export function liveDriver(bundle:Project,options:Settings){
       if(checked&&!away){
         await active.settle();await Promise.all(tabChecks);
         const url=active.page.url();
-        if(expectedAway.length&&url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))away=url;else checkOrigin(url);
+        if(expectedAway.length&&url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))away=url;else checkOrigin(url);
       }
     },
     async finish(){await clean(true);},

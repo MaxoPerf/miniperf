@@ -4569,6 +4569,28 @@
                   {
                     "type": "object",
                     "properties": {
+                      "switchFrame": {
+                        "type": "object",
+                        "properties": {
+                          "target": {
+                            "type": "string",
+                            "pattern": "^(?:name=[^\\u0000-\\u001f]{1,100}|index=\\d{1,2})$"
+                          }
+                        },
+                        "required": [
+                          "target"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "required": [
+                      "switchFrame"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
                       "screenshot": {
                         "type": "boolean",
                         "const": true

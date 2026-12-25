@@ -156,3 +156,13 @@ test('a variable that the line names is a reference, and a written value after i
   assert.throws(()=>assertSafePrompt('Enter @mycookie and then the password hunter2 in the box','x'),/secret reference/);
   assert.throws(()=>assertSafePrompt('Set the session cookie to abc123def456 and use @name','x'),/secret reference/);
 });
+
+test('a frame is chosen by name, by index, by a ref and back to the page',async()=>{
+  const own=(sentence,action)=>ownStep(action,sentence,byRef);
+  assert.deepEqual(await own('Switch to the payment-frame frame',{switchFrame:{name:'payment-frame'}}),{switchFrame:{target:'name=payment-frame'}});
+  assert.deepEqual(await own('Go into the "chat" frame',{switchFrame:{name:'chat'}}),{switchFrame:{target:'name=chat'}});
+  assert.deepEqual(await own('Switch to frame 0',{switchFrame:{index:0}}),{switchFrame:{target:'index=0'}});
+  assert.deepEqual(await own('Switch to the second frame, index 1',{switchFrame:{index:1}}),{switchFrame:{target:'index=1'}});
+  assert.deepEqual(await own('Switch to the chat support frame',{switchFrame:{ref:5}}),{switchFrame:{css:'#el5'}});
+  assert.deepEqual(await own('Switch back to the page',{switchFrame:'default'}),{switchFrame:'default'});
+});

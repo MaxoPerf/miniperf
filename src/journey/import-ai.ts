@@ -181,10 +181,13 @@ function convert(input: string | readonly AIEditorLine[]) {
       if (!ai.action) fail(line, 'Use Verify, Assert, Click or Tap for runtime import. Specify other operations explicitly in journey YAML.');
     }
     if (row?.pin) {
-      if (!/^click\s/i.test(instruction)) fail(line, 'A locator pin needs an explicit Click instruction.');
       if (mode === 'compile-on-run') fail(line, 'Remove the pin before choosing compile-on-run.');
-      ai.action = 'act';
-      ai.compiled = [{ click: { locators: row.pin } }];
+      // A click keeps the picked element in its step. Any other action on an element is compiled from its sentence on that element
+      // (the caller of the compile hands the pin on, see `pinOf`).
+      if (/^click\s/i.test(instruction)) {
+        ai.action = 'act';
+        ai.compiled = [{ click: { locators: row.pin } }];
+      }
     }
     // "Read the order number into @id" says where the value goes.
     const into = !mode && /^(?:read|extract)\s.+\b(?:into|as|to)\s+@([A-Za-z_]\w*)\s*\.?$/i.exec(instruction)?.[1];

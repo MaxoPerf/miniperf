@@ -4,7 +4,7 @@
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {redactEvidenceText} from '../evidence.js';
-import {stateWait,wordsOf} from './check-lines.js';
+import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {condition} from './conditions.js';
 import type {LiveDriver} from './compile.js';
 import {uploadFiles} from './dependencies.js';
@@ -47,8 +47,11 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
   const origins=new Set<string>();
   function allowOrigin(url:string,base?:string){const parsed=URL.parse(url,base);if(parsed&&parsed.origin!=='null')origins.add(parsed.origin);}
   for(const origin of options.origins??[])allowOrigin(origin);
+  // "*" lets links lead to any address of http and https. A secret is still typed only on an origin that is named.
+  const anywhere=options.origins?.includes('*')===true;
+  const namedOrigin=(origin:string)=>origins.has(origin)||anywhere&&/^https?:\/\//.test(origin);
   function checkOrigin(url:string){
-    if(url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
+    if(url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
   }
 
@@ -115,13 +118,13 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
     for(let depth=1;depth<=(frame?.length??0);depth++){
       const found=snap.frames?.find(item=>item.frame?.length===depth&&item.frame.every((css,at)=>css===frame![at]));
       const url=found?.url??'';
-      if(!found||!url.startsWith('about:')&&!origins.has(URL.parse(url)?.origin??''))return false;
+      if(!found||!url.startsWith('about:')&&!namedOrigin(URL.parse(url)?.origin??''))return false;
     }
     return true;
   }
   const roleTargets=(snap:{elements:SnapshotElement[]})=>snap.elements.filter(item=>!item.frame&&item.visible&&(item.role==='button'||item.role==='link')&&nameOf(item));
 
-  let seen:{snap:PageSnapshot;rows:SnapshotElement[]}|undefined;
+  let seen:{snap:PageSnapshot;rows:SnapshotElement[];hidden:boolean}|undefined;
   let pending:LiveEvidence|undefined;
   let choice:{target:{role:'button'|'link';name:string};id:string;url:string}|undefined;
   let selectedPaths:ReadonlySet<string>|undefined;
@@ -150,18 +153,20 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
 
   const looks:LiveDriver['looks']={
     hide(values){local.push(...values);},
-    async view(maxBytes){
+    async view(maxBytes,hidden){
       const snap=await look();
-      seen={snap,rows:snap.elements};
+      seen={snap,rows:snap.elements,hidden:hidden===true};
       const clean=redactor(secrets());
-      const rows=snap.elements.flatMap((item,at)=>item.visible&&inUsableFrame(snap,item.frame)?[{ref:at+1,item}]:[]);
+      // A condition, and a line of a branch that does not run now, also see the named elements that are hidden now: they may be shown when it runs.
+      const rows=snap.elements.flatMap((item,at)=>(item.visible||hidden&&nameOf(item)&&item.role!=='generic')&&inUsableFrame(snap,item.frame)?[{ref:at+1,item}]:[]);
       const lines=rows.map(({ref,item})=>{
         const off='disabled' in item.element.attributes||item.element.attributes['aria-disabled']==='true';
-        const usable=!off&&item.role!=='heading'&&item.role!=='generic'&&item.role!=='text';
-        const state=[off?'disabled':'',item.element.attributes.type==='password'?'password':'','checked' in item.element.attributes?'checked':'',
+        const usable=item.visible&&!off&&item.role!=='heading'&&item.role!=='generic'&&item.role!=='text';
+        const state=[item.visible?'':'hidden',off?'disabled':'',item.element.attributes.type==='password'?'password':'','checked' in item.element.attributes?'checked':'',
           item.element.attributes.required!==undefined?'required':''].filter(Boolean);
         const options=item.element.options?.length?' options: '+item.element.options.map(option=>cut(clean(option),60)).join(' | '):'';
-        return {usable,text:'['+ref+'] '+(item.frame?'(in a frame) ':'')+(item.element.options?'select':item.role)+' "'+cut(clean(nameOf(item)),usable?80:160)+'"'+(state.length?' '+state.join(' '):'')+options};
+        const frameIds=item.role==='frame'?[item.element.attributes.id&&'id '+item.element.attributes.id,item.element.attributes.name&&'name '+item.element.attributes.name].filter(Boolean).map(text=>cut(clean(String(text)),80)):[];
+        return {usable,text:'['+ref+'] '+(item.frame?'(in a frame) ':'')+(item.element.options?'select':item.role)+' "'+cut(clean(nameOf(item)),usable?80:160)+'"'+(frameIds.length?' ('+frameIds.join(', ')+')':'')+(state.length?' '+state.join(' '):'')+options};
       });
       const view:{url:string;title:string;elements:string[];truncated?:true}={url:redactUrl(snap.url,snap.url,secrets()),title:cut(clean(snap.title),120),elements:[]};
       const kept=new Set<number>();
@@ -175,6 +180,18 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       view.elements=lines.filter((_,at)=>kept.has(at)).map(row=>row.text);
       return view;
     },
+    async pinned(locators){
+      const score=(item:SnapshotElement)=>locators.filter(locator=>{
+        const {attributes,locators:own}=item.element;
+        if(locator.by==='id')return attributes.id===locator.value;
+        if(locator.by==='css')return own.some(found=>'css' in found&&found.css===locator.value)||/^#[\w-]+$/.test(locator.value)&&attributes.id===locator.value.slice(1);
+        if(locator.by==='name')return attributes.name===locator.value;
+        if(locator.by==='text'||locator.by==='linktext')return nameOf(item)===locator.value;
+        return false;
+      }).length;
+      const rows=(seen?.rows??[]).map((item,at)=>({at,hits:item.visible?score(item):0})).filter(row=>row.hits>0).sort((a,b)=>b.hits-a.hits);
+      return rows.length&&(rows.length===1||rows[0].hits>rows[1].hits)?rows[0].at+1:undefined;
+    },
     async gone(){return [];},
     async dom(){throw na('The DOM');},
     async image(){throw na('A screenshot');},
@@ -182,7 +199,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
     async disarm(){return 0;},
     async onlyKnown(){},
     async asked(){return [];},
-    async target(action,sentence,checking){
+    async target(action,sentence,checking,order){
       looks.frame=undefined;
       if('dialog' in action)return action;
       const [kind,value]=Object.entries(action)[0]??[];
@@ -202,16 +219,19 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       const one=async(locator:Locator,what:string)=>{
         const total=await count(locator);
         if(absent&&!total){
-          if(!checking)return;
+          if(!checking||order&&foundByWords(what,sentence))return;
           const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
           const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');
           if(words&&at>=0&&!/[\p{L}\p{N}]/u.test((sentence[at-1]??' ')+(sentence[at+words.length]??' '))&&
             around&&!/[\s>+~]$/.test(around)&&await count({css:around}))return;
           throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
         }
+        if(!total&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(total!==1)throw Error(what+' matches '+total+' elements, not one');
       };
       const secretTyping=kind==='type'&&String(rest.value).includes('${secret.');
+      if(secretTyping&&anywhere&&!origins.has(URL.parse((await look()).url)?.origin??''))
+        throw Error('a secret is only typed on a page of an origin that a line or the caller names, not on any address');
       // The elements of the page now, for the checks that need to know what an element is.
       const rows=async()=>(await look()).elements;
       const {locators}=value as {locators?:{by:string;value:string}[]};
@@ -234,6 +254,8 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       if(ref!==undefined){
         element=seen?.rows[Number(ref)-1];
         if(!element||!inUsableFrame(seen!.snap,element.frame))throw Error('['+String(ref)+'] is not in the current view');
+        // Only a condition and a branch that does not run now may name what is hidden now.
+        if(!element.visible&&!seen!.hidden)throw Error('['+String(ref)+'] is hidden now, so no step acts on it here');
         // A role and name form only fits a click, so other kinds get a CSS selector. Both are meant inside the frame of the element.
         const fit=async(locator:Locator)=>await count(locator,element!.frame)===1;
         const byCss=await (async()=>{for(const locator of element!.element.locators)if('css' in locator&&await fit(locator))return locator;})();
@@ -310,6 +332,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
     },
     forced:!!options.forced,
     async forget(){pending=undefined;},
+    declared:()=>Object.keys(options.variables??{}),
     async traverse(dispatch,target,range){
       selectedPaths=range;
       try{await walk(plan.steps,'steps',dispatch,target);}
@@ -365,7 +388,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
           if(!options.owned)allowOrigin(url,relative);
           else{
             const parsed=URL.parse(url,(await session.snapshot()).url||relative);
-            if(parsed&&parsed.origin!=='null'&&!origins.has(parsed.origin))
+            if(parsed&&parsed.origin!=='null'&&!namedOrigin(parsed.origin))
               throw Error('Live compilation left the origins this scenario names. Add the destination URL to the origins of the call.');
           }
         }

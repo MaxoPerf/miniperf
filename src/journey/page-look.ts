@@ -103,17 +103,22 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
     const kind=(subject.getAttribute('type')??'').toLowerCase();
     let role=el.getAttribute('role')||
       (subject.tagName==='INPUT'?({checkbox:'checkbox',radio:'radio',button:'button',submit:'button',reset:'button',image:'button',range:'slider',file:'file input'} as Record<string,string>)[kind]??'textbox'+(kind&&kind!=='text'?' ('+kind+')':''):
-      ({a:'link',button:'button',summary:'button',select:'select',textarea:'textbox'} as Record<string,string>)[tag]);
+      ({a:'link',button:'button',summary:'button',select:'select',textarea:'textbox',iframe:'frame',frame:'frame'} as Record<string,string>)[tag]);
     if(!role&&/^h[1-6]$/.test(tag))role='heading';
     role||=usable?'clickable':'text';
     const field=el.matches(controls+','+sealed);
     let name=labelOf(el);
     if(!name&&el.matches('input[type=button i],input[type=submit i],input[type=reset i]'))name=norm(el.getAttribute('value'));
-    if(!name&&!field)name=textOf(el);
+    const isFrame=tag==='iframe'||tag==='frame';
+    // A frame is named by its title, name or id, never by the text that it holds.
+    if(!name&&!field&&!isFrame)name=textOf(el);
     name||=norm(field&&!el.getAttribute('placeholder')&&!el.getAttribute('name')?el.id:'');
+    if(isFrame)name||=norm(el.getAttribute('title')||el.getAttribute('name')||el.id);
     name||=norm(el.getAttribute('alt')||[...el.querySelectorAll('img[alt]')].find(img=>!unseen(img))?.getAttribute('alt')||el.getAttribute('title')||
       el.getAttribute('placeholder')||el.getAttribute('name'));
     const state:string[]=[];
+    // A frame is told apart by its id and its name, which a line may write.
+    if(isFrame)for(const attribute of ['id','name'])if(el.getAttribute(attribute))state.push(attribute+' '+el.getAttribute(attribute));
     const checked=subject.getAttribute('aria-checked');
     if(subject.matches('input[type=checkbox i],input[type=radio i]'))state.push((subject as HTMLInputElement).checked?'checked':'unchecked');
     else if(checked)state.push(checked==='true'?'checked':'unchecked');
@@ -139,6 +144,8 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
       style.cursor==='pointer'&&!inside&&tag!=='LABEL'&&!el.querySelector(usableCss+',label');
     const own=[...el.childNodes,...el.shadowRoot?.childNodes??[]].some(node=>node.nodeType===3&&norm(node.textContent));
     if(usable&&shown(el))describe(el,frame,true);
+    // A frame is listed by its name and its id, so that a line can switch to it. What it holds is read as before.
+    else if((tag==='IFRAME'||tag==='FRAME')&&shown(el))describe(el,frame,false);
     else if(!inside&&own&&tag!=='OPTION'&&!control&&!el.matches(sealed)&&shown(el))describe(el,frame,false);
     if(tag==='SELECT'||split(el))return;
     const framed=frame||tag==='IFRAME'||tag==='FRAME';

@@ -19,6 +19,17 @@ export function isCheckLine(sentence:string){
   return (asks.test(sentence)||/\bshould\b(?!\s+(?:(?:say|read)\s*:|be able(?! to (?:(?:\w+ly|now|then|also|still|always|just|and|even) )*(?:see|find|read|view|review|watch|notice|spot|tell|check|compare))|let|allow))/i.test(sentence))&&!acts.test(sentence);
 }
 
+/** "Wait for the results", "Wait until the dialog closes": an order to wait for what it names, no claim that has to be proven.
+ *  A pause of a stated time, a line that checks ("verify", "should") and a line that also acts are none of this. */
+const waitOrder=/^\W*(?:please\s+)?(?:wait|warte|attends|attendez|espera|aspetta|aguarde)(?!\p{L})[^.;]*?(?<!\p{L})(?:for|until|till|bis|auf|que|hasta|che|até)(?!\p{L})/iu;
+export const waitsFor=(sentence:string)=>waitOrder.test(sentence)&&!checks.test(sentence)&&!acts.test(sentence);
+/** Whether a selector for something that is not on the page now names a word of the sentence, so the sentence says how to find it. */
+export function foundByWords(css:string,sentence:string){
+  const line=sentence.toLowerCase();
+  const own=css.replace(/\[(?:role|type|name|id|class)[~|^$*]?=|:(?:has-text|text|text-is|is|not)\(|["'\]\[()#.]/g,' ').toLowerCase().match(/[a-z\u00c0-\uffff0-9]{3,}/g)??[];
+  return own.some(word=>!['role','status','alert','text','has','button','link','not','the'].includes(word)&&new RegExp('(?<![\\p{L}\\p{N}])'+word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'u').test(line));
+}
+
 /** "Can you press Go for me?" has the form of a question and asks for an action. "Can you see the logo?" does not. */
 export const asksToAct=(sentence:string)=>
   /^\W*(?:please\s+)?(?:can|could|would|will) you (?!(?:please )?(?:see|find|read|tell|check|confirm|verify|make sure|ensure|spot|show))/i.test(sentence);

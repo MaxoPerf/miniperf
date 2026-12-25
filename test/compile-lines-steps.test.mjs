@@ -23,9 +23,9 @@ async function world(t,body){
 const page=other=>'<title>Shop</title><h1>Welcome</h1><button id="go">Sign in</button><p>Order q7 is ready</p>'+
   '<button id="tab" onclick="window.open(\''+other+'/x\')">Help centre</button><button id="here" onclick="location.href=\''+other+'/y\'">Partner</button><div style="height:3000px"></div>';
 const line=(lineId,text)=>({lineId,text});
-async function compile(w,lines,reply){
+async function compile(w,lines,reply,extra={}){
   const log=[];
-  const out=await compileLines({lines,page:w.page,runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},signal:w.signal,onEvent:()=>{},
+  const out=await compileLines({lines,page:w.page,runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},signal:w.signal,onEvent:()=>{},...extra,
     provider:{log,compile:async(...args)=>{log.push(String(args[0]));return reply(String(args[0]).split('\n').at(-1));}}});
   return {...out,log};
 }
@@ -66,4 +66,15 @@ test('a click that opens another origin is recorded, and the line after it tells
   assert.equal(same.lines[1].status,'compiled',same.lines[1].error);
   assert.equal(same.lines[2].status,'failed');
   assert.match(same.lines[2].error,/led to .*not name/);
+});
+
+test('with origins "*", a click that leads to another site is followed and the next lines work there',{timeout:90_000},async t=>{
+  const w=await world(t,page);
+  const reply=text=>/^Go to/.test(text)?[{go:w.base+'/'},{done:true}]:/Partner/.test(text)?[{click:{role:'button',name:'Partner'}}]:[{assertText:{css:'h1',expected:'Elsewhere'}},{done:true}];
+  const lines=[line('g','Go to '+w.base+'/'),line('a','Click the Partner link'),line('b','Verify the Elsewhere heading is shown')];
+  const any=await compile(w,lines,reply,{origins:['*']});
+  assert.deepEqual(shown(any),['g:compiled','a:compiled','b:compiled'],any.lines.map(l=>l.error).join());
+  await w.page.goto(w.base+'/');
+  const named=await compile(w,lines,reply);
+  assert.equal(named.lines[2].status,'failed','without it the compile still stops at an address that nothing names');
 });

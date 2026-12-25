@@ -4583,6 +4583,28 @@
                       {
                         "type": "object",
                         "properties": {
+                          "switchFrame": {
+                            "type": "object",
+                            "properties": {
+                              "target": {
+                                "type": "string",
+                                "pattern": "^(?:name=[^\\u0000-\\u001f]{1,100}|index=\\d{1,2})$"
+                              }
+                            },
+                            "required": [
+                              "target"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "switchFrame"
+                        ],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
                           "screenshot": {
                             "type": "boolean",
                             "const": true
@@ -5374,7 +5396,7 @@
       "$id": "urn:miniperf:journey-lock:1.6.0",
       "title": "MiniPerf compilation lock"
     },
-    "digest": "sha256:ccf5e1b5e0bec26ac02afd1544cb589c1a6548e1eef8ddae4c6e2265ad0f7dce",
+    "digest": "sha256:41307ef134ef16f1b3db18fca8a623279017a4969d7dd56e5b4e4dd86e28726f",
     "changes": "Lock the other pointer steps (double click, right click, press, release and leave), submit, editing an editable area, a pause or a page script of a fixed template inside a line, windows, a value kept in a variable, output, and checks of the title, the text of the page and the address."
   }
 ]

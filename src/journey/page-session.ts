@@ -46,7 +46,7 @@ function readFrame({max,hidden}:{max:number;hidden:string[]}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
   const roleOf=(node:Element)=>node.getAttribute('role')||({A:'link',BUTTON:'button',SELECT:'combobox',TEXTAREA:'textbox',H1:'heading',H2:'heading',H3:'heading',SUMMARY:'button',
-    INPUT:{checkbox:'checkbox',radio:'radio',submit:'button',button:'button'}[(node as HTMLInputElement).type]??'textbox'} as Record<string,string>)[node.tagName]||'generic';
+    INPUT:{checkbox:'checkbox',radio:'radio',submit:'button',button:'button'}[(node as HTMLInputElement).type]??'textbox',IFRAME:'frame',FRAME:'frame'} as Record<string,string>)[node.tagName]||'generic';
   const shown=(node:Element)=>{const box=node.getBoundingClientRect(),style=getComputedStyle(node);return box.width>0&&box.height>0&&style.visibility!=='hidden'&&style.display!=='none';};
   const path=(node:Element)=>{
     const parts:string[]=[];
@@ -75,10 +75,10 @@ function readFrame({max,hidden}:{max:number;hidden:string[]}){
     label?.querySelectorAll('select,input,textarea').forEach(inner=>inner.remove());
     return norm(label?.textContent);
   };
-  const nodes=[...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role],[onclick],h1,h2,h3')];
+  const nodes=[...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role],[onclick],h1,h2,h3,iframe,frame')];
   const rows=nodes.slice(0,max).map(node=>{
     const textContent=norm(node.textContent).slice(0,200);
-    const accessibleName=norm(node.getAttribute('aria-label')||labelText(node)||textContent||node.getAttribute('placeholder')).slice(0,200);
+    const accessibleName=norm(node.getAttribute('aria-label')||labelText(node)||textContent||node.getAttribute('placeholder')||(/^i?frame$/i.test(node.tagName)?node.getAttribute('title')||node.getAttribute('name')||node.id:'')).slice(0,200);
     const attributes:Record<string,string>={};
     for(const a of node.attributes)if(!hidden.includes(a.name))attributes[a.name]=a.value.slice(0,200);
     const role=roleOf(node);

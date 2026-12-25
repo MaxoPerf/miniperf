@@ -2,8 +2,9 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
+import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
 import {launchBrowser} from '../dist/journey/browser.js';
+import {assertSafePrompt} from '../dist/journey/compile.js';
 
 test('a sentence in the form of a check, with no action in it, is a check line',()=>{
   for(const sentence of ['Check that the button is disabled','make sure the box is ticked','the send button should be greyed out while the form is empty',
@@ -166,4 +167,27 @@ test('a message says what a line claims only when it denies it nowhere',()=>{
     assert.equal(saysMessage(message,words),false,message);
   for(const [message,words] of [['Paid. You will not be charged again.','paid'],['No errors. Saved.','saved'],['0 errors found. Import complete.','import complete'],['Do not close this window. Payment received.','payment received'],['Saved without errors','saved']])
     assert.equal(saysMessage(message,words),true,message);
+});
+
+test('"Wait for ..." is an order to wait, no check; a line that checks or acts as well is not one',()=>{
+  for(const sentence of ['Wait for the Download receipt link','Wait until the search results appear','Wait up to 30 seconds for the results','wait for the spinner to disappear',
+      'Please wait until the dialog closes','Warte bis die Tabelle geladen ist','Attends que le bouton soit visible'])
+    assert.equal(waitsFor(sentence),true,sentence);
+  for(const sentence of ['Wait 5 seconds','Check that the results appear','Verify the spinner is gone','The results should appear','Wait for the page and then click Search',
+      'Click Save and wait for the toast','Wait for the dialog, then verify it says Done'])
+    assert.equal(waitsFor(sentence),false,sentence);
+});
+test('a selector for something that is not on the page names words of the sentence',()=>{
+  assert.equal(foundByWords('a:has-text("Download receipt")','Wait for the Download receipt link'),true);
+  assert.equal(foundByWords('[role=dialog]','Wait for the confirm dialog to close'),true);
+  assert.equal(foundByWords('.spinner','Wait for the spinner to disappear'),true);
+  assert.equal(foundByWords('#promo-banner','Wait for the confirm dialog to close'),false);
+  assert.equal(foundByWords('[role=status]','Wait for the dialog to close'),false);
+});
+
+test('"cookies is shown" is a state of the page, and a value after a credential name is still refused',()=>{
+  for(const text of ['If Accept all cookies is shown:','If the cookie banner is visible:','If cookies is hidden','Verify cookies are gone','If the cookie consent is not displayed'])
+    assert.doesNotThrow(()=>assertSafePrompt(text,'x'),text);
+  for(const text of ['password is hunter2','token is abc123','cookie is a1b2c3','password is shown1','cookie is hidden1'])
+    assert.throws(()=>assertSafePrompt(text,'x'),text);
 });

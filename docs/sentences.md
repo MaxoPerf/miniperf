@@ -203,3 +203,12 @@ Other limits:
 - A drawing on a canvas has no elements that a sentence can name.
 - A sentence cannot repeat an HTTP request until the answer changes.
 - One line cannot send a request and let AI judge the answer. Write two lines.
+
+## Frames, waits, picked elements and guidance
+
+- **Frames.** "Switch to the payment-frame frame" (by name), "Switch to frame 0" (by index), "Switch to the chat support frame" (by the words of the frame) and "Switch back to the page" compile to a `switchFrame` step.
+- **Waits.** "Wait for ..." and "Wait until ..." order a wait and claim nothing: the line ends with the wait the sentence names, also when the state is reached already.
+- **A picked element.** When a user picks the element of a line, every action on an element uses it, not only "Click".
+- **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
+- **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.
+- **State, not credential.** "cookies is shown", "the banner is hidden" tell a state. "password is hunter2" stays a credential and is refused.

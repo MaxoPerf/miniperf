@@ -56,6 +56,11 @@ export interface LineResult{lineId:string;status:'compiled'|'reused'|'runtime'|'
   error?:string;
   /** The steps hold a page script that the provider wrote. It was not run. Send the line back in `base` to run it. */
   needsReview?:boolean;
+  /**
+   * The sentence says that the target or the value changes from run to run ("whatever it is called today"). The steps are the ones for the page as it
+   * is now; this is a hint for the caller, who may run the line with Runtime AI. It never makes the line a Runtime AI line.
+   */
+  runtimeHint?:{instruction:string;why:string};
   /** Elements of `pages` (as `page.element`) that a step of the line uses. Only on a Playwright page. */
   pageElements?:string[];
   /**
@@ -87,7 +92,10 @@ export interface CompileLinesInput{
    * requests or controls.
    */
   page:Page|PageSession;
-  /** Origins that the page may visit, beside those the lines name and the origin the page is on. */
+  /**
+   * Origins that the page may visit, beside those the lines name and the origin the page is on. The entry `"*"` lets links lead to any address of
+   * http and https: a sign-in or a payment often lives on another site. A secret is still typed only on a page of an origin that is named.
+   */
   origins?:string[];
   directive?:string;notes?:string[];
   runtime:{allowed:boolean;reason?:string};
@@ -247,7 +255,7 @@ function reasonOf(error:unknown,text:string,provider:string|undefined):LineResul
 type Piece={lineId:string;text:string;depth?:number;mode?:CompileLine['mode'];guidance?:string[];pin?:CompileLine['pin'];sentence?:true};
 function rows(lines:Piece[]):AIEditorLine[]{
   return lines.map(line=>({lineId:line.lineId,text:directiveStep(line.text)?'Wait 1s':line.text,transaction:'Main',...(line.depth?{depth:line.depth}:{}),
-    ...(line.mode?{executionMode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{}),...(line.pin?{pin:line.pin}:{}),...(line.sentence?{sentence:true as const}:{})}));
+    ...(line.mode?{executionMode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{}),...(line.sentence?{sentence:true as const}:{})}));
 }
 const reasonText=(error:unknown)=>String((error as Error)?.message??error).replace(/^AI instructions line \d+: /,'');
 /** Why the sentence of a line cannot be compiled, whatever the page shows: it holds a password, or it is no plain instruction. */
@@ -478,6 +486,8 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
     const places:Place[]=[];
     const savedRows=new Map<string,Row[]>();
     const sentenceOrigins:string[]=[];
+    // The element that the user picked for a line. The compile shows it to the provider, and every action of the line on an element acts on it.
+    const pins=new Map<string,readonly {by:string;value:string}[]>();
     const rowsOf=new Map<string,Row[]>();
     // The first line whose sentence is refused. The lines before it are compiled, and it fails with its own reason.
     let stopped:{lineId:string;error:string}|undefined;
@@ -525,6 +535,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
         // The question of an If or While is turned into a rule by the provider, unless the line says it is decided on each run.
         ...(line.mode?{mode:line.mode}:header&&aiControl(line.text)?{mode:'auto' as const}:{}),
         ...(line.guidance?.length?{guidance:line.guidance.map(item=>toConfig(named(item)))}:{}),...(line.pin?{pin:line.pin}:{})};
+      if(line.pin)pins.set(line.lineId,line.pin);
       const directive=directiveStep(prepared.text);
       const saved=base.get(line.lineId);
       const why=directive||saved?.length&&(!header||script)?undefined:usesRefused(prepared.text)??refusal(prepared,header?bodyOf(input.lines.indexOf(line)):[]);
@@ -662,7 +673,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
         signal,live:true,trustTools:true,...(input.runtime.allowed?{}:{runtime:false}),allowGenerated:true,sharePage:true,holdScripts:true,owned:true,liveControls:true,mask,
         onMark:value=>{if(!mask.includes(value))mask.push(value);},
         ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
-        browsers:[remote?'chromium':browserOf(page)],origins,
+        browsers:[remote?'chromium':browserOf(page)],origins,...(pins.size?{pinOf:(path:string)=>{const id=lineAt(path);return id===undefined?undefined:pins.get(ownerOf(id)??id);}}:{}),
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
         ...(provider?{compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>}:{}),onQuestion,
         // A condition that the provider cannot turn into a rule is decided on the page.
@@ -720,7 +731,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
             flush(lineId);begin(lineId);emit({lineId,status:'compiled',steps,needsReview:true});
             throw new Held();
           }
-          ended(lineId,{lineId,status:'compiled',steps});
+          ended(lineId,{lineId,status:'compiled',steps,...(line.runtimeHint?{runtimeHint:line.runtimeHint}:{})});
         },
       };
       const compiled=await compileJourney(file,settings);
