@@ -671,8 +671,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       const operation=operations&&compiledOperation(step);
       if(operation)operations!.observe(name,operation,status);
     }
+    // The step that is passed over now, so its event carries its own id and label.
+    let passedOver:Fields|undefined;
     const skipped=(steps:unknown[],prefix:string,record:Parameters<typeof skipSteps>[2],start=0)=>
-      skipSteps(steps,prefix,record,start,step=>observeOperation(step,'skipped'));
+      skipSteps(steps,prefix,record,start,step=>{passedOver=step as Fields;observeOperation(step,'skipped');}).finally(()=>{passedOver=undefined;});
     // The user and what it is in now, as the events of its steps name them.
     const eventUser='w'+partition.index+'-u'+id;
     let transactionName='',currentStep='';
@@ -689,7 +691,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       return maskExchange(wire,text=>hide(vars.redact(text)),Math.max(0,...secrets.map(secret=>secret.length)));
     };
     function record(sampleKind:JourneyOutcome['sampleKind'],position:string,outcome:JourneyOutcome['outcome']='skipped',timestampMs=Date.now()){
-      if(outcome==='skipped'&&sampleKind==='step')stepEvent('skipped',position,position,timestampMs);
+      if(outcome==='skipped'&&sampleKind==='step')
+        stepEvent('skipped',String(passedOver?.id??position),named(String(passedOver?.label??passedOver?.id??('Step '+position))),timestampMs);
       return outcomes.record({schemaVersion:position.includes('.cases.')?'1.1.0':'1.0.0',execution,userId:id,iteration:iterationNumber,sampleKind,position,outcome,timestampMs});
     }
     async function measure(position:string,kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:(timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>,onFailure?: (item:FailurePreview,wire?:WireExchange)=>void)=>Promise<unknown>) {

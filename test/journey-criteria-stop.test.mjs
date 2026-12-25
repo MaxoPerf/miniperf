@@ -1,4 +1,4 @@
-// tier: e2e
+// tier: integration
 // A failure criterion with a time window or stop ends a steps run while it goes on, as for the other executors.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';

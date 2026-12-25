@@ -354,7 +354,7 @@ def render(out,mp,tracked,pages,revision,latest):
             if not any(line.strip().startswith('#') or '  #' in line for line in text.splitlines()):raise ValueError('Missing comments in '+name)
             item=notes[name]
             guide='first-api' if name=='examples/api/first-run/books.yaml' else routes[group].split()[0]
-            if '/load-lab/' in name:guide=stem.split('-')[0]
+            if '/load-lab/' in name:guide='request-lists' if stem=='miniperf-list' else stem.split('-')[0]
             if '/extension/' in name:guide='extension' if stem=='run' else 'services'
             if stem in ['checkout','forest','tunnel','guidance','outputs','providers','compile-on-run','debug','live']:
                 guide={'tunnel':'tunnels','guidance':'flows','outputs':'flows','providers':'local-agents','compile-on-run':'compilation','debug':'mcp','live':'compilation'}.get(stem,stem)

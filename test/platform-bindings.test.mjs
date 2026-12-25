@@ -1,3 +1,5 @@
+// tier: unit
+// The parts of a platform run: its config values and its secrets.
 import assert from 'node:assert/strict';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -18,6 +20,7 @@ async function fromFile(t,values){
   return takePublicEnv(true);
 }
 
+// feature: cliFlags/platform-run
 test('config values of a platform run: line breaks, 128-character names and 512 KiB arrive unchanged',async t=>{
   const big=Object.fromEntries(Array.from({length:8},(_,i)=>['B'+i,'x'.repeat(65536)]));
   const values={...big,CERT:pem,[long]:'found'};

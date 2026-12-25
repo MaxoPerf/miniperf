@@ -104,7 +104,7 @@ test('step events keep their order after a failure, and skipped steps are named'
   assert.equal(code,0,text);
   const events=await lines(made.events);
   assert.deepEqual(events.map(event=>[event.step,event.label,event.state]),[
-    ['open','Open','started'],['open','Open','passed'],['pay','Pay','started'],['pay','Pay','failed'],['1.3','1.3','skipped']]);
+    ['open','Open','started'],['open','Open','passed'],['pay','Pay','started'],['pay','Pay','failed'],['1.3','Receipt','skipped']]);
   assert.match(events[3].message,/^Status 500, expected 200$/);
   assert.ok(events.every((event,i)=>i===0||event.ts>=events[i-1].ts));
   assert.ok(events.every(event=>event.user==='w0-u1'&&event.iteration===1&&event.transaction==='cart'));

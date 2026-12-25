@@ -105,7 +105,7 @@ jobs:
       - uses: actions/setup-java@v4
         if: matrix.java
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         if: matrix.python

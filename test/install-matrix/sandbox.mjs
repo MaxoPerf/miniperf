@@ -61,10 +61,13 @@ export async function machine(root, extra = {}) {
   return {env, home, cache, tmp, path};
 }
 
-/** A tool that should be hidden but is found on the PATH of the machine. */
+/**
+ * A tool that should be hidden but is found on the PATH of the machine. The Windows folder itself can hold the Python launcher
+ * py.exe, and it has to stay on the PATH: MiniPerf never starts `py`.
+ */
 export async function leaks(path) {
   const found = [];
-  for (const name of hidden) { const file = await find(name, path); if (file) found.push(file); }
+  for (const name of hidden.filter(name => !(windows && name === 'py'))) { const file = await find(name, path); if (file) found.push(file); }
   return found;
 }
 

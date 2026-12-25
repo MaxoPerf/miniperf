@@ -1382,6 +1382,15 @@
     ],
     "view": "dashboard"
   },
+  "example-load-lab-miniperf-list-yaml": {
+    "caption": "Two users read both rows of the CSV file, and every pass got the expected answers.",
+    "command": "miniperf run miniperf-list.yaml",
+    "expect": [
+      "Find book",
+      "Missing book"
+    ],
+    "view": "dashboard"
+  },
   "example-load-lab-playwright-yaml": {
     "build": "c72abbef5ac463c5faf0fc1f5f7a79cc0ccb6043",
     "caption": "Playwright checked atlas and novel in separate Chromium cases.",

@@ -1,4 +1,5 @@
 # Run a list of requests on the MiniPerf engine
+<!-- navigation {"group":"load"} -->
 
 A list of requests is a workload file with `requests:` in a scenario. Set `executor: miniperf` and the same file runs on the MiniPerf engine, the engine that runs steps. The command turns the list into steps in memory, so the file on disk does not change and no second file is left behind.
 

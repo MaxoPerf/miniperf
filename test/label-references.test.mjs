@@ -1,4 +1,4 @@
-// tier: e2e
+// tier: integration
 // A request step and a transaction may name their label with references, such as "Order ${data.items.row_id}". Each
 // sample carries the label with the value of its iteration: in the rows, the live samples, the step events, the criteria,
 // on one core and on several, and with a browser transaction.
