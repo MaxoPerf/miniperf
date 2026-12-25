@@ -29,7 +29,8 @@ const child = spawn(process.execPath, [cli, 'test.yml'], { cwd: dir, env, stdio:
 const timer = setTimeout(() => child.kill('SIGKILL'), 120_000);
 const [code] = await once(child, 'close');
 clearTimeout(timer); server.closeAllConnections(); server.close();
-if (code !== 0 || hits < 5) {
+// ab and Siege send an exact count. Tsung starts its users at random moments.
+if (code !== 0 || (tool === 'tsung' ? hits < 1 : hits < 10)) {
   for (const f of readdirSync(dir, { recursive: true })) if (/(stdout|stderr|tsung|siege[^/]*)\.log$/.test(f)) console.error(`== ${f}\n${readFileSync(join(dir, f), 'utf8').slice(-3000)}`);
   console.error(`${tool}: exit ${code}, ${hits} requests served`); process.exit(1);
 }
