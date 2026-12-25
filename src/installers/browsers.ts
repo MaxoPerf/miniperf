@@ -179,17 +179,18 @@ function edgePin(system: string, platform: string): ArchivePin {
 
 /** Unpack Firefox into an empty stage folder. None of this needs administrator rights. */
 export async function unpackFirefox(platform: string, archive: string, stage: string, signal?: AbortSignal): Promise<void> {
-  const run = (file: string, args: string[]) => exec(file, args, { signal, timeout: 300_000 })
+  const run = (file: string, args: string[], extra: { windowsVerbatimArguments?: boolean } = {}) => exec(file, args, { signal, timeout: 300_000, ...extra })
     .catch(error => { throw new PrerequisiteError(`${file} could not unpack Firefox: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
   if (platform === 'linux') return void await untar(archive, stage, 'Firefox', signal);
   if (platform === 'win32') {
-    // The full installer extracts its files without installing when given a folder.
-    const scratch = join(stage, 'extracted');
-    await run(archive, [`/ExtractDir=${scratch}`]);
-    const program = await findFile(scratch, 'firefox.exe');
-    if (!program) throw new PrerequisiteError('The Firefox setup program did not extract firefox.exe');
-    await rename(dirname(program), join(stage, 'firefox'));
-    return void await rm(scratch, { recursive: true, force: true });
+    // The full installer has no option to only extract (its option list has none): it installs. It does so silently into a folder of the user's own,
+    // which needs no administrator rights, and the options keep it from adding shortcuts, a service or a default-browser agent.
+    // The installer reads a value with spaces only in quotes around the value itself, so the argument goes through as it is.
+    const target = join(stage, 'firefox'), path = /\s/.test(target) ? `"${target}"` : target;
+    await run(archive, ['/S', `/InstallDirectoryPath=${path}`, ...['TaskbarShortcut', 'DesktopShortcut', 'StartMenuShortcut', 'PrivateBrowsingShortcut', 'MaintenanceService', 'RegisterDefaultAgent']
+      .map(option => `/${option}=false`)], { windowsVerbatimArguments: true });
+    if (!existsSync(join(target, 'firefox.exe'))) throw new PrerequisiteError('The Firefox setup program did not install firefox.exe');
+    return;
   }
   // macOS: mount the disk image read-only without a Finder window, copy the app, and always let go of the image.
   const mount = await mkdtemp(join(dirname(stage), '.mount-'));

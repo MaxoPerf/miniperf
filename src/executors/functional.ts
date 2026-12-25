@@ -35,7 +35,7 @@ import { durationMs } from '../plan.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
 import { ensureBrowser, ensureJunitJar, ensureRuntime } from '../installers/runtimes.js';
 import { installPlaywrightBrowsers, seleniumBrowsers, seleniumBrowserSetup, withPathFirst } from './functional/browser-names.js';
-import { functionalCommand, isFunctionalTool, resolveFunctionalTool, resolvePytestPackages } from '../prerequisites/functional.js';
+import { functionalCommand, isFunctionalTool, resolveFunctionalTool, resolvePytestPackages, windowsScript } from '../prerequisites/functional.js';
 import { stableLabelCatalogId, errorSignature, reasonPhrase } from '../error-identity.js';
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
@@ -158,7 +158,10 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       ? async (workDir: string, context: LifecycleContext) => (await resolveFunctionalTool(executor, settings, workDir, context.signal)).path
       : settings.command === undefined && (executor === 'selenium' || executor === 'apiritif')
         ? async (workDir: string, context: LifecycleContext) => (await resolvePytestPackages(executor, settings, workDir, context.signal)).path
-        : undefined;
+        // The project's own Playwright and WebdriverIO are NAME.cmd on Windows, which spawn cannot start: Node runs the script behind it.
+        : settings.command === undefined && process.platform === 'win32' && (executor === 'playwright' || executor === 'wdio')
+          ? async () => await windowsScript(executor, process.env.PATH ?? '') ?? command
+          : undefined;
     if (['nunit','xunit'].includes(executor) && settings.testFilter !== undefined && typeof settings.testFilter !== 'string') throw new Error('testFilter must be a string');
     // Without a console jar of the user's, MiniPerf brings JUnit's own.
     if (executor === 'junit' && settings.consoleJar !== undefined && typeof settings.consoleJar !== 'string') throw new Error('JUnit moduleSettings.consoleJar must be a path');

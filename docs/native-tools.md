@@ -99,7 +99,7 @@ Selenium, WebdriverIO and Playwright tests install the browser that they name, a
 | Browser | Where it comes from | Driver |
 | --- | --- | --- |
 | Chrome | Chrome for Testing 159 in the cache; or the Chrome that the test names (`chromeBinary`, `goog:chromeOptions.binary`) | ChromeDriver of the same major version |
-| Firefox | Firefox ESR 153.9.0 in the cache. Linux unpacks the `.tar.xz` with `tar` and `xz`, or with Python's `tarfile` when the machine has no `xz` (the Python on `PATH`, else MiniPerf's own); macOS mounts the disk image read-only; Windows runs Mozilla's installer in extract-only mode (no administrator rights) | geckodriver 0.37.1 |
+| Firefox | Firefox ESR 153.9.0 in the cache. Linux unpacks the `.tar.xz` with `tar` and `xz`, or with Python's `tarfile` when the machine has no `xz` (the Python on `PATH`, else MiniPerf's own); macOS mounts the disk image read-only; Windows runs Mozilla's installer silently into the cache folder (no administrator rights; it has no extract-only mode, so the options turn off shortcuts, the maintenance service and the default-browser agent) | geckodriver 0.37.1 |
 | Edge | The installed Edge. Without one, Linux x64 gets Edge 159 from Microsoft's official `.deb` and macOS from the official `.pkg` (`pkgutil --expand-full`), both unpacked into the cache without administrator rights and without installing anything. Windows ships Edge: when it is missing the run stops with the link to install it. Linux arm64 has no Edge build | msedgedriver of the Edge's major version (159 is pinned) |
 
 A browser that the test names gets the driver of its version. When MiniPerf has none for that major version, Selenium or WebdriverIO downloads the one that fits, so a Chrome or Edge that updated itself keeps working. With downloads off the run stops and says which version MiniPerf has. A `driverPath` or a `wdio:*driverOptions.binary` that the test sets is used as it is. A `SE_CHROMEDRIVER` of a container image, a remote grid or a cloud provider leaves everything unchanged. With `MINIPERF_DISABLE_DOWNLOADS` and nothing in the cache, the system's own browser handling stays in charge.
@@ -121,7 +121,7 @@ Ubuntu 23.10 and later stop the sandbox of a Chrome or Edge that is not installe
 abi <abi/4.0>,
 include <tunables/global>
 
-profile miniperf-browsers /home/*/.cache/miniperf/tools/{chrome,edge}/** flags=(unconfined) {
+profile miniperf-browsers /home/*/.cache/miniperf/tools/runtimes/{chrome,edge}/** flags=(unconfined) {
   userns,
 }
 ```

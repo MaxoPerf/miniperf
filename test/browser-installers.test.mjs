@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -50,6 +51,24 @@ test('the Firefox tarball unpacks into a stage folder through the system tar', a
   await unpackFirefox('linux', join(dir, 'f.tar.xz'), join(dir, 'stage'));
   assert.equal(await readFile(join(dir, 'stage', 'firefox', 'firefox'), 'utf8'), '#!/bin/sh\n');
   await assert.rejects(unpackFirefox('linux', join(dir, 'src', 'firefox', 'firefox'), join(dir, 'stage')), /tar could not unpack Firefox/);
+});
+
+test('on Windows the Firefox setup program installs silently into the stage folder: it has no option to only extract', async t => {
+  if (process.platform === 'win32') return t.skip('shell script setup program');
+  const {unpackFirefox} = await import('../dist/installers/browsers.js');
+  const dir = await scratch(t), stage = join(dir, 'stage dir'), setup = join(dir, 'Firefox Setup.exe');
+  // A stand-in for the setup program: it records its arguments and puts firefox.exe into the install folder it was given.
+  await writeFile(setup, '#!/bin/sh\nprintf "%s\\n" "$@" > "$0.args"\nfor a in "$@"; do case "$a" in /InstallDirectoryPath=*) d="${a#/InstallDirectoryPath=}"; d="${d#\\"}"; d="${d%\\"}";; esac; done\nmkdir -p "$d" && : > "$d/firefox.exe"\n');
+  await chmod(setup, 0o755);
+  await mkdir(stage);
+  await unpackFirefox('win32', setup, stage);
+  assert.deepEqual(await readdir(stage), ['firefox']);
+  assert.ok(existsSync(join(stage, 'firefox', 'firefox.exe')));
+  const args = (await readFile(`${setup}.args`, 'utf8')).trim().split('\n');
+  for (const arg of ['/S', '/TaskbarShortcut=false', '/DesktopShortcut=false', '/StartMenuShortcut=false', '/MaintenanceService=false', '/RegisterDefaultAgent=false']) assert.ok(args.includes(arg), arg);
+  assert.ok(args.some(arg => arg.startsWith('/InstallDirectoryPath=') && arg.includes('stage dir')), args.join(' '));
+  await writeFile(setup, '#!/bin/sh\nexit 0\n');
+  await assert.rejects(unpackFirefox('win32', setup, join(dir, 'other')), /did not install firefox\.exe/);
 });
 
 test('a version is read from the program, and a named browser without a pinned driver only stops without downloads', async t => {

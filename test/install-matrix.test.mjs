@@ -12,8 +12,9 @@ import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {rootCertificates} from 'node:tls';
 import {delimiter, dirname, join, resolve} from 'node:path';
-import {after, test} from 'node:test';
+import {after, describe, test} from 'node:test';
 import {promisify} from 'node:util';
+import {browserVersions} from '../dist/installers/browsers.js';
 import {runtimeProgram, runtimeVersions} from '../dist/installers/pins-runtimes.js';
 import {allRows, everyExecutor, here, problems, select, shared, systems, unsupported} from './install-matrix/rows.mjs';
 import {find, install, leaks, machine, tree} from './install-matrix/sandbox.mjs';
@@ -111,7 +112,8 @@ if (wanted || changed) {
   const major = text => Number(/(\d+)/.exec(text)?.[1]);
   const version = async (dir, name) => (await readdir(join(dir, 'runtimes', name)).catch(() => []))[0];
 
-  for (const row of chosen) test(row.name, {timeout: 1_300_000}, async t => {
+  // Two rows at a time: each has its own folders, cache and server, and the slowest hosted machine needs more than 25 minutes for all rows one by one.
+  describe('rows', {concurrency: 2}, () => { for (const row of chosen) test(row.name, {timeout: 1_300_000}, async t => {
     const dir = join(root, String(chosen.indexOf(row)));
     const m = await machine(dir, {});
     const tools = join(m.cache, 'miniperf', 'tools');
@@ -121,7 +123,8 @@ if (wanted || changed) {
     assert.deepEqual(await leaks(m.env.PATH), []);
     for (const key of Object.keys(m.env)) assert.doesNotMatch(key, /^(JAVA_HOME|JDK|JRE|DOTNET|PYTHON|pythonLocation|CHROME|GECKO|EDGE|SE_|M2|MAVEN|PLAYWRIGHT|ANDROID)/i);
     const {hits, origin} = await serve(t);
-    const sample = row.sample({origin, browser: row.variant, root: process.getuid?.() === 0});
+    // `root` asks Chrome and Edge for no sandbox: they need that as root. MINIPERF_INSTALL_NO_SANDBOX=1 asks for it where Ubuntu blocks the sandbox and no AppArmor profile can be loaded (a container).
+    const sample = row.sample({origin, browser: row.variant, root: process.getuid?.() === 0 || process.env.MINIPERF_INSTALL_NO_SANDBOX === '1'});
     for (const [file, text] of Object.entries({...sample.files, ...(row.executor === 'robot' && {'marker.txt': 'verified'})})) {
       await mkdir(dirname(join(work, file)), {recursive: true});
       await writeFile(join(work, file), text);
@@ -154,13 +157,23 @@ if (wanted || changed) {
       return;
     }
 
-    const check = (label, got) => {
-      assert.equal(got.code, 0, `${row.name} ${label} exited ${got.code}:\n${got.out.slice(0, 1500)}\n...\n${got.out.slice(-2500)}`);
+    // What the tool itself said, which the run only points to ("k6 exited 108; see <folder>").
+    const said = async () => {
+      const found = [];
+      for (const folder of await readdir(join(work, 'artifacts')).catch(() => []))
+        for (const file of ['stderr.log', 'stdout.log']) {
+          const text = await readFile(join(work, 'artifacts', folder, file), 'utf8').catch(() => '');
+          if (text) found.push(`${folder}/${file}:\n${text.slice(-1500)}`);
+        }
+      return found.join('\n');
+    };
+    const check = async (label, got) => {
+      assert.equal(got.code, 0, `${row.name} ${label} exited ${got.code}:\n${got.out.slice(0, 1500)}\n...\n${got.out.slice(-2500)}${got.code ? `\n${await said()}` : ''}`);
       const samples = /Samples count: (\d+), (\d+\.\d+)% failures/.exec(got.out) ?? /(\d+) (?:samples|requests|cases)/i.exec(got.out);
       assert.ok(samples && Number(samples[1]) >= 1, `${row.name} ${label} measured nothing:\n${got.out.slice(-3000)}`);
     };
     // First run: empty cache, network on.
-    check('cold', await run(runEnv, work, ['-n', sample.run]));
+    await check('cold', await run(runEnv, work, ['-n', sample.run]));
     // Playwright keeps its browsers in its own folder of the user's cache, which each system has elsewhere.
     const cached = [...await tree(m.cache), ...(await Promise.all([['Library', 'Caches'], ['AppData', 'Local']].map(at => tree(join(m.home, ...at)).catch(() => [])))).flat()];
     for (const name of row.cache) assert.ok(cached.some(file => file.split('/').includes(name)),
@@ -172,9 +185,10 @@ if (wanted || changed) {
       // The browser and its driver have the same major version, from the cache.
       // Edge comes from the cache when the machine has none (a hosted runner has one, and then the installed Edge is the one that ran).
       const systemEdge = ['/opt/microsoft/msedge/msedge', '/Applications/Microsoft Edge.app'].some(file => existsSync(file)) || process.platform === 'win32';
-      // k6 takes the Chrome of the machine first, and a hosted macOS or Windows runner has one.
-      const systemChrome = ['/Applications/Google Chrome.app', join(process.env.ProgramFiles ?? '/none', 'Google', 'Chrome', 'Application', 'chrome.exe')].some(file => existsSync(file));
-      const names = row.executor === 'k6' ? (systemChrome ? [] : ['chrome']) : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? ['msedgedriver', ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
+      // k6 takes the Chrome of the machine first, and a hosted runner has one.
+      const systemChrome = ['/opt/google/chrome/chrome', '/Applications/Google Chrome.app', join(process.env.ProgramFiles ?? '/none', 'Google', 'Chrome', 'Application', 'chrome.exe')].some(file => existsSync(file));
+      // An installed Edge of another major version than the pinned driver gets its driver from Selenium Manager, not from the cache; the session that ran shows that it fits.
+      const names = row.executor === 'k6' ? (systemChrome ? [] : ['chrome']) : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? [...(systemEdge && major(agent) !== major(browserVersions.msedgedriver) ? [] : ['msedgedriver']), ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
       if (row.executor !== 'playwright') for (const name of names) {
         const v = await version(tools, name);
         assert.ok(v, `${row.name}: ${name} is not in the MiniPerf cache`);
@@ -183,12 +197,13 @@ if (wanted || changed) {
     }
     // Second run: same cache, downloads off and every proxy dead.
     const before = await tree(m.cache);
-    await rm(join(work, 'artifacts'), {recursive: true, force: true});
+    // Windows keeps a folder locked while a program that the executor started (Erlang for Tsung) still runs.
+    await rm(join(work, 'artifacts'), {recursive: true, force: true, maxRetries: 20, retryDelay: 500});
     const dead = 'http://127.0.0.1:9';
     const offline = {...runEnv, MINIPERF_DISABLE_DOWNLOADS: '1', HTTP_PROXY: dead, HTTPS_PROXY: dead, http_proxy: dead, https_proxy: dead, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1'};
-    check('offline', await run(offline, work, ['-n', sample.run]));
+    await check('offline', await run(offline, work, ['-n', sample.run]));
     assert.deepEqual((await tree(m.cache)).filter(file => !before.includes(file) && !/(^|\/)(Cache|GPUCache|Crashpad|ShaderCache)\b/.test(file)).slice(0, 20), [], `${row.name}: the offline run wrote into the cache`);
-  });
+  }); });
 
   // MINIPERF_INSTALL_KEEP=1 leaves the machines of the rows in place for a look at what a failed row did.
   after(() => process.env.MINIPERF_INSTALL_KEEP ? console.log(`Kept ${root}`) : rm(root, {recursive: true, force: true, maxRetries: 10}));

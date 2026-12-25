@@ -41,7 +41,7 @@ function stringSetting(settings: Record<string, unknown>, key: string): string |
 const managedPython = new Map<string, {python:string; module:string; imports:string[]}>();
 
 /** How to start a functional tool: a managed one through its Python, Mocha or Newman on Windows through Node, any other as it is. */
-export function functionalCommand(executor: string, command: string, args: string[], env: NodeJS.ProcessEnv = process.env) {
+export function functionalCommand(executor: string, command: string, args: string[], env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform) {
   const managed = managedPython.get(command);
   if (managed) {
     const key = process.platform === 'win32' ? Object.keys(env).find(name => name.toUpperCase() === 'PYTHONPATH') ?? 'PYTHONPATH' : 'PYTHONPATH';
@@ -49,7 +49,7 @@ export function functionalCommand(executor: string, command: string, args: strin
     return { file:managed.python, args:['-m', managed.module, ...args],
       env:{...env, [key]:[...managed.imports, env[key]].filter(Boolean).join(delimiter), PYTHONSAFEPATH:'1'} };
   }
-  if (process.platform === 'win32' && (executor === 'mocha' || executor === 'newman') && isAbsolute(command) && /\.[cm]?js$/i.test(command)) {
+  if (platform === 'win32' && ['mocha', 'newman', 'playwright', 'wdio'].includes(executor) && isAbsolute(command) && /\.[cm]?js$/i.test(command)) {
     return { file:process.execPath, args:[command, ...args], env };
   }
   return { file:command, args, env };
@@ -89,13 +89,16 @@ async function probe(name: FunctionalToolName, command: string, cwd: string, sig
   return version;
 }
 
+/** The script that npm's `NAME.cmd` points to. Windows cannot spawn the `.cmd` of a project's own program (Playwright, WebdriverIO, Mocha, Newman) without a shell, so Node runs the script. */
+export async function windowsScript(name: string, pathEnv: string, platform: NodeJS.Platform = process.platform): Promise<string | undefined> {
+  if (platform !== 'win32') return undefined;
+  const launch = await cliLauncher(name, pathEnv, platform);
+  return launch && (launch.args[0] ?? launch.command);
+}
+
 async function discover(name: FunctionalToolName): Promise<string | undefined> {
   const pathEnv = process.env.PATH ?? '';
-  // npm installs Mocha and Newman on Windows as NAME.cmd, which spawn cannot start. Use the file it points to.
-  if (process.platform === 'win32' && (name === 'mocha' || name === 'newman')) {
-    const launch = await cliLauncher(name, pathEnv);
-    return launch && (launch.args[0] ?? launch.command);
-  }
+  if (name === 'mocha' || name === 'newman') { const script = await windowsScript(name, pathEnv); if (script) return script; }
   return pathExecutable(name, pathEnv);
 }
 
