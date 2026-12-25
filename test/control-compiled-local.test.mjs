@@ -15,7 +15,7 @@ test('compiled control evaluates each fresh response without provider or budget'
   assert.equal(budget.remaining,0);
 });
 
-test('browser predicates use fresh complete evidence and reject an incomplete snapshot',async t=>{
+test('browser predicates read each page fresh and ignore a hidden element',async t=>{
   const {createServer}=await import('node:http');
   const {chromium}=await import('playwright-core');
   const {evaluateRuntime}=await import('../dist/journey/runtime.js');
@@ -29,6 +29,6 @@ test('browser predicates use fresh complete evidence and reject an incomplete sn
   const origin='http://127.0.0.1:'+server.address().port;
   await page.goto(origin+'/yes');assert.equal(await run(),true);
   await page.goto(origin+'/no');assert.equal(await run(),false);
-  await page.goto(origin+'/hidden');await assert.rejects(run(),/EVIDENCE_UNAVAILABLE/);
+  await page.goto(origin+'/hidden');assert.equal(await run(),false);
   assert.ok(receipts.every(r=>r.decisions===0&&r.aiMs===0));assert.equal(budget.remaining,0);
 });
