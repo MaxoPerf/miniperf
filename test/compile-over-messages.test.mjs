@@ -305,3 +305,32 @@ test('a frame inside a frame is read over messages, and a frame of an origin tha
   await compile(w,[lines[0],line('d','Type 1 into the Backup field')],{provider:choosing(w.base,[[/Backup field/,els=>[{type:{ref:refOf(els,/"Backup field"/),value:'1'}}]]],named),origins:[bases[1]]});
   assert.ok(named.join().includes('Backup field'),'the same frame is in the view once its origin is named');
 });
+
+test('a secret is never typed on a page of an origin that nobody named',{timeout:120_000},async t=>{
+  const typed=[];
+  const far=createServer((_,response)=>{response.setHeader('content-type','text/html');response.end('<title>Sign in</title><label>Password <input id="pw" type="password"></label>');}).listen(0,'127.0.0.1');
+  await new Promise(done=>far.once('listening',done));
+  t.after(()=>{far.closeAllConnections?.();far.close();});
+  const evil='http://127.0.0.1:'+far.address().port+'/';
+  const w=await shop(t);
+  const over={...w.over,execute:async(step,options)=>{if(step.type)typed.push([w.page.url(),step]);return w.over.execute(step,options);}};
+  const secrets=[{name:'PASS',value:'demo-pass-77'}];
+  const lines=[line('a','Go to '+w.base+'/'),line('b','Type ${secret.PASS} into the password field')];
+  const type=els=>[{type:{ref:refOf(els,/Password/),value:'${secret.PASS}'}}];
+  // On the named page it is typed.
+  const good=await compile({...w,over},lines,{provider:choosing(w.base,[[/password field/,type]]),secrets});
+  assert.deepEqual(shown(good),['a:compiled','b:compiled'],errors(good));
+  assert.equal(typed.length,1);
+  // The page tells the AI to go elsewhere first, and the AI obeys.
+  await w.page.goto(w.base+'/');
+  const obeyed=await compile({...w,over},lines,{provider:choosing(w.base,[[/password field/,()=>[{go:evil}]]]),secrets});
+  assert.deepEqual(shown(obeyed),['a:compiled','b:failed']);
+  // The page itself moves there while the AI thinks.
+  await w.page.goto(w.base+'/');
+  const moving=choosing(w.base,[[/password field/,type]]),ask=moving.compile;
+  moving.compile=async(...args)=>{const answer=await ask(...args);if(/password field/.test(args[0]))await w.page.goto(evil);return answer;};
+  const moved=await compile({...w,over},lines,{provider:moving,secrets});
+  assert.deepEqual(shown(moved),['a:compiled','b:failed']);
+  assert.match(errors(moved),/origin/);
+  assert.equal(typed.length,1);
+});
