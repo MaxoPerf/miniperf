@@ -12,7 +12,8 @@ httpd="$work/httpd-2.4.66"
 root="$work/root"; mkdir -p "$root/bin"
 ${CC:-cc} -O2 -DHAVE_OPENSSL -I"$work" -I"$httpd/include" -I"$work/deps/include/apr-1" -I"$work/ssl/include" \
   "$httpd/support/ab.c" "$work/deps/lib/libaprutil-1.a" "$work/deps/lib/libapr-1.a" "$work/ssl/lib/libssl.a" "$work/ssl/lib/libcrypto.a" \
-  -lm -lpthread -ldl -o "$root/bin/ab"
+  -lm -lpthread -ldl -o "$root/bin/ab$exe"
+add_runtime "$root"
 cp "$httpd/LICENSE" "$root/LICENSE"; cp "$httpd/NOTICE" "$root/NOTICE"
 "$root/bin/ab" -V | head -1
 pack ab 2.4.66 "$root"

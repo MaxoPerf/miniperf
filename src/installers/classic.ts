@@ -2,9 +2,11 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { PrerequisiteError } from '../tools.js';
 import { classicBuilds, classicGaps, classicRelease, classicVersions, type ClassicTool } from './pins-classic.js';
+export { classicVersions };
 import type { ArchivePin } from './table.js';
 
-const exe = (tool: string, os: string) => os === 'win32' ? `${tool}.exe` : tool;
+/** The start script of Tsung is bash, so on Windows MiniPerf starts Erlang itself. */
+const program = (tool: string, os: string) => os !== 'win32' ? `bin/${tool}` : tool === 'tsung' ? 'erlang/bin/erl.exe' : `bin/${tool}.exe`;
 
 /** The pin of one tool on this system, or an error that says why there is none and what to do instead. */
 export function classicPin(tool: ClassicTool, os = process.platform as string, arch = process.arch as string, release = classicRelease, builds = classicBuilds): ArchivePin {
@@ -16,12 +18,12 @@ export function classicPin(tool: ClassicTool, os = process.platform as string, a
       + `Or install ${tool} yourself and set MINIPERF_${tool.toUpperCase()}_PATH.`);
   }
   const file = `${tool}-${version}-${os}-${arch}.tar.gz`;
-  return { kind: 'archive', version, format: 'tar.gz', archive: { url: `${release.base}/${release.tag}/${file}`, sha256, file }, check: `bin/${exe(tool, os)}` };
+  return { kind: 'archive', version, format: 'tar.gz', archive: { url: `${release.base}/${release.tag}/${file}`, sha256, file }, check: program(tool, os) };
 }
 
 /** The copy that `--install-tools` put under `MINIPERF_TOOLS_DIR`, if any. */
 export function classicInstalled(tool: ClassicTool, env: NodeJS.ProcessEnv = process.env): string | undefined {
   const dir = env.MINIPERF_TOOLS_DIR;
-  const path = dir && join(dir, tool, classicVersions[tool], 'bin', exe(tool, process.platform));
+  const path = dir && join(dir, tool, classicVersions[tool], program(tool, process.platform));
   return path && existsSync(path) ? path : undefined;
 }

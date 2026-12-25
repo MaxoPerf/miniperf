@@ -4,11 +4,12 @@
 build_openssl
 tar -xzf "$src/siege-4.1.6.tar.gz" -C "$work"
 cd "$work/siege-4.1.6"
-CPPFLAGS="-I$work/ssl/include" LDFLAGS="-L$work/ssl/lib" LIBS="-ldl -lpthread" ./configure --with-ssl="$work/ssl" --without-zlib >/dev/null
+# Siege keeps a thread id in a size_t and declares functions without parameters. New compilers refuse both by default.
+CFLAGS="-O2 -std=gnu17 -Wno-int-conversion" CPPFLAGS="-I$work/ssl/include" LDFLAGS="-L$work/ssl/lib" LIBS="-ldl -lpthread" ./configure --with-ssl="$work/ssl" --without-zlib >/dev/null
 make -j"$jobs" >/dev/null
 root="$work/root"; mkdir -p "$root/bin"
 grep -q "define HAVE_SSL 1" include/config.h || { echo "siege was configured without SSL" >&2; exit 1; }
-cp src/siege "$root/bin/siege"; cp COPYING "$root/LICENSE"
+cp "src/siege$exe" "$root/bin/"; cp COPYING "$root/LICENSE"; add_runtime "$root"
 "$root/bin/siege" --version 2>&1 | head -1
 pack siege 4.1.6 "$root"
 # GPL: the exact source and the build scripts are published beside the program.

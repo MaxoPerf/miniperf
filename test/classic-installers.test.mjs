@@ -29,7 +29,7 @@ test('every source file that a build script unpacks is pinned, and every pinned 
   const names = Object.values(sources.sources).map(s => decodeURIComponent(s.url.split('/').at(-1)));
   const scripts = (await readdir(here)).filter(f => f.endsWith('.sh'));
   const text = (await Promise.all(scripts.map(f => readFile(new URL(f, here), 'utf8')))).join('\n');
-  const used = [...text.matchAll(/\$src\/([\w.-]+\.tar\.gz)/g)].map(m => m[1]);
+  const used = [...text.matchAll(/\$src\/([\w.-]+\.(?:tar\.gz|zip))/g)].map(m => m[1]);
   for (const file of used) assert.ok(names.includes(file) || file === 'siege-4.1.6.tar.gz', `${file} is not in sources.json`);
   for (const [tool, {needs}] of Object.entries(sources.tools)) for (const need of needs) assert.ok(sources.sources[need], `${tool} needs ${need}`);
   for (const file of names) assert.ok(used.includes(file), `${file} is pinned but no script unpacks it`);
@@ -57,6 +57,7 @@ test('a published build gives the archive name, URL and check file of the contra
   assert.equal(pin.archive.sha256, 'a'.repeat(64));
   assert.equal(pin.check, 'bin/tsung');
   assert.equal(classicPin('siege', 'win32', 'x64', release, builds).check, 'bin/siege.exe');
+  assert.equal(classicPin('tsung', 'win32', 'x64', release, { 'tsung-win32-x64': 'c'.repeat(64) }).check, 'erlang/bin/erl.exe');
   assert.throws(() => classicPin('tsung', 'linux', 'x64', release, builds), /no build for linux\/x64 has been published/);
   assert.throws(() => classicPin('tsung', 'linux', 'arm64', { ...release, tag: '' }, builds), /no build has been published yet/);
 });

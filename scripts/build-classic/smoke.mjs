@@ -1,29 +1,36 @@
-// Run the built program once against a loopback server: node smoke.mjs ab|siege|tsung OUTPUT_DIR
-import { execFile, execFileSync } from 'node:child_process';
-import { promisify } from 'node:util';
+// Run a small load test with the built archive through MiniPerf: node smoke.mjs ab|siege|tsung OUTPUT_DIR (build MiniPerf first)
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as tar from 'tar';
+import { classicInstalled, classicVersions } from '../../dist/installers/classic.js';
 
-const run = promisify(execFile);
 const [tool, out] = process.argv.slice(2);
-const archive = readdirSync(out).find(f => f.startsWith(`${tool}-`) && !f.includes('-source'));
-if (!archive) { console.error(`no ${tool} archive in ${out}`); process.exit(1); }
-const dir = mkdtempSync(join(tmpdir(), 'classic-smoke-'));
-execFileSync('tar', ['-xzf', join(out, archive), '-C', dir]);
+const archive = readdirSync(out).find(f => f.endsWith(`-${process.platform}-${process.arch}.tar.gz`) && f.startsWith(`${tool}-`));
+if (!archive) { console.error(`no ${tool} archive for this system in ${out}`); process.exit(1); }
+const dir = mkdtempSync(join(tmpdir(), 'classic smoke ')), tools = join(dir, 'tools');
+const home = join(tools, tool, classicVersions[tool]);
+mkdirSync(home, { recursive: true });
+await tar.x({ file: join(out, archive), cwd: home });
+if (!classicInstalled(tool, { MINIPERF_TOOLS_DIR: tools })) { console.error(`${tool} is not where MiniPerf looks for it`); process.exit(1); }
 let hits = 0;
-const server = createServer((_, res) => { hits++; res.end('ok'); });
-await new Promise(r => server.listen(0, '127.0.0.1', r));
-const url = `http://127.0.0.1:${server.address().port}/`;
-const bin = join(dir, 'bin', tool);
-// The server lives in this process, so the program must run without blocking it.
-if (tool === 'ab') console.log((await run(bin, ['-n', '20', '-c', '2', url])).stdout.split('\n').filter(l => /Complete|Failed/.test(l)).join('\n'));
-else if (tool === 'siege') { // Siege reads a settings file; the executor writes one too.
-  writeFileSync(join(dir, 'siegerc'), 'verbose = false\n');
-  await run(bin, ['-R', join(dir, 'siegerc'), '--reps=3', '--concurrent=2', '--quiet', url]);
+const server = createServer((_, res) => { hits++; res.end('ok'); }).listen(0, '127.0.0.1');
+await once(server, 'listening');
+const load = tool === 'tsung' ? 'concurrency: 2, holdFor: 3s' : 'concurrency: 2, iterations: 5';
+writeFileSync(join(dir, 'test.yml'), `execution: [{executor: ${tool}, scenario: s, ${load}}]\nscenarios: {s: {requests: [{url: 'http://127.0.0.1:${server.address().port}/'}]}}\n`);
+const cli = fileURLToPath(new URL('../../dist/cli.js', import.meta.url));
+const env = { ...process.env, MINIPERF_TOOLS_DIR: tools, MINIPERF_DISABLE_DOWNLOADS: '1' };
+for (const key of Object.keys(env)) if (/^MINIPERF_(AB|SIEGE|TSUNG)_/.test(key)) delete env[key];
+const child = spawn(process.execPath, [cli, 'test.yml'], { cwd: dir, env, stdio: 'inherit' });
+const timer = setTimeout(() => child.kill('SIGKILL'), 120_000);
+const [code] = await once(child, 'close');
+clearTimeout(timer); server.closeAllConnections(); server.close();
+if (code !== 0 || hits < 5) {
+  for (const f of readdirSync(dir, { recursive: true })) if (/(stdout|stderr|tsung|siege[^/]*)\.log$/.test(f)) console.error(`== ${f}\n${readFileSync(join(dir, f), 'utf8').slice(-3000)}`);
+  console.error(`${tool}: exit ${code}, ${hits} requests served`); process.exit(1);
 }
-else console.log((await run(bin, ['-v'])).stdout.trim()); // Tsung: the full load run is covered by the executor test
-server.close();
-if (tool !== 'tsung' && hits < 1) { console.error(`${tool} sent no request`); process.exit(1); }
 console.log(`${tool}: ${hits} requests served`);

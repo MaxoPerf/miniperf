@@ -1,5 +1,5 @@
 import {spawn,type ChildProcess} from 'node:child_process';
-import {classicInstalled} from '../../installers/classic.js';
+import {classicInstalled,classicVersions} from '../../installers/classic.js';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -152,6 +152,16 @@ async function userStats(path:string) {
   return {peaks,started};
 }
 
+/** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. Windows has no bash. */
+export function windowsArguments(root:string,id:string,file:string,logs:string):string[]{
+  const text=(value:string)=>`"${value.replaceAll('\\','/')}"`;
+  const modules=(name:string)=>join(root,'lib','tsung',`${name}-${classicVersions.tsung}`,'ebin');
+  const settings={web_gui:'false',keep_web_gui:'false',smp_disable:'true',debug_level:'5',warm_time:'1',exclude_tag:'""',config_file:text(file),log_dir:text(`${logs}/`),mon_file:'"tsung.log"'};
+  return ['-smp','auto','+A','8','+K','true','-noshell','-proto_dist','inet_tcp','-sname',`tsung_controller_${id}`,'-setcookie',`tsung_${id}`,'+P','250000',
+    '-kernel','inet_dist_listen_min','64000','-kernel','inet_dist_listen_max','65500','-s','tsung_controller','-pa',modules('tsung'),'-pa',modules('tsung_controller'),
+    '-ssl','session_cb','ts_ssl_session_cache','-ssl','session_lifetime','600','-sasl','sasl_error_logger','false',
+    ...Object.entries(settings).flatMap(([name,value])=>['-tsung_controller',name,value])];
+}
 class Tsung implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
   private requestsPerUser?:number;
@@ -178,13 +188,14 @@ class Tsung implements LifecycleInstance {
       const text=nativePlan(source,override?loadPhase(this.config):undefined);
       if(override)generated=text;
     }else{
-      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(installed&&binary===installed?join(installed,'..','..','share','tsung','tsung-1.0.dtd'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
+      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(installed&&binary===installed?join(installed,'..','..',...(process.platform==='win32'?['..']:[]),'share','tsung','tsung-1.0.dtd').replaceAll('\\','/'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
     }
     if(!native&&Array.isArray(scenario.requests))this.requestsPerUser=scenario.requests.length;
     if(generated!==undefined){
       this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
-    this.args=['-n','-i',randomBytes(4).toString('hex'),'-f',this.file,'-l',logs,'start'];
+    const id=randomBytes(4).toString('hex');
+    this.args=process.platform==='win32'&&binary===installed?windowsArguments(join(binary,'..','..','..'),id,this.file,logs):['-n','-i',id,'-f',this.file,'-l',logs,'start'];
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'tsung',message:'Tsung protocol dump has no captured failed-exchange bodies'});
   }
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}

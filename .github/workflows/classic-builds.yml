@@ -18,6 +18,88 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+        tool: [ab, siege, tsung]
+        exclude:
+          - { os: windows-2025, tool: tsung }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - name: Fetch the pinned sources
+        run: node scripts/build-classic/fetch.mjs ${{ matrix.tool }} "$RUNNER_TEMP/src"
+      - name: Build in Ubuntu 22.04 (Linux) or on the runner (macOS)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sh scripts/build-classic/linux-container.sh ${{ matrix.tool }} "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          else
+            sh scripts/build-classic/${{ matrix.tool }}.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          fi
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MSYS
+          install: base-devel gcc perl
+      - name: Build under MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: sh scripts/build-classic/${{ matrix.tool }}.sh "$(cygpath -u "$RUNNER_TEMP")/src" "$(cygpath -u "$RUNNER_TEMP")/out"
+      - name: Build MiniPerf and run a load test with the archive
+        run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs ${{ matrix.tool }} "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out/*.tar.gz
+  tsung-windows:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: tsung-ubuntu-24.04
+          path: ${{ runner.temp }}/linux
+      - name: Put Tsung and Erlang for Windows together
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          node scripts/build-classic/fetch.mjs tsung-windows "$RUNNER_TEMP/src"
+          sh scripts/build-classic/tsung-windows.sh "$temp/src" "$temp/out" "$temp/linux/tsung-1.8.0-linux-x64.tar.gz"
+      - name: Build MiniPerf and run a load test with the archive
+        run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs tsung "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsung-windows-2025
+          path: ${{ runner.temp }}/out/*.tar.gz
+  publish:
+        description: Publish a release when every build and smoke test passed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
         os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel]
         tool: [ab, siege, tsung]
     runs-on: ${{ matrix.os }}
@@ -76,7 +158,7 @@ jobs:
           echo "6c55df48b82f185dfd60ae7271e09bbc25c6c8bc568bb8bfc0cdb056d77c3899  tsung.tgz" | sha256sum -c
           tar -xzf tsung.tgz && cd tsung-1.8.0 && ./configure --with-erlang="$(cygpath -u 'C:/Program Files/Erlang OTP/bin')" && make && ./tsung.sh -v
   publish:
-    needs: build
+    needs: [build, tsung-windows]
     if: inputs.publish
     runs-on: ubuntu-24.04
     permissions:

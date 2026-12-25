@@ -13,7 +13,15 @@ trap 'rm -rf "$work"' EXIT
 # Static OpenSSL in $work/ssl; the shipped programs do not need the system copy.
 build_openssl() {
   tar -xzf "$src/openssl-3.0.19.tar.gz" -C "$work"
-  (cd "$work/openssl-3.0.19" && ./config no-shared no-tests --prefix="$work/ssl" --libdir=lib >/dev/null && make -j"$jobs" >/dev/null && make install_sw >/dev/null)
+  target=""; [ "$os" = win32 ] && target=Cygwin-x86_64 # MSYS2 is a Cygwin system; ./config does not know its name
+  (cd "$work/openssl-3.0.19" && ./Configure $target no-shared no-tests --prefix="$work/ssl" --libdir=lib >/dev/null && make -j"$jobs" >/dev/null && make install_sw >/dev/null)
+}
+# On Windows the programs are MSYS2 programs and need its runtime library beside them.
+exe=""; [ "$os" = win32 ] && exe=.exe
+add_runtime() {
+  [ "$os" = win32 ] || return 0
+  cp /usr/bin/msys-2.0.dll "$1/bin/"
+  echo "bin/msys-2.0.dll is the MSYS2 runtime $(uname -r) (LGPL-3.0-or-later with a linking exception). Source: https://github.com/msys2/msys2-runtime" > "$1/NOTICE-msys2-runtime"
 }
 # pack TOOL VERSION ROOT: the archive holds ROOT's files at its top, named as the pin table expects.
 pack() {
