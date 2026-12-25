@@ -206,7 +206,8 @@ test('npm: a mirror registry, a proxy, a warm cache and a broken tarball', async
   const origin = await serve(t, {[path]: bytes});
   const via = await proxy(t);
   await installEngine('fixturepkg', {toolsDir: await scratch(t), proxy: via.url}, table(origin.origin + path));
-  assert.ok(via.seen.includes('CONNECT ' + new URL(origin.origin).host), via.seen.join());
+  // npm opens a tunnel or asks for the whole URL.
+  assert.ok(['CONNECT ' + new URL(origin.origin).host, origin.origin + path].some(way => via.seen.includes(way)), via.seen.join());
   // a changed byte fails npm's integrity check and leaves nothing
   const flipped = Buffer.from(bytes); flipped[flipped.length - 20] ^= 1;
   const bad = await serve(t, {[path]: flipped});

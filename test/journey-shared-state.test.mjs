@@ -168,5 +168,6 @@ test('a later user failure releases local readers and preserves the original err
   const outcomes=[];
   const sample=row=>{if(row.sampleKind==='step')outcomes.push(row.outcome);};
   await assert.rejects(executeProject(plan,{directory,signal:t.signal,sample}),/Assertion failed/);
-  assert.deepEqual(outcomes.sort(),['failed_assertion','failed_error_code']);
+  // The reader was cut off by the failure of the other user, so it has no result of its own.
+  assert.deepEqual(outcomes,['failed_assertion']);
 });

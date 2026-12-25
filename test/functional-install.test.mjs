@@ -48,7 +48,9 @@ test('a failed locked install reports the npm error code and the offline options
 test('managed pytest and Robot start as python -m with their locked wheels, and again from the cache offline', {timeout:120_000}, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-managed-python-'));
   const original = process.env.PATH;
-  t.after(() => { process.env.PATH = original; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
+  const configured = process.env.MINIPERF_PYTEST_PATH;
+  delete process.env.MINIPERF_PYTEST_PATH;
+  t.after(() => { process.env.PATH = original; if (configured) process.env.MINIPERF_PYTEST_PATH = configured; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
   const python = await pathExecutable(process.platform === 'win32' ? 'python' : 'python3', original);
   assert.ok(python, 'these tests need a Python 3 on PATH');
   // A PATH with only this Python: no pytest or robot of the system can be found, so the wheels are used.
@@ -77,8 +79,9 @@ test('managed pytest and Robot start as python -m with their locked wheels, and 
 
 test('Selenium and Apiritif keep a configured or PATH pytest, and without one stop clearly while downloads are off', {skip:process.platform === 'win32' && 'uses a shell script as pytest'}, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'miniperf-pytest-packages-'));
-  const original = {PATH:process.env.PATH, off:process.env.MINIPERF_DISABLE_DOWNLOADS};
-  t.after(() => { process.env.PATH = original.PATH; if (original.off === undefined) delete process.env.MINIPERF_DISABLE_DOWNLOADS; else process.env.MINIPERF_DISABLE_DOWNLOADS = original.off; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
+  const original = {PATH:process.env.PATH, off:process.env.MINIPERF_DISABLE_DOWNLOADS, configured:process.env.MINIPERF_PYTEST_PATH};
+  delete process.env.MINIPERF_PYTEST_PATH;
+  t.after(() => { process.env.PATH = original.PATH; if (original.configured) process.env.MINIPERF_PYTEST_PATH = original.configured; if (original.off === undefined) delete process.env.MINIPERF_DISABLE_DOWNLOADS; else process.env.MINIPERF_DISABLE_DOWNLOADS = original.off; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
   process.env.PATH = dir;
   assert.deepEqual(await resolvePytestPackages('selenium', {path:'/opt/pytest'}, dir), {path:'/opt/pytest', source:'configured'});
   process.env.MINIPERF_DISABLE_DOWNLOADS = '1';

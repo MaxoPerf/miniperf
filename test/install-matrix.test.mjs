@@ -10,6 +10,7 @@ import {existsSync} from 'node:fs';
 import {chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
+import {rootCertificates} from 'node:tls';
 import {delimiter, dirname, join, resolve} from 'node:path';
 import {after, test} from 'node:test';
 import {promisify} from 'node:util';
@@ -83,7 +84,8 @@ if (wanted || changed) {
   assert.ok(packages, 'MINIPERF_INSTALL_PACKAGES must name the folder with the packed tarballs');
   const tarballs = (await readdir(packages)).filter(file => file.endsWith('.tgz')).map(file => join(packages, file));
   assert.equal(tarballs.length, 2, 'the folder holds the tarballs of the package and of its SDK');
-  const root = await mkdtemp(join(process.env.MINIPERF_INSTALL_TMP ?? tmpdir(), 'install-matrix-'));
+  // Short paths: Chrome puts a unix socket below TMPDIR, and a path of more than 107 characters crashes it ("Chrome instance exited").
+  const root = await mkdtemp(join(process.env.MINIPERF_INSTALL_TMP ?? tmpdir(), 'im-'));
   await chmod(root, 0o755);
   const base = await machine(join(root, 'npm'));
   const project = join(root, 'project');
@@ -110,7 +112,7 @@ if (wanted || changed) {
   const version = async (dir, name) => (await readdir(join(dir, 'runtimes', name)).catch(() => []))[0];
 
   for (const row of chosen) test(row.name, {timeout: 1_300_000}, async t => {
-    const dir = join(root, row.name.replace(/[^\w]/g, '_'));
+    const dir = join(root, String(chosen.indexOf(row)));
     const m = await machine(dir, {});
     const tools = join(m.cache, 'miniperf', 'tools');
     const work = join(dir, 'work');
@@ -137,8 +139,11 @@ if (wanted || changed) {
       assert.equal(got.code, 0, got.out);
       const sdk = runtimeProgram('dotnet', join(dotnet, 'dotnet', runtimeVersions.dotnet));
       for (const file of ['Fixture.csproj', 'packages.lock.json']) await cp(resolve('test/fixtures/dotnet-load', sample.dotnet, file), join(work, file));
+      // The NuGet restore of this build step stands for the user's own build. A bare Linux image has no system certificates, and Node brings its own: .NET gets those.
+      const certs = join(dir, 'node-ca.pem');
+      if (process.platform === 'linux' && !existsSync('/etc/ssl/certs')) await writeFile(certs, rootCertificates.join('\n'));
       await exec(sdk, ['build', 'Fixture.csproj', '--disable-build-servers', '-p:NuGetAudit=false', '-p:RestoreLockedMode=true'],
-        {cwd: work, env: {...m.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_ROOT: dirname(sdk), DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'}, timeout: 600_000})
+        {cwd: work, env: {...m.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_ROOT: dirname(sdk), DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1', ...(existsSync(certs) && {SSL_CERT_FILE: certs})}, timeout: 600_000})
         .catch(error => { throw new Error(`dotnet build failed:\n${String(error.stdout).slice(-2500)}${String(error.stderr).slice(-1000)}`); });
     }
 

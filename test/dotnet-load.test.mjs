@@ -147,6 +147,19 @@ test('single assembly selection preserves VSTest and requires matching framework
   }
 });
 
+test('a bare Linux image gets the certificates of Node for .NET, and a machine or user setting wins',async()=>{
+  const {dotnetEnvironment}=await import('../dist/executors/functional/dotnet-load.js');
+  const cache=await mkdtemp(join(tmpdir(),'dotnet-certs-'));
+  try {
+    const env=dotnetEnvironment({XDG_CACHE_HOME:cache},join(cache,'no-such-folder'));
+    if(process.platform!=='linux') return assert.equal(env.SSL_CERT_FILE,undefined);
+    assert.equal(env.SSL_CERT_FILE,join(cache,'miniperf','node-ca.pem'));
+    assert.match(await readFile(env.SSL_CERT_FILE,'utf8'),/^-----BEGIN CERTIFICATE-----/);
+    assert.equal(dotnetEnvironment({XDG_CACHE_HOME:cache},cache).SSL_CERT_FILE,undefined);
+    assert.equal(dotnetEnvironment({XDG_CACHE_HOME:cache,SSL_CERT_DIR:'/mine'},join(cache,'no-such-folder')).SSL_CERT_FILE,undefined);
+  } finally { await rm(cache,{recursive:true,force:true}); }
+});
+
 test('both adapters keep whole seconds and isolate their MSBuild environment',async()=>{
   const {dotnetEnvironment,dotnetLimits}=await import('../dist/executors/functional/dotnet-load.js');
   const {workloadKeys}=await import('../dist/workload-keys.js');

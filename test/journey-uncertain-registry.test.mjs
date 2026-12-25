@@ -34,7 +34,7 @@ const registry=[
 const allowed=[
   {file:'src/schemas/journey-output.ts',marker:"'uncertain'",count:1,reason:'outcome enum of the published output schema'},
   {file:'src/assistant/runtime-assertion.ts',marker:"_UNCERTAIN'",count:1,reason:'receipt code list of the assertion parser'},
-  {file:'src/journey/failures.ts',marker:"'uncertain'",count:1,reason:'words the reason of an already-classified interruption; it produces none'},
+  {file:'src/journey/failures.ts',marker:"'uncertain'",count:2,reason:'words the reason of an already-classified interruption; it produces none'},
   {file:'src/journey/live-compile.ts',marker:"'uncertain'",count:3,reason:'re-throws or maps an interruption an engine already classified; it produces none'},
   {file:'src/journey/live-compile.ts',marker:"_UNCERTAIN'",count:1,reason:'receipt reason code for an already-classified interruption'},
   {file:'src/journey/provider.ts',marker:"'uncertain'",count:2,reason:'runtime-AI decision verdict: DECISION_UNCERTAIN is pre-dispatch, no action was sent; the engine maps it to UNCERTAIN through interruption()'},

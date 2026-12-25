@@ -33,7 +33,7 @@ for(const [code,good,bad,message] of refused)
 const rules=(...criteria)=>[[{label:'Home',request:url}],{reporting:[{module:'passfail',criteria}]}];
 // feature: errorCodes/invalid_criterion
 test('each rule that journeys do not support is an invalid_criterion problem',()=>{
-  assert.throws(()=>load(...rules('p95 > 1s','bytes > 1','p95 > 1s for 10s')),({problems})=>{
+  assert.throws(()=>load(...rules('p95 > 1s','latency > 1','fail > 1%, sometimes')),({problems})=>{
     assert.deepEqual(problems.map(({code,severity,message})=>[code,severity,/criterion \d/.exec(message)[0]]),
       [['invalid_criterion','error','criterion 2'],['invalid_criterion','error','criterion 3']]);
     return true;

@@ -719,9 +719,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const wallMs=Math.round(performance.now()-start),overhead=overheadMs-overheadBefore;
         // A step that a stop cut off has no result, so it gives no failed row. One that hung for the whole
         // drain grace, or until a deadline, did fail. The innermost step decides for those around it.
+        // A tool call that was cut off may have had its effect, so its row stays and says so.
         if(error!==undefined&&cut.error!==error)Object.assign(cut,{error,off:code===undefined&&wallMs<drainGraceMs&&
           (signal.aborted?(signal.reason as Error|undefined)?.name!=='TimeoutError':drained(error))&&
-          !(error instanceof Error&&error.name==='AssertionError')});
+          !(error instanceof Error&&error.name==='AssertionError')&&!(interrupted==='uncertain'&&authoredStep?.call!==undefined)});
         const cutOff=error!==undefined&&cut.off;
         // A request reports what it received. A step or a transaction reports what its requests received.
         if(kind==='request'){received+=timing.bytes??0;connecting+=timing.connectMs??0;}

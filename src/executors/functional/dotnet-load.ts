@@ -1,5 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { rootCertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { appendFile, writeFile, copyFile, mkdir, mkdtemp, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -50,8 +53,16 @@ function natural(value:unknown, key:string) {
 
 // Keep the build retry policy local to the .NET subprocess tree. On Windows
 // differently cased copies of an environment key compete at spawn time.
-export function dotnetEnvironment(base:NodeJS.ProcessEnv):NodeJS.ProcessEnv {
+export function dotnetEnvironment(base:NodeJS.ProcessEnv, certificateFolder='/etc/ssl/certs'):NodeJS.ProcessEnv {
   const env={...base};
+  // .NET trusts only the system certificates, and a bare Linux image has none, so the NuGet restore of the load host fails.
+  // Node brings its own roots: they go into a file in the MiniPerf cache. Certificates that the machine or the user set win.
+  if(process.platform==='linux' && !env.SSL_CERT_FILE && !env.SSL_CERT_DIR && !existsSync(certificateFolder)){
+    const folder=join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf');
+    mkdirSync(folder,{recursive:true});
+    writeFileSync(join(folder,'node-ca.pem'),rootCertificates.join('\n')+'\n');
+    env.SSL_CERT_FILE=join(folder,'node-ca.pem');
+  }
   if(process.platform==='win32'){
     for(const key of Object.keys(env))if(key.toLowerCase()==='copyretrycount')delete env[key];
   }
