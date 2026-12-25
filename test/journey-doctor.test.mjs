@@ -66,6 +66,14 @@ test('API-only project checks neither contact endpoints nor import project code'
 });
 
 // feature: commands/doctor
+test('doctor says how the engines get onto the machine',async t=>{
+  const {put,run,env}=await fixture(t);
+  await put('api.yaml',{apiVersion:'miniperf.io/v1',kind:'Project',name:'Engines',scenarios:[{name:'One',steps:[{http:{method:'GET',url:'https://example.com/'}}]}]});
+  assert.match((await run('doctor','api.yaml')).stdout,/^Engines: MiniPerf installs what a test needs at its first run\. .*miniperf --install-tools CONFIG$/m);
+  env.MINIPERF_DISABLE_DOWNLOADS='1';
+  assert.match((await run('doctor','api.yaml')).stdout,/^Engines: downloads are off/m);
+});
+
 test('doctor catches nested browser, provider and credential requirements before traffic',async t=>{
   const {put,run}=await fixture(t);
   await put('shop.yaml',{browser:{name:'chromium',executablePath:'missing-executable'},scenarios:{

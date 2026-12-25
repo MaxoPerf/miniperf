@@ -211,6 +211,10 @@ if (wanted || changed) {
       assert.match(again.out.replace(/\s+/g, ' '), /No msedgedriver is known for edge \d[\d.]*: MiniPerf has msedgedriver \d+ only\. Use edge \d+, or set the driver path of the test/, row.name);
     } else await check('offline', again);
     assert.deepEqual((await tree(m.cache)).filter(file => !before.includes(file) && !/(^|\/)(Cache|GPUCache|Crashpad|ShaderCache)\b/.test(file)).slice(0, 20), [], `${row.name}: the offline run wrote into the cache`);
+    // The installers write to the cache only. A browser and .NET keep their own settings in the user's folder, npm does so for the project of the row.
+    const own = ['Library', 'AppData', ...(row.variant ? ['.config', '.local', '.pki', '.mozilla', '.cache', 'Downloads'] : []),
+      ...(['nunit', 'xunit'].includes(row.executor) ? ['.dotnet', '.nuget', '.local', '.miniperf-rc'] : []), ...(sample.npm ? ['.npm'] : [])];
+    assert.deepEqual((await readdir(m.home)).filter(name => !own.includes(name)), [], `${row.name}: something was written outside the cache`);
   }); });
 
   // MINIPERF_INSTALL_KEEP=1 leaves the machines of the rows in place for a look at what a failed row did.

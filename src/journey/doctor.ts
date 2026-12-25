@@ -265,6 +265,8 @@ export async function doctorCommand(args:string[]):Promise<number> {
   else {
     for (const c of checks) console.log('['+c.status+'] '+c.name+'  '+c.detail);
     console.log('Installed browser defaults: '+(browsers.filter(b=>b.installed).map(b=>b.name).join(', ')||'none detected'));
+    console.log(downloadsDisabled(process.env)?'Engines: downloads are off, so MiniPerf uses only what is installed or cached. Check with: miniperf --install-tools CONFIG':
+      'Engines: MiniPerf installs what a test needs at its first run. Install before that with: miniperf --install-tools CONFIG');
     providerHelp(items);
   }
   return ok?0:1;
