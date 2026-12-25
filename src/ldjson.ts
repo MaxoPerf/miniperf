@@ -256,7 +256,7 @@ export class LdjsonWriter {
       else bucket.aggregate.add(observation,label);
     }
     const errorDetail = detail ?? (observation.error && {responseCode: observation.error.code, responseMessage: observation.error.message});
-    if (errorDetail && observation.outcome !== 'passed' && observation.outcome !== 'unclassified') for (const label of labels) {
+    if (errorDetail && observation.outcome !== 'passed' && (observation.outcome !== 'unclassified' || observation.failureObserved)) for (const label of labels) {
       const e: ErrorBucket = {timestamp:second, scenario_id:observation.scenarioId, scenario_ref:observation.scenarioRef, executor:observation.executor, label,
         ...((observation.sampleKind !== 'transaction' || observation.stepLabel) && {sample_kind:observation.sampleKind,step_label:observation.stepLabel ?? ''}),
         responseCode:redactResultText(errorDetail.responseCode ?? ''), responseMessage:redactErrorMessage(reasonPhrase(errorDetail.responseCode,errorDetail.responseMessage)), errorType:observation.outcome === 'failed_assertion' ? 'assertion' : 'error', sample_count:1};

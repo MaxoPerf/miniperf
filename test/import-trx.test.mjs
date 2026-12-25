@@ -87,3 +87,13 @@ test('TRX rejects invalid final records before emitting any events, without read
     assert.throws(() => iterator.next(), error => /TRX/.test(error.message) && !error.message.includes('private-secret'));
   }
 });
+
+test('the reason of every failed case is kept, and an NUnit 3 comparison counts as an assertion', () => {
+  const failed = message => caseEvents(readTrxCases(fixture.replace('oops', message)), identity)
+    .find(event => event.sampleKind === 'transaction' && event.label === 'Tests::Fail');
+  assert.deepEqual(failed('System.InvalidOperationException : no stock').error, {code: '', message: 'System.InvalidOperationException : no stock'});
+  assert.equal(failed('System.InvalidOperationException : no stock').outcome, 'unclassified');
+  const compared = failed('  Expected: 2\n  But was:  1');
+  assert.equal(compared.outcome, 'failed_assertion');
+  assert.match(compared.error.message, /Expected: 2/);
+});

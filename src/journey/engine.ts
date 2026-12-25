@@ -908,8 +908,10 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         async ai(s,position,label) {
           const assertion=preparedHttpAssertion(s);
           if(!assertion&&!provider&&!assignment?.broker)throw Error('Missing runtime provider');
-          const node=assertion?runtimeNode(name,assertion.path,'assert','http'):plan.runtimeNodes?.get(s);
-          if(!node)throw Error('Missing compiled runtime identity');
+          const found=assertion?runtimeNode(name,assertion.path,'assert','http'):plan.runtimeNodes?.get(s);
+          if(!found)throw Error('Missing compiled runtime identity');
+          // A platform knows its steps by the id it saved them under, so its grants and receipts carry that id.
+          const node=assignment?.platformRun&&plan.executor!=='http'&&typeof s.id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(s.id)?{...found,stepId:s.id}:found;
           const ai=typeof s.ai==='string'?{instruction:s.ai}:fields(s.ai,'ai');
           type Receipt=Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0];
           const record=(receipt:Omit<Receipt,'outcome'>&{outcome:Receipt['outcome']|'skipped'})=>{
@@ -1028,6 +1030,14 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             const access=Array.isArray(ai.tools)&&ai.tools.length
               ?tools!.aiAccess(runtimeTools(ai.tools).names,{phase:'runtime',page:active.page,user:scope.user,run},[...sensitive,...vars.sensitive])
               :undefined;
+            // The values a platform's instruction names. A secret, or anything holding one, is never sent.
+            const platformValues=(names:readonly string[])=>Object.fromEntries(names.map(variable=>{
+              const row=Object.hasOwn(scope,variable)?scope[variable]:Object.values(fields(scope.data??{},'data')).map(set=>fields(set,'data')).find(set=>Object.hasOwn(set,variable))?.[variable];
+              const text=typeof row==='string'||typeof row==='number'||typeof row==='boolean'?String(row):undefined;
+              if(text===undefined||vars.contains(text)||[...vars.sensitive,...sensitive.filter(value=>value.length>=4)].some(secret=>secret&&text.includes(String(secret))))
+                throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+              return [variable,text];
+            }));
             const execute=(evaluator:Evaluator,managed?:RuntimeOptions)=>
               runRuntimeStep(ai,resolve(ai.input),active,{supportsVision:evaluator.supportsVision,remember:evaluator.remember,
                 decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),clock.off)},
@@ -1036,7 +1046,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   sample:{gate,vu:id,iteration:iterationNumber,onSkipped:skipped=>record({...skipped,actionMs:0})},
                   secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],...managed});
             return hooks.phase('Decision',()=>assignment?.broker
-              ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,stepSignal,record,execute,runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments))
+              ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,stepSignal,record,execute,runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments),
+                assignment.platformRun?{values:platformValues}:undefined)
               :execute(provider as Evaluator)).catch(hookFailure);
           }
         },

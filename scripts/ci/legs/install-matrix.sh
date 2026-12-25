@@ -13,7 +13,7 @@ npm pack --ignore-scripts --pack-destination "$packages" > /dev/null
 if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)" = 1 ]; then
   # The profile that the documentation gives a user of this Ubuntu, for the caches of the rows. This proves the documented text.
   sed -n '/^abi </,/^}/p' docs/native-tools.md | sed 's#/home/\*/\.cache/#/**/#' | sudo tee /etc/apparmor.d/miniperf-browsers
-  grep -q '^profile miniperf-browsers /\*\*/miniperf/tools/' /etc/apparmor.d/miniperf-browsers
+  grep -q '^profile miniperf-browsers /\*\*/miniperf/tools/runtimes/' /etc/apparmor.d/miniperf-browsers
   sudo apparmor_parser -r /etc/apparmor.d/miniperf-browsers
 fi
 echo "Install matrix for $system, changed: $MINIPERF_INSTALL_CHANGED"

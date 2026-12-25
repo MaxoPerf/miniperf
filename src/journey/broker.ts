@@ -15,6 +15,16 @@ import {parseStrictJson} from './strict-json.js';
 import {controlFailure,decision,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 
 export interface Broker {path:string;handshake:string;revision?:string}
+/** A platform started this run. Its grant may name any site and the values of variables to send with a decision. */
+export interface PlatformBroker {values:(names:readonly string[])=>Record<string,string>}
+const variableName=/^[A-Za-z_][A-Za-z0-9_]*$/;
+const legacyRoles=new Set(['button','link','img','heading','text','listitem','article','region','generic']);
+/** The observation of grant version 1: no editable flag, the older roles, at most 64 elements. */
+function legacyObservation(observation:unknown){
+  const {elements,...rest}=observation as {elements:{role:string;editable?:boolean}[]};
+  return {...rest,schemaVersion:1,elements:elements.slice(0,64).map(({editable:_editable,role,...element})=>
+    ({...element,role:legacyRoles.has(role)?role:'generic'}))};
+}
 
 export function takeBroker():Broker|undefined {
   const path=process.env.MAXOPERF_RUNTIME_AI_SOCKET;
@@ -88,7 +98,7 @@ const browsers=new WeakMap<Page,string>();
 type Receipt=Parameters<NonNullable<RuntimeOptions['onReceipt']>>[0];
 
 async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNode,browserId:string,
-    origin:string,signal:AbortSignal,record:(receipt:Receipt)=>void,binding?:RuntimeOperationBinding){
+    origin:string,signal:AbortSignal,record:(receipt:Receipt)=>void,binding?:RuntimeOperationBinding,platform?:PlatformBroker){
   const deadline=performance.now()+20000;
   const lifetime=AbortSignal.timeout(20000);
   const remaining=()=>Math.max(1,Math.floor(deadline-performance.now()));
@@ -102,18 +112,35 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
     const hello=await exchange(socket,{...protocol,handshake:broker.handshake,stepId,browserId},
       AbortSignal.any([signal,lifetime]),256*1024);
     const grant=hello.node as Record<string,unknown>|undefined;
-    if(hello.schemaVersion!==(binding?4:2)||(binding&&hello.capability!=='runtimeOperationV1')||
+    // A platform run also takes grant version 1 (act and assert, no refs) and a grant for any site.
+    const legacy=!!platform&&!binding&&hello.schemaVersion===1;
+    const refs=grant?.refs;
+    const exactOrigins=Array.isArray(grant?.origins)&&grant.origins.includes(origin)&&!grant.origins.includes('*');
+    const grantOk=platform
+      ?(legacy?refs===undefined&&grant?.op===undefined&&(mode==='act'||mode==='assert'):
+          Array.isArray(refs)&&refs.every(name=>typeof name==='string'&&variableName.test(name))&&grant?.op===(binding?.operation??(mode==='act'?'click':mode)))&&
+        (Array.isArray(grant?.origins)&&(exactOrigins||grant.origins.length===1&&grant.origins[0]==='*'))&&
+        (mode==='type'&&!legacy?typeof grant?.input==='string'&&grant.input.trim()!=='':grant?.input===undefined)&&
+        (mode==='read'&&!legacy?typeof grant?.variable==='string'&&variableName.test(grant.variable):grant?.variable===undefined)
+      :grant?.op===(binding?.operation??(mode==='act'?'click':mode))&&
+        Array.isArray(grant.refs)&&!grant.refs.length&&Array.isArray(grant.origins)&&
+        grant.input===(mode==='type'?'worker':undefined)&&grant.variable===(mode==='read'?'worker':undefined)&&
+        grant.origins.includes(origin)&&!grant.origins.includes('*');
+    if(!(binding?hello.schemaVersion===4:platform?hello.schemaVersion===1||hello.schemaVersion===2:hello.schemaVersion===2)||(binding&&hello.capability!=='runtimeOperationV1')||
        hello.runId!==runId||hello.runnerId!==runnerId||
-       grant?.id!==stepId||grant.mode!==mode||grant.op!==(binding?.operation??(mode==='act'?'click':mode))||
-       grant.argumentsSha256!==binding?.argumentsSha256||
-       !Array.isArray(grant.refs)||grant.refs.length||!Array.isArray(grant.origins)||
-       grant.input!==(mode==='type'?'worker':undefined)||
-       grant.variable!==(mode==='read'?'worker':undefined)||
-       !grant.origins.includes(origin)||grant.origins.includes('*'))
+       grant?.id!==stepId||grant.mode!==mode||grant.argumentsSha256!==binding?.argumentsSha256||!grantOk)
       throw new RuntimeFailure('NOT_AUTHORIZED');
+    const names=legacy?[]:(refs as string[]|undefined)??[];
+    let values:Record<string,string>|undefined;
     let index=0,stored=false,unread=false;
     async function evaluate(observation:unknown,stepSignal?:AbortSignal){
-      const body={...identity,decisionIndex:index,attemptId:randomUUID(),observation,values:{}};
+      // Before anything is sent: a value that cannot be sent ends the step with no decision stored.
+      if(!legacy&&values===undefined){
+        try{values=platform&&names.length?platform.values(names):{};}catch{throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');}
+        if(Object.values(values).some(value=>[...value].length>1024)||
+          Object.values(values).reduce((sum,value)=>sum+Buffer.byteLength(value),0)>2048)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+      }
+      const body={...identity,decisionIndex:index,attemptId:randomUUID(),observation:legacy?legacyObservation(observation):observation,...(!legacy&&{values})};
       // Until one well-formed reply arrives, the worker may have stored this decision.
       unread=true;
       const response=await exchange(socket,{operation:'evaluate',origin,remainingMs:remaining(),body},
@@ -130,7 +157,8 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
         if(mode==='assert'&&code==='TARGET_UNCERTAIN')throw new RuntimeFailure('ASSERTION_UNCERTAIN');
         throw new RuntimeFailure(codes.has(code)?code:'PROVIDER_UNAVAILABLE');
       }
-      return response.decision;
+      const reply=response.decision as Record<string,unknown>|undefined;
+      return legacy&&reply?.schemaVersion===1?{...reply,schemaVersion:2}:reply;
     }
     async function complete(receipt:Receipt){
       // Cancelling the in-flight exchange tears down its only socket. A new connection would create
@@ -166,12 +194,12 @@ async function connect(broker:Broker,runId:string,runnerId:string,node:RuntimeNo
 }
 
 export async function brokerStep(broker:Broker,runId:string,runnerId:string,node:RuntimeNode,page:Page,
-  signal:AbortSignal,record:(receipt:Receipt)=>void,execute:(provider:Evaluator,options:RuntimeOptions)=>Promise<unknown>,binding?:RuntimeOperationBinding){
+  signal:AbortSignal,record:(receipt:Receipt)=>void,execute:(provider:Evaluator,options:RuntimeOptions)=>Promise<unknown>,binding?:RuntimeOperationBinding,platform?:PlatformBroker){
   const origin=URL.parse(page.url())?.origin;
-  if(!origin||!/^https?:\/\//.test(origin)||node.stepId.startsWith('mp-api-'))throw new RuntimeFailure('NOT_AUTHORIZED');
+  if(!origin||!/^https?:\/\//.test(origin)||(!platform&&node.stepId.startsWith('mp-api-')))throw new RuntimeFailure('NOT_AUTHORIZED');
   const browserId=browsers.get(page)??randomUUID();
   browsers.set(page,browserId);
-  const {socket,lifetime,invocationId,evaluate,complete}=await connect(broker,runId,runnerId,node,browserId,origin,signal,record,binding);
+  const {socket,lifetime,invocationId,evaluate,complete}=await connect(broker,runId,runnerId,node,browserId,origin,signal,record,binding,platform);
   try{
     let receipt:Receipt|undefined;
     const provider:Evaluator={async decide(_instruction,evidence,stepSignal){
