@@ -31,7 +31,7 @@ miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiri
 
 `--tools-dir` makes the word after `--install-tools` an engine list. Without it, that word is a config file and the present check runs. The same install works with `-o modules.install-checker.include=LIST -o modules.install-checker.tools-dir=DIR`.
 
-To let the `ab`, `siege` and `tsung` executors use the installed copy, set `MINIPERF_TOOLS_DIR` to the same folder. Order of choice: the `path` setting, `MINIPERF_AB_PATH` (or `_SIEGE_PATH`, `_TSUNG_PATH`), the copy in `MINIPERF_TOOLS_DIR`, then the program on `PATH`. The Tsung executor then also uses the DTD that ships in the archive.
+To let the `ab`, `siege` and `tsung` executors use the installed copy, set `MINIPERF_TOOLS_DIR` to the same folder. Order of choice: the `path` setting, `MINIPERF_AB_PATH` (or `_SIEGE_PATH`, `_TSUNG_PATH`), the copy in `MINIPERF_TOOLS_DIR`, the program on `PATH`, then the copy that MiniPerf downloads into its cache on the first run. The Tsung executor then also uses the DTD that ships in the archive.
 
 | Engine | Version | Where it lands |
 | --- | --- | --- |

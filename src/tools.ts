@@ -143,7 +143,7 @@ async function probe(path: string, opts: ToolInstallOptions): Promise<InstalledT
 }
 // The holder refreshes the lock's mtime while it works, so a waiter gives up only when progress stops, not after a fixed time.
 const lockHeartbeatMs = 5_000;
-async function lock(path: string, signal?: AbortSignal): Promise<() => Promise<void>> {
+export async function lock(path: string, signal?: AbortSignal): Promise<() => Promise<void>> {
   for (;;) {
     checkAbort(signal);
     try {

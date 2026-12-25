@@ -1,6 +1,7 @@
 // tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
@@ -8,10 +9,12 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { promisify } from 'node:util';
 import * as tar from 'tar';
 import { classicInstalled, classicPin } from '../dist/installers/classic.js';
-import { classicBuilds, classicGaps, classicVersions } from '../dist/installers/pins-classic.js';
+import { classicBuilds, classicVersions } from '../dist/installers/pins-classic.js';
 import { installEngine, selectPin } from '../dist/installers/index.js';
+import { ensureClassic } from '../dist/installers/runtimes.js';
 
 const here = new URL('../scripts/build-classic/', import.meta.url);
 const sources = JSON.parse(readFileSync(new URL('sources.json', here), 'utf8'));
@@ -35,18 +38,24 @@ test('every source file that a build script unpacks is pinned, and every pinned 
   for (const file of names) assert.ok(used.includes(file), `${file} is pinned but no script unpacks it`);
 });
 
-test('a system without a build says why and names the container command and the path variable', () => {
-  for (const [tool, os] of [['siege', 'win32'], ['tsung', 'win32'], ['ab', 'win32'], ['ab', 'linux']]) {
-    assert.throws(() => classicPin(tool, os, 'x64'), error => {
-      assert.match(error.message, new RegExp(`^${tool} has no MiniPerf build for ${os}/x64: `));
+test('every tool has a build for Linux, macOS and Windows', () => {
+  for (const tool of Object.keys(classicVersions)) for (const system of ['linux-x64', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64']) {
+    assert.match(classicBuilds[`${tool}-${system}`] ?? '', /^[0-9a-f]{64}$/, `${tool}-${system}`);
+    const [os, arch] = system.split('-');
+    assert.match(classicPin(tool, os, arch).archive.url, /^https:\/\/github\.com\/MaxoPerf\/miniperf\/releases\/download\/tools-\d{4}-\d\d-\d\d\//);
+  }
+});
+
+test('a system without a build names the container command and the path variable', () => {
+  for (const [tool, os, arch] of [['siege', 'win32', 'arm64'], ['tsung', 'freebsd', 'x64'], ['ab', 'linux', 'ppc64']]) {
+    assert.throws(() => classicPin(tool, os, arch), error => {
+      assert.ok(error.message.startsWith(`${tool} has no MiniPerf build for ${os}/${arch}. `));
       assert.match(error.message, /docker run --rm -it/);
       assert.ok(error.message.includes(`--install-tools ${tool} --tools-dir`));
       assert.ok(error.message.includes(`MINIPERF_${tool.toUpperCase()}_PATH`));
       return true;
     });
   }
-  assert.ok(classicGaps['siege-win32'].includes('POSIX'));
-  assert.ok(classicGaps['tsung-win32'].includes('no Windows release'));
 });
 
 test('a published build gives the archive name, URL and check file of the contract', () => {
@@ -58,8 +67,7 @@ test('a published build gives the archive name, URL and check file of the contra
   assert.equal(pin.check, 'bin/tsung');
   assert.equal(classicPin('siege', 'win32', 'x64', release, builds).check, 'bin/siege.exe');
   assert.equal(classicPin('tsung', 'win32', 'x64', release, { 'tsung-win32-x64': 'c'.repeat(64) }).check, 'erlang/bin/erl.exe');
-  assert.throws(() => classicPin('tsung', 'linux', 'x64', release, builds), /no build for linux\/x64 has been published/);
-  assert.throws(() => classicPin('tsung', 'linux', 'arm64', { ...release, tag: '' }, builds), /no build has been published yet/);
+  assert.throws(() => classicPin('tsung', 'linux', 'x64', release, builds), /no MiniPerf build for linux\/x64/);
 });
 
 test('the engines ab, siege and tsung are known to --install-tools and refuse a system without a build', () => {
@@ -93,4 +101,40 @@ test('an installed tool is found by the executors through MINIPERF_TOOLS_DIR', a
   assert.equal(entry.version, '2.4.66');
   assert.equal(classicInstalled('ab', { MINIPERF_TOOLS_DIR: tools }), join(tools, 'ab', '2.4.66', 'bin', exe));
   assert.equal(classicInstalled('ab', {}), undefined);
+});
+
+test('on the first run a program on PATH wins, and without downloads the message names every way out', async t => {
+  const work = await mkdtemp(join(tmpdir(), 'miniperf-classic-first-'));
+  t.after(() => rm(work, { recursive: true, force: true, maxRetries: 10 }));
+  const program = join(work, process.platform === 'win32' ? 'siege.exe' : 'siege');
+  await writeFile(program, '#!/bin/sh\n', { mode: 0o755 });
+  assert.deepEqual(await ensureClassic('siege', { env: { PATH: work, XDG_CACHE_HOME: work } }), { binary: program, managed: false });
+  const before = process.env.MINIPERF_DISABLE_DOWNLOADS;
+  process.env.MINIPERF_DISABLE_DOWNLOADS = '1';
+  t.after(() => { if (before === undefined) delete process.env.MINIPERF_DISABLE_DOWNLOADS; else process.env.MINIPERF_DISABLE_DOWNLOADS = before; });
+  await assert.rejects(ensureClassic('ab', { env: { PATH: work, XDG_CACHE_HOME: work, MINIPERF_DISABLE_DOWNLOADS: '1' } }),
+    /ab is not on PATH and downloads are disabled; install it, set MINIPERF_AB_PATH, or unset MINIPERF_DISABLE_DOWNLOADS/);
+});
+
+test('runs that start together install a tool once and all get it', async t => {
+  const work = await mkdtemp(join(tmpdir(), 'miniperf-classic-together-'));
+  t.after(() => rm(work, { recursive: true, force: true, maxRetries: 10 }));
+  await mkdir(join(work, 'a', 'bin'), { recursive: true });
+  await writeFile(join(work, 'a', 'bin', 'ab'), 'ab');
+  await writeFile(join(work, 'a', 'LICENSE'), 'x');
+  await tar.c({ file: join(work, 'ab.tar.gz'), gzip: true, cwd: join(work, 'a') }, ['bin', 'LICENSE']);
+  const bytes = await readFile(join(work, 'ab.tar.gz'));
+  let served = 0;
+  const server = createServer((_, res) => { served++; setTimeout(() => res.end(bytes), 100); });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const program = `
+    import { installEngine } from ${JSON.stringify(new URL('../dist/installers/index.js', import.meta.url).href)};
+    import { classicPin } from ${JSON.stringify(new URL('../dist/installers/classic.js', import.meta.url).href)};
+    await installEngine('ab', { toolsDir: ${JSON.stringify(join(work, 'tools'))} }, { ab: [() => classicPin('ab', 'linux', 'x64',
+      { base: 'http://127.0.0.1:${server.address().port}', tag: 'x' }, { 'ab-linux-x64': '${createHash('sha256').update(bytes).digest('hex')}' })] });`;
+  await Promise.all(Array.from({ length: 4 }, () => promisify(execFile)(process.execPath, ['--input-type=module', '-e', program])));
+  assert.equal(served, 1);
+  assert.deepEqual((await readdir(join(work, 'tools'))).sort(), ['ab', 'tools.json']);
 });

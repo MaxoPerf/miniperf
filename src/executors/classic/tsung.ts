@@ -1,5 +1,6 @@
 import {spawn,type ChildProcess} from 'node:child_process';
-import {classicInstalled,classicVersions} from '../../installers/classic.js';
+import {classicVersions} from '../../installers/classic.js';
+import {ensureClassic} from '../../installers/runtimes.js';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -172,9 +173,10 @@ class Tsung implements LifecycleInstance {
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported tsung load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('tsung requires scenarioId');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
-    const installed=classicInstalled('tsung');
-    const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??installed??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
-    const home=installed&&binary===installed?join(installed,'..','..',...(process.platform==='win32'?['..']:[])):undefined;
+    const chosen=settings.path??process.env.MINIPERF_TSUNG_PATH;
+    const own=chosen===undefined?await ensureClassic('tsung',{signal:context.signal}):undefined;
+    const binary=chosen??own!.binary;if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
+    const home=own?.managed?join(own.binary,'..','..',...(process.platform==='win32'?['..']:[])):undefined;
     const scenario=mapping(this.config.scenario,'scenario');
     const native=scenario.script!==undefined;
     const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];

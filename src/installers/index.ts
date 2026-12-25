@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, constants, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { devNull } from 'node:os';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
 import { runtimePin, runtimeProgram, runtimeVersions } from './pins-runtimes.js';
-import { cachedPackageFile, extractArchive, PrerequisiteError } from '../tools.js';
+import { cachedPackageFile, extractArchive, lock, PrerequisiteError } from '../tools.js';
 import { npmInvocation } from '../prerequisites/npm.js';
 import { enginePins, pythonRows, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
 
@@ -156,6 +156,9 @@ export async function installEngine(spec: string, opts: InstallOptions, table: t
     opts.mirror = url.href;
   }
   await mkdir(opts.toolsDir, {recursive: true});
+  // One install at a time in a folder: two runs that start together share the downloads, the engine folders and tools.json.
+  // A folder that only reads (an image with the tools in it) needs no lock.
+  const release = await access(opts.toolsDir, constants.W_OK).then(() => true, () => false) ? await lock(join(opts.toolsDir, '.install.lock'), opts.signal) : undefined;
   try {
     const added = pin.kind === 'python' ? await installPython(name, pin, opts)
       : [await (pin.kind === 'archive' ? installArchive(name, pin, opts) : installNpm(name, pin, opts))];
@@ -168,5 +171,10 @@ export async function installEngine(spec: string, opts: InstallOptions, table: t
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') throw error;
     throw new PrerequisiteError(`${spec}: ${error instanceof Error ? error.message : String(error)}`, {cause: error});
-  } finally { await rm(join(opts.toolsDir, '.downloads'), {recursive: true, force: true}); }
+  } finally {
+    if (release) {
+      try { await rm(join(opts.toolsDir, '.downloads'), {recursive: true, force: true}); }
+      finally { await release(); }
+    }
+  }
 }

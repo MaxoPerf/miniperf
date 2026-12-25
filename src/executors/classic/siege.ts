@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto';
-import {classicInstalled} from '../../installers/classic.js';
+import {ensureClassic} from '../../installers/runtimes.js';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,stat,writeFile} from 'node:fs/promises';
@@ -44,7 +44,7 @@ class Siege implements LifecycleInstance {
     if(settings.cmdline!==undefined&&(typeof settings.cmdline!=='string'||/[\0\r\n]/.test(settings.cmdline)))throw new Error('Invalid siege cmdline');
     const extraArgs=settings.cmdline?settings.cmdline.split(' '):[];
     const project=typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd();
-    const binary=settings.path??process.env.MINIPERF_SIEGE_PATH??classicInstalled('siege')??'siege';if(typeof binary!=='string'||!binary)throw new Error('Invalid siege executable');this.binary=binary;
+    const binary=settings.path??process.env.MINIPERF_SIEGE_PATH??(await ensureClassic('siege',{signal:context.signal})).binary;if(typeof binary!=='string'||!binary)throw new Error('Invalid siege executable');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');
     const hold=this.config['hold-for'];
     if(hold==='')throw new Error('Invalid siege hold-for');

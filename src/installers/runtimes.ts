@@ -7,7 +7,9 @@ import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
 import { PrerequisiteError } from '../tools.js';
 import { browserPin, driverTool, type BrowserTool } from './browsers.js';
+import { classicInstalled, classicPin, classicProgram } from './classic.js';
 import { installEngine } from './index.js';
+import type { ClassicTool } from './pins-classic.js';
 import { runtimeProgram, runtimeVersions, type RuntimeName } from './pins-runtimes.js';
 
 /** What each runtime must provide on PATH before MiniPerf brings its own. JUnit and TestNG compile, so they need javac. */
@@ -28,7 +30,7 @@ export async function ensureRuntime(name: RuntimeName, opts: { need?: readonly s
   if (found.every(Boolean)) return undefined;
   const dir = toolsDir(env);
   // With downloads off, a copy that is already in the cache still starts; a missing one stops and names the program.
-  await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy }).catch(error => {
+  await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy, offline: downloadsDisabled(env) }).catch(error => {
     if (!downloadsDisabled(env)) throw error;
     throw new PrerequisiteError(`${name} (${need.filter((_, i) => !found[i]).join(', ')}) is not on PATH and downloads are disabled; install it or unset MINIPERF_DISABLE_DOWNLOADS`, { cause: error });
   });
@@ -47,6 +49,24 @@ export async function ensureEngine(name: string, opts: { env?: NodeJS.ProcessEnv
   const dir = toolsDir(opts.env ?? process.env);
   const [entry] = await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy });
   return join(dir, name, entry!.version);
+}
+
+/**
+ * The program of ab, Siege or Tsung. The copy in MINIPERF_TOOLS_DIR wins, then the program on PATH, then the copy that
+ * MiniPerf downloads into its cache. `managed` is true when the copy is one of MiniPerf's builds.
+ */
+export async function ensureClassic(tool: ClassicTool, opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<{ binary: string; managed: boolean }> {
+  const env = opts.env ?? process.env, installed = classicInstalled(tool, env);
+  if (installed) return { binary: installed, managed: true };
+  const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
+  const found = await pathExecutable(tool, env[pathKey] ?? '');
+  if (found) return { binary: found, managed: false };
+  classicPin(tool); // a system without a build stops here with what to do instead
+  const root = await ensureEngine(tool, { env, signal: opts.signal }).catch(error => {
+    if (!downloadsDisabled(env)) throw error;
+    throw new PrerequisiteError(`${tool} is not on PATH and downloads are disabled; install it, set MINIPERF_${tool.toUpperCase()}_PATH, or unset MINIPERF_DISABLE_DOWNLOADS`, { cause: error });
+  });
+  return { binary: join(root, classicProgram(tool, process.platform)), managed: true };
 }
 
 export type BrowserName = 'chrome' | 'firefox' | 'edge';
