@@ -9,13 +9,24 @@ import {parse,stringify} from 'yaml';
 import type {Page} from 'playwright-core';
 import {compileJourney} from '../journey/api.js';
 import {childSlots} from '../journey/control.js';
+import {condition} from '../journey/conditions.js';
 import {importAIEditorLines,type AIEditorLine} from '../journey/import-ai.js';
 import {checkedSession,type PageSession} from '../journey/page-session.js';
 import type {CompileQuestion,QuestionHandler} from '../journey/questions.js';
 import {redactor} from '../journey/page-look.js';
+import {failureOf} from '../journey/failures.js';
+import {interruption} from '../journey/outcomes.js';
 
 type Row=Record<string,unknown>;
-type Provider={compile?:(...args:never[])=>Promise<unknown[]>;compilePredicate?:unknown;includeOwner?:boolean;replies?:2;supportsVision?:boolean;
+type Provider={compile?:(...args:never[])=>Promise<unknown[]>;
+  /** Turns the question of an If or While into a rule over the page, once. */
+  compilePredicate?:(...args:never[])=>Promise<unknown>;
+  /**
+   * Decides the question of an If or While on the open page, when `compilePredicate` is absent or answers `needs-runtime`.
+   * It gets the question and the evidence of the page, and answers `{schemaVersion:3,kind:'decision',observationId,value}`.
+   */
+  decideControl?:(...args:never[])=>Promise<unknown>;
+  includeOwner?:boolean;replies?:2;supportsVision?:boolean;
   /** Tokens used so far. Needed only for `budget.tokens`. */
   tokens?:()=>number};
 /** The AI provider contract of `compileJourney`, plus the optional token counter. */
@@ -23,15 +34,42 @@ export type CompileProvider=Provider;
 
 export interface CompileLine{lineId:string;text:string;depth?:number;mode?:'auto'|'compiled'|'compile-on-run'|'runtime';guidance?:string[];pin?:AIEditorLine['pin'];skip?:boolean}
 export interface LineResult{lineId:string;status:'compiled'|'reused'|'runtime'|'question'|'failed'|'skipped';steps:Row[];
-  question?:{id:string;text:string;choices?:{id:string;label:string}[]};reason?:string;error?:string;
+  question?:{id:string;text:string;choices?:{id:string;label:string}[]};
+  /**
+   * Why a failed line failed, in one word, beside its `error`: `timeout` (a time limit of the page ran out), `not-found` (no element, option or
+   * target matches), `ambiguous` (several elements match, and nothing was clicked or typed), `assertion` (a check found something else),
+   * `refused` (a rule of the compile forbids it: an origin, a secret, a line that uses a variable that only a later line sets), `budget`
+   * (the budget of the caller is used up), `provider` (the provider of the AI failed) or `runtime-page` (the line needs a page that the compile
+   * does not have, because a line of mode `runtime` before it does not run here). A failed line with none of these has no `reason`.
+   */
+  reason?:'timeout'|'not-found'|'ambiguous'|'assertion'|'refused'|'budget'|'provider'|'runtime-page';
+  /** On a line of status `runtime`: whether it checks (`assert`), acts (`act`, a click) or reads or types. It is the kind that the run uses. */
+  kind?:'assert'|'act'|'read'|'type';
+  error?:string;
   /** The steps hold a page script that the provider wrote. It was not run. Send the line back in `base` to run it. */
   needsReview?:boolean;
   /** Elements of `pages` (as `page.element`) that a step of the line uses. Only on a Playwright page. */
-  pageElements?:string[]}
+  pageElements?:string[];
+  /**
+   * The line is in a branch or a loop body that did not run in this call. Its steps are the saved ones, or were compiled against the page
+   * as it was and not run, so the page did not check them.
+   */
+  notRun?:true}
 export interface CompileLinesInput{
   lines:CompileLine[];
-  /** Saved steps of earlier lines. They are reused without the provider, and run on the page again unless the line is in `applied`. */
+  /**
+   * Saved steps of earlier lines: the caller's own reviewed rows, one or more per line, of any kind that a steps file accepts, also blocks
+   * (if, repeat, for-each) as rows. They are not sent to the provider and not compared with the sentence. They come back unchanged as `reused`,
+   * and run on the page again unless the line is in `applied`. A saved step that fails on the page fails its line with its error. The destination
+   * of a `go`, `openWindow` or `request` row has to be in `origins`, in the sentence of the line, or the value of a config, tunnel or vs reference.
+   */
   base?:{lineId:string;steps:Row[]}[];
+  /**
+   * The compile is the one at the start of a run. A line of mode `runtime` that has saved steps in `base` comes back as `runtime` with
+   * these steps, and a saved step that failed on the page is tried once more from its sentence, as the provider would compile it. The new steps
+   * are not tried again.
+   */
+  onRun?:boolean;
   /** Lines that already ran on the open page. They are not run again. */
   applied?:string[];
   only?:string;upTo?:string;
@@ -48,7 +86,13 @@ export interface CompileLinesInput{
   provider:CompileProvider;
   /** Typed by name. A value is only masked and used on the page. */
   secrets:{name:string;value:string}[];
-  references:{kind:'secret'|'config'|'data'|'tunnel'|'vs';name:string;value?:string}[];
+  /**
+   * Names that a line may use, with their values. `data` is a column as `set.column` with the value of the first row; `env` is a value that the platform
+   * injects (`${env.NAME}`); `variable` is a variable that an earlier script forwarded (`${name}` or `@name`). The value of `secret`, `data` and
+   * `env` is always hidden from the provider, events, results and errors, and is only typed on the page. `masked: true` hides the value of any
+   * other kind in the same way (a `config`, `tunnel`, `vs` or `variable` value that must stay secret).
+   */
+  references:{kind:'secret'|'config'|'data'|'tunnel'|'vs'|'env'|'variable';name:string;value?:string;masked?:boolean}[];
   flows:{name:string;lines:CompileLine[]}[];
   pages:Record<string,unknown>;
   /**
@@ -100,6 +144,8 @@ function check(input:CompileLinesInput){
     if(ref.kind==='data')dataName(ref.name);
     else if(!NAME.test(ref.name))throw Error('A reference name is a plain word: '+ref.name);
     if(ref.kind==='data'&&typeof ref.value!=='string')throw Error('A data reference needs the value of the first row: '+ref.name);
+    if((ref.kind==='env'||ref.kind==='variable')&&typeof ref.value!=='string')throw Error('A '+ref.kind+' reference needs its value: '+ref.name);
+    if(ref.masked!==undefined&&typeof ref.masked!=='boolean')throw Error('masked is true or false: '+ref.name);
   }
 }
 /** A data reference is named `set.column`, as a steps file reads it: `${data.set.column}`. */
@@ -143,21 +189,113 @@ const bySecret=(text:string)=>{
   return match?{field:match[1],name:match[2]}:undefined;
 };
 
-function rows(lines:CompileLine[]):AIEditorLine[]{
+/** The kind of a line that decides while the test runs, read by the code that imports it for a run. */
+function runtimeKind(line:CompileLine):LineResult['kind']|{error:string}{
+  try{
+    const {yaml}=importAIEditorLines([{lineId:line.lineId,text:line.text,transaction:'Main',executionMode:'runtime',...(line.guidance?.length?{guidance:line.guidance}:{})}]);
+    const found=(function look(value:unknown):unknown{
+      if(Array.isArray(value))return value.map(look).find(Boolean);
+      if(value&&typeof value==='object'){
+        const row=value as Row;
+        return row.ai??Object.values(row).map(look).find(Boolean);
+      }
+    })((parse(yaml) as {scenarios:Record<string,unknown>}).scenarios[SCENARIO]) as {action?:LineResult['kind']}|undefined;
+    return found?.action??{error:'This line has no kind that a run can decide'};
+  }catch(error){return {error:String((error as Error)?.message??error)};}
+}
+const names=(text:string)=>[...new Set([...text.matchAll(/(?<![\w@])@([A-Za-z_]\w*)|\$\{([A-Za-z_][\w-]*)\}/g)].map(found=>found[1]??found[2]))];
+/** The variables that a line sets: its saved rows (also nested ones) and the words "as @name". */
+function writes(line:CompileLine,rows:Row[]|undefined){
+  const found=new Set<string>();
+  const walk=(steps:unknown[])=>{
+    for(const row of steps as Row[]){
+      if(typeof row.save==='string')found.add(row.save);
+      for(const slot of childSlots(row))walk(slot.steps);
+    }
+  };
+  walk(rows??[]);
+  for(const match of line.text.matchAll(/\bas @([A-Za-z_]\w*)/gi))found.add(match[1]);
+  return found;
+}
+/** What a step needs no page for: the same list that the compiler of the platform keeps. */
+const INDEPENDENT=new Set(['go','resizeWindow','pauseFor','storeString','echoString','resetVariables']);
+const navigates=(text:string)=>/^(?:go to|open|navigate to|visit)\s+(?:the\s+)?(?:page\s+)?https?:\/\/\S+$/i.test(text.trim().replace(/[.!]+$/,''));
+const independent=(text:string,rows:Row[]|undefined)=>rows?.length
+  ?rows.every(row=>Object.keys(row).some(key=>INDEPENDENT.has(key)))
+  :navigates(text)||/^wait\s+(?:for\s+)?\d+(?:\.\d+)?\s*(?:ms|s|sec|secs|seconds?|minutes?)$/i.test(text.trim().replace(/[.!]+$/,''));
+
+/** One word for why a line failed, from the error that stopped it and the text that it gave. */
+function reasonOf(error:unknown,text:string,provider:string|undefined):LineResult['reason']{
+  const state=(error as {targetState?:string}|undefined)?.targetState,name=(error as Error|undefined)?.name;
+  if(provider&&text.includes(provider)||/compile provider failed/i.test(text))return 'provider';
+  if(state==='several'||/\bmatches (?:[2-9]|\d\d+) elements\b|several elements|strict mode/i.test(text))return 'ambiguous';
+  if(state==='not found'||failureOf(error)?.reason==='element not found'||
+    /\bmatches 0 elements\b|not in the current view|no selector finds|nothing matches|no locator matches|is not an observed target|has no option|not found/i.test(text))return 'not-found';
+  if(name==='AssertionError'||failureOf(error)?.field==='browser'||/assertion|check for ".*" failed/i.test(text))return 'assertion';
+  if(name==='TimeoutError'||interruption(error)==='timed_out'||/timed out/i.test(text))return 'timeout';
+  if(/\borigins?\b|\bReview\b|not allowed|refus|--trust-tools|may only|cannot set/i.test(text))return 'refused';
+}
+
+type Piece={lineId:string;text:string;depth?:number;mode?:CompileLine['mode'];guidance?:string[];pin?:CompileLine['pin']};
+function rows(lines:Piece[]):AIEditorLine[]{
   return lines.map(line=>({lineId:line.lineId,text:directiveStep(line.text)?'Wait 1s':line.text,transaction:'Main',...(line.depth?{depth:line.depth}:{}),
     ...(line.mode?{executionMode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{}),...(line.pin?{pin:line.pin}:{})}));
 }
+const reasonText=(error:unknown)=>String((error as Error)?.message??error).replace(/^AI instructions line \d+: /,'');
+/** Why the sentence of a line cannot be compiled, whatever the page shows: it holds a password, or it is no plain instruction. */
+function refusal(line:Piece,body:Piece[]):string|undefined{
+  if(/^(?:otherwise|else)\b/i.test(line.text.trim()))return;
+  const script=body.length>0&&!/^(?:if|repeat|while|for)\b/i.test(line.text.trim()),depth=line.depth??0;
+  const under=script?body.map(item=>({...item,depth:(item.depth??0)-depth})):body.length?[{lineId:'body',text:WAIT,depth:1}]:[];
+  try{importAIEditorLines(rows([{...line,depth:0},...under]));}catch(error){
+    // How the lines are indented is a matter of the whole text, and ends the call.
+    const text=reasonText(error);
+    return /^(?:Indent only|Expected an indented)/.test(text)?undefined:text;
+  }
+}
+/** What a line that does not run in this call stands for in the project. It runs nothing and needs no page. */
+const NOTHING:Row={assert:'1 == 1'};
+const WAIT='Wait 1s';
+/** An If or While whose question is not an expression of the step language. */
+const aiControl=(text:string)=>{
+  const head=/^(?:if|while)\s+(.*?):?$/i.exec(text.trim())?.[1];
+  if(head===undefined)return false;
+  try{condition(head);return false;}catch{return true;}
+};
+const TRUE='1 == 1',FALSE='1 == 2';
+
+/** What the project holds for one line. */
+interface Place{
+  line:Piece;
+  /** Steps of the caller that take the place of the sentence. */
+  rows?:Row[];
+  /** A header that does not run in this call: its branch is taken without asking, or none runs. */
+  branch?:'taken'|'untaken'|'dormant';
+}
 
 /** The project the compile reads. Every secret appears by name only. */
-function project(input:CompileLinesInput,lines:CompileLine[]){
-  const {yaml}=importAIEditorLines(rows(lines));
+function project(input:CompileLinesInput,places:Place[]){
+  const {yaml}=importAIEditorLines(rows(places.map(place=>place.line)));
   const doc=parse(yaml) as {scenarios:Record<string,{steps:unknown[]}>};
-  const own=new Map(lines.flatMap(line=>{const step=directiveStep(line.text);return step?[[line.lineId,step] as const]:[];}));
+  const own=new Map(places.map(place=>[place.line.lineId,place] as const));
   const place=(steps:unknown[])=>{
-    for(const [index,row] of steps.entries()){
-      const step=row as Row,mine=own.get(String(step.id));
-      if(mine)steps[index]={id:step.id,...mine};
-      for(const slot of childSlots(step))place(slot.steps);
+    for(let index=steps.length-1;index>=0;index--){
+      const step=steps[index] as Row,mine=own.get(String(step.id));
+      const slots=childSlots(step);
+      for(const slot of slots)place(slot.steps);
+      if(!mine)continue;
+      if(slots.length&&!mine.rows){
+        // A header that does not run: its condition is fixed here, and nobody is asked.
+        if(mine.branch&&step.if!==undefined){
+          delete step.directives;
+          step.if=mine.branch==='taken'?TRUE:FALSE;
+          if(mine.branch==='dormant')steps[index]={if:FALSE,then:[{...step,if:TRUE}]};
+        }else if(mine.branch==='dormant')steps[index]={if:FALSE,then:[step]};
+      }else if(mine.rows||mine.branch){
+        // A header that has no block (a script) and does not run is nothing, like the lines around it.
+        const id=String(step.id),list=mine.rows??[NOTHING];
+        steps.splice(index,1,...list.map((row,at)=>({...row,id:at===list.length-1?id:id+'.'+(at+1)})));
+      }
     }
   };
   place(doc.scenarios[SCENARIO].steps);
@@ -183,6 +321,13 @@ function project(input:CompileLinesInput,lines:CompileLine[]){
 
 /** `${vs.NAME}` is written to the project as a config value, and given back as it was written. */
 const toConfig=(text:string)=>text.replace(/\$\{vs\.([A-Za-z_][\w-]*)\}/g,'${config.vs_$1}');
+const viaConfig=(rows:Row[])=>JSON.parse(toConfig(JSON.stringify(rows))) as Row[];
+const fromConfig=(rows:Row[])=>JSON.parse(JSON.stringify(rows).replace(/\$\{config\.vs_([A-Za-z_][\w-]*)\}/g,'${vs.$1}')) as Row[];
+const urlsIn=(text:string)=>[...text.matchAll(/https?:\/\/[^\s"'`<>)\]]+/g)].map(found=>URL.parse(found[0].replace(/[.,;:!?]+$/,''))?.origin).filter((origin):origin is string=>!!origin&&origin!=='null');
+const hasControl=(steps:unknown[]):boolean=>steps.some(row=>{
+  const step=row as Row;
+  return !!step.if&&typeof step.if==='object'&&'ai' in (step.if as object)||childSlots(step).some(slot=>hasControl(slot.steps));
+});
 
 /**
  * Compiles lines on the page of the caller and returns the steps of each line.
@@ -190,11 +335,36 @@ const toConfig=(text:string)=>text.replace(/\$\{vs\.([A-Za-z_][\w-]*)\}/g,'${con
  * The page is used and never closed. Nothing waits in memory: a question ends the call at its line, and the next call
  * carries `answers`. What a restart of the caller loses is the state of the compiler: frames, extra tabs and variables
  * that earlier lines set. Pass `applied` (lines that already ran on the page) and `base` (their steps) to go on from the page as it is.
- * A line of mode `runtime` is not compiled: it is returned as `runtime` with no steps, or as `failed` when `runtime.allowed` is false.
+ * A line of mode `runtime` is not compiled: it is returned as `runtime` with its saved steps if it has any, or as `failed` when `runtime.allowed` is false.
  * Script lines that the provider wrote come back with `needsReview: true`.
  * `budget.tokens` needs a provider that has `tokens()`.
+ * An If or While that the AI decides is decided here, with `compilePredicate` or `decideControl` of the provider, at the page as the lines before it left it.
+ * The lines of a branch or loop body that does not run come back with `notRun: true`.
  */
 export async function compileLines(input:CompileLinesInput):Promise<CompileLinesOutput>{
+  const first=await compileOnce(input);
+  if(!input.onRun)return first;
+  // Compile on run: a saved step that failed on the page is tried once more from its sentence. The lines before it are not run again.
+  let result=first,base=input.base??[];
+  const tried=new Set<string>();
+  for(;;){
+    const at=result.lines.findIndex(line=>line.status==='failed'&&!['budget','refused','provider','runtime-page'].includes(line.reason??'')&&!line.question&&!tried.has(line.lineId)&&
+      base.some(row=>row.lineId===line.lineId&&row.steps.length)&&!input.applied?.includes(line.lineId)&&
+      input.lines.find(item=>item.lineId===line.lineId)?.mode!=='runtime');
+    if(at<0)return result;
+    const failed=result.lines[at];
+    tried.add(failed.lineId);
+    const before=result.lines.slice(0,at),done=new Set(before.map(line=>line.lineId));
+    base=[...base.filter(row=>row.lineId!==failed.lineId&&!done.has(row.lineId)),...before.map(line=>({lineId:line.lineId,steps:line.steps}))];
+    const again=await compileOnce({...input,base,applied:[...new Set([...input.applied??[],...done])],
+      onEvent:event=>{if(!done.has(event.lineId))input.onEvent(event);}});
+    result={lines:[...before,...again.lines.filter(line=>!done.has(line.lineId))],
+      usage:{calls:result.usage.calls+again.usage.calls,...(again.usage.tokens!==undefined||result.usage.tokens!==undefined?{tokens:again.usage.tokens??result.usage.tokens}:{})},
+      engineVersion:version};
+  }
+}
+
+async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
   check(input);
   if(input.budget?.tokens!==undefined&&typeof input.provider.tokens!=='function')
     throw Error('budget.tokens needs a provider that reports its tokens');
@@ -209,6 +379,15 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
   const page=input.page as Page;
   signal.throwIfAborted();
 
+  // The depth rules hold for the whole text, also when one line is compiled: only a block header keeps its words for this check.
+  const deeper=(index:number)=>(input.lines[index+1]?.depth??0)>(input.lines[index].depth??0);
+  const bodyOf=(index:number)=>{
+    const next=input.lines.slice(index+1).findIndex(line=>(line.depth??0)<=(input.lines[index].depth??0));
+    return input.lines.slice(index+1,next<0?undefined:index+1+next);
+  };
+  // A header with a sentence that is refused fails as a line, further down. Here it only has to be a header.
+  importAIEditorLines(rows(input.lines.map((line,index)=>deeper(index)?refusal(line,bodyOf(index))===undefined?line:{lineId:line.lineId,text:'If '+TRUE+':',...(line.depth?{depth:line.depth}:{})}:{lineId:line.lineId,text:WAIT,...(line.depth?{depth:line.depth}:{})})));
+
   const applied=new Set(input.applied??[]);
   const base=new Map((input.base??[]).map(row=>[row.lineId,row.steps]));
   const results=new Map<string,LineResult>();
@@ -218,52 +397,151 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
   const target=input.only??input.upTo;
   const end=target===undefined?input.lines.length:input.lines.findIndex(line=>line.lineId===target)+1;
   const scope=input.lines.slice(0,end);
-  const work:CompileLine[]=[];
+  const work=new Set<string>();
   for(const line of scope){
     if(line.skip){emit({lineId:line.lineId,status:'skipped',steps:[]});continue;}
     if(applied.has(line.lineId)){emit({lineId:line.lineId,status:'reused',steps:base.get(line.lineId)??[]});continue;}
     if(line.mode==='runtime'){
-      emit(input.runtime.allowed?{lineId:line.lineId,status:'runtime',steps:[]}
-        :{lineId:line.lineId,status:'failed',steps:[],error:input.runtime.reason??'This line decides while the test runs, which is not allowed here'});
+      // The kind comes from the code that imports the line for a run. A header decides its branch and has no kind of its own.
+      const kind=input.runtime.allowed&&!deeper(input.lines.indexOf(line))?runtimeKind(line):undefined;
+      emit(!input.runtime.allowed?{lineId:line.lineId,status:'failed',steps:[],reason:'refused',error:input.runtime.reason??'This line decides while the test runs, which is not allowed here'}
+        :typeof kind==='object'?{lineId:line.lineId,status:'failed',steps:[],reason:'refused',error:kind.error}
+        :{lineId:line.lineId,status:'runtime',steps:base.get(line.lineId)??[],...(kind?{kind}:{})});
       continue;
     }
-    work.push(line);
+    work.add(line.lineId);
   }
-  if(input.only!==undefined)for(const line of work)
-    if(line.lineId!==input.only&&!base.has(line.lineId))
+  if(input.only!==undefined)for(const line of scope)
+    if(work.has(line.lineId)&&line.lineId!==input.only&&!base.has(line.lineId))
       throw Error('Line '+line.lineId+' comes before the line to compile and has no saved steps. Add it to base or to applied.');
-  if(!work.length)return {lines:scope.map(line=>results.get(line.lineId)!),usage:{calls:0},engineVersion:version};
-  const failed=[...results.values()].find(result=>result.status==='failed');
+  // A line that uses a variable that only a later line sets would see nothing. Nothing runs before the caller knows.
+  if(target!==undefined){
+    const known=new Set([...input.secrets.map(secret=>secret.name),...input.references.map(ref=>ref.kind==='data'?ref.name.split('.')[1]:ref.name)]);
+    for(const [index,line] of scope.entries()){
+      if(!work.has(line.lineId))continue;
+      const before=new Set(input.lines.slice(0,index).flatMap(item=>[...writes(item,base.get(item.lineId)),...names([item.text,...item.guidance??[]].join('\n'))]));
+      const own=writes(line,base.get(line.lineId));
+      const name=names([line.text,...line.guidance??[],JSON.stringify(base.get(line.lineId)??[])].join('\n')).find(item=>!known.has(item)&&!before.has(item)&&!own.has(item)&&
+        input.lines.slice(index+1).some(later=>writes(later,base.get(later.lineId)).has(item)));
+      if(name===undefined)continue;
+      const writer=input.lines.slice(index+1).find(later=>writes(later,base.get(later.lineId)).has(name))!;
+      emit({lineId:line.lineId,status:'failed',steps:[],reason:'refused',
+        error:'Line '+line.lineId+' uses @'+name+', which only line '+writer.lineId+' sets, and that line comes after it. Compile through line '+writer.lineId+', or put its steps in base and name it in applied.'});
+      return {lines:[...results.values()],usage:{calls:0},engineVersion:version};
+    }
+  }
+  // After a line of mode runtime that acts, the page is not known: the compile does not run it. A line that needs the page waits for a way back to it.
+  let stale:string|undefined;
+  for(const line of scope){
+    const result=results.get(line.lineId);
+    if(result?.status==='runtime'&&(result.kind==='act'||result.kind==='type')){stale=line.lineId;continue;}
+    if(stale===undefined||!work.has(line.lineId))continue;
+    const saved=base.get(line.lineId);
+    // A line that goes to a web address at the top level brings the page back.
+    if((line.depth??0)===0&&(saved?.length?saved.some(row=>'go' in row)&&independent(line.text,saved):navigates(line.text))){stale=undefined;continue;}
+    if(independent(line.text,saved)||directiveStep(line.text))continue;
+    work.delete(line.lineId);
+    emit({lineId:line.lineId,status:'failed',steps:[],reason:'runtime-page',
+      error:'This line needs the page, and the page is not known after line '+stale+', which decides while the test runs and does not run in this compile. Add a line that goes to a web address before it.'});
+  }
+  if(!work.size)return {lines:scope.map(line=>results.get(line.lineId)!),usage:{calls:0},engineVersion:version};
+  const failed=[...results.values()].find(result=>result.status==='failed'&&result.reason!=='runtime-page');
   if(failed)return {lines:[...results.values()],usage:{calls:0},engineVersion:version};
-  const reusing=new Set(work.filter(line=>base.has(line.lineId)).map(line=>line.lineId));
 
   const secrets=Object.fromEntries(input.secrets.map(secret=>[secret.name,secret.value]));
   const data=Object.fromEntries(input.references.filter(ref=>ref.kind==='data').map(ref=>[ref.name,ref.value!]));
-  const mask=[...input.secrets.map(secret=>secret.value),...input.references.filter(ref=>ref.kind==='secret'&&ref.value).map(ref=>ref.value!),...Object.values(data)];
-  const hide=redactor(mask);
-  const clean=(text:unknown)=>hide(String(text??''));
+  const env=Object.fromEntries(input.references.filter(ref=>ref.kind==='env').map(ref=>[ref.name,ref.value!]));
+  const variables=Object.fromEntries(input.references.filter(ref=>ref.kind==='variable').map(ref=>[ref.name,ref.value!]));
+  // The private values grow while the compile runs: whatever a step reads from a cookie, storage or a script joins them.
+  const mask=[...input.secrets.map(secret=>secret.value),...input.references.filter(ref=>ref.kind==='secret'&&ref.value).map(ref=>ref.value!),...Object.values(data),
+    ...Object.values(env),...input.references.filter(ref=>ref.masked&&ref.value).map(ref=>ref.value!)];
+  const clean=(text:unknown)=>redactor(mask)(String(text??''));
 
   const dir=await mkdtemp(join(tmpdir(),'miniperf-lines-'));
-  let calls=0,spent=false;
+  let calls=0,spent=false,providerFailed:string|undefined;
   try{
     const known=new Set([...input.secrets.map(secret=>secret.name),...input.references.filter(ref=>ref.kind==='secret').map(ref=>ref.name)]);
     // A column written alone, `${email}`, is the column of the one data set that has it.
     const columns=new Map<string,string|null>();
     for(const name of Object.keys(data)){const column=name.split('.')[1];columns.set(column,columns.has(column)?null:'${data.'+name+'}');}
     const named=(text:string)=>text.replace(/\$\{([A-Za-z_][\w-]*)\}/g,(whole,name:string)=>columns.get(name)??whole);
-    const prepared=work.map(line=>{
+
+    // Every line of the scope has its place in the project: the ones that run now by their sentence or their saved steps, the others as nothing.
+    const places:Place[]=[];
+    const savedRows=new Map<string,Row[]>();
+    const sentenceOrigins:string[]=[];
+    const rowsOf=new Map<string,Row[]>();
+    // The first line whose sentence is refused. The lines before it are compiled, and it fails with its own reason.
+    let stopped:{lineId:string;error:string}|undefined;
+    const flowLines=(flow:CompileLinesInput['flows'][number])=>flow.lines.map(item=>({...item,text:toConfig(named(item.text))}));
+    const refusedFlows=new Map<string,string>();
+    for(const flow of input.flows)try{importAIEditorLines(rows(flowLines(flow)));}catch(error){refusedFlows.set(flow.name,'The flow '+flow.name+' cannot be used. '+reasonText(error));}
+    const usesRefused=(text:string)=>[...refusedFlows].find(([name])=>new RegExp('^use\\s+'+name+'(?:\\s+with\\s.*)?[.]?$','i').test(text.trim()))?.[1];
+    // A flow that uses a refused flow is refused as well.
+    for(let found=true;found;){
+      found=false;
+      for(const flow of input.flows){
+        const why=refusedFlows.has(flow.name)?undefined:flow.lines.map(item=>usesRefused(item.text)).find(Boolean);
+        if(why){refusedFlows.set(flow.name,why);found=true;}
+      }
+    }
+    // The depth of a page script whose saved rows stand for its block: the lines under it are part of it.
+    let covered:number|undefined;
+    for(const line of scope){
+      const header=deeper(input.lines.indexOf(line));
+      if(covered!==undefined&&(line.depth??0)>covered){
+        places.push({line:{lineId:line.lineId,text:WAIT,...(line.depth?{depth:line.depth}:{})},rows:[NOTHING]});
+        if(work.has(line.lineId))savedRows.set(line.lineId,base.get(line.lineId)??[]);
+        continue;
+      }
+      covered=undefined;
+      const script=header&&!/^(?:if|otherwise|else|repeat|while|for)\b/i.test(line.text.trim());
+      if(!work.has(line.lineId)){
+        if(!header){places.push({line:{lineId:line.lineId,text:WAIT,...(line.depth?{depth:line.depth}:{})},rows:[NOTHING]});continue;}
+        // A header that did not run: the branch that holds a line of this call is taken, and none when it is skipped or decides at run time.
+        const stop=input.lines.slice(input.lines.indexOf(line)+1).findIndex(item=>(item.depth??0)<=(line.depth??0)&&!/^(?:otherwise|else)\b/i.test(item.text.trim()));
+        const body=input.lines.slice(input.lines.indexOf(line)+1,stop<0?undefined:input.lines.indexOf(line)+1+stop);
+        const split=body.findIndex(item=>(item.depth??0)===(line.depth??0));
+        const inThen=(split<0?body:body.slice(0,split)).some(item=>work.has(item.lineId)),inElse=split>=0&&body.slice(split).some(item=>work.has(item.lineId));
+        const branch=applied.has(line.lineId)?(inThen||!inElse?'taken':'untaken'):'dormant';
+        places.push({line:{lineId:line.lineId,text:line.text,...(line.depth?{depth:line.depth}:{}),...(line.mode?{mode:line.mode}:{}),...(line.guidance?.length?{guidance:line.guidance}:{})},branch});
+        continue;
+      }
       const typed=bySecret(line.text);
-      if(typed&&!known.has(typed.name))throw Error('Line '+line.lineId+' names the secret '+typed.name+', which the caller did not give');
+      if(typed&&!known.has(typed.name)){stopped={lineId:line.lineId,error:'This line names the secret '+typed.name+', which the caller did not give'};break;}
       const text=typed?'Type ${secret.'+typed.name+'} into the '+typed.field+' field':line.text;
-      return {...line,text:toConfig(named(text)),guidance:line.guidance?.map(item=>toConfig(named(item)))};
-    });
-    const own=new Map(prepared.flatMap(line=>{const step=directiveStep(line.text);return step?[[line.lineId,step] as const]:[];}));
-    const {doc,tunnel}=project(input,prepared);
+      const prepared={lineId:line.lineId,text:toConfig(named(text)),...(line.depth?{depth:line.depth}:{}),
+        // The question of an If or While is turned into a rule by the provider, unless the line says it is decided on each run.
+        ...(line.mode?{mode:line.mode}:header&&aiControl(line.text)?{mode:'auto' as const}:{}),
+        ...(line.guidance?.length?{guidance:line.guidance.map(item=>toConfig(named(item)))}:{}),...(line.pin?{pin:line.pin}:{})};
+      const directive=directiveStep(prepared.text);
+      const saved=base.get(line.lineId);
+      const why=directive||saved?.length&&(!header||script)?undefined:usesRefused(prepared.text)??refusal(prepared,header?bodyOf(input.lines.indexOf(line)):[]);
+      if(why!==undefined){stopped={lineId:line.lineId,error:why};break;}
+      if(directive){places.push({line:prepared,rows:[directive]});rowsOf.set(line.lineId,[directive]);}
+      else if(saved?.length&&(!header||script)){
+        // Saved rows stand in the place of the sentence, and of the block under it when it is a page script.
+        places.push({line:script?prepared:{lineId:line.lineId,text:WAIT,...(line.depth?{depth:line.depth}:{})},rows:viaConfig(saved)});
+        savedRows.set(line.lineId,saved);
+        sentenceOrigins.push(...urlsIn(line.text));
+        if(script)covered=line.depth??0;
+      }else places.push({line:prepared});
+    }
+    // A header that was cut off by `only`, `upTo` or a refused line still needs a body.
+    const last=scope[places.length-1];
+    // The lines that this call compiles or reuses, in the order of the text.
+    const order=scope.slice(0,places.length).map(line=>line.lineId).filter(id=>work.has(id));
+    const refuse=()=>{if(stopped){input.onEvent({lineId:stopped.lineId,type:'started'});emit({lineId:stopped.lineId,status:'failed',steps:[],reason:'refused',error:clean(stopped.error)});}};
+    if(stopped&&!order.length){refuse();return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls:0},engineVersion:version};}
+    if(last&&deeper(input.lines.indexOf(last)))
+      places.push({line:{lineId:'end-of-'+last.lineId,text:WAIT,depth:(last.depth??0)+1},rows:[NOTHING]});
+    const {doc,tunnel}=project(input,places);
     if(input.flows.length){
       await mkdir(join(dir,'flows'));
       for(const flow of input.flows){
         if(!/^[\w -]+$/.test(flow.name))throw Error('A flow name is words, digits, spaces and dashes: '+flow.name);
-        const {yaml}=importAIEditorLines(rows(flow.lines.map(item=>({...item,text:toConfig(named(item.text))}))));
+        if(refusedFlows.has(flow.name))continue;
+        const {yaml}=importAIEditorLines(rows(flowLines(flow)));
         const {scenarios}=parse(yaml) as {scenarios:Record<string,{steps:unknown[]}>};
         await writeFile(join(dir,'flows',flow.name+'.yaml'),stringify({steps:scenarios[SCENARIO].steps}),{mode:0o600});
       }
@@ -289,21 +567,25 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
 
     const ids=new Map<string,string>();
     pathIds(doc.scenarios[SCENARIO].steps,'steps',ids);
-    const kept:NonNullable<Parameters<typeof compileJourney>[1]['kept']>=new Map();
-    for(const [path,id] of ids)if(reusing.has(id))kept.set(SCENARIO+'.'+path,{actions:viaConfig(base.get(id)!) as never,provider:'native'});
-
-    const order=prepared.map(line=>line.lineId);
     const started=new Set<string>();
     const begin=(lineId:string)=>{if(!started.has(lineId)){started.add(lineId);input.onEvent({lineId,type:'started'});}};
+    const untakenLines=new Set<string>();
+    const mark=(result:LineResult):LineResult=>untakenLines.has(result.lineId)&&result.status!=='failed'&&result.status!=='question'?{...result,notRun:true}:result;
     // A line that is one step has run once the compile has gone on to a later line, or ended.
     const flush=(before?:string)=>{
       for(const id of order){
         if(id===before)return;
         if(results.has(id))continue;
-        const step=own.get(id),part=parts.get(id);
-        if(!step&&!part)return;
+        const saved=savedRows.get(id),step=rowsOf.get(id),part=parts.get(id);
+        if(!saved&&!step&&!part){
+          // A block header has no steps of its own. It is over once the compile has gone on to a line in its block, or after it.
+          if(!deeper(input.lines.findIndex(line=>line.lineId===id)))return;
+          begin(id);
+          emit(mark({lineId:id,status:'compiled',steps:[]}));
+          continue;
+        }
         begin(id);
-        emit({lineId:id,status:reusing.has(id)?'reused':'compiled',steps:fromConfig(step?[step]:part!.steps)});
+        emit(mark({lineId:id,status:saved?'reused':'compiled',steps:saved?structuredClone(saved):fromConfig(step?step:part!.steps)}));
       }
     };
     const advance=()=>{const next=order.find(id=>!results.has(id));if(next!==undefined)begin(next);};
@@ -319,7 +601,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
       calls++;
     };
     const parts=new Map<string,{steps:Row[]}>();
-    const lineIds=new Set(order);
+    const lineIds=new Set(scope.map(line=>line.lineId));
     /** The line of the caller that a step belongs to: itself, or the `Use` line whose flow it comes from. */
     const ownerOf=(id?:string)=>id===undefined?undefined:lineIds.has(id)?id:[...lineIds].filter(line=>id.startsWith(line+'.')).sort((a,b)=>b.length-a.length)[0];
     const lineAt=(path:string)=>[...ids].filter(([known])=>path===known||path.startsWith(known+'.')||path.startsWith(known+'[')).sort((a,b)=>b[0].length-a[0].length)[0]?.[1];
@@ -328,11 +610,25 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
       if(signal.aborted)stop();else signal.addEventListener('abort',stop,{once:true});
     });
     aborted.catch(()=>{});
-    const ask=input.provider.compile as ((...args:never[])=>Promise<unknown[]>)|undefined;
-    const provider=ask&&{...input.provider,compile:async(...args:never[])=>{countCall();await beforeStep?.();return Promise.race([ask.call(input.provider,...args),aborted]);}};
+    // Each call of the provider is counted, awaited at the check of the caller, and ends at a cancel.
+    const guard=(name:'compile'|'compilePredicate'|'decideControl')=>{
+      const method=input.provider[name] as ((...args:never[])=>Promise<unknown>)|undefined;
+      return method&&(async(...args:never[])=>{
+        countCall();
+        await beforeStep?.();
+        try{return await Promise.race([method.apply(input.provider,args),aborted]);}
+        catch(error){if(!signal.aborted)providerFailed=String((error as Error)?.message??error);throw error;}
+      });
+    };
+    const decideControl=guard('decideControl');
+    // A provider that only decides on the page has no rule to compile: its conditions are decided at the control.
+    const compile=guard('compile'),compilePredicate=guard('compilePredicate')??(decideControl&&(async()=>({kind:'needs-runtime'})));
+    const provider=(compile||compilePredicate)&&{...input.provider,...compile&&{compile},...compilePredicate&&{compilePredicate}};
+    const controls=hasControl(doc.scenarios[SCENARIO].steps);
 
     const onQuestion:QuestionHandler=async question=>{
       const lineId=lineAt(question.path)??'';
+      if(untakenLines.has(lineId))throw Error('This line needs an answer, and it is in a branch that did not run in this compile');
       const id=questionId(lineId,question);
       const answer=input.answers?.[id];
       if(answer===undefined)throw new Asked({...question,id},lineId);
@@ -342,18 +638,34 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
       throw Error('The answer to a question is one of its choices');
     };
     const wording=(text:string)=>{
-      const out=clean(text).replace(/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/g,(whole,path)=>{const id=lineAt(path);return id===undefined?whole:'line '+id;});
+      const out=clean(text).replace(/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/g,(whole,path)=>{const id=lineAt(path);return id===undefined?whole:'line '+ownerOf(id);});
       return out.replace(/\bjourneys?\b/gi,'test').replace(/in the project folder/g,'among the files of this compile');
     };
-    const ended=(lineId:string,result:LineResult)=>{flush(lineId);begin(lineId);emit(result);advance();};
-
+    const ended=(lineId:string,result:LineResult)=>{flush(lineId);begin(lineId);emit(mark(result));advance();};
     try{
+      const origins=[...input.origins??[],...sentenceOrigins,...input.references.filter(ref=>ref.kind!=='secret'&&ref.kind!=='data'&&ref.value).flatMap(ref=>urlsIn(ref.value!)),
+        ...remote?await sessionOrigin(remote):pageOrigin(page)];
       const settings:Parameters<typeof compileJourney>[1]={
-        signal,live:true,trustTools:true,allowGenerated:true,sharePage:true,holdScripts:true,mask,...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
-        browsers:[remote?'chromium':browserOf(page)],origins:[...input.origins??[],...remote?await sessionOrigin(remote):pageOrigin(page)],
+        signal,live:true,trustTools:true,allowGenerated:true,sharePage:true,holdScripts:true,owned:true,liveControls:true,mask,
+        onMark:value=>{if(!mask.includes(value))mask.push(value);},
+        ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
+        browsers:[remote?'chromium':browserOf(page)],origins,
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
-        compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>,kept,onQuestion,
-        ...(target!==undefined?{until:target}:{}),...(Object.keys(input.pages).length?{suggestPages:true}:{}),
+        ...(provider?{compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>}:{}),onQuestion,
+        // A condition that the provider cannot turn into a rule is decided on the page.
+        ...(controls?{evaluateRuntime:true,authorizeRuntimeControl:()=>true,runtimeProvider:{...input.provider.supportsVision===false?{supportsVision:false}:{},
+          decideControl:decideControl??(async()=>{throw Error('This provider can neither turn the question of an If or While into a rule (compilePredicate) nor decide it (decideControl)');})} as never}:{}),
+        ...(Object.keys(input.pages).length?{suggestPages:true}:{}),
+        untaken:(path,error)=>{
+          const lineId=ids.has(path)?ownerOf(ids.get(path)):undefined;
+          if(error===undefined){if(lineId!==undefined)untakenLines.add(lineId);return true;}
+          if(signal.aborted||error instanceof Asked||error instanceof OverBudget||error instanceof Held||lineId===undefined)return false;
+          // A line that does not run in this call and cannot be compiled is left out with its reason. It does not fail the compile.
+          flush(lineId);begin(lineId);
+          emit({lineId,status:'skipped',steps:[],notRun:true,error:'not verified: '+wording(String((error as Error)?.message??error))});
+          advance();
+          return true;
+        },
         onProgress:event=>{
           const lineId=lineAt(event.path);
           if(lineId===undefined)return;
@@ -389,7 +701,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
             flush(lineId);begin(lineId);emit({lineId,status:'compiled',steps,needsReview:true});
             throw new Held();
           }
-          ended(lineId,{lineId,status:reusing.has(lineId)?'reused':'compiled',steps});
+          ended(lineId,{lineId,status:'compiled',steps});
         },
       };
       const compiled=await compileJourney(file,settings);
@@ -400,17 +712,19 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
         if(result&&used.length)result.pageElements=[...new Set([...result.pageElements??[],...used])];
       }
       // A block header has no steps of its own. Its lines carry them.
-      for(const [index,id] of order.entries()){
+      for(const id of order){
         if(results.has(id))continue;
-        const header=(prepared[index+1]?.depth??0)>(prepared[index].depth??0);
+        const at=scope.findIndex(line=>line.lineId===id);
+        const header=deeper(input.lines.indexOf(scope[at]));
         emit(header?{lineId:id,status:'compiled',steps:[]}:{lineId:id,status:'failed',steps:[],error:'This line was not reached'});
       }
+      refuse();
     }catch(error){
       if(signal.aborted)throw signal.reason??error;
       if(error instanceof Held)return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
       const message=wording(String((error as Error)?.message??error));
-      const path=/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(String((error as Error)?.message))?.[1];
-      const at=error instanceof Asked?error.lineId:path===undefined?undefined:lineAt(path);
+      const path=(error as {stepPath?:string}|undefined)?.stepPath??/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(String((error as Error)?.message))?.[1];
+      const at=error instanceof Asked?error.lineId:path===undefined?undefined:ownerOf(lineAt(path));
       flush(at);
       const lineId=at??order.find(id=>!results.has(id));
       if(lineId===undefined)throw error;
@@ -419,7 +733,10 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
         const {question}=error;
         emit({lineId,status:'question',steps:[],question:{id:question.id,text:wording(question.prompt),
           choices:question.options.filter(option=>option.id!=='text').map(option=>({id:option.id,label:wording(option.label)}))}});
-      }else emit({lineId,status:'failed',steps:[],...(spent?{reason:'budget'}:{}),error:message});
+      }else{
+        const reason=spent?'budget':reasonOf(error,message,providerFailed===undefined?undefined:clean(providerFailed));
+        emit({lineId,status:'failed',steps:[],...(reason?{reason}:{}),error:message});
+      }
     }
     return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
   }finally{
@@ -427,8 +744,6 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
   }
 }
 
-const viaConfig=(rows:Row[])=>JSON.parse(toConfig(JSON.stringify(rows))) as Row[];
-const fromConfig=(rows:Row[])=>JSON.parse(JSON.stringify(rows).replace(/\$\{config\.vs_([A-Za-z_][\w-]*)\}/g,'${vs.$1}')) as Row[];
 async function sessionOrigin(session:PageSession){
   const origin=URL.parse((await session.snapshot()).url)?.origin;
   return origin&&origin!=='null'?[origin]:[];

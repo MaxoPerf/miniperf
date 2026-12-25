@@ -119,6 +119,9 @@ test('limits: a late answer is dropped, texts are cut, field values and extra el
   const began=Date.now();
   await assert.rejects(slow.execute({click:{css:'#a'}},{timeoutMs:100}),/did not answer a step within 1100 ms/);
   assert.ok(Date.now()-began<2500,'the end does not wait for the late answer');
+  const patient=checkedSession({limits:{stepExtraMs:5000},snapshot:async()=>({}),count:async()=>[],findText:async()=>[],
+    execute:()=>new Promise(done=>setTimeout(()=>done({ok:true}),1500))});
+  assert.deepEqual(await patient.execute({click:{css:'#a'}},{timeoutMs:100}),{ok:true},'a page that asks for more time gets it');
   const element=(idx,text='x',attributes={})=>({idx,role:'button',visible:true,text,element:{tag:'button',attributes,accessibleName:text,textContent:text,locators:[{css:'#a'+idx}]}});
   const snap=await checkedSession({execute:async()=>({ok:true}),count:async()=>[],findText:async()=>[],
     snapshot:async()=>({url:'http://x.test/',title:'t',truncated:false,

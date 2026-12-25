@@ -1,0 +1,267 @@
+// tier: integration
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createServer} from 'node:http';
+import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {chromium} from 'playwright-core';
+import {launchBrowser} from '../dist/journey/browser.js';
+import {compileLines} from '../dist/compiler/server.js';
+
+// A shop on a local port. Its pages hold what the saved steps below act on.
+const pages={
+  '/':'<title>Shop</title><h1>Welcome</h1><p id="note">Order q7 is ready</p>'+
+    '<button id="go" onclick="window.clicks=(window.clicks||0)+1">Sign in</button><a id="help" href="/help" target="_blank">Help</a>'+
+    '<input id="user" type="text"><iframe id="fr" src="/inner"></iframe>'+
+    '<input id="f" type="file" onchange="document.getElementById(\'n\').textContent=this.files[0].name"><p id="n">none</p>',
+  '/shop':'<title>Shop</title><h1>Welcome</h1><p id="note">Order q7 is ready</p><button id="go" onclick="window.clicks=(window.clicks||0)+1">Sign in</button>',
+  '/inner':'<button id="in" onclick="parent.inner=(parent.inner||0)+1">Inside</button>',
+  '/help':'<title>Help</title><h1>Help centre</h1>',
+  '/api':'{"ok":true}',
+  '/static':'<title>Static</title><h1>Plain page</h1><a id="next" href="/static2">Next</a><label>Name <input id="name" type="text"></label>'+
+    '<select id="size"><option>small</option><option>large</option></select><form action="/static2"><button id="send">Send</button></form>',
+  '/static2':'<title>Second</title><h1>Second page</h1><p>Thanks</p>',
+};
+async function shop(t,{javaScriptEnabled=true}={}){
+  const server=createServer((request,response)=>{
+    const path=request.url.split('?')[0];
+    response.setHeader('content-type',path==='/api'?'application/json':'text/html');
+    response.end(pages[path]??'<p>none</p>');
+  }).listen(0,'127.0.0.1');
+  await new Promise(done=>server.once('listening',done));
+  const base='http://127.0.0.1:'+server.address().port;
+  const control=new AbortController();
+  let page,close;
+  if(javaScriptEnabled){
+    const browser=await launchBrowser('chromium',{},control.signal);
+    page=browser.page;close=()=>browser.close();
+  }else{
+    const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
+    page=await (await browser.newContext({javaScriptEnabled:false})).newPage();close=()=>browser.close();
+  }
+  t.after(async()=>{await close();server.closeAllConnections?.();server.close();});
+  return {base,page,signal:control.signal};
+}
+const line=(lineId,text,more={})=>({lineId,text,...more});
+// A scripted provider: it answers by the words of the sentence, and writes down every call.
+function provider(base,rules=[],log=[]){
+  const all=[...rules,[/^Go to/,text=>[{go:/Go to (\S+)/.exec(text)[1]},{done:true}]],[/^Verify/,()=>[{assertText:{css:'h1',expected:'Welcome'}},{done:true}]],
+    [/^(?:Click|Hit) Sign in/,()=>[{click:{role:'button',name:'Sign in'}},{done:true}]]];
+  return {log,compile:async(...args)=>{
+    const text=String(args[0]).split('\n').at(-1);
+    log.push(text);
+    const rule=all.find(([pattern])=>pattern.test(text));
+    if(!rule)throw Error('no reply for '+text);
+    return rule[1](text);
+  }};
+}
+async function compile(w,lines,more={}){
+  const events=[];
+  const out=await compileLines({lines,page:w.page,runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},
+    provider:provider(w.base),onEvent:event=>events.push(event),signal:w.signal,...more});
+  return {...out,events};
+}
+const shown=out=>out.lines.map(l=>l.lineId+':'+l.status);
+const errors=out=>out.lines.map(l=>l.error).filter(Boolean);
+
+test('saved steps of every kind come back as reused and run on the page, without the provider and without the sentence',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const root=await mkdtemp(join(tmpdir(),'saved-files-'));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  await writeFile(join(root,'avatar.png'),'not really a picture');
+  const base=[
+    {lineId:'a',steps:[{go:'${config.BASE}'}]},
+    {lineId:'b',steps:[{mouseDown:{css:'#go'}},{mouseUp:{css:'#go'}}]},
+    {lineId:'c',steps:[{resizeWindow:{width:900,height:700}},{maximizeWindow:true}]},
+    {lineId:'d',steps:[{switchFrame:{css:'#fr'}},{click:{css:'#in'}},{switchFrame:'default'}]},
+    {lineId:'e',steps:[{storeAttribute:{css:'#go',attribute:'id'},save:'idv'},{storeString:{value:'x'},save:'s'},{storeText:{css:'h1'},save:'t'},
+      {storeTitle:true,save:'ti'},{storeUrl:true,save:'u'},{assertPageContains:{text:'Welcome'}},{assertTitle:'Shop'},{echoString:'hello'},{screenshot:true}]},
+    {lineId:'f',steps:[{request:{url:'${config.BASE}api',status:200}}]},
+    {lineId:'g',steps:[{upload:{css:'#f',file:'avatar.png'}}]},
+    {lineId:'h',steps:[{dialog:'accept'},{openWindow:'${config.BASE}help'},{assertPageContains:{text:'Help centre'}},{closeWindow:true},{switchWindow:0}]},
+  ];
+  // None of the sentences holds the words of its steps.
+  const lines=[line('a','go to ${BASE}'),line('b','Press the sign in button down and up'),line('c','Make the window big'),line('d','Click inside the card form'),
+    line('e','Read a few things'),line('f','Ask the api'),line('g','Upload avatar.png to the file field'),line('h','Look at the help centre')];
+  const log=[];
+  const out=await compile(w,lines,{base,provider:provider(w.base,[],log),references:[{kind:'config',name:'BASE',value:w.base+'/'}],
+    files:[{name:'avatar.png',path:join(root,'avatar.png')}]});
+  assert.deepEqual(shown(out),lines.map(l=>l.lineId+':reused'),errors(out).join());
+  assert.deepEqual(out.lines.map(l=>l.steps),base.map(row=>row.steps),'the rows come back as they were given');
+  assert.deepEqual(log,[],'the provider was not asked');
+  assert.equal(out.usage.calls,0);
+  assert.equal(await w.page.evaluate(()=>window.clicks),1,'mouseDown and mouseUp made one click');
+  assert.equal(await w.page.evaluate(()=>window.inner),1,'the click in the frame happened');
+  assert.equal(await w.page.textContent('#n'),'avatar.png','the file was uploaded');
+});
+
+test('a saved line can hold several rows, and nested blocks as rows',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const base=[
+    {lineId:'a',steps:[{go:w.base+'/'},{click:{css:'#go'}},{click:{css:'#go'}}]},
+    {lineId:'b',steps:[{if:'1 == 1',then:[{click:{css:'#go'}},{repeat:2,steps:[{click:{css:'#go'}}]}],else:[{click:{css:'#nope'}}]}]},
+    {lineId:'c',steps:[{repeat:2,steps:[{click:{css:'#go'}},{if:'1 == 2',then:[{click:{css:'#nope'}}]}]}]},
+    {lineId:'d',steps:[{'for-each':['x','y'],as:'item',steps:[{assertText:{css:'#note',expected:'Order q7 is ready'}}]},
+      {'for-each':[],as:'item',steps:[{click:{css:'#nope'}}]}]},
+  ];
+  const lines=[line('a','Use shop login'),line('b','Do the rest'),line('c','Twice'),line('d','Check every button')];
+  const log=[];
+  const out=await compile(w,lines,{base,origins:[w.base],provider:provider(w.base,[],log)});
+  assert.deepEqual(shown(out),['a:reused','b:reused','c:reused','d:reused'],errors(out).join());
+  assert.deepEqual(out.lines.map(l=>l.steps),base.map(row=>row.steps));
+  assert.deepEqual(log,[]);
+  assert.equal(await w.page.evaluate(()=>window.clicks),2+1+2+2,'every branch that holds ran, and the others did not');
+});
+
+test('a saved step that fails on the page fails its line with its own error, and the provider is not asked',{timeout:90_000},async t=>{
+  const w=await shop(t);
+  const log=[];
+  const lines=[line('a','Go to '+w.base+'/'),line('b','Click the missing thing'),line('c','Verify the Welcome heading is shown')];
+  const base=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]}];
+  const out=await compile(w,lines,{base,provider:provider(w.base,[],log),beforeStep:undefined});
+  assert.equal(out.lines.find(l=>l.lineId==='b').status,'failed');
+  assert.match(out.lines.find(l=>l.lineId==='b').error,/gone|target|timed out/i);
+  assert.equal(out.lines.find(l=>l.lineId==='a').status,'reused');
+  assert.deepEqual(log,[],'the caller decides what comes next, not the provider');
+  assert.ok(!out.lines.some(l=>l.lineId==='c'&&l.status==='compiled'),'nothing after the failed line is compiled');
+});
+
+test('saved steps keep the origin rules, the secrets by name and the masking',{timeout:90_000},async t=>{
+  const w=await shop(t);
+  const secrets=[{name:'CODE',value:'zz-91'}];
+  const base=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{type:{css:'#user',value:'${secret.CODE}'}}]}];
+  const out=await compile(w,[line('a','Open the shop'),line('b','Type the code')],{base,secrets,origins:[w.base]});
+  assert.deepEqual(shown(out),['a:reused','b:reused'],errors(out).join());
+  assert.deepEqual(out.lines[1].steps,[{type:{css:'#user',value:'${secret.CODE}'}}]);
+  assert.equal(await w.page.inputValue('#user'),'zz-91');
+  assert.ok(!JSON.stringify(out).includes('zz-91')&&!JSON.stringify(out.events).includes('zz-91'));
+  // A step that goes to an origin that nobody named is refused, as before.
+  const away=await compile(w,[line('a','Open the shop'),line('x','Open the other place')],{base:[base[0],{lineId:'x',steps:[{go:'http://127.0.0.1:1/'}]}],origins:[w.base]});
+  assert.equal(away.lines.find(l=>l.lineId==='x').status,'failed');
+  assert.match(away.lines.find(l=>l.lineId==='x').error,/origin/);
+  // A secret that the caller did not give is still refused.
+  const unknown=await compile(w,[line('a','Open the shop'),line('b','Type the code')],{base,secrets:[],origins:[w.base]});
+  assert.equal(unknown.lines.find(l=>l.lineId==='b').status,'failed');
+});
+
+// ---- a branch that does not run ----
+
+test('lines in a branch that does not run keep their saved steps or compile without being run, and do not fail the compile',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const log=[];
+  const lines=[line('a','Go to '+w.base+'/'),line('i','If 1 == 2:'),line('t1','Click Sign in',{depth:1}),line('t2','Verify the Welcome heading is shown',{depth:1}),
+    line('o','Otherwise:'),line('e1','Verify the Welcome heading is shown',{depth:1}),line('z','Click Sign in')];
+  const out=await compile(w,lines,{provider:provider(w.base,[],log)});
+  assert.deepEqual(shown(out),['a:compiled','i:compiled','t1:compiled','t2:compiled','o:compiled','e1:compiled','z:compiled'],errors(out).join());
+  assert.deepEqual(out.lines.find(l=>l.lineId==='t1').steps,[{click:{role:'button',name:'Sign in'}}]);
+  assert.equal(out.lines.find(l=>l.lineId==='t1').notRun,true,'the line says that its steps did not run in this compile');
+  assert.equal(out.lines.find(l=>l.lineId==='e1').notRun,undefined);
+  assert.equal(await w.page.evaluate(()=>window.clicks),1,'only the click of line z ran');
+  // Saved steps of an untaken branch come back as they were, and the provider is not asked for them.
+  const log2=[];
+  const saved=[{lineId:'t1',steps:[{click:{css:'#saved'}}]}];
+  const again=await compile(w,lines,{base:saved,provider:provider(w.base,[],log2)});
+  assert.deepEqual(again.lines.find(l=>l.lineId==='t1').steps,[{click:{css:'#saved'}}],errors(again).join());
+  assert.ok(!log2.some(text=>/saved/.test(text)),'the saved line did not reach the provider');
+  // A line of an untaken branch that cannot be compiled does not fail the compile.
+  const odd=lines.map(l=>l.lineId==='t2'?{...l,text:'Verify the heading says Welcome'}:l);
+  const broken=await compile(w,odd,{provider:provider(w.base,[[/heading says/,()=>{throw Error('no reply')}]])});
+  assert.equal(broken.lines.find(l=>l.lineId==='t2').status,'skipped');
+  assert.match(broken.lines.find(l=>l.lineId==='t2').error,/not verified/);
+  assert.equal(broken.lines.find(l=>l.lineId==='z').status,'compiled');
+});
+
+// ---- a condition that the AI decides ----
+
+const browserPredicate=contains=>({version:1,domain:'browser',cases:[{test:{kind:'text',contains},value:true}]});
+test('an If that the AI decides is decided in the compile, after lines that were compiled or reused in the same call',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const lines=[line('a','Go to '+w.base+'/shop'),line('i','If Does the page contain Order q7?:'),line('t','Click Sign in',{depth:1}),
+    line('o','Otherwise:'),line('e','Verify the Welcome heading is shown',{depth:1}),line('z','Verify the Welcome heading is shown')];
+  const asked=[];
+  const ai=contains=>({...provider(w.base),compilePredicate:async request=>{asked.push(request.question);return {kind:'compiled',predicate:browserPredicate(contains)};}});
+  const yes=await compile(w,lines,{provider:ai('Order q7')});
+  assert.deepEqual(shown(yes),['a:compiled','i:compiled','t:compiled','o:compiled','e:compiled','z:compiled'],errors(yes).join());
+  assert.equal(await w.page.evaluate(()=>window.clicks),1,'the then branch ran');
+  assert.equal(yes.lines.find(l=>l.lineId==='t').notRun,undefined);
+  assert.equal(yes.lines.find(l=>l.lineId==='e').notRun,true);
+  assert.deepEqual(asked,['Does the page contain Order q7?']);
+  // The AI says no: the else branch runs.
+  await w.page.evaluate(()=>{window.clicks=0;});
+  const no=await compile(w,lines,{provider:ai('Order z9')});
+  assert.deepEqual(shown(no),['a:compiled','i:compiled','t:compiled','o:compiled','e:compiled','z:compiled'],errors(no).join());
+  assert.equal(await w.page.evaluate(()=>window.clicks||0),0,'the then branch did not run');
+  assert.equal(no.lines.find(l=>l.lineId==='t').notRun,true);
+  // The same, with a decision at the page itself, and with the lines before it reused from base.
+  const decided=[];
+  const deciding={...provider(w.base),decideControl:async(question,evidence)=>{decided.push(question);return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:true};}};
+  const base=[{lineId:'a',steps:[{go:w.base+'/shop'}]}];
+  const third=await compile(w,lines,{provider:deciding,base,origins:[w.base]});
+  assert.deepEqual(shown(third),['a:reused','i:compiled','t:compiled','o:compiled','e:compiled','z:compiled'],errors(third).join());
+  assert.deepEqual(decided,['Does the page contain Order q7?']);
+});
+
+// ---- a line inside a block, alone ----
+
+test('a line inside a block compiles alone with only, and upTo may end inside a block',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const lines=[line('a','Go to '+w.base+'/'),line('i','If 1 == 1:'),line('t','Click Sign in',{depth:1}),line('u','Verify the Welcome heading is shown',{depth:1}),
+    line('z','Verify the Welcome heading is shown')];
+  const base=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'i',steps:[]},{lineId:'t',steps:[{click:{role:'button',name:'Sign in'}}]}];
+  const log=[];
+  await w.page.goto(w.base+'/');
+  const only=await compile(w,lines,{only:'u',base,applied:['a','i','t'],provider:provider(w.base,[],log)});
+  assert.deepEqual(shown(only),['a:reused','i:reused','t:reused','u:compiled'],errors(only).join());
+  assert.equal(log.length,1);
+  const alone=await compile(w,lines,{only:'t',base:[base[0],base[1]],provider:provider(w.base,[],log)});
+  assert.equal(alone.lines.find(l=>l.lineId==='t').status,'compiled',errors(alone).join());
+  assert.equal(alone.lines.some(l=>l.lineId==='u'),false,'nothing after the line is returned');
+  const upTo=await compile(w,lines,{upTo:'u',provider:provider(w.base)});
+  assert.deepEqual(shown(upTo),['a:compiled','i:compiled','t:compiled','u:compiled'],errors(upTo).join());
+  // The depth rules hold for the whole text, also when only one line is compiled.
+  await assert.rejects(compile(w,[line('a','Go to '+w.base+'/'),line('b','Click Sign in',{depth:1})],{only:'a',provider:provider(w.base)}),/Indent only under a block/);
+  await assert.rejects(compile(w,[line('a','Go to '+w.base+'/'),line('b','Click Sign in'),line('c','Click Sign in',{depth:2})],{upTo:'a',provider:provider(w.base)}),/Indent only under a block/);
+});
+
+// ---- a page without JavaScript ----
+
+test('a page whose context has JavaScript turned off compiles go, click, type and checks, and saved rows also select',{timeout:120_000},async t=>{
+  const w=await shop(t,{javaScriptEnabled:false});
+  const lines=[line('a','Go to '+w.base+'/static'),line('b','Verify the Plain page heading is shown'),line('c','Type Ada into the Name field'),
+    line('e','Click Next'),line('f','Verify the Second page heading is shown')];
+  const ai=provider(w.base,[[/^Go to/,()=>[{go:w.base+'/static'},{done:true}]],[/Plain page/,()=>[{assertText:{css:'h1',expected:'Plain page'}},{done:true}]],
+    [/^Type/,()=>[{type:{css:'#name',value:'Ada'}},{done:true}]],
+    [/^Click Next/,()=>[{click:{css:'#next'}},{done:true}]],[/Second page/,()=>[{assertText:{css:'h1',expected:'Second page'}},{done:true}]]]);
+  const out=await compile(w,lines,{provider:ai});
+  assert.deepEqual(shown(out),lines.map(l=>l.lineId+':compiled'),errors(out).join());
+  assert.equal(w.page.url(),w.base+'/static2');
+  // A saved step of the same kinds runs there too.
+  const again=await compile(w,[line('a','Go to the static page'),line('b','Fill the form')],{base:[{lineId:'a',steps:[{go:w.base+'/static'}]},
+    {lineId:'b',steps:[{type:{css:'#name',value:'Ada'}},{select:{css:'#size',option:'large'}},{assertText:{css:'h1',expected:'Plain page'}}]}],origins:[w.base]});
+  assert.deepEqual(shown(again),['a:reused','b:reused'],errors(again).join());
+});
+
+// ---- compile on run ----
+
+test('compile on run: a runtime line with saved steps keeps them, and a saved step that failed is tried once more from its sentence',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const log=[];
+  const lines=[line('a','Go to '+w.base+'/'),line('r','Verify the page looks right',{mode:'runtime'}),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'r',steps:[{assertText:{css:'h1',expected:'Welcome'}}]},{lineId:'b',steps:[{click:{css:'#gone'}}]}];
+  const run=(more={})=>compile(w,lines,{base:saved,runtime:{allowed:true},provider:provider(w.base,[],log),...more});
+  const plain=await run();
+  assert.equal(plain.lines.find(l=>l.lineId==='b').status,'failed','without compile on run the line fails with its own error');
+  assert.deepEqual(log,[]);
+  const out=await run({onRun:true});
+  assert.deepEqual(shown(out),['a:reused','r:runtime','b:compiled','c:compiled'],errors(out).join());
+  assert.deepEqual(out.lines[1].steps,saved[1].steps,'the runtime line keeps its saved steps');
+  assert.deepEqual(out.lines[2].steps,[{click:{role:'button',name:'Sign in'}}]);
+  assert.deepEqual(log,['Hit Sign in','Verify the Welcome heading is shown'],'the failed step was tried once from its sentence');
+  // A second failure is the end: the sentence is not tried again.
+  log.length=0;
+  const twice=await run({onRun:true,provider:provider(w.base,[[/^Hit Sign in/,()=>[{click:{css:'#gone2'}},{done:true}]]],log)});
+  assert.equal(twice.lines.find(l=>l.lineId==='b').status,'failed');
+  assert.deepEqual(log,['Hit Sign in']);
+  assert.equal(twice.lines.some(l=>l.lineId==='c'&&l.status==='compiled'),false);
+});

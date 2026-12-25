@@ -296,7 +296,9 @@ test('cookie, storage and secret directives compile without the provider and run
   assert.equal(calls[1],'Type ${secret.CODE} into the user field');
   assert.equal(await w.page.inputValue('#user'),'zz-91');
   assert.deepEqual(await w.page.context().cookies(),[],'the cookies were cleared by line x');
-  await assert.rejects(compile(w,[line('u','Type the user using the secret NOPE')]),/secret NOPE/);
+  const nope=await compile(w,[line('a','Go to '+w.base+'/'),line('u','Type the user using the secret NOPE')]);
+  assert.deepEqual(shown(nope),['a:compiled','u:failed']);
+  assert.match(nope.lines[1].error,/secret NOPE/);
 });
 
 test('a Use line returns the steps of its flow, and page maps are written for the compile',{timeout:90_000},async t=>{

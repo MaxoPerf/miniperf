@@ -32,6 +32,7 @@ import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
 import {basedURL,projectBaseURL,requestValue,withBaseURL} from './yaml-keys.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
+import {secretField,secretFits} from './secret-field.js';
 
 type Target={role:'button'|'link';name:string};
 // The one page identity every live-target comparison uses: a hash-only change is the same page, a new query, path or origin is not.
@@ -52,12 +53,21 @@ type Settings={
   page?:Page;
   /** Values the caller marks as private. Unlike the rest they are hidden whatever their length. */
   mask?:readonly string[];
+  /** Called with each value that joins the private ones while compiling (read from a cookie, storage or a script, or marked by a step). */
+  onMark?:(value:string)=>void;
+  /** Variables that the caller sets before the first step, such as the ones that earlier scripts forwarded. */
+  variables?:Readonly<Record<string,string>>;
   /** Origins the page may visit beside those the steps name. */
   origins?:readonly string[];
   /** First-row values of data columns, by `set.column`, for `${data.set.column}`. */
   data?:Readonly<Record<string,string>>;
   /** A script that the provider wrote is not run: it comes back with its line, and the caller decides. */
   holdScripts?:boolean;
+  /**
+   * The caller owns the page and the steps of the project: they are its own saved steps, so frames, files and screenshots may be among them.
+   * The origins stay those of `origins`: a step of the project does not add one.
+   */
+  owned?:boolean;
 };
 
 /** A selector that reads field values would tell the provider what they are. Escapes, namespaces and
@@ -92,6 +102,12 @@ export function liveDriver(bundle:Project,options:Settings){
   function checkOrigin(url:string){
     if(farTabs.length||url!=='about:blank'&&!origins.has(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
+  }
+  // A destination of a step that the caller saved has to be an origin that the caller gave.
+  function ownedOrigin(url:string,relativeTo?:string){
+    const parsed=URL.parse(url,relativeTo);
+    if(parsed&&parsed.origin!=='null'&&!origins.has(parsed.origin))
+      throw Error('Live compilation left the origins this scenario names. Add the destination URL to the origins of the call.');
   }
   const rules=[project,plan.scenario].map(owner=>Object.entries(fields(owner.headerRules??{},'headerRules')));
   const layersFor=(plain:unknown[])=>headerLayers(plain.map(value=>resolve(value)),rules.map(value=>resolve(value)));
@@ -175,7 +191,7 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!options.trustTools) throw Error('Review live browser scripts before enabling --trust-tools');
       }
       if(uploadFiles(step)&&!options.trustTools)throw Error('Review browser files before enabling --trust-tools');
-      if(['download','screenshot','switchFrame','repeat','if','for-each','steps','do','then','else'].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
+      if(['repeat','if','for-each','steps','do','then','else',...options.owned?[]:['download','screenshot','switchFrame']].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
       headers.set(key,layers);
     }
   }
@@ -186,10 +202,11 @@ export function liveDriver(bundle:Project,options:Settings){
   const tools=options.trustTools?createTools(project,root,options.signal,options.tunnel):undefined;
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);
+  for(const [name,value] of Object.entries(options.variables??{}))assign(scope,name,value);
   // Keep marked values out of page observations, evidence and error text.
   function mark(value:unknown,explicit=true){
     vars.mark(value,explicit);
-    sensitive.push(...vars.marksIn(value).filter(item=>!sensitive.includes(item)));
+    for(const item of vars.marksIn(value).filter(item=>!sensitive.includes(item))){sensitive.push(item);options.onMark?.(item);}
   }
   function keep(marked:unknown,value:unknown){if(marked===true)mark(value);}
   const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...(options.mask??[]),...formMasks(plans)].filter(Boolean);
@@ -254,6 +271,17 @@ export function liveDriver(bundle:Project,options:Settings){
   }
   // A partial selector stops at its first actual visit, including inside nested loops.
   const halt=Symbol('live selector reached');
+  // Steps of a branch or a loop body that does not run: the compile looks at them in source order and never runs them.
+  let untaken:((path:string,step:Fields)=>Promise<void>)|undefined;
+  async function skip(steps:unknown[],path:string){
+    if(!untaken)return;
+    for(const [index,value] of steps.entries()){
+      currentSignal.throwIfAborted();
+      const step=fields(value,'live step'),key=path+'['+index+']';
+      await untaken(key,step);
+      for(const slot of childSlots(step))await skip(slot.steps,key+'.'+slot.key);
+    }
+  }
   async function walk(steps:unknown[],path:string,dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,inheritedOrigin?:string,occurrence:number[]=[]){
     currentSignal.throwIfAborted();
     let evidence:HttpRuntimeEvidence|undefined,knownOrigin=inheritedOrigin;
@@ -385,10 +413,14 @@ export function liveDriver(bundle:Project,options:Settings){
           if(control.destination)assign(scope,control.destination,value,true);
           if(control.kind==='if'||control.kind==='switch'){
             const slot=control.kind==='if'?(value===true?'then':'else'):'cases.'+String(value);
-            const selected=slots.find(item=>item.key===slot);
             skipped.delete(slot);
-            if(selected)await walk(selected.steps,key+'.'+slot,dispatch,target,knownOrigin,occurrence);
+            // In source order, so a step that does not run is compiled before the steps that follow it.
+            for(const item of slots){
+              if(item.key===slot)await walk(item.steps,key+'.'+slot,dispatch,target,knownOrigin,occurrence);
+              else await skip(item.steps,key+'.'+item.key);
+            }
           }
+          if(control.maxAttempts&&!bodyCount&&(step.steps!==undefined||step.do!==undefined))await skip(list(step[step.steps!==undefined?'steps':'do'],'steps'),key+'.'+(step.steps!==undefined?'steps':'do'));
           if(control.kind!=='decide')evidence=undefined;
         }catch(error){
           if(error===halt)finish('passed','RUNTIME_AI_CONTROL_PASSED');
@@ -408,12 +440,16 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       else if(kind==='branch'){
         const branch=predicates.get(key)!(scope)?'then':'else';
-        evidence=undefined;await walk(list(step[branch]??[],branch),key+'.'+branch,dispatch,target,knownOrigin,occurrence);
+        evidence=undefined;
+        for(const slot of ['then','else'])
+          if(slot===branch)await walk(list(step[slot]??[],slot),key+'.'+slot,dispatch,target,knownOrigin,occurrence);
+          else await skip(list(step[slot]??[],slot),key+'.'+slot);
       }else if(kind==='loop'){
         const body=step.steps!==undefined?'steps':'do';
         let pass=0;
         evidence=undefined;
         await createLoop(plan,currentSignal,session)(step,scope,rows=>walk(rows,key+'.'+body,dispatch,target,knownOrigin,[...occurrence,++pass]));
+        if(!pass)await skip(list(step[body],'loop'),key+'.'+body);
       }else{
         assertionEvidence=kind==='ai'?evidence:undefined;
         evidence=undefined;
@@ -628,20 +664,10 @@ export function liveDriver(bundle:Project,options:Settings){
       const {ref,css,role,name,...rest}=value as Fields;
       let page:Page|Frame=await opened();
       noValueSelector(css);
-      const secretField='a secret may only be typed into a one-line field, and a password only into a field for one, not into a text that others can read. Write this step yourself if it is meant';
       const oneLine=async(selector:string)=>{
         const fields=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>node instanceof HTMLInputElement?{hidden:node.type==='password',
           words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
-        const text=String(rest.value),secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'';
-        const parts=(value:string):string[]=>(value.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[\p{L}]+/gu)??[]);
-        const passwordWord=/^(?:pass|pwd|pin|otp|token|secret|code|key|cvc|cvv|contraseña|senha|has[łl]o|пароль|parola|wachtwoord|kennwort)$|(?:password|passwd|passwort|passcode|passphrase|pwd|pw|token|apikey)$/;
-        // "Promo code", "Boarding pass number" and "Admin notes" are no fields for a secret, unless the secret has that name.
-        const publicWord=/^(?:promo|promotion|coupon|voucher|gift|discount|referral|invite|boarding|zip|post|postal|country|area|product|comments?|notes?|reviews?|messages?|search|public|description|bio)$/;
-        const at=sentence.indexOf(text),around=sentence.slice(Math.max(0,at-40),at+text.length+30).toLowerCase();
-        // A user name or an address may go into any one-line field. Anything else goes where a password or a thing of its name belongs.
-        const open=parts(secret).some(part=>/^(?:users?|username|login|e?mail|name|account|phone|tel|address|id|city|company)$/.test(part))&&!parts(secret).some(part=>passwordWord.test(part))&&
-          !/(?:password|passwort|\bpin|token)\W*(?:is|of|with|to|:)?\W*$/.test(around.slice(0,around.indexOf(text.toLowerCase())))&&!/as (?:the |my )?(?:password|pin|token)/.test(around);
-        if(fields.some(field=>!field||!open&&!field.hidden&&(parts(field.words).some(word=>publicWord.test(word)&&!parts(secret).includes(word))||!parts(field.words).some(word=>passwordWord.test(word)||word.length>2&&parts(secret).includes(word)))))throw Error(secretField);
+        if(fields.some(field=>!field||!secretFits(field,String(rest.value),sentence)))throw Error(secretField);
       };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
@@ -730,10 +756,32 @@ export function liveDriver(bundle:Project,options:Settings){
   };
   return {
     looks,
+    async awaitControl(words:string[]){
+      const page=(await session()).page;
+      // A click that navigates must not be satisfied by a control of the page being left.
+      await page.waitForLoadState('load',{timeout:4000}).catch(()=>{});
+      // Polled from here: a context without scripts has no page timers to poll with.
+      const until=Date.now()+10_000;
+      while(Date.now()<until){
+        currentSignal.throwIfAborted();
+        const found=await page.evaluate(wanted=>{
+          const shown=(el:Element)=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(el).visibility!=='hidden';};
+          return Array.from(document.querySelectorAll('a,button,input,select,textarea,summary,label,[role]')).some(el=>{
+            const named=['aria-label','title','placeholder'].map(name=>el.getAttribute(name)??'').join(' ');
+            const own=((el as HTMLElement).innerText??'')+' '+named+' '+(el.querySelector('img')?.alt??'')+' '+((el as HTMLInputElement).value??'');
+            // Whole words: "add" must not be satisfied by an "Address" field.
+            return shown(el)&&wanted.some(word=>new RegExp('\\b'+word+'\\b').test(own.slice(0,300).toLowerCase()));
+          });
+        },words).catch(()=>false);
+        if(found)return;
+        await delay(250,undefined,{signal:currentSignal});
+      }
+    },
     forced:!!options.forced,
     forget,
-    async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,range?:ReadonlySet<string>){
+    async traverse(dispatch:(path:string,step:Fields)=>Promise<void>,target?:string,range?:ReadonlySet<string>,notRun?:(path:string,step:Fields)=>Promise<void>){
       selectedPaths=range;
+      untaken=notRun;
       try {await walk(plan.steps,'steps',dispatch,target);}
       catch(error){if(error===halt)return;throw error;}
       if(target)throw Error('Live compilation did not reach '+target+'. Check loop bounds and branch conditions.');
@@ -845,6 +893,7 @@ export function liveDriver(bundle:Project,options:Settings){
             const spec=fields(requestValue(resolve(step.request)),'request');
             checkQueryNames(step.request,spec);
             spec.url=basedURL(spec.url,resolve(project.baseURL));
+            if(options.owned)ownedOrigin(String(spec.url));
             const context=spec.cookieTransfer?(await session()).page.context():undefined;
             const response=await liveRequest(spec,layersFor(headers.get(path)!.slice(0,-1)),context,captureLive);
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
@@ -879,9 +928,13 @@ export function liveDriver(bundle:Project,options:Settings){
         currentSignal.throwIfAborted();
       }
       // A source "go" names an allowed origin. Generated ones are already in the instruction.
+      // A step that the caller saved names none: its origin has to be one that the caller gave.
       if(!generated){
         const base=typeof config.baseURL==='string'?config.baseURL:undefined;
-        for(const named of [action.go,action.openWindow])if(typeof named==='string')allowOrigin(String(resolve(named)),base);
+        for(const named of [action.go,action.openWindow])if(typeof named==='string'){
+          if(options.owned)ownedOrigin(String(resolve(named)),active.page.url()||base);
+          else allowOrigin(String(resolve(named)),base);
+        }
       }
       const dispatch=async()=>{
         if(choice){
@@ -930,12 +983,17 @@ export function liveDriver(bundle:Project,options:Settings){
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
         const result=await active.execute(resolved,scope);
         keep(marked,result);
+        // What a step read from a cookie, from storage or with a script may be a token that the page shows. It is hidden from now on.
+        if(['storeCookie','storeStorage','storeEval','scriptEval','assertEval'].some(kind=>action.action===kind||Object.hasOwn(action,kind)))
+          for(const read of [result,...(access?.write??[]).map(name=>scope[name])])
+            if(typeof read==='string'&&!/^(?:true|false|null|undefined)$/.test(read))mark(read,false);
         if(typeof save==='string') assign(scope,save,result);
       };
-      if(guarded)checkOrigin(active.page.url());
+      const checked=guarded||!!options.owned;
+      if(checked)checkOrigin(active.page.url());
       await dispatch();
       await clean(false);
-      if(guarded){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
+      if(checked){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
     },
     async finish(){await clean(true);},
     async close(){

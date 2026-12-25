@@ -2,6 +2,7 @@
 // It has the methods of `liveDriver`, so the compiler does not see a difference. What a message cannot give (a
 // screenshot, the DOM, the messages of the browser, a frame switch by element) answers "not available".
 import {randomUUID} from 'node:crypto';
+import {setTimeout as delay} from 'node:timers/promises';
 import {redactEvidenceText} from '../evidence.js';
 import {stateWait,wordsOf} from './check-lines.js';
 import {condition} from './conditions.js';
@@ -16,12 +17,16 @@ import {chooseTarget,type QuestionHandler} from './questions.js';
 import {scriptAccess} from './script-vars.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 import {projectBaseURL,withBaseURL} from './yaml-keys.js';
+import {secretField,secretFits} from './secret-field.js';
 
 type Settings={
   session:PageSession;signal:AbortSignal;checkSource:()=>void;
   trustTools?:boolean;allowGenerated?:boolean;sharePage?:boolean;onQuestion?:QuestionHandler;looking?:boolean;forced?:boolean;
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
   mask?:readonly string[];origins?:readonly string[];data?:Readonly<Record<string,string>>;holdScripts?:boolean;
+  onMark?:(value:string)=>void;variables?:Readonly<Record<string,string>>;
+  /** The steps of the project are the caller's own saved steps: they add no origin. */
+  owned?:boolean;
 };
 const na=(what:string)=>Error(what+' is not available on this page');
 const ID=/^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
@@ -80,7 +85,11 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);
   const sensitive=[...Object.values(options.tunnel??{}),...Object.values(options.env??{}),...Object.values(options.secrets??{}),...(options.mask??[]),...formMasks(plans)].filter(Boolean);
-  function mark(value:unknown,explicit=true){vars.mark(value,explicit);sensitive.push(...vars.marksIn(value).filter(item=>!sensitive.includes(item)));}
+  function mark(value:unknown,explicit=true){
+    vars.mark(value,explicit);
+    for(const item of vars.marksIn(value).filter(item=>!sensitive.includes(item))){sensitive.push(item);options.onMark?.(item);}
+  }
+  for(const [name,value] of Object.entries(options.variables??{}))assign(scope,name,value);
   for(const [name,value] of Object.entries(options.data??{})){
     const [set,column]=name.split('.');
     ((scope.data as Fields)[set] as Fields)[column]=value;
@@ -132,18 +141,10 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
   }
 
   /** The fields of a one-line form that a secret may be typed into: the words of the field decide, as on a live page. */
-  const secretField='a secret may only be typed into a one-line field, and a password only into a field for one, not into a text that others can read. Write this step yourself if it is meant';
   function oneLine(item:SnapshotElement|undefined,sentence:string,text:string){
     const field=item?.element.tag==='input'?{hidden:item.element.attributes.type==='password',
       words:[item.element.attributes.name,item.element.attributes.id,item.element.attributes.autocomplete,item.element.attributes.placeholder,item.element.attributes['aria-label'],item.element.accessibleName].join(' ')}:undefined;
-    const secret=/\$\{secret\.(\w+)\}/.exec(text)?.[1]??'';
-    const parts=(value:string):string[]=>(value.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[\p{L}]+/gu)??[]);
-    const passwordWord=/^(?:pass|pwd|pin|otp|token|secret|code|key|cvc|cvv|contraseña|senha|has[łl]o|пароль|parola|wachtwoord|kennwort)$|(?:password|passwd|passwort|passcode|passphrase|pwd|pw|token|apikey)$/;
-    const publicWord=/^(?:promo|promotion|coupon|voucher|gift|discount|referral|invite|boarding|zip|post|postal|country|area|product|comments?|notes?|reviews?|messages?|search|public|description|bio)$/;
-    const at=sentence.indexOf(text),around=sentence.slice(Math.max(0,at-40),at+text.length+30).toLowerCase();
-    const open=parts(secret).some(part=>/^(?:users?|username|login|e?mail|name|account|phone|tel|address|id|city|company)$/.test(part))&&!parts(secret).some(part=>passwordWord.test(part))&&
-      !/(?:password|passwort|\bpin|token)\W*(?:is|of|with|to|:)?\W*$/.test(around.slice(0,around.indexOf(text.toLowerCase())))&&!/as (?:the |my )?(?:password|pin|token)/.test(around);
-    if(!field||!open&&!field.hidden&&(parts(field.words).some(word=>publicWord.test(word)&&!parts(secret).includes(word))||!parts(field.words).some(word=>passwordWord.test(word)||word.length>2&&parts(secret).includes(word))))throw Error(secretField);
+    if(!field||!secretFits(field,text,sentence))throw Error(secretField);
   }
   const hasCss=(item:SnapshotElement,css:string)=>item.element.locators.some(locator=>'css' in locator&&locator.css===css);
 
@@ -297,6 +298,16 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
 
   return {
     looks,
+    async awaitControl(words){
+      // A control may render after the page settled. The page is asked again until one with a word of the name shows, for at most 10 seconds.
+      const until=Date.now()+10_000;
+      while(Date.now()<until){
+        options.signal.throwIfAborted();
+        const snap=await session.snapshot();
+        if(snap.elements.some(item=>item.visible&&words.some(word=>new RegExp('\\b'+word+'\\b').test((item.text+' '+(item.element.accessibleName??'')).toLowerCase()))))return;
+        await delay(250,undefined,{signal:options.signal});
+      }
+    },
     forced:!!options.forced,
     async forget(){pending=undefined;},
     async traverse(dispatch,target,range){
@@ -349,9 +360,18 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step))){held.add(path);return;}
       const {id,label,hooks,headers:_,save,sensitive:marked,directives,instructions,...action}=step;
       if(!generated){
-        for(const named of [action.go,action.openWindow])if(typeof named==='string')allowOrigin(String(resolve(named)),typeof config.baseURL==='string'?config.baseURL:undefined);
+        for(const named of [action.go,action.openWindow])if(typeof named==='string'){
+          const url=String(resolve(named)),relative=typeof config.baseURL==='string'?config.baseURL:undefined;
+          if(!options.owned)allowOrigin(url,relative);
+          else{
+            const parsed=URL.parse(url,(await session.snapshot()).url||relative);
+            if(parsed&&parsed.origin!=='null'&&!origins.has(parsed.origin))
+              throw Error('Live compilation left the origins this scenario names. Add the destination URL to the origins of the call.');
+          }
+        }
       }
-      if(guarded)checkOrigin((await session.snapshot()).url);
+      const checked=guarded||!!options.owned;
+      if(checked)checkOrigin((await session.snapshot()).url);
       let resolved:Fields;
       if(choice){
         // The person named one of equal buttons. It is used only while the page is the one that was shown.
@@ -379,10 +399,12 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       }
       options.checkSource();
       options.signal.throwIfAborted();
-      const result=await send(resolved,'wait' in resolved?30_000:10_000);
+      const result=await send(resolved,'wait' in resolved||'go' in resolved?30_000:10_000);
       if(marked===true)mark(result);
+      // A value read from a cookie or from storage may be a token that the page shows. It is hidden from now on.
+      else if(['storeCookie','storeStorage'].some(kind=>action.action===kind||Object.hasOwn(action,kind))&&typeof result==='string')mark(result,false);
       if(typeof save==='string')assign(scope,save,result);
-      if(guarded)checkOrigin((await session.snapshot()).url);
+      if(checked)checkOrigin((await session.snapshot()).url);
     },
     async finish(){},
     async close(){},

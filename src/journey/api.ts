@@ -117,8 +117,18 @@ type CompileSettings=Settings & {
   confirmHttpLook?:(origins:string[])=>Promise<boolean>;
   /** Internal: provider replies of the pass before the page question. */
   kept?:CompileOptions['kept'];
+  /** The caller owns the page and the steps: the steps of the project add no origin, and may hold frames, files and screenshots. */
+  owned?:boolean;
+  /** Ask the provider for a condition at the control, after the lines before it ran in the same call. */
+  liveControls?:CompileOptions['liveControls'];
+  /** Steps of a branch or loop body that does not run, one by one. See `CompileOptions`. */
+  untaken?:CompileOptions['untaken'];
   /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
   lenient?:boolean;
+  /** Called with each value that joins the private ones while a live compile runs. */
+  onMark?:(value:string)=>void;
+  /** Variables set before the first step of a live compile, such as the ones earlier scripts forwarded. */
+  variables?:Readonly<Record<string,string>>;
   /** Called at most once: when a browser driver is first needed, or in runJourney before anything runs if `secrets` is unset. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
@@ -415,7 +425,8 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   const drivers=new Map<string,LiveDriver>();
   const driver=(plan:Project['plans'][number]):LiveDriver=>{
     const scenario={...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]};
-    const settings={...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
+    const settings={...options,secrets,forced,checkSource:batch.checkSource,
+      onMark:(value:string)=>{if(!sensitive.includes(value))sensitive.push(value);options.onMark?.(value);},evaluator:options.runtimeProvider??options.provider,
       looking:(compiler as {replies?:2}|undefined)?.replies===2};
     const made:LiveDriver=options.session?sessionDriver(scenario,{...settings,session:options.session}):liveDriver(scenario,settings);
     const {beforeStep}=options;
@@ -447,7 +458,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
-      askClicks:!!options.onQuestion,kept,onLine:line=>{lines.push(line);options.onLine?.(line);},
+      askClicks:!!options.onQuestion,kept,liveControls:options.liveControls,untaken:options.untaken,onLine:line=>{lines.push(line);options.onLine?.(line);},
       needsPage:pass||precheck?undefined:()=>{},
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,

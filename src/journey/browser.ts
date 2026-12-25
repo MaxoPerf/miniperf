@@ -699,6 +699,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       await frame.evaluate(block).catch(() => { /* the frame navigated or closed, the init script covers it */ });
     }
   }
+  // A context whose scripts are turned off runs no page timers, so the quiet wait below would never end.
+  const scripts=new WeakMap<object,boolean>();
+  async function scripted(at:Frame) {
+    const context=at.page().context();
+    if(!scripts.has(context)){
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      const answered=await Promise.race([at.evaluate(()=>new Promise<boolean>(resolve=>{window.setTimeout(resolve,0,true);})).catch(()=>false),new Promise<boolean>(resolve=>{timer=setTimeout(resolve,2000,false);})]);
+      clearTimeout(timer);
+      scripts.set(context,answered);
+    }
+    return scripts.get(context)!;
+  }
   let needsSettle = false;
   async function settle(limit = timeout) {
     if (!needsSettle) return;
@@ -711,7 +723,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       try {
         await frame.waitForLoadState('load',{timeout:remaining});
         // Static fixtures disable the page timers used by the SPA observer.
-        if(fixture&&!fixtureScripts){needsSettle=false;return;}
+        if(fixture&&!fixtureScripts||!await scripted(frame)){needsSettle=false;return;}
         await frame.evaluate(cap => new Promise<void>(resolve => {
           let quiet:number;
           const observer = new MutationObserver(reset);
@@ -811,7 +823,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
     const reason=await diagnose(el,fill);
     throw Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
-      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true});
+      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true,targetState:reason});
   }
 
   async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
@@ -1235,15 +1247,17 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if (error instanceof Error && error.name === 'AssertionError') throw error;
       // Raised before anything was sent: its text is already safe and final.
       if (error instanceof DOMException && error.name === 'TimeoutError' && (error as {safeMessage?:boolean}).safeMessage === true) throw error;
+      // Playwright refuses to pick one of several equal elements. The message says so and the caller can tell it from other failures.
+      const several=/strict mode violation/i.test(String((error as Error)?.message));
       const message = error instanceof BrowserInputError ? error.message :
         error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
-        !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';
+        !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
       const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
         ?{reason:networkReason(error.message)}:undefined);
       if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
       // An action on a connected browser is a failed step. A lost browser or a closed session is not.
-      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'}),reason);
+      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'},several&&{targetState:'several'}),reason);
     } finally { clearTimeout(timer); }
   }
   // A locator can transparently retarget after a render. A live provider

@@ -64,13 +64,24 @@ export interface LiveDriver{
     target(action:Record<string,unknown>,sentence:string,checking:boolean):Promise<Record<string,unknown>>;
   };
   forget():Promise<void>;
-  traverse(dispatch:(path:string,step:Record<string,unknown>)=>Promise<void>,target?:string,range?:ReadonlySet<string>):Promise<void>;
+  traverse(dispatch:(path:string,step:Record<string,unknown>)=>Promise<void>,target?:string,range?:ReadonlySet<string>,
+    untaken?:(path:string,step:Record<string,unknown>)=>Promise<void>):Promise<void>;
   resolveClick(instruction:string,path:string):Promise<{actions:Entry['actions'];answer?:SelectionAnswer}|undefined>;
+  /** Waits, within limits, until a visible control with one of these words is on the page. A control may render after the page settled. */
+  awaitControl?(words:string[]):Promise<void>;
   evidence(done?:object[]):Promise<LiveEvidence>;
   execute(step:Record<string,unknown>,path:string,generated?:boolean,suggest?:boolean,guarded?:boolean):Promise<void>;
   finish():Promise<void>;
   close():Promise<void>;
 }
+const NAMES_A_CONTROL=/^\s*(click|tap|press|hit|choose|pick|open|wait\b.*\b(appear|visible|clickable|present|show))/i;
+const NOT_A_CONTROL_NAME=new Set(['the','and','for','with','into','onto','from','that','this','click','tap','press','hit','choose','pick','open','then','wait','until','appear','appears','visible','clickable','present','show','shows','button','link','field','input','element','page','seconds','second']);
+/**
+ * The words of the control that a line names ("click the Action button" names `action`), to wait for before the page is read.
+ * A line that names its control through a variable has no page words to wait for.
+ */
+export const controlWords=(text:string):string[]=>
+  NAMES_A_CONTROL.test(text)&&!/@[A-Za-z_]|\$\{/.test(text)?(text.toLowerCase().match(/[a-z0-9]{3,}/g)??[]).filter(word=>!NOT_A_CONTROL_NAME.has(word)):[];
 export type ApiDestinations=z.infer<typeof apiDestinations>;
 export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicate';request:Omit<PredicateRequest,'signal'>};
 /** One English line as this compilation resolved it. */
@@ -98,6 +109,17 @@ export interface CompileOptions {
   needsPage?:(line:OpenLine)=>void;
   /** Provider replies of an earlier pass of this command, so a line is asked for once. */
   kept?:Map<string,{actions:Entry['actions'];provider:string}>;
+  /**
+   * The caller owns the browser page and the provider. A live compile then asks the provider for a condition at the control,
+   * after the lines before it ran in the same call, and not only for a prefix that was reviewed before the call.
+   */
+  liveControls?:boolean;
+  /**
+   * A live compile calls this for each step in a branch or a loop body that does not run, in source order. It compiles the AI lines
+   * among them against the page as it is and never runs them. With an error it asks whether the caller took the failure
+   * (return true) or the compile ends with it (return false).
+   */
+  untaken?:(path:string,error?:unknown)=>boolean;
   localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
@@ -1297,6 +1319,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   type Action=Record<string,unknown>;
   const jobs=new Map<string,(execute:boolean)=>Promise<void>>();
+  // A step in a branch that does not run is compiled against the page and never run. The paths that failed that way are not tried again.
+  let drying=false;
+  const untakenFailed=new Set<string>();
   const materialize:Array<()=>void>=[];
   const runtimeSteps=new Map<object,{path:string;mode:string}>();
   let expandedRequests=false;
@@ -1446,11 +1471,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           if(options.live||options.precheck){
             known.push(async()=>mode==='runtime'&&options.precheck?true:
               probe({scenario:name,path:pathId,instruction:control.question},async()=>{
+                if(untakenFailed.has(pathId))return true;
                 advance();
                 if(cursor===position||options.precheck&&carriable())await prepareControl();
                 return record!==undefined;
               }));
-            if(options.live&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
+            if(options.live&&!options.liveControls&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
             });
           }
@@ -1821,9 +1847,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           let resolved:Entry['actions']|undefined;
           // Auto compiles a line it never visited offline. Only --live requires the visit.
           const pass=options.live&&(execute||options.live.forced)?options.live:undefined;
-          if(!output&&options.live?.forced&&!execute)
+          if(!output&&options.live?.forced&&!execute&&!drying)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          if(!output&&pass&&options.askClicks&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
+          // A provider that looks at the page acts on it while it looks, and a step that does not run must not.
+          if(!output&&drying&&options.replies===2)
+            throw Error(where+': this step is in a branch that does not run in this compile, and the AI cannot look at the page for it without acting');
+          // A control may render after the page settled: the first look waits for the one that the line names.
+          if(!output&&pass&&!drying&&!allow&&!script){
+            const words=controlWords(instruction);
+            if(words.length)await pass.awaitControl?.(words);
+          }
+          // The guidance of the line itself decides among equal controls. The click that needs no AI is kept for a line without it.
+          const own=options.resolution?.find(item=>item.path===pathId)?.guidance.some(item=>(item.scope==='step'||item.scope==='ai')&&item.file===undefined)??directives.length>0;
+          if(!output&&pass&&!own&&options.askClicks&&!allow&&!reading&&!form&&ai.action!=='type'&&(!sequence||sequence.length===1&&sequence[0]==='click')){
             const clicked=await pass.resolveClick(instruction,pathId);
             output=clicked?.actions;
             answer=clicked?.answer;
@@ -2425,12 +2461,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       };
       jobs.set(pathId,dispatch);
       if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction},async()=>{
+        if(untakenFailed.has(pathId))return true;
         advance();
         if(inputHash!==undefined&&reusable()&&!(options.step&&selected)||scheduledActions||carriable())await dispatch(false);
         return resolvedEntry!==undefined;
       }));
       // Requests stay in the step list so a following runtime step can read the last response.
-      materialize.push(()=>allow?result.push(...activeSteps):result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]));
+      // A step that did not compile in a branch that does not run has no actions and no place in the result.
+      materialize.push(()=>{if(activeSteps.length)allow?result.push(...activeSteps):result.push(activeSteps.length>1?group(activeSteps):activeSteps[0]);});
     }
     return result;
   }
@@ -2475,18 +2513,34 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         await primeAvailable();
       }
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
-      else try{await live.execute(step,path);}catch(error){throw locateFailure(error,options.locate?.(path),step);}
-    },target?.path,target?selectedPaths:undefined);
+      else try{await live.execute(step,path);}catch(error){
+        // The caller can tell which step failed, whatever its message says.
+        if(error&&typeof error==='object'&&!('stepPath' in error))Object.defineProperty(error,'stepPath',{value:path,configurable:true});
+        throw locateFailure(error,options.locate?.(path),step);
+      }
+    },target?.path,target?selectedPaths:undefined,options.untaken&&(async(path,step)=>{
+      const job=jobs.get(path);
+      if(!job)return void options.untaken!(path);
+      options.untaken!(path);
+      drying=true;
+      try{await line(path,()=>job(false));await primeAvailable();}
+      catch(error){
+        signal.throwIfAborted();
+        if(!options.untaken!(path,error))throw error;
+        untakenFailed.add(path);
+      }finally{drying=false;}
+    }));
   }
   for(const [path,job] of jobs){
     signal.throwIfAborted();
+    if(untakenFailed.has(path))continue;
     // After a line that needs the page, later controls have no prefix. The next pass reports their errors.
     try{await line(path,()=>job(false));}
     catch(error){if(!pageLines.length)throw error;}
   }
   if(pageLines.length)throw new NeedsPage(pageLines);
   advance();
-  if(cursor!==chain.length)throw Error('Incomplete compilation prefix');
+  if(cursor!==chain.length&&!untakenFailed.size)throw Error('Incomplete compilation prefix');
   for(const emit of materialize)emit();
   // One generated HTTP instruction may expand to several request rows. Keep
   // authored paths in the lock, but bind grants and receipts to the final tree.

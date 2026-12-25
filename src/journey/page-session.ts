@@ -28,6 +28,8 @@ export interface PageSession {
   /** How many elements each locator finds, inside `frame` (the top page when absent). */
   count(locators:Locator[],frame?:FramePath):Promise<number[]>;
   findText(text:string):Promise<Locator[]>;
+  /** For a page behind a slow or lossy way, such as the Chrome of a customer: how long one read may take, and how much longer than its own time a step may. */
+  limits?:{callMs?:number;stepExtraMs?:number};
 }
 
 const MAX_ELEMENTS=500;
@@ -217,6 +219,7 @@ function snapshotOf(raw:unknown):PageSnapshot{
  * shape end the call with a clear error. A late answer that comes after the end is dropped.
  */
 export function checkedSession(session:PageSession,signal?:AbortSignal):PageSession{
+  const {callMs=SESSION_LIMITS.callMs,stepExtraMs=1000}=session.limits??{};
   async function call<T>(what:string,ms:number,work:()=>Promise<unknown>,check:(raw:unknown)=>T):Promise<T>{
     signal?.throwIfAborted();
     let timer:NodeJS.Timeout|undefined,stop:(()=>void)|undefined;
@@ -237,18 +240,18 @@ export function checkedSession(session:PageSession,signal?:AbortSignal):PageSess
     return check(raw);
   }
   return {
-    snapshot:options=>call('the snapshot',SESSION_LIMITS.callMs,()=>session.snapshot(options),snapshotOf),
-    execute:(step,{timeoutMs})=>call('a step',Math.max(timeoutMs,1)+1000,()=>session.execute(step,{timeoutMs}),raw=>{
+    snapshot:options=>call('the snapshot',callMs,()=>session.snapshot(options),snapshotOf),
+    execute:(step,{timeoutMs})=>call('a step',Math.max(timeoutMs,1)+stepExtraMs,()=>session.execute(step,{timeoutMs}),raw=>{
       const out=plain(raw,'a step');
       if(out.ok===true)return out.value===undefined?{ok:true}:{ok:true,value:out.value};
       if(out.ok===false&&typeof out.error==='string')return {ok:false,error:out.error.slice(0,1000)};
       throw bad('a step','ok is not true or false');
     }),
-    count:(locators,frame)=>call('a count',SESSION_LIMITS.callMs,()=>session.count(locators,frame),raw=>{
+    count:(locators,frame)=>call('a count',callMs,()=>session.count(locators,frame),raw=>{
       if(!Array.isArray(raw)||raw.length!==locators.length||raw.some(n=>!Number.isInteger(n)||n<0||n>1e6))throw bad('a count','one whole number for each locator was expected');
       return raw as number[];
     }),
-    findText:text=>call('a search',SESSION_LIMITS.callMs,()=>session.findText(text),raw=>{
+    findText:text=>call('a search',callMs,()=>session.findText(text),raw=>{
       if(!Array.isArray(raw))throw bad('a search','a list was expected');
       return raw.slice(0,20).map(locator=>locatorOf(locator,'a search'));
     }),
