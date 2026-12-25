@@ -4,6 +4,7 @@ import { delimiter, dirname, extname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { downloadsDisabled } from '../../native-tools.js';
 import { ensureBrowser, findEdge, type BrowserName } from '../../installers/runtimes.js';
+import { functionalCommand } from '../../prerequisites/functional.js';
 import { PrerequisiteError } from '../../tools.js';
 
 const exec = promisify(execFile);
@@ -80,7 +81,8 @@ export async function installPlaywrightBrowsers(command: string, cwd: string, en
   const withDeps = process.platform === 'linux' && process.getuid?.() === 0;
   const list = install.filter(id => id !== 'chrome' || process.platform !== 'linux' || withDeps);
   if (!list.length) return result;
-  await exec(command, ['install', ...(withDeps ? ['--with-deps'] : []), ...list], { cwd, env, signal, timeout: 600_000, shell: process.platform === 'win32' })
+  const installer = functionalCommand('playwright', command, ['install', ...(withDeps ? ['--with-deps'] : []), ...list], env);
+  await exec(installer.file, installer.args, { cwd, env, signal, timeout: 600_000, shell: process.platform === 'win32' && installer.file === command })
     .catch(error => {
       // A missing command is reported by the test start itself, with its own name.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;

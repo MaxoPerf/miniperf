@@ -168,7 +168,7 @@ if (wanted || changed) {
       return found.join('\n');
     };
     const check = async (label, got) => {
-      assert.equal(got.code, 0, `${row.name} ${label} exited ${got.code}:\n${got.out.slice(0, 1500)}\n...\n${got.out.slice(-2500)}${got.code ? `\n${await said()}` : ''}`);
+      assert.equal(got.code, 0, `${row.name} ${label} exited ${got.code}:\n${got.out.slice(0, 1500)}\n...\n${got.out.slice(-2500)}${got.code ? `\n${await said()}\nThe server saw: ${JSON.stringify(hits.slice(0, 10))}` : ''}`);
       const samples = /Samples count: (\d+), (\d+\.\d+)% failures/.exec(got.out) ?? /(\d+) (?:samples|requests|cases)/i.exec(got.out);
       assert.ok(samples && Number(samples[1]) >= 1, `${row.name} ${label} measured nothing:\n${got.out.slice(-3000)}`);
     };

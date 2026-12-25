@@ -29,7 +29,7 @@ export async function find(name, path) {
 /** `{env, home, cache, path}` of a new machine below `root`. */
 export async function machine(root, extra = {}) {
   const home = join(root, 'home'), cache = join(root, 'cache'), tmp = join(root, 'tmp'), bin = join(root, 'bin');
-  for (const dir of [home, cache, tmp, bin]) await mkdir(dir, {recursive: true});
+  for (const dir of [home, cache, tmp, bin, ...(windows ? [join(home, 'AppData', 'Roaming'), join(home, 'AppData', 'Local')] : [])]) await mkdir(dir, {recursive: true});
   // System package tools run as another user (apt as _apt) and need to reach the temporary folder.
   await chmod(tmp, 0o1777);
   const node = dirname(process.execPath);

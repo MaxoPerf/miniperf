@@ -71,6 +71,12 @@ test('on Windows the Firefox setup program installs silently into the stage fold
   await assert.rejects(unpackFirefox('win32', setup, join(dir, 'other')), /did not install firefox\.exe/);
 });
 
+test('on Windows the version comes from the folder of the version beside the program, without starting a program', async t => {
+  const dir = await scratch(t);
+  await mkdir(join(dir, '159.0.4402.72')); await mkdir(join(dir, 'Installer'));
+  assert.equal(await browserVersion(join(dir, 'msedge.exe'), 'win32'), '159.0.4402.72');
+});
+
 test('a version is read from the program, and a named browser without a pinned driver only stops without downloads', async t => {
   if (process.platform === 'win32') return t.skip('shell script program');
   const dir = await scratch(t), chrome = join(dir, 'chrome');

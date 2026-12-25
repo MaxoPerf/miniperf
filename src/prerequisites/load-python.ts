@@ -125,7 +125,9 @@ export async function resolveLoadPython(name: Engine, settings: Settings, env: N
     }
     // One way on every system: the module runs with the environment's Python (a script with a shebang line cannot start on Windows).
     // Molotov has no `__main__`, so its entry function is started the same way.
-    const prefix = name === 'locust' ? ['-m', 'locust'] : ['-c', 'from molotov.run import main; main()'];
+    // On Windows asyncio has no signal handlers, and Molotov asks for one at its start. Without it, a stop ends the process, as Windows does.
+    const prefix = name === 'locust' ? ['-m', 'locust']
+      : ['-c', (windows ? 'import asyncio; asyncio.AbstractEventLoop.add_signal_handler = lambda *_: None; ' : '') + 'from molotov.run import main; main()'];
     const version = await probe(name, local, env, workDir, signal, prefix);
     if (version !== release.version) throw new Error(`Unexpected managed ${name} version ${version}`);
     return {path:local, version, source:'managed', workDir, prefix:prefix as readonly string[]};

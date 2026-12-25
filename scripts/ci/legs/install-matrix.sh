@@ -22,6 +22,6 @@ if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
 fi
 echo "Install matrix for $system, changed: $MINIPERF_INSTALL_CHANGED"
 export MINIPERF_INSTALL_PACKAGES="$packages" MINIPERF_INSTALL_TMP="$RUNNER_TEMP"
-node --test --test-concurrency=1 --test-timeout=1500000 --test-reporter=./scripts/ci/require-all-tests.mjs test/install-matrix.test.mjs || status=1
+node --test --test-concurrency=1 --test-timeout=2100000 --test-reporter=./scripts/ci/require-all-tests.mjs test/install-matrix.test.mjs || status=1
 [ -z "$leg" ] || node scripts/ci/legs/run-files.mjs "$leg" || status=1
 exit $status

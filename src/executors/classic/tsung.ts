@@ -1,4 +1,4 @@
-import {spawn,type ChildProcess} from 'node:child_process';
+import {execFile,spawn,type ChildProcess} from 'node:child_process';
 import {classicVersions} from '../../installers/classic.js';
 import {ensureClassic} from '../../installers/runtimes.js';
 import {closeSync,openSync} from 'node:fs';
@@ -165,7 +165,7 @@ export function erlangArguments(root:string,id:string,file:string,logs:string):s
 }
 class Tsung implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
-  private requestsPerUser?:number;
+  private requestsPerUser?:number;private home?:string;
   private binary='';private dir='';private file='';private args:string[]=[];
   constructor(private readonly config:Obj){}
   async prepare(context:LifecycleContext){
@@ -198,11 +198,18 @@ class Tsung implements LifecycleInstance {
       this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
     const id=randomBytes(4).toString('hex');
+    this.home=home;
     if(home)this.binary=join(home,'erlang','bin',process.platform==='win32'?'erl.exe':'erl');
     this.args=home?erlangArguments(home,id,this.file,logs):['-n','-i',id,'-f',this.file,'-l',logs,'start'];
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'tsung',message:'Tsung protocol dump has no captured failed-exchange bodies'});
   }
-  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
+  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;void this.stopNames().then(()=>{this.done=true;});});}finally{closeSync(out);closeSync(err);}}
+  /** On Windows the name server of Erlang (epmd) outlives the run and keeps this folder and the output of MiniPerf open. It refuses to stop while another run uses it. */
+  private async stopNames(){
+    if(process.platform!=='win32'||!this.home)return;
+    const root=join(this.home,'erlang'),version=(await readdir(root).catch(()=>[])).find(name=>name.startsWith('erts-'));
+    if(version)await new Promise<void>(resolve=>{execFile(join(root,version,'bin','epmd.exe'),['-kill'],{timeout:10_000},()=>resolve());});
+  }
   async check(context:LifecycleContext){
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start tsung: ${this.failure.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{

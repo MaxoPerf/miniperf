@@ -3,6 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { homedir } from 'node:os';
+import { readdir } from 'node:fs/promises';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
@@ -89,6 +90,11 @@ export interface BrowserPaths { binary?: string; driver?: string }
 
 /** The version of a browser program. Windows programs print nothing for `--version`, so their file version is read instead. */
 export async function browserVersion(binary: string, platform: NodeJS.Platform = process.platform): Promise<string | undefined> {
+  if (platform === 'win32') {
+    // Chrome and Edge keep their files in a folder named after the version. Two folders mean an update that waits for a restart: then the program is asked.
+    const versions = (await readdir(dirname(binary)).catch(() => [])).filter(name => /^\d+\.\d+\.\d+\.\d+$/.test(name));
+    if (versions.length === 1) return versions[0];
+  }
   const text = platform === 'win32'
     ? (await exec('powershell', ['-NoProfile', '-NonInteractive', '-Command', '(Get-Item -LiteralPath $env:MINIPERF_BROWSER).VersionInfo.ProductVersion'],
         { env: { ...process.env, MINIPERF_BROWSER: binary }, timeout: 30_000 }).catch(() => ({ stdout: '' }))).stdout

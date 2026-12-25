@@ -7,6 +7,7 @@ import {seleniumFeederRun, seleniumMissingSourceScript, type FeederRow} from './
 import {fileURLToPath} from 'node:url';
 import { recordingEnvironment, seleniumEnvironment } from '../services/proxy-recorder.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
@@ -17,7 +18,7 @@ import {prepareTestng,saveTestngReport} from './functional/testng-source.js';
 import { prepareRobotIterations, robotLoad } from './functional/robot-iterations.js';
 import { newmanItems, readNewmanCase, readJUnitCases, readPlaywrightCases, readTrxCases, caseEvents, type FunctionalCase } from './functional/readers.js';
 import { preparePytestSelection, pytestSelectionEnv, selectionPluginArgs, type PytestCase, type PytestFramework } from './functional/pytest-discovery.js';
-import { caseFilePattern, isolationReporter, type PlaywrightCase } from './functional/playwright-discovery.js';
+import { caseFilePattern, isolationReporter, literalPattern, type PlaywrightCase } from './functional/playwright-discovery.js';
 import { readMochaCases } from './import-mocha.js';
 import { mochaLoad, prepareMochaIterations } from './functional/mocha-iterations.js';
 import { selectedMochaArgs, selectedMochaResult, type MochaCase } from './functional/mocha-discovery.js';
@@ -298,7 +299,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       },
       async startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
+        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [existsSync(script) ? literalPattern(script) : script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
         const childEnv = generated && executor==='selenium'
@@ -326,7 +327,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (robotIterations) await robotIterations.drain(context);
         if (!finished) return false;
         const result = await close;
-        const failure = formatDiagnostics(stdout(),stderr());
+        let failure = formatDiagnostics(stdout(),stderr());
         await captureDone;
         if (captureError) throw captureError;
         if (launchError) throw new Error(`Unable to launch ${executor}: ${launchError.message}`);
@@ -381,6 +382,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
                 const parsed = readPlaywrightCases(text,playwright);
                 filteredPlaywright = !!playwright?.explicit && parsed.attempts>0;
                 playwrightFailure = !!playwright?.explicit && parsed.completed && parsed.cases.length>0;
+                // "No tests found" and errors of the config are only in the report, because the JSON reporter prints nothing.
+                if (!failure.trim()) failure = parsed.errors;
                 cases.push(...parsed.cases);
                 if (execution.captureErrorBodies !== false) for (const attachment of parsed.traces) {
                   const path = resolve(attachment.path), rel = relative(dir, path);

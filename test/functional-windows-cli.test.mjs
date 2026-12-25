@@ -40,3 +40,8 @@ test('npm of Node on Windows starts through its own script: the npm.cmd that Nod
   assert.deepEqual(await npmInvocation(['ci'], {PATH: `${join(root, 'empty')};${root}`}, 'win32'), {file: process.execPath, args: [cli, 'ci']});
   await assert.rejects(npmInvocation(['ci'], {PATH: join(root, 'empty')}, 'win32'), /npm is required/);
 });
+
+test('the path of a Playwright file is given as a pattern: a Windows path and a route folder in brackets are found as they are', async () => {
+  const {literalPattern} = await import('../dist/executors/functional/playwright-discovery.js');
+  for (const path of ['D:\\a\\new\\case.spec.cjs', '/home/me/app/(shop)/[id]/page.spec.ts']) assert.ok(new RegExp(literalPattern(path)).test(path));
+});

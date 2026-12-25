@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { functionalCommand } from '../../prerequisites/functional.js';
 
 export const isolationReporter = fileURLToPath(
   new URL('./playwright-isolation-reporter.js', import.meta.url),
@@ -14,7 +15,11 @@ export interface PlaywrightCase {
   column: number;
 }
 export function caseFilePattern(file: string): string {
-  return '^' + file.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$';
+  return '^' + literalPattern(file) + '$';
+}
+/** Playwright reads a path on its command line as a regular expression: `D:\\a` and `(app)/page.spec.ts` match nothing as they are. */
+export function literalPattern(path: string): string {
+  return path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 export async function discoverPlaywright(
   command: string,
@@ -29,7 +34,8 @@ export async function discoverPlaywright(
     const manifest = join(dir, 'cases.json');
     const deadline = AbortSignal.any([signal, AbortSignal.timeout(30000)]);
     deadline.throwIfAborted();
-    const child = spawn(command, ['test', caseFilePattern(file), '--list', '--reporter', isolationReporter], {
+    const { file: program, args } = functionalCommand('playwright', command, ['test', caseFilePattern(file), '--list', '--reporter', isolationReporter]);
+    const child = spawn(program, args, {
       cwd,
       detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],

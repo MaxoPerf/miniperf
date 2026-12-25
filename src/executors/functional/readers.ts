@@ -173,7 +173,7 @@ export function readPlaywrightCases(text: string,options?:PlaywrightOptions,exte
         (!counts.every(count=>Number.isSafeInteger(count)&&count>=0)||counts.reduce((a,b)=>a+b,0)!==attempts))
       throw Error('Incomplete Playwright results');
   }
-  return {cases,traces,attempts,completed:complete&&failed};
+  return {errors:safeNewmanText((report.errors??[]).map((error:any)=>String(error?.message??'')).join('\n')).trim().slice(0,2000),cases,traces,attempts,completed:complete&&failed};
 }
 function safeNewmanText(text: string) {
   return redactResultText(redactEvidenceText(stripVTControlCharacters(text))).replace(
