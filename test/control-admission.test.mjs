@@ -18,7 +18,7 @@ async function fixture(t){
 
 test('legacy evaluators cannot authorize a control before launch',async t=>{
   const {file,directory}=await fixture(t);
-  await assert.rejects(runJourney(file,{directory,signal:t.signal,runtimeProvider:{decide(){throw Error('must never be called');}}}),/decideControl/);
+  await assert.rejects(runJourney(file,{directory,signal:t.signal,runtimeProvider:{decide(){throw Error('must never be called');}}}),/mode: compiled.*--runtime-provider/);
 });
 test('frozen control inspection preserves typed broker metadata without inference',async t=>{
   const {file}=await fixture(t);
