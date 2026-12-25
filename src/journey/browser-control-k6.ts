@@ -106,6 +106,7 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
         page.isClosed()||!reviewed(page.url())||pages[0].url!==page.url())throw changed();
       return page;
     }
+    const hidden=secrets.map(value=>value.replace(/\s+/g,' ')).filter(value=>value.trim()).sort((a,b)=>b.length-a.length);
     let previous:Observation|undefined;
     async function bounded<T>(active:AbortSignal,run:(stop:AbortSignal)=>Promise<T>){
       const stop=AbortSignal.any([signal,active,AbortSignal.timeout(timeoutMs)]);
@@ -153,8 +154,16 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
           const {viewport,elements}=before.metadata;
           const handle=await world.page.evaluateHandle(pageContent);
           const content=await handle.evaluate(value=>value).finally(()=>handle.dispose());
+          // Page text can hold a secret. Take it out here, and say that the text is no longer complete.
+          let whole=content.complete;
+          const clean=(text:string)=>hidden.reduce((left,value)=>{
+            if(left.includes(value))whole=false;
+            return left.replaceAll(value,'[REDACTED]');
+          },text);
+          const predicateText=clean(content.text).slice(0,65536);
+          const predicateElements=content.elements.map(({role,name})=>({role,name:clean(name).slice(0,128)}));
           return {schemaVersion:2,observationId:id,mode:'decide',viewport,elements,
-            predicateComplete:content.complete,predicateText:content.text,predicateElements:content.elements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
+            predicateComplete:whole,predicateText,predicateElements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         }catch(error){await world.dispose().catch(()=>{});throw error;}
       }),
       confirm:(id,active)=>bounded(active,async stop=>{
