@@ -86,7 +86,7 @@ async function requestListCheck(source:string,file:string,json:boolean):Promise<
   const {selectsMiniPerf}=await import('../journey/dispatch.js');
   const {parse}=await import('yaml');
   let root:unknown;
-  try{root=parse(source,{maxAliasCount:50});}catch{return;}
+  try{root=parse(source,{maxAliasCount:50,logLevel:'error'});}catch{return;}
   if(!selectsMiniPerf(root))return;
   const found:Finding[]=[];
   try{

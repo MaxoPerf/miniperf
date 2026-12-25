@@ -32,7 +32,7 @@ miniperf plan examples/api/journey/browsers.yaml --json
 miniperf doctor examples/api/journey/browsers.yaml --browsers chromium,firefox
 ```
 
-If either executable is missing, install the matching Playwright builds with the command that `doctor` prints, for example `npx playwright-core@1.59.1 install chromium firefox`. Keep the version: another Playwright release downloads browser revisions that this build does not start. Playwright verifies these downloads itself and honors `HTTPS_PROXY`, `PLAYWRIGHT_DOWNLOAD_HOST` and `PLAYWRIGHT_BROWSERS_PATH`. On Linux, `npx playwright-core@1.59.1 install-deps webkit` installs system libraries and needs root. On a distribution that this Playwright release does not list, such as Ubuntu 26.04, set `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` for both the install and the run.
+If a browser is missing, the first run installs the matching Playwright build before the test starts. Microsoft Edge is the exception: install it yourself. To install a browser ahead of time, or with `MINIPERF_DISABLE_DOWNLOADS=1`, use the command that `doctor` prints, for example `npx playwright-core@1.59.1 install chromium firefox`. Keep the version: another Playwright release downloads browser revisions that this build does not start. Playwright verifies these downloads itself and honors `HTTPS_PROXY`, `PLAYWRIGHT_DOWNLOAD_HOST` and `PLAYWRIGHT_BROWSERS_PATH`. On Linux, `npx playwright-core@1.59.1 install-deps webkit` installs system libraries and needs root. On Ubuntu 26.04 and later, MiniPerf uses the builds for Ubuntu 24.04. Set `PLAYWRIGHT_HOST_PLATFORM_OVERRIDE=ubuntu24.04-x64` yourself only when you run `npx playwright-core install`.
 
 Start `node examples/api/journey/server.mjs` in a separate terminal and run the same project twice.
 
@@ -188,7 +188,7 @@ browser:
     video: true
 ```
 
-For video, install the Playwright encoder with `npx playwright-core@1.59.1 install ffmpeg`. `doctor` reports it as missing, and a run stops before the browser starts without it. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
+Video needs the Playwright encoder. The first run installs it. With `MINIPERF_DISABLE_DOWNLOADS=1`, install it with `npx playwright-core@1.59.1 install ffmpeg`, or the run stops before the browser starts. Each session writes under `out/user-N/session-*/`. The HAR contains request methods, origins, paths, response status and timing data. It omits query strings, cookies, headers and bodies. Paths can still identify users. Traces, screenshots and video can contain sensitive page content. Keep those files private.
 
 Use `- screenshot: receipt.png` for a named capture. Use `- download: { css: '#receipt', file: receipt.pdf }` to click and save the resulting file in the private session directory. The name is a plain file name, an existing file is never replaced and `save` receives the size in bytes. Downloads require **journey-project 1.20.0** and `--trust-tools`. Use `- upload: { css: 'input[type=file]', file: fixtures/receipt.txt }` to pick a file. File uploads require literal paths inside the YAML project directory. Recompile after changing a file. File actions and page scripts require `--trust-tools`.
 

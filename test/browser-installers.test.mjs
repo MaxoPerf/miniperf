@@ -52,12 +52,14 @@ test('the Firefox tarball unpacks into a stage folder through the system tar', a
   await assert.rejects(unpackFirefox('linux', join(dir, 'src', 'firefox', 'firefox'), join(dir, 'stage')), /tar could not unpack Firefox/);
 });
 
-test('a version is read from the program, and a named browser without a pinned driver stops before the test', async t => {
+test('a version is read from the program, and a named browser without a pinned driver only stops without downloads', async t => {
   if (process.platform === 'win32') return t.skip('shell script program');
   const dir = await scratch(t), chrome = join(dir, 'chrome');
   await writeFile(chrome, '#!/bin/sh\necho "Google Chrome 140.0.7000.1"\n'); await chmod(chrome, 0o755);
   assert.equal(await browserVersion(chrome), '140.0.7000.1');
   await assert.rejects(ensureBrowser('chrome', {binary: chrome, env: {...process.env, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /No chromedriver is known for chrome 140\.0\.7000\.1/);
+  // With downloads, Selenium and WebdriverIO fetch the driver that fits, so a browser that updated itself still works.
+  assert.deepEqual(await ensureBrowser('chrome', {binary: chrome, env: {...process.env, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: ''}}), {binary: chrome});
   // A driver that the test names is used as it is.
   assert.deepEqual(await ensureBrowser('chrome', {binary: chrome, driver: '/x/chromedriver'}), {binary: chrome, driver: '/x/chromedriver'});
 });
@@ -96,4 +98,12 @@ test('WebdriverIO capabilities get the cached browser and driver; a grid or a dr
   assert.equal(out.capabilities[0]['goog:chromeOptions'].binary, chrome);
   const remote = {hostname: 'grid', capabilities: caps};
   assert.equal(await installWdioBrowsers(remote), remote);
+});
+
+test('a newer Ubuntu uses the Playwright builds for 24.04, and other systems keep the choice of Playwright', async () => {
+  const {playwrightPlatform} = await import('../dist/installers/playwright-platform.js');
+  assert.equal(playwrightPlatform('NAME="Ubuntu"\nVERSION_ID="26.04"\nID=ubuntu\nID_LIKE=debian\n', 'x64'), 'ubuntu24.04-x64');
+  assert.equal(playwrightPlatform('ID=pop\nVERSION_ID="26.04"\n', 'arm64'), 'ubuntu24.04-arm64');
+  for (const [release, arch] of [['ID=ubuntu\nVERSION_ID="24.04"\n', 'x64'], ['ID=debian\nVERSION_ID="13"\n', 'x64'], ['ID=fedora\nVERSION_ID=44\n', 'x64'],
+    ['ID=ubuntu\nVERSION_ID="26.04"\n', 'riscv64'], ['', 'x64']]) assert.equal(playwrightPlatform(release, arch), undefined, release);
 });

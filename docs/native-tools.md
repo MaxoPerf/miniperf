@@ -98,12 +98,12 @@ Selenium, WebdriverIO and Playwright tests install the browser that they name, a
 | Firefox | Firefox ESR 153.9.0 in the cache. Linux needs `tar` and `xz`; macOS mounts the disk image read-only; Windows runs Mozilla's installer in extract-only mode (no administrator rights) | geckodriver 0.37.1 |
 | Edge | The installed Edge only. Microsoft ships Edge through its own installer and licence, so MiniPerf keeps no private copy. A missing Edge stops the run with the install link | msedgedriver of the installed Edge's major version (159 is pinned; Linux has x64 only) |
 
-A browser that the test names gets the driver of its version. When MiniPerf has none for that major version, the run stops and says which version it has, instead of starting a driver that cannot work. A `driverPath` or a `wdio:*driverOptions.binary` that the test sets is used as it is. A `SE_CHROMEDRIVER` of a container image, a remote grid or a cloud provider leaves everything unchanged. With `MINIPERF_DISABLE_DOWNLOADS` and nothing in the cache, the system's own browser handling stays in charge.
+A browser that the test names gets the driver of its version. When MiniPerf has none for that major version, Selenium or WebdriverIO downloads the one that fits, so a Chrome or Edge that updated itself keeps working. With downloads off the run stops and says which version MiniPerf has. A `driverPath` or a `wdio:*driverOptions.binary` that the test sets is used as it is. A `SE_CHROMEDRIVER` of a container image, a remote grid or a cloud provider leaves everything unchanged. With `MINIPERF_DISABLE_DOWNLOADS` and nothing in the cache, the system's own browser handling stays in charge.
 
 - Selenium (generated and your own Python tests): your test code is scanned for `webdriver.Chrome`, `Firefox` and `Edge` (and their options classes). Drivers go first on `PATH`; a single named browser is passed as `SE_BROWSER_PATH`.
 - WebdriverIO: every `capabilities` entry that names `chrome`, `firefox` or `MicrosoftEdge` gets the binary and the driver binary, unless it names them.
 - Playwright: `playwright.config.*` is scanned for the browsers it names (Chromium by default). They are installed with the project's own `playwright install`, into Playwright's own cache, so an install that is already there is reused. As root on Linux the system libraries come with it (`--with-deps`).
-- MiniPerf's own browser steps use the same rule through `ensurePlaywrightBrowser`: Playwright's cache first, then its install.
+- MiniPerf's own browser steps use the same rule: Playwright's cache first, then its install. A missing browser or video encoder is installed before the test starts, so the download takes no time from the test.
 - On Linux the browser in the cache needs system libraries. As root MiniPerf installs them. Otherwise it stops before the test and prints the one command, `npx playwright-core@<version> install-deps <browser>`. It never asks for a password.
 
 ## JMeter plugins

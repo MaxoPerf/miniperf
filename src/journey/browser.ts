@@ -1,3 +1,4 @@
+import '../installers/playwright-platform.js';
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
 import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
@@ -21,6 +22,8 @@ import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './he
 import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
 import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
 import {providerPart,sessionProviderNames} from './builtin-providers.js';
+import {downloadsDisabled} from '../native-tools.js';
+import {ensurePlaywrightBrowser,type PlaywrightProgram} from '../installers/runtimes.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -363,6 +366,20 @@ export function playwrightInstallCommand(id:string):string {
   return `npx playwright-core@${resolveModule('playwright-core/package.json').version} install ${id}`;
 }
 
+/**
+ * Install what this browser needs before anything is measured. Returns the program to start when it is not the one Playwright would pick.
+ * A remote browser and one that the test names by path are the user's own.
+ */
+export async function readyBrowser(name:string,options:Spec,signal:AbortSignal):Promise<string|undefined> {
+  const {engine,channel,config}=validateBrowser(name,options);
+  if(config.wsEndpoint||config.cdp||config.provider) return;
+  if((config.video||config.recording?.video)&&!downloadsDisabled(process.env)) await ensurePlaywrightBrowser('ffmpeg',{signal});
+  if(config.executablePath) return;
+  const id=(channel??(engine.name()==='chromium'&&config.headless!==false?'chromium-headless-shell':engine.name())) as PlaywrightProgram;
+  const path=await ensurePlaywrightBrowser(id,{signal});
+  return path===playwrightExecutable(id)?undefined:path;
+}
+
 /** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
 export const cloudSessionProviders:BrowserSessionProvider[]=sessionProviderNames.filter(name=>!['installed','download','attach'].includes(name))
   .map(name=>providerPart<()=>BrowserSessionProvider>('sessionProviders',name)());
@@ -387,6 +404,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     'Use boolean recording flags instead of recording paths');
   const enabled=recording && (recording.har || recording.video || recording.trace);
   requireInput(!enabled || artifactDir?.trim(),'Browser recording requires a trusted artifact directory');
+  const installed=open?undefined:await readyBrowser(name,options,signal);
   // Playwright reports a missing encoder as an uncaught exception from the first page. Refuse before launch.
   if((recording?.video || config.video) && !config.wsEndpoint && !config.provider) {
     const ffmpeg=playwrightExecutable('ffmpeg');
@@ -429,7 +447,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     browser = lent ? lent : config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
         // The CLI owns cancellation and must finish publishing recordings and results before exit.
-        await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
+        await engine.launch({channel:installed?undefined:channel,executablePath:config.executablePath??installed,headless:config.headless ?? true,
           // A cold debug process can take longer than a single fixture operation.
           // Keep the action timeout below on the context and all network reads.
           handleSIGINT:false,handleSIGTERM:false,timeout:launchTimeout});

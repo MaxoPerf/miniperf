@@ -1,3 +1,4 @@
+import './playwright-platform.js';
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -93,6 +94,12 @@ export function findEdge(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.
 const edgeMissing = () => new PrerequisiteError('Microsoft Edge is not installed, and MiniPerf cannot keep a private copy of it (Microsoft ships Edge only through its own installer). '
   + 'Install Edge from https://www.microsoft.com/edge and run again; MiniPerf then installs the msedgedriver that matches it.');
 
+/** What a Playwright command says about its failure. It writes some reasons to stdout. */
+function installFailure(error: unknown): string {
+  const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+  return ([stdout, stderr].filter(Boolean).join('\n').trim() || String(error)).slice(-300);
+}
+
 /** Linux browsers need system libraries. As root they are installed with Playwright's list; otherwise stop before the test with the one command. */
 async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', signal?: AbortSignal): Promise<void> {
   if (process.platform !== 'linux') return;
@@ -102,12 +109,14 @@ async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', sig
   const version = (createRequire(import.meta.url)('playwright-core/package.json') as { version: string }).version;
   if (process.getuid?.() !== 0) throw new PrerequisiteError(`${basename(binary)} needs system libraries that are missing (${missing.join(', ')}). MiniPerf never asks for a password. Run once as root: npx playwright-core@${version} install-deps ${kind}`);
   await exec(process.execPath, [join(core, 'cli.js'), 'install-deps', kind], { signal, timeout: 600_000 })
-    .catch(error => { throw new PrerequisiteError(`Could not install the system libraries of ${kind}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+    .catch(error => { throw new PrerequisiteError(`Could not install the system libraries of ${kind}: ${installFailure(error)}`, { cause: error }); });
 }
 
 /**
  * The browser and the driver that match it, for one test run. A browser the test names (`binary`) is used as it is and gets the driver of its
  * version. Otherwise the pinned browser comes from the MiniPerf cache. A driver the test names (`driver`) is used as it is.
+ * An installed browser of another version than the pinned driver comes back without a driver: Selenium and WebdriverIO then fetch the one
+ * that fits, which keeps working when Chrome or Edge updates itself.
  * Without downloads and without a cached copy nothing is changed, so the system's own browser handling stays in charge.
  */
 export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<BrowserPaths> {
@@ -137,13 +146,15 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
   }
   if (opts.driver) return { binary, driver: opts.driver };
   if (!binary) return {};
-  // A browser that the test names must have a driver of its version. Say so when MiniPerf has none.
-  const tool = driverTool(name, name === 'firefox' ? undefined : version);
+  let tool: ReturnType<typeof driverTool>;
+  try { tool = driverTool(name, name === 'firefox' ? undefined : version); }
+  catch (error) { if (downloadsDisabled(env)) throw error; return { binary }; }
   return { binary, driver: await get(tool) };
 }
 
+export type PlaywrightProgram = 'chromium' | 'chromium-headless-shell' | 'firefox' | 'webkit' | 'chrome' | 'msedge' | 'ffmpeg';
 /** Playwright browsers for the engine and for Playwright tests. Playwright's own cache is used, so a present install is reused. */
-export async function ensurePlaywrightBrowser(id: 'chromium' | 'firefox' | 'webkit' | 'chrome' | 'msedge', opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<string | undefined> {
+export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<string | undefined> {
   const env = opts.env ?? process.env;
   const require = createRequire(import.meta.url);
   const registry = require('playwright-core/lib/server/registry/index').registry;
@@ -153,10 +164,12 @@ export async function ensurePlaywrightBrowser(id: 'chromium' | 'firefox' | 'webk
   // An installed Chrome or Edge is the user's. Chrome falls back to the pinned copy; Edge cannot.
   if (id === 'msedge') throw edgeMissing();
   if (id === 'chrome') return (await ensureBrowser('chrome', { env, signal: opts.signal })).binary;
-  if (downloadsDisabled(env)) throw new PrerequisiteError(`${id} is not installed and downloads are disabled; unset MINIPERF_DISABLE_DOWNLOADS or run: npx playwright-core install ${id}`);
   const core = dirname(require.resolve('playwright-core/package.json'));
+  // Another Playwright release would install revisions that this one does not start.
+  const { version } = require('playwright-core/package.json') as { version: string };
+  if (downloadsDisabled(env)) throw new PrerequisiteError(`${id} is not installed and downloads are disabled; unset MINIPERF_DISABLE_DOWNLOADS or run: npx playwright-core@${version} install ${id}`);
   await exec(process.execPath, [join(core, 'cli.js'), 'install', id], { env, signal: opts.signal, timeout: 600_000 })
-    .catch(error => { throw new PrerequisiteError(`Could not install ${id}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+    .catch(error => { throw new PrerequisiteError(`Could not install ${id}: ${installFailure(error)}`, { cause: error }); });
   path = found();
   if (!path) throw new PrerequisiteError(`${id} is still missing after its install`);
   await ensureLibraries(path, id === 'firefox' ? 'firefox' : 'chromium', opts.signal);
