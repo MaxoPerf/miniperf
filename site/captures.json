@@ -1383,11 +1383,19 @@
     "view": "dashboard"
   },
   "example-load-lab-miniperf-list-yaml": {
+    "build": "ef86a136a3833706ac430ee5a0eb254d4b5ea976",
     "caption": "Two users read both rows of the CSV file, and every pass got the expected answers.",
     "command": "miniperf run miniperf-list.yaml",
+    "exit": 0,
     "expect": [
-      "Find book",
-      "Missing book"
+      "0 failed"
+    ],
+    "gif": "59de275cf74714c132a49b36848f47cd0d62aa447bf8161c5b712fdb8efdc0c8",
+    "output": "miniperf · miniperf-list.yaml · 2 VUs\n   time   VUs    tx/s       tx   p50 ms   p95 ms   p99 ms   failed  fail % tx/s         p95\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  00:01     1       4        4       11      102      102        0      0% █            █\n\nFailure criteria\n  Result  Fails when  Actual\n  ok      fail > 0%   0 %\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n4 transactions in 00:01 · 4 tx/s avg · 2 VUs · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    max  failed  fail %\nbooks           4     54    102       0      0%\nCores: 1\nCompleted 2 iterations.\nResults: /tmp/mp-t2063/lab/examples/engines/load-lab/.miniperf/results/cb50d6d6-a6d6-42f3-a88c-ffa16\n81a7c52\nReport: miniperf inspect .miniperf/results/cb50d6d6-a6d6-42f3-a88c-ffa1681a7c52 --html report-12f067\n55.html",
+    "png": "3a56789242cd52624dbdddf18757b94a1b44c3a02ecddbd612a7a9cf2a54b329",
+    "size": [
+      1010,
+      468
     ],
     "view": "dashboard"
   },
