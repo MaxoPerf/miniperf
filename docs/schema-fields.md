@@ -553,7 +553,7 @@ Changes:
 
 ## `journey-project`
 
-Version 1.36.0, owner miniperf. Unknown fields are rejected.
+Version 1.37.0, owner miniperf. Unknown fields are rejected.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -634,6 +634,7 @@ Changes:
 - 1.34.0: Load engine plugins with plugins, and name their schedulers, transports, request hooks, steps, data sources and outputs. Migrating from 1.33.0: no declared field was removed, newly required or retyped.
 - 1.35.0: Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled. Migrating from 1.34.0: remove or rename `reporting[].criteria[].subject`, `reporting[].criteria[].condition`, `reporting[].criteria[].threshold`, `reporting[].criteria[].tier`, `reporting[].criteria[].label`, `reporting[].criteria[].logic`, `reporting[].criteria[].timeframe`, `reporting[].criteria[].stop`, `reporting[].criteria[].fail`, `reporting[].criteria[].message`; check the value of `reporting[].criteria`.
 - 1.36.0: Go on after a failed step with execution onFailure, end a user quietly at the end of its data with dataset exhaustion: stop, read a file with another delimiter, and match response text with assert.matches. Migrating from 1.35.0: no declared field was removed, newly required or retyped.
+- 1.37.0: Judge failure criteria while a steps run goes on: a time window, stop as failed or non-failed, continue as non-failed, and the subjects bytes, avg-lt and avg-ct. A pinned pause and a pinned page script take an id. Migrating from 1.36.0: check the value of `reporting[].criteria`.
 
 ## `journey-run-result`
 

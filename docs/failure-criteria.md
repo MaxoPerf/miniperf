@@ -40,13 +40,14 @@ SUBJECT [of LABEL] OP LIMIT
 | --- | --- |
 | `p0` to `p100`, such as `p95` or `p99.9` | Response time percentile. |
 | `avg-rt` | Average response time. |
+| `avg-lt` | Average latency, the time to the first byte. A request step measures it; a transaction does not. |
+| `avg-ct` | Average time to open the connection. |
 | `stdev-rt` | Standard deviation of the response time. |
+| `bytes` | Bytes received, with a unit such as `1kb` or `2mb`. |
 | `hits` | Number of samples. |
 | `succ` | Passed samples. |
 | `fail` | Failed samples. |
 | `rc404`, `rc5??`, `rc*` | Requests with a matching status code. A request without an answer counts in the total and matches no code. |
-
-Journeys do not measure `bytes` or `avg-lt`, so a journey refuses those two. Workload files accept them too.
 
 ## Labels
 
@@ -68,9 +69,9 @@ Only a `fail` rule does this, and only for the samples it counts. A `p95`, `hits
 
 ## When rules are checked
 
-A journey checks its rules once, at the end of the run. It refuses a time window and `stop`.
+A rule without a time window is checked at the end of the run. A rule with a time window, such as `avg-rt > 250ms for 30s`, is checked every second while the run goes on, and so is a rule with `stop`.
 
-A workload file can also act during the run, for example `avg-rt > 250ms for 30s, stop as failed` or `p95 > 1s, continue as non-failed`. See [passfail rules](https://miniperf.io/library/ref-results.html#passfail-rules).
+The action after the comma says what happens when the rule is met. `stop as failed` ends the run about a second after the window is full: users finish the step they are in, within the grace time, and the run exits 3. `stop as non-failed` ends it the same way with exit 0. `continue` and `continue as non-failed` let the run go on; the second one never fails it. A rule without an action never stops the run in a steps file. See [passfail rules](https://miniperf.io/library/ref-results.html#passfail-rules).
 
 ## Exit codes
 

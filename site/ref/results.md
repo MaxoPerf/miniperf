@@ -262,11 +262,13 @@ A terminated load can retain partial measurements with `status: interrupted`, `r
 
 ## Failed requests in managed journeys
 
-For a frozen, single-worker journey, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
+For a frozen journey, on one core or on several, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
 
-The worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML.
+A reviewed run keeps the short form: the worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML. A reviewed run whose file cannot give that short form is refused.
 
-This path excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.
+A run that a platform started keeps the full exchange of each failed HTTP request, whatever else the file holds: labels with references, control steps, hooks, tools, plugins and AI steps. The file shows the address, method, request and response headers, request and response bodies and the status. Every known secret is hidden in its plain, URL-encoded, JSON-escaped and base64 spelling, then the usual masks apply: tokens, `Authorization`, cookies, and password fields. A header whose name says it is secret shows `[REDACTED]`. A body is masked and then cut at 64 KiB, and the file says that it was cut. A binary body shows its size and no content. A request that got no response keeps its address, headers and body. When the same failure repeats, a load generator thread keeps the first ten and then one each second, so a target that always fails does not slow the load.
+
+The short form excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.
 
 ## Failure criteria by sample tier
 

@@ -81,12 +81,12 @@ miniperf check journey.yaml
 | `rampUp` | Time to start all users. | `rampUp: 10s` |
 | `holdFor` | Time after the ramp-up. Use it or `duration`. | `holdFor: 1m` |
 | `arrivalRate` | New iterations per second. | `arrivalRate: 5` |
-| `initialConcurrency` | Users at the start of a timed run. Needs `duration` and `concurrency`. You can raise the number while it runs. | `initialConcurrency: 2` |
+| `initialConcurrency` | Users at the start of a timed run. Needs `duration` and `concurrency`. You can change the number while it runs, also on several cores. | `initialConcurrency: 2` |
 | `rampWorkers` | Ramp HTTP users on this many workers. Needs `executor: http` and `rampUp`. | `rampWorkers: 4` |
 | `executor` | `journey`, `browser` or `http`. | `executor: http` |
 | `driver` | Run the journey with `k6`, `jmeter`, `locust`, `gatling`, `playwright`, `selenium` or `k6-browser`. The HTTP engines need `executor: http`. | `driver: k6` |
 | `browser` | Browser for this row. | `browser: chrome` |
-| `onFailure` | What a user does after a failed step. `stop` (default) ends the user. `next-transaction` writes the failed sample, skips the rest of that transaction and goes on with the next one. A failure outside a transaction ends only that iteration. Failed samples then leave the exit code alone, and failure criteria decide it. | `onFailure: next-transaction` |
+| `onFailure` | What a user does after a failed step. `stop` (default) ends the user. `next-transaction` writes the failed sample, skips the rest of that transaction and goes on with the next one. A failure outside a transaction ends only that iteration. So does a browser that crashes: the next iteration opens a new one. Failed samples then leave the exit code alone, and failure criteria decide it. | `onFailure: next-transaction` |
 
 ```yaml
 version: 1
@@ -205,6 +205,8 @@ scenarios:
 | `judge` | Ask a model to judge the response. | [Judge assertions](judge-assertions.md) |
 
 Write `label` beside `request`, not inside it, to use it in a criterion.
+
+A `label` and a transaction name may hold references such as `Order ${data.items.row_id}`. Each sample carries the value of its iteration. A reference that names nothing in the file, and `${secret.NAME}`, are refused when the file loads. A label is one line of at most 200 characters, and one written label takes at most 1,000 values in a run. See [Labels with references](https://miniperf.io/library/ref-journey.html#labels-with-references).
 
 ## Browser steps
 

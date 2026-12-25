@@ -1038,7 +1038,39 @@ function loadBehaviourSchema(){
     'Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used).'};
   return schema;
 }
+// Rules with a time window, stop and a non-failing action, and the subjects bytes, avg-lt and avg-ct.
+function earlyStopSchema(){
+  const schema=structuredClone(loadBehaviourSchema()) as unknown as Shape&{properties:Record<string,Shape>};
+  schema.$id='urn:miniperf:journey-project:1.37.0';
+  // A pause and a page script may carry an id like every other pinned action.
+  const identified=[pauseAction,scriptAction].map(item=>{
+    const {$schema,...definition}=z.toJSONSchema(item.extend({id:z.string().min(1)}));
+    return withYamlAliases(definition) as Shape;
+  });
+  const pins=(schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:Shape[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf;
+  const items=pins.flatMap(pin=>pin.type==='array'&&pin.items&&!pin.contains?[(pin.items as Shape).anyOf?(pin.items as {anyOf:Shape[]}).anyOf:[pin.items as Shape]].flat():[]);
+  pins.push(...identified,{type:'array',minItems:1,maxItems:maxCompiledActions,items:{anyOf:[...identified,...items]}});
+  const criteria=(schema.properties.reporting as {items:{properties:{criteria:{items:Shape&{anyOf:Shape[]}}}}}).items.properties.criteria;
+  const former=criteria.items.anyOf[2] as {properties:Record<string,Shape>};
+  const duration='(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*';
+  criteria.items={...criteria.items,
+    description:'A rule as text, like p95 of Get order > 500ms for 30s, stop as failed, or as a mapping. A rule with a time window or stop is judged while the run goes on, the others when it ends.',
+    anyOf:[...criteria.items.anyOf,object({...former.properties,
+      subject:{type:'string',pattern:'^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$'},
+      threshold:{anyOf:[{type:'string',maxLength:128,pattern:'^(?=[0-9])'+duration+'(?:[0-9]+(?:\\.[0-9]+)?)?%?$'},
+        {type:'string',maxLength:128,pattern:'^[0-9]+(?:\\.[0-9]+)?(?:[kKmM][iI]?[bB]|[kKmMbB])?$'},{type:'number',minimum:0}]},
+      tier:values('transaction','request'),
+      timeframe:{anyOf:[{type:'string',pattern:'^(?=[0-9])'+duration+'$',maxLength:128},{type:'number',minimum:0}]},
+      stop:{type:'boolean'},fail:{type:'boolean'},
+    },['subject','condition','threshold'])]};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.37.0' as const,
+    changes:'Judge failure criteria while a steps run goes on: a time window, stop as failed or non-failed, continue as non-failed, and the subjects bytes, avg-lt and avg-ct. A pinned pause and a pinned page script take an id.',
+    schema:earlyStopSchema(),
+  },
   {
     kind:'project', version:'1.36.0' as const,
     changes:'Go on after a failed step with execution onFailure, end a user quietly at the end of its data with dataset exhaustion: stop, read a file with another delimiter, and match response text with assert.matches.',

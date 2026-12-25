@@ -90,7 +90,7 @@ const help = `miniperf plan|compile|run [project.yaml]
                         shows, as text and if needed as a screenshot, and may read GET addresses for HTTP steps.
                         Passwords and field values are left out (--share-page is accepted)
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
-  Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run on one worker. With a fail rule, a user goes on after a failed step
+  Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run, or while it goes on with a time window or stop, on one worker. With a fail rule, a user goes on after a failed step
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm

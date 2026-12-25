@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks';
 import {basedURL,requestValue} from './yaml-keys.js';
 import {controlEffects} from './owner-review.js';
 import {compiledOperation} from './compile.js';
@@ -6,7 +7,8 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
-import {journeyEvidence,safeJourneyLabel,type FailurePreview} from './http-evidence.js';
+import {captureGate,journeyEvidence,maskExchange,safeJourneyLabel,secretForms,type FailurePreview,type WireExchange} from './http-evidence.js';
+import {labelBook,labelValues,oneLine,renderLabel} from './labels.js';
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
 import {executeNativeJourney} from './native-journey.js';
@@ -53,7 +55,7 @@ import {createTools} from './tools.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
 import {prepareRequest} from './http-prepare.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
-import {BrowserSelectionError,launchBrowser,validateBrowser} from './browser.js';
+import {BrowserSelectionError,launchBrowser,readyBrowser,validateBrowser} from './browser.js';
 import {healDefaults} from './flows.js';
 import type {Rung} from './heal.js';
 import {runtimeNode,runtimeOperationBinding,checkRuntimeStep,checkStepTools,stepTools,runRuntimeStep,runControlStep,runtimeInstruction,type Evaluator} from './runtime-step.js';
@@ -470,6 +472,11 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
   };
 }
 
+// The user that the running code belongs to, as step events name it. Code that a process preloads
+// (an instrumented browser, for example) reads it to tell the users of one process apart.
+const userScope=new AsyncLocalStorage<string>();
+Object.defineProperty(globalThis,Symbol.for('miniperf.user'),{value:userScope,configurable:true});
+
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
   prepared?:ReturnType<typeof prepareDatasets>,
   verifiedFiles?:VerifiedFiles,executeBrowserControls?:BrowserControlExecutor) {
@@ -509,6 +516,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const run={id:assignment?.runId??options.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??options.core?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
+  // Each thread and runner may use its share of the different values that one written label may take in a run.
+  const labels=labelBook(Math.max(1,Math.floor(labelValues/partition.count)),warn);
   const grant=assignment?.resourceGrant;
   const review=grant?resourceReview():undefined;
   const {predicates,actions,stepPaths,controlNodes,sharedSteps,total,permissions,browserUsers,apiUsers,journeyEvidenceEligible}=checkProject({project,plans},{
@@ -524,8 +533,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   if(options.browserEndpoint&&[...browserUsers].some(plan=>plan.browsers.length>1))
     throw new BrowserSelectionError('A remote browser endpoint serves one browser. Choose one browser per scenario.');
   options.debug?.check?.(plans);
+  // A browser that is missing is installed now: a download must not eat the time of the test.
+  for(const plan of browserUsers) for(const browser of plan.browsers)
+    await readyBrowser(browser,{...browserConfiguration(project,plan.scenario).options,...options.browserEndpoint},signal);
   // A platform run goes on without capture and says why. A reviewed run is refused.
-  const noCapture=!!assignment?.captureErrorBodies&&!journeyEvidenceEligible;
+  // A platform run captures every failed HTTP request, whatever else the file holds.
+  const capturable=journeyEvidenceEligible||!!(assignment?.platformRun||options.platformRun);
+  const noCapture=!!assignment?.captureErrorBodies&&!capturable;
   if(noCapture&&!assignment!.platformRun)
     throw Error('Managed capture requires HTTP request steps with stable labels and no privileged actions');
   if(grant){
@@ -551,8 +565,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     process.emitWarning('Failed-exchange capture is off: it requires HTTP request steps with stable labels and no privileged actions');
   if(noCapture)(options.onWarning??(text=>process.emitWarning(text)))('Failed-exchange capture is off: it requires HTTP request steps with stable labels and no privileged actions');
   // A thread hands its exchanges over, and the process that writes keeps the one store.
-  const exchanges=core?(options.capture&&journeyEvidenceEligible?{record:core.exchange!,finish:async()=>{}}:undefined):
-    (assignment?assignment.captureErrorBodies&&journeyEvidenceEligible:asked&&journeyEvidenceEligible)
+  const captureDue=captureGate();
+  const exchanges=core?(options.capture&&capturable?{record:core.exchange!,finish:async()=>{}}:undefined):
+    (assignment?assignment.captureErrorBodies&&capturable:asked&&journeyEvidenceEligible)
     ?journeyEvidence(options.directory,assignment?.runnerId??run.id):undefined;
   const outcomes=core?{path:'',record:core.outcome,close:async()=>{}}:outcomeWriter(writer.kpiPath,options.onJourneyOutcome);
   const stepEvents=options.stepEvents?stepEventWriter(options.stepEvents):undefined;
@@ -574,7 +589,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   function user(...args:Parameters<typeof runUser>){
     // Include setup and teardown failures. A normal retirement resolves without
     // interrupting the surviving sessions or their in-flight operations.
-    return runUser(...args).catch(error=>{
+    return userScope.run('w'+partition.index+'-u'+args[1],()=>runUser(...args)).catch(error=>{
       if(participants&&!signal.aborted){
         // Keep the initiating assertion or HTTP status out of interrupted peers' samples.
         participantError=error;
@@ -659,20 +674,27 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       stepEvents?.event({v:1,ts:timestampMs,user:eventUser,iteration:iterationNumber,transaction:transactionName,step,label,state,...rest});
     // What this user received and how long its connections took to open, so a step or transaction reports its own share.
     let received=0,connecting=0;
+    const cut:{error?:unknown;off:boolean}={off:false};
     const mask=(text:string)=>masker([...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]])(vars.redact(text));
+    // A platform run keeps whole exchanges: each secret is hidden in its plain, URL, JSON and base64 spelling.
+    const shownExchange=(wire:WireExchange)=>{
+      const secrets=secretForms([...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]]),hide=masker(secrets);
+      return maskExchange(wire,text=>hide(vars.redact(text)),Math.max(0,...secrets.map(secret=>secret.length)));
+    };
     function record(sampleKind:JourneyOutcome['sampleKind'],position:string,outcome:JourneyOutcome['outcome']='skipped',timestampMs=Date.now()){
       if(outcome==='skipped'&&sampleKind==='step')stepEvent('skipped',position,position,timestampMs);
       return outcomes.record({schemaVersion:position.includes('.cases.')?'1.1.0':'1.0.0',execution,userId:id,iteration:iterationNumber,sampleKind,position,outcome,timestampMs});
     }
-    async function measure(position:string,kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:(timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>,onFailure?: (item:FailurePreview)=>void)=>Promise<unknown>) {
+    async function measure(position:string,kind:SampleObservation['sampleKind'],label:string,stepLabel:string|undefined,fn:(timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>,onFailure?: (item:FailurePreview,wire?:WireExchange)=>void)=>Promise<unknown>) {
+      cut.error=undefined;
       const start=performance.now(),overheadBefore=overheadMs,receivedBefore=received,connectingBefore=connecting;
       const timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>={};
       const stepId=String(authoredStep?.id??position);
       if(kind==='transaction')transactionName=label;
       if(kind==='step')stepEvent('started',stepId,stepLabel!,Date.now());
-      let error:unknown,code:string|undefined,preview:FailurePreview|undefined;
+      let error:unknown,code:string|undefined,preview:FailurePreview|undefined,exchanged:WireExchange|undefined;
       try {
-        const result=await fn(timing,exchanges&&kind==='request'?item=>{preview=item;}:undefined);
+        const result=await fn(timing,exchanges&&kind==='request'?(item,wire)=>{preview=item;exchanged=wire;}:undefined);
         if(kind==='request') code=String(fields(result,'response').status);
         return result;
       } catch(e) {
@@ -684,27 +706,38 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       } finally {
         const interrupted=interruption(error);
         const wallMs=Math.round(performance.now()-start),overhead=overheadMs-overheadBefore;
+        // A step that a stop cut off has no result, so it gives no failed row. One that hung for the whole
+        // drain grace, or until a deadline, did fail. The innermost step decides for those around it.
+        if(error!==undefined&&cut.error!==error)Object.assign(cut,{error,off:code===undefined&&wallMs<drainGraceMs&&
+          (signal.aborted?(signal.reason as Error|undefined)?.name!=='TimeoutError':drained(error))&&
+          !(error instanceof Error&&error.name==='AssertionError')});
+        const cutOff=error!==undefined&&cut.off;
         // A request reports what it received. A step or a transaction reports what its requests received.
         if(kind==='request'){received+=timing.bytes??0;connecting+=timing.connectMs??0;}
         const bytes=kind==='request'?timing.bytes??0:received-receivedBefore,connectMs=kind==='request'?timing.connectMs??0:connecting-connectingBefore;
         const message=error===undefined?undefined:rowMessage(error,mask,authoredStep);
+        const labelTemplate=labels.written(label),stepTemplate=stepLabel===undefined?undefined:labels.written(stepLabel);
         const sample:SampleObservation={
           scenarioId:plan.scenarioId??name,scenarioRef:name,executor:assignment||options.planExecutor?plan.executor:'journey',label,stepLabel,sampleKind:kind,
           timestampMs:Date.now(),elapsedMs:Math.max(0,wallMs-overhead),...(overhead&&{wallMs}),...timing,bytes,connectMs,
           concurrency:running,partitionId:'p'+partition.index,
           outcome:error===undefined?'passed':error instanceof Error&&error.name==='AssertionError'?'failed_assertion':'failed_error_code',
           ...(code?{responseCode:code}:{}),
+          ...(labelTemplate&&{labelTemplate}),...(stepTemplate&&{stepLabelTemplate:stepTemplate}),
           ...(message!==undefined?{error:{code:code??interrupted?.toUpperCase()??'STEP_FAILED',message}}:{})
         };
-        if(error&&typeof error==='object'&&kind!=='step'&&options.tolerates?.(kind,kind==='request'?stepLabel??label:label))counted.add(error);
-        if(kind==='step')stepEvent(error===undefined?'passed':'failed',stepId,stepLabel!,sample.timestampMs,
+        // A rule names the label as written or one final label.
+        const [seen,seenTemplate]=kind==='request'?[stepLabel??label,stepTemplate]:[label,labelTemplate];
+        if(error&&typeof error==='object'&&kind!=='step'&&(options.tolerates?.(kind,seen)||seenTemplate&&options.tolerates?.(kind,seenTemplate)))counted.add(error);
+        if(kind==='step')stepEvent(error===undefined?'passed':cutOff?'skipped':'failed',stepId,stepLabel!,sample.timestampMs,
           {elapsedMs:Number(sample.elapsedMs),...(message!==undefined&&{message})});
         const add=()=>writer.add(sample);
-        await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
-        if(used?.outputs)await used.outputs.add(sample);
-        if(preview)exchanges?.record(sample,preview);
+        if(!cutOff)await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
+        if(used?.outputs&&!cutOff)await used.outputs.add(sample);
+        if(preview&&!cutOff&&(!exchanged||captureDue(position+' '+sample.error?.code+' '+sample.error?.message)))
+          exchanges?.record(sample,exchanged?{...preview,full:shownExchange(exchanged)}:preview);
         if(interrupted)await record(sample.sampleKind,position,interrupted,sample.timestampMs);
-        options.sample?.(sample);
+        if(!cutOff)options.sample?.(sample);
         if(options.onStepFailure&&authoredStep&&kind!=='transaction'&&error&&typeof error==='object'&&
           !userSignal.aborted&&!reported.has(error)){
           reported.add(error);
@@ -722,6 +755,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     // unrelated steps never merge merely because each was first in its list.
     const stepPath=(s:object)=>'scenarios.'+name+'.'+stepPaths.get(s as Fields);
     const requestParts=(path:string,label:string)=>used?.request(plan,path,{user:id,iteration:iterationNumber,label},vars.redact);
+    // A label may hold references. It carries the value of this iteration, masked, on one line. A value that is missing stays as written.
+    const named=(template:string)=>{
+      if(!template.includes('${'))return template;
+      const value=(name:string)=>{try {const found=resolve('${'+name+'}');return found!==null&&typeof found==='object'?undefined:String(found);}catch {return undefined;}};
+      return labels.admit(template,oneLine(mask(renderLabel(template,value)))||template);
+    };
     async function walk(steps:unknown[],transaction:string,headers:unknown[],prefix='',stepSignal:AbortSignal=userSignal,inheritedOrigin?:string,occurrence:number[]=[],onChildSuccess?:(index:number)=>void) {
       const loop=createLoop(plan,stepSignal,session);
       let knownOrigin=inheritedOrigin;
@@ -778,7 +817,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         async choice() {throw Error('AI controls require the decision runtime');},
         async decision() {throw Error('AI controls require the decision runtime');},
         async transaction(s,position) {
-          const label=String(s.transaction);
+          const label=named(String(s.transaction));
           try {
             await measure(position,'transaction',label,undefined,()=>hooks.phase('Transaction',()=>
               hooks.local(s.hooks,'transaction',()=>walk(list(s.steps,label),label,[...headers,s.headers],position+'.',stepSignal,knownOrigin,occurrence))));
@@ -961,7 +1000,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               await hooks.phase('Request',()=>measure(position,'request',transaction,label,(timing,onFailure)=>{
                 const step=fields(scope.step,'step');
                 return checkedRequest({url:choice.url,method:choice.method,followRedirects:false,...payload},
-                  {onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
+                  {onSensitive,timing,onFailure,fullExchange:options.platformRun||assignment?.platformRun,layers:layersFor(headers),headerOverrides:step.headers,
                     scopedHeadersOnly:new URL(choice.url).origin!==origin,signal:stepSignal,cookies,trace,
                     maxResponseBytes:Math.min(options.maxResponseBytes??32768,32768),
                     parts:requestParts(stepPath(s)+'.request',label)},undefined,step,capture);
@@ -1177,7 +1216,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   signal.throwIfAborted();
                   return visit?visit.decideControl(instruction,observation,signal):provider!.decideControl!(instruction,observation,signal);
                 },clock.off)};
-              const evaluate=async (controlSignal:AbortSignal)=>measure(position,'step',transaction,String(s.label??s.id??('Step '+position)),()=>hooks.phase('Decision',async()=>{
+              const evaluate=async (controlSignal:AbortSignal)=>measure(position,'step',transaction,named(String(s.label??s.id??('Step '+position))),()=>hooks.phase('Decision',async()=>{
                 attempt++;
                 if(plan.executor==='http'){
                   if(!evidence||unsafe||!masks)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
@@ -1217,7 +1256,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                     evidence=undefined;
                     scope.step={};
                     await sendRequest({url:url.href,method:refresh.method??'GET',followRedirects:false},position,
-                      String(s.label??s.id??('Step '+position)),stepPath(s)+'.refresh',deadline);
+                      named(String(s.label??s.id??('Step '+position))),stepPath(s)+'.refresh',deadline);
                     if(!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
                   }
                   return evaluate(deadline);
@@ -1321,7 +1360,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           onChildSuccess?.(index);
           continue;
         }
-        const label=String(s.label??s.id??('Step '+position));
+        const label=named(String(s.label??s.id??('Step '+position)));
         if(options.debug?.scripts) await browser?.settle();
         if(options.debug) await options.debug.beforeStep(index,browser?.page,position,s,scope);
         try {
@@ -1407,10 +1446,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             }
           } catch(error) {
             // A stop or the end of the drain time is no failed step, although its error may look like one.
-            if(!userSignal.aborted&&!drained(error)&&(counted.has(error as object)&&isStepFailure(error)||plan.onFailure==='next-transaction'&&(isStepFailure(error)||error instanceof MissingVariable))&&!browser?.lost){
+            // A browser that crashed ends this iteration. The next one opens a new browser.
+            const reopen=plan.onFailure==='next-transaction'&&!!browser?.lost;
+            if(!userSignal.aborted&&!drained(error)&&(reopen||(counted.has(error as object)&&isStepFailure(error)||plan.onFailure==='next-transaction'&&(isStepFailure(error)||error instanceof MissingVariable))&&!browser?.lost)){
               failedIterations++;
               // A missed deadline closes the session. The next iteration opens a new one.
-              if(browser?.closed){await browser.close().catch(()=>{});browser=undefined;}
+              if(browser&&(reopen||browser.closed)){await browser.close().catch(()=>{});browser=undefined;}
               // A target that fails at once must not be called in a tight loop for the whole duration.
               if(plan.pacing.durationMs!==null&&performance.now()-began<100)await delay(100,undefined,{signal:userSignal});
               continue;
@@ -1482,7 +1523,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     }
     if(participants)signal=AbortSignal.any([signal,participants.signal]);
     const report=await hooks.phase('Run',async()=>{
-      const release=core?await core.ready(plans.map(plan=>[...pacerControls,...used?.schedulers.get(plan)?.part.control?.capabilities??[]])):assignment?.releasedAtUnixMs;
+      const release=core?await core.ready(plans.map(plan=>[...pacerControls,...used?.schedulers.get(plan)?.part.control?.capabilities??[],
+        ...plan.pacing.initialConcurrency===undefined?[]:[{kind:'concurrency' as const,unit:'virtual-users' as const}]])):assignment?.releasedAtUnixMs;
       const start=release!==undefined&&partition.count>1?performance.now()+(release-Date.now()):undefined;
       if(start!==undefined&&plans.some(plan=>plan.pacing.durationMs!==null&&start+plan.pacing.durationMs<=performance.now()))
         throw Error('Managed release window already ended');
@@ -1521,8 +1563,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               return user(plan,userId,plan.browsers[Math.floor(slot/plan.concurrency)]!,pacer,index,retire,()=>{
                 localUsers++;
                 started();
+              // A thread names the slot of a failed user, as a fixed journey does, so the run ends with the same failure on any number of cores.
+              }).catch(reason=>{
+                core?.failed(planIndex,slot,{name:reason instanceof Error?reason.name:'Error',message:vars.redact(reason instanceof Error?reason.message:'Test failed')});
+                throw reason;
               });
-            });
+            },!!core);
           core?.pacer(planIndex,pacer.snapshot);
           options.controls?.registerNative(actorId,{
             runnerId:assignment?.runnerId??'local',scenarioId:plan.scenarioId??plan.name

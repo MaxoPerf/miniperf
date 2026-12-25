@@ -1,7 +1,7 @@
 import {condition} from './conditions.js';
 import {journeyCriteria,resolveCriteria,type RefusedRule} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
-import {profileValues,resolvedDuration} from './variables.js';
+import {profileValues,reservedVariable,resolvedDuration} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
 import {commentProblems,describeProblem,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
@@ -24,6 +24,7 @@ import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {localPredicate} from './predicate.js';
 import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 import {checkDriverScheduler,checkPluginUse,whereIs} from './engine-parts.js';
+import {labelProblems,mentionedNames} from './labels.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -234,7 +235,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   if(load)overrideLoad(execution,scenarios,selected,load);
   try{for(const [index,entry] of execution.entries()) {
     const row=fields(entry,'execution entry');
-    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler','onFailure','on-failure'],'execution',['execution',index]);
+    closed(row,['scenario','concurrency','iterations','duration',...timingKeys,'executor','driver','browser','scheduler'],'execution',['execution',index]);
     checkDriverScheduler(row,index,text,file);
     const name=row.scenario;
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
@@ -265,6 +266,13 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
       if(layer.variablesLifetime!==undefined&&layer.variablesLifetime!=='iteration'&&layer.variablesLifetime!=='virtualUser')
         throw new InvalidJourney('variablesLifetime must be iteration or virtualUser');
+      // The run refuses these names, so the check says so before it starts.
+      const declared=isObject(layer.variables)?Object.keys(layer.variables):[];
+      for(const key of declared.filter(reservedVariable)){
+        const at=layer===project?['variables',key]:['scenarios',String(name),'variables',key];
+        problems.push({...locate(doc,lines,at),severity:'error',code:'reserved_variable',
+          message:'"'+key+'" is a reserved name and cannot be a variable. Choose another name.'});
+      }
     }
     const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
@@ -301,8 +309,15 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       }
       return {...locate(flow.doc,flow.lines,at),file:source.file};
     };
+    // A label may refer to data and to variables. What it refers to must exist before any traffic.
+    let known:Set<string>|undefined;
+    const datasets=new Set(Object.keys(isObject(project.datasets)?project.datasets:{}));
     countSteps(steps,(row,kind,path)=>{
       for(const {at,...problem} of stepProblems(row,kind))problems.push({...problem,...position(path,at)});
+      const labelKey=kind==='transaction'?'transaction':row.label!==undefined?'label':'id';
+      if(typeof row[labelKey]==='string'&&row[labelKey].includes('${'))
+        for(const message of labelProblems(row[labelKey],known??=mentionedNames([project,scenario,steps]),datasets))
+          problems.push({...position(path,[labelKey]),severity:'error',code:'invalid_label',message});
       if(kind==='branch'&&!isQuestion(row.if)||
           kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
         const expression=kind==='branch'?row.if:row.assert;

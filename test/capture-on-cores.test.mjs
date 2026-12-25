@@ -28,17 +28,17 @@ async function server(t,answer){
 }
 
 // A platform run of `execution`, with capture on, on `cores`.
-async function platform(t,{origin,steps,execution,cores,extra={},signal=t.signal,settings={}}){
+async function platform(t,{origin,steps,execution,cores,extra={},signal=t.signal,onSample,settings={}}){
   const dir=await mkdtemp(join(tmpdir(),'capture-cores-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
   const file=join(dir,'shop.yaml'),manifestPath=join(dir,'manifest.json'),out=join(dir,'out');
   const executor=execution.executor??'http';
-  await writeFile(file,stringify({version:1,baseURL:origin,...extra,scenarios:{shop:{steps}},execution:[{scenario:'shop',...execution}]}));
+  await writeFile(file,stringify({version:1,baseURL:origin,...extra,scenarios:{shop:{steps}},execution:[{scenario:'shop',executor,...execution}]}));
   await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{executor,scenarioRef:'shop',scenarioId:'scn-0000000001',executionIndex:0,artifactStem:'00-scn-0000000001'}]}));
   const samples=[],warnings=[];
   const assignment={runId:'run-1',runnerId:'worker-1',manifestPath,captureErrorBodies:true,platformRun:true};
   let report,error;
-  try {report=await runJourney(file,{directory:out,signal,cores,sample:s=>samples.push(s),onWarning:w=>warnings.push(w),assignment,...settings});}
+  try {report=await runJourney(file,{directory:out,signal,cores,sample:s=>{samples.push(s);onSample?.(samples.length);},onWarning:w=>warnings.push(w),assignment,...settings});}
   catch(e){error=e;}
   const name=(await readdir(out).catch(()=>[])).find(f=>f.startsWith('maxoperf-error-bodies.'));
   return {report,error,samples,warnings,out,dir,items:name?readEvidence(join(out,name)):undefined,name};
@@ -98,14 +98,14 @@ test('a secret in a response body is masked in the capture file and everywhere e
 test('a stop during the run leaves a valid capture file',{timeout:60000},async t=>{
   const {origin}=await server(t,()=>({status:500}));
   const stop=new AbortController();
-  setTimeout(()=>stop.abort(),2000);
-  const got=await platform(t,{origin,steps:[bad('boom','/boom')],cores:4,signal:AbortSignal.any([t.signal,stop.signal]),
+  // Stop once traffic runs: threads may need seconds to start on a busy machine.
+  const got=await platform(t,{origin,steps:[bad('boom','/boom')],cores:4,signal:AbortSignal.any([t.signal,stop.signal]),onSample:n=>{if(n===600)stop.abort();},
     execution:{duration:'30s',concurrency:32,onFailure:'next-transaction'}});
   assert.ok(got.name,'the file is written after a stop');
   assert.ok(got.items.length>0);
 });
 
-test('capture that cannot work: a platform run goes on with one warning, a reviewed run is refused',{timeout:90000,skip:!chrome&&'MINIPERF_TEST_CHROME is not set'},async t=>{
+test('a browser-only file: a platform run goes on without a warning, a reviewed run is refused',{timeout:90000,skip:!chrome&&'MINIPERF_TEST_CHROME is not set'},async t=>{
   const {origin}=await server(t,()=>({status:200,body:'<html><body>hi</body></html>'}));
   const dir=await mkdtemp(join(tmpdir(),'capture-browser-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
@@ -117,6 +117,6 @@ test('capture that cannot work: a platform run goes on with one warning, a revie
   const warnings=[];
   const report=await runJourney(file,{directory:join(dir,'a'),signal:t.signal,assignment:{...assignment,platformRun:true},onWarning:w=>warnings.push(w)});
   assert.equal(report.completed,1);
-  assert.equal(warnings.filter(w=>/Failed-exchange capture is off/.test(w)).length,1,warnings.join('\n'));
+  assert.equal(warnings.filter(w=>/Failed-exchange capture is off/.test(w)).length,0,warnings.join('\n'));
   await assert.rejects(runJourney(file,{directory:join(dir,'b'),signal:t.signal,frozen:true,assignment}),/Managed capture requires HTTP request steps/);
 });

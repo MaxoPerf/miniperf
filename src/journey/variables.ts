@@ -75,6 +75,8 @@ function visit(value:unknown,scope:Scope,ancestors:Set<object>):unknown {
 
 const readOnly = new Set(['config', 'env', 'secret', 'tunnel', 'run', 'data', 'shared']);
 const reserved = new Set([...readOnly, 'user', 'scenario', 'iteration', 'step', 'flow']);
+/** A name that a variables section cannot declare. `user` and `shared` are scopes with their own rules. */
+export const reservedVariable=(name:string)=>reserved.has(name)&&name!=='user'&&name!=='shared';
 // Step writes are distinct from defaults, which may depend on fresh dataset rows.
 const bindings=new WeakMap<Scope,{initial:Map<string,unknown>;written:Set<string>}>();
 // A decision lasts for one iteration, even when its destination belongs to the user.

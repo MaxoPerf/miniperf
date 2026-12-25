@@ -60,6 +60,8 @@ export interface CompileLinesInput{
   answers?:Record<string,string>;
   onEvent(event:{lineId:string;type:'started'|'activity'|'finished';activity?:string;result?:LineResult}):void;
   budget?:{tokens?:number;calls?:number};
+  /** Awaited before each action on the page and before each call of the provider. A rejection ends the compile with that error. */
+  beforeStep?():Promise<void>;
   signal:AbortSignal;
 }
 export interface CompileLinesOutput{lines:LineResult[];usage:{calls:number;tokens?:number};engineVersion:string}
@@ -196,7 +198,13 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
   check(input);
   if(input.budget?.tokens!==undefined&&typeof input.provider.tokens!=='function')
     throw Error('budget.tokens needs a provider that reports its tokens');
-  const {signal}=input;
+  const refused=new AbortController();
+  const signal=AbortSignal.any([input.signal,refused.signal]);
+  // A refusal ends the whole compile, as a cancel does. Nothing may try again or turn it into a failed line.
+  const beforeStep=input.beforeStep&&(async()=>{
+    try{await input.beforeStep!();}catch(error){refused.abort(error);throw error;}
+    signal.throwIfAborted();
+  });
   const remote=isSession(input.page as Partial<Page&PageSession>)?checkedSession(input.page as PageSession,signal):undefined;
   const page=input.page as Page;
   signal.throwIfAborted();
@@ -321,7 +329,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
     });
     aborted.catch(()=>{});
     const ask=input.provider.compile as ((...args:never[])=>Promise<unknown[]>)|undefined;
-    const provider=ask&&{...input.provider,compile:(...args:never[])=>{countCall();return Promise.race([ask.call(input.provider,...args),aborted]);}};
+    const provider=ask&&{...input.provider,compile:async(...args:never[])=>{countCall();await beforeStep?.();return Promise.race([ask.call(input.provider,...args),aborted]);}};
 
     const onQuestion:QuestionHandler=async question=>{
       const lineId=lineAt(question.path)??'';
@@ -341,7 +349,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
 
     try{
       const settings:Parameters<typeof compileJourney>[1]={
-        signal,live:true,trustTools:true,allowGenerated:true,sharePage:true,holdScripts:true,mask,...(remote?{session:remote}:{page}),
+        signal,live:true,trustTools:true,allowGenerated:true,sharePage:true,holdScripts:true,mask,...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
         browsers:[remote?'chromium':browserOf(page)],origins:[...input.origins??[],...remote?await sessionOrigin(remote):pageOrigin(page)],
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
         compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>,kept,onQuestion,

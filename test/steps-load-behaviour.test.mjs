@@ -2,7 +2,7 @@
 // A load test goes on after a failed step, stops quietly at the end of its data and matches text by pattern.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile,spawn} from 'node:child_process';
+import {execFile,execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {mkdtemp,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
@@ -231,6 +231,31 @@ test('browser: a failure in the middle skips the rest of its transaction and the
   assert.equal(seen.filter(url=>url==='/cart').length,2);
   assert.ok(!seen.includes('/never'));
   assert.deepEqual([...new Set(samples.filter(s=>s.sampleKind==='transaction'&&s.outcome!=='passed').map(s=>s.label))],['boom']);
+});
+
+test('browser: a crashed browser ends its iteration and the next iteration opens a new one',{...chrome,skip:chrome.skip||process.platform==='win32'},async t=>{
+  let crashed=false;
+  const made=await fixture(t,{extra:{browser:{executablePath:process.env.MINIPERF_TEST_CHROME}},
+    execution:{executor:'browser',iterations:3,concurrency:1,onFailure:'next-transaction'},
+    steps:[{transaction:'login',steps:[{go:'/login'}]},{transaction:'cart',steps:[{go:'/cart'}]}],
+    answer:url=>{
+      if(url==='/cart'&&!crashed){crashed=true;execFileSync('pkill',['-KILL','-P',String(process.pid),'-f','chrome']);}
+      return 200;
+    }});
+  const samples=[];
+  const report=await runJourney(made.file,{directory:join(made.dir,'out'),signal:t.signal,trustTools:true,frozen:true,sample:s=>samples.push(s)});
+  assert.equal(report.failedIterations,1);
+  assert.equal(report.completed,2);
+  assert.deepEqual(samples.filter(s=>s.sampleKind==='transaction').map(s=>s.label+' '+s.outcome),
+    ['login passed','cart failed_error_code','login passed','cart passed','login passed','cart passed']);
+});
+
+test('preloaded code can tell which user the running code belongs to',async t=>{
+  const made=await fixture(t,{steps:[labelled('login','/login')],execution:{iterations:4,concurrency:2}});
+  const users=new Set();
+  await runJourney(made.file,{directory:join(made.dir,'out'),signal:t.signal,frozen:true,
+    sample:()=>users.add(globalThis[Symbol.for('miniperf.user')].getStore())});
+  assert.deepEqual([...users].sort(),['w0-u1','w0-u2']);
 });
 
 test('the command of an installed package: a platform run on 2 cores with 200 secrets, 100 KiB of config values',async t=>{

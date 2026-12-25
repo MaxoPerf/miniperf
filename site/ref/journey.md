@@ -94,9 +94,25 @@ criteria:
   - fail > 1%
 ```
 
-Journeys accept `p0` to `p100`, `avg-rt`, `stdev-rt`, `hits`, `succ`, `fail` and `rc…`. Rules are checked once, at the end of the run: leave out `stop` and time windows. `bytes` and `avg-lt` are not measured. Run the entire project on one worker.
+Journeys accept `p0` to `p100`, `avg-rt`, `avg-lt`, `avg-ct`, `stdev-rt`, `bytes`, `hits`, `succ`, `fail` and `rc…`. A rule with a time window or `stop`, such as `avg-rt > 250ms for 30s, stop as failed`, is checked every second while the run goes on and ends it about a second after it is met. A rule without a written action never stops the run. Other rules are checked at the end. Run the entire project on one worker.
 
 A label names a transaction first, or the scenario when a step stands outside the transactions, then a request step by its `label` or `id`. Write `label` beside `request`, not inside it. `tier: request` selects the request when both have the name. `rc…` rules always read requests, and a request without an answer matches no code. A label that nothing in the file can carry stops the run before traffic.
+
+### Labels with references
+
+The `label` of a request step and the name of a transaction may hold references, such as `Order ${data.items.row_id}` or `Order ${row}`. Each sample then carries the label with the value of its iteration, in the result rows, the live view, the report file and the step events, on one core and on several. A label without a reference is used as written and costs nothing extra.
+
+| Rule | What happens |
+| --- | --- |
+| Unknown reference | The file is refused before any traffic, with the line. A reference must name a dataset that the file declares (`data.NAME.COLUMN`), a built-in scope (`user`, `iteration`, `loop`, `run`, `config`, `env` and so on) or a name that the file sets. |
+| Secret | `${secret.NAME}` in a label is refused when the file loads. A label is written to results and logs. A value that equals a secret is masked like everywhere else. |
+| Value missing during the run | The reference stays as written and the run goes on. |
+| Shape | One line, control characters removed, at most 200 characters. |
+| Number of values | One written label takes at most 1,000 different values in a run, shared by the cores and the workers of the run. Later values are counted under the label as written, and the run warns once. |
+| Failure criteria | A rule may name the label as written, which counts every value, or one final label such as `Order 2`. A rule without a label counts each sample once. |
+| Capture of failed exchanges | It needs fixed labels. A platform run goes on without it and says so once. A reviewed managed run is refused. |
+
+Use references in labels for a few meaningful values, such as an order class. A label that is different in nearly every iteration fills the tables with rows and hides the totals.
 
 A `fail` rule is also an error budget. A step that fails in a sample such a rule counts ends the iteration, not the user: the user starts the next iteration, the run ends with `Completed 198 iterations, 2 failed within the limit`, and the rules decide the result. Without such a rule, the failed step ends that user and the run exits 1. A stop, the end of the data, a missing value, a hook error, a lost browser or a refusal by the AI provider always ends the run.
 
@@ -154,7 +170,7 @@ Each schedule selects one scenario. Use `--scenario browse` to select entries fo
 | `browser` | Select one browser by name for this execution. |
 | `scheduler` | `{plugin, with}` that decides when users start. Needs `duration` or `holdFor`, and replaces `rampUp`, `rampWorkers`, `arrivalRate` and `initialConcurrency`. |
 | `arrivalRate` | Positive iteration starts per second shared across users and browsers in this execution. Slow visits can reduce throughput. |
-| `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. |
+| `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. Works on several cores; a command during `rampUp` changes the number of users that may exist and never starts one ahead of the ramp ([details](../guides/pace-users.md#users-on-several-cores-and-during-a-ramp)). |
 
 ## Configuration, profiles and value scopes
 

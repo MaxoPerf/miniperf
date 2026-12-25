@@ -62,7 +62,7 @@ async function shop(t){
   const control=new AbortController();
   const browser=await launchBrowser('chromium',{},control.signal);
   t.after(async()=>{await browser.close();server.close();});
-  return {seen,base,page:browser.page,signal:control.signal,control};
+  return {seen,base,page:browser.page,execute:step=>browser.execute(step),signal:control.signal,control};
 }
 // A provider that answers by the words of the line and writes down everything it was sent.
 function provider(base,log=[]){
@@ -519,4 +519,31 @@ test('a line that uses an element of a page map says which one',{timeout:90_000}
   assert.equal(out.lines[0].pageElements,undefined);
   const none=await compile(w,lines,{pages:{shop:{match:{url:w.base+'/',title:''},elements:{cart:{css:'#nope'}}}}});
   assert.equal(none.lines[1].pageElements,undefined);
+});
+
+for(const over of ['a page','messages'])test('the check of the caller is awaited before each model call and each action, and its refusal ends the compile, over '+over,{timeout:90_000},async t=>{
+  const w=await shop(t);
+  const log=[],ai=provider(w.base),session=remote(playwrightPageSession(w.page,w.execute));
+  const act=session.execute;
+  session.execute=(...args)=>{log.push('action');return act(...args);};
+  const run=beforeStep=>compile(w,lines3(w.base),{beforeStep,page:over==='a page'?w.page:session,origins:[w.base],
+    provider:{compile:(...args)=>{log.push('model');return ai.compile(...args);}}});
+
+  // Slow on purpose: a check that is not awaited lets the model or the page go first.
+  let checks=0;
+  const out=await run(async()=>{checks++;await new Promise(next=>setTimeout(next,20));log.push('check');});
+  assert.deepEqual(shown(out),['a:compiled','b:compiled','c:compiled'],dbg(out).join());
+  assert.ok(log.every((entry,i)=>entry==='check'||log[i-1]==='check'),log.join());
+  assert.ok(checks>=log.filter(entry=>entry==='model').length+3,'the three actions are checked too: '+log.join());
+
+  // Refuse each check in turn: the call ends with that very error, and nothing follows it.
+  for(let stop=1;stop<=checks;stop++){
+    const denied=new Error('no longer allowed');
+    let count=0;
+    log.length=0;
+    await assert.rejects(run(async()=>{if(++count>=stop)throw denied;log.push('check');}),error=>error===denied);
+    assert.equal(count,stop,'no other check follows a refusal');
+    assert.equal(log.filter(entry=>entry==='check').length,stop-1);
+    assert.ok(log.length<=2*(stop-1),log.join());
+  }
 });

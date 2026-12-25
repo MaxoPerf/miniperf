@@ -1,4 +1,4 @@
-import {failurePreview,type FailurePreview} from './http-evidence.js';
+import {failurePreview,type FailurePreview,type WireExchange} from './http-evidence.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {privateField} from './api-native-payload.js';
 import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSelector} from './http-extract.js';
@@ -24,7 +24,7 @@ import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean;
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
   /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -724,8 +724,11 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     const wire=wireHeaders(outgoing,target.protocol==='https:',method,payload,type);
     try{response=await timeConnect(ctx.timing,()=>fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts,ctx.builtin?.transport));}
     catch(error){
-      // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
-      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
+      // DNS, reset and timeout errors have no response, so say the evidence is unavailable. The request is known.
+      const full=ctx.platformRun||ctx.fullExchange;
+      if(!signal.aborted||full&&(signal.reason as Error|undefined)?.name==='TimeoutError')
+        ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''),full?{url:target.href,requestHeaders:wire,
+          requestBody:payload===undefined?undefined:Buffer.from(payload),responseHeaders:{}}:undefined);
       throw error;
     }
     latencyMs+=performance.now()-dispatched;
@@ -776,7 +779,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     if (!location || !redirectStatus(status) || !follow) {
       // A discarded redirect or retry alone is not a terminal response.
       if(ctx.timing)ctx.timing.latencyMs=Math.round(latencyMs);
-      let text:string;
+      let text:string,bytes:Buffer;
       {
         const chunks:Uint8Array[]=[];
         const empty=method==='HEAD'||nullBodyStatus.has(status);
@@ -797,12 +800,16 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
         }
         if(ctx.timing)ctx.timing.bytes=size;
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
-        text=utf8.decode(Buffer.concat(chunks));
+        bytes=Buffer.concat(chunks);
+        text=utf8.decode(bytes);
       }
       const details=spec.retry?{attempts}:{};
       let shown=response.headers;
       if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal,wire));
-      const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text));
+      // A platform run keeps the whole exchange as it crossed the wire. The caller masks it.
+      const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text),ctx.platformRun||ctx.fullExchange?{
+        url:target.href,requestHeaders:wire,requestBody:payload===undefined?undefined:Buffer.from(payload),
+        responseHeaders:Object.fromEntries(shown),responseBody:ctx.parts?.hooks?Buffer.from(text):bytes}:undefined);
       let extracted;
       try {
         extracted=inspect(spec,status,shown,text,target.href,projections>0,

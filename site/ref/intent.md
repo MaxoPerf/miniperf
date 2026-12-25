@@ -535,6 +535,7 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 | `origins` | Origins the page may visit, beside the ones the lines name and the one the page is on. A frame on another origin is read only when its origin is here. |
 | `directive`, `notes` | Guidance for the whole test, and from the project, a flow or the run. |
 | `budget` | `{tokens?, calls?}`. Over it, the line fails with `reason: "budget"`. `tokens` needs a provider with a `tokens()` method. |
+| `beforeStep` | Optional check, awaited before each step that runs on the page and before each provider call. If it rejects, nothing else runs and the call ends with that error. Use it to stop a compile when a right or a quota is gone. |
 | `signal` | Cancel. The call ends within two seconds, also during a provider call. |
 
 ### Output of compileLines

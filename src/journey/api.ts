@@ -6,7 +6,7 @@ import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {CriteriaEvaluator,parseCriterion} from '../criteria.js';
-import {resolveCriteria,toleratedBy} from './criteria.js';
+import {resolveCriteria,toleratedBy,withStops} from './criteria.js';
 import {liveWindowMs,ResultAggregator,type SampleObservation} from '../results.js';
 import {existsSync} from 'node:fs';
 import {nativeProjection} from './native-projection.js';
@@ -100,6 +100,8 @@ type CompileSettings=Settings & {
   data?:Readonly<Record<string,string>>;
   /** A script that the provider wrote is returned with the line and not run. A line the caller passes in `kept` runs. */
   holdScripts?:boolean;
+  /** Awaited before each step that a live compile runs. A rejection stops the step. */
+  beforeStep?:()=>Promise<void>;
   /** Each line as the compile ends it, also when a later line fails. */
   onLine?:(line:CompiledLine)=>void;
   /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
@@ -415,7 +417,13 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     const scenario={...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]};
     const settings={...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
       looking:(compiler as {replies?:2}|undefined)?.replies===2};
-    return options.session?sessionDriver(scenario,{...settings,session:options.session}):liveDriver(scenario,settings);
+    const made:LiveDriver=options.session?sessionDriver(scenario,{...settings,session:options.session}):liveDriver(scenario,settings);
+    const {beforeStep}=options;
+    if(beforeStep){
+      const execute=made.execute.bind(made);
+      made.execute=async(...step)=>{await beforeStep();return execute(...step);};
+    }
+    return made;
   };
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
@@ -1161,24 +1169,59 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const tolerated=failRules.map(({tier,label})=>({tier,label})),tolerates=toleratedBy(tolerated);
   const observations=rules?new ResultAggregator():undefined;
   if(observations) observations.liveWindowMs=liveWindowMs;
+  // A rule may name a label as written, such as "Order ${data.items.row_id}". Those samples are also counted under that
+  // label, apart from the others, so a rule without a label counts each sample once.
+  const writtenLabels=observations&&target?.rules.some(rule=>parseCriterion(rule).label.includes('${'))?new ResultAggregator():undefined;
+  if(writtenLabels) writtenLabels.liveWindowMs=liveWindowMs;
+  // One evaluator reads the seconds of the samples while the run goes on. A rule with `stop` ends the run through the
+  // drain signal, so running steps keep their grace time and the results are written as for any other end.
+  const stopping=new AbortController();
+  const drain=rules?AbortSignal.any([...(options.drainSignal?[options.drainSignal]:[]),stopping.signal]):options.drainSignal;
+  const live=observations&&target?new CriteriaEvaluator(withStops(target.rules)):undefined;
+  const view=live&&(!writtenLabels?observations!:Object.assign(Object.create(observations!),{
+    snapshot:(filter?:Parameters<ResultAggregator['snapshot']>[0])=>(filter?.label?.includes('${')?writtenLabels:observations!).snapshot(filter)}));
+  const waiting=new Set<number>();
+  let lastSecond=-1;
+  // A second is read once its samples have had time to arrive from the threads.
+  const lateMs=500;
+  const readSeconds=(through:number)=>{
+    if(!live||!view||judged)return;
+    for(const second of [...waiting].sort((a,b)=>a-b)){
+      if(second+1000+lateMs>through)break;
+      waiting.delete(second);
+      live.observeSecond(second,view);
+      lastSecond=second;
+      if(!stopping.signal.aborted&&live.firstVerdict(rule=>rule.stop))stopping.abort();
+    }
+  };
   let samples=0;
   // Nothing of this exists for a managed run: its output is a saved log.
   const sample=observations||!assignment?(observation:SampleObservation)=>{
     samples++;
-    if(observation.sampleKind==='transaction') observations?.add(observation);
+    if(live){
+      const second=Math.floor(observation.timestampMs/1000)*1000;
+      if(second>lastSecond&&(observation.sampleKind==='transaction'||requestRules&&observation.sampleKind==='request'))waiting.add(second);
+    }
+    if(observation.sampleKind==='transaction'){
+      observations?.add(observation);
+      if(writtenLabels&&observation.labelTemplate)writtenLabels.add({...observation,label:observation.labelTemplate});
+    }
     // A request is selected by its own name. One without an answer has no code, and '0' matches none.
-    else if(requestRules&&observation.sampleKind==='request')observations!.add({...observation,
-      label:observation.stepLabel??observation.label,stepLabel:undefined,responseCode:observation.responseCode??'0'});
+    else if(requestRules&&observation.sampleKind==='request'){
+      const request={...observation,label:observation.stepLabel??observation.label,stepLabel:undefined,responseCode:observation.responseCode??'0'};
+      observations!.add(request);
+      if(writtenLabels&&observation.stepLabelTemplate)writtenLabels.add({...request,label:observation.stepLabelTemplate});
+    }
     options.sample?.(observation);
   }:options.sample;
   // Steps are reported by the built-in engine only. Native and browser drivers report errors, not steps.
   const collected=assignment||bundle.plans.some(plan=>plan.driver||plan.browserDriver)?undefined:collectFailures();
   let judged:ReturnType<CriteriaEvaluator['reports']>|undefined;
   const judge=()=>{
-    if(!judged&&rules&&observations){
-      const criteria=new CriteriaEvaluator(target!.rules);
-      criteria.finish(observations);
-      judged=criteria.reports();
+    if(!judged&&live&&view){
+      readSeconds(Infinity);
+      live.finish(view);
+      judged=live.reports();
     }
     return judged??[];
   };
@@ -1222,6 +1265,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     const startedAt=new Date();
     // Only a run that opened its results folder has a summary to save there.
     let saving=false;
+    const timer=live&&setInterval(()=>readSeconds(Date.now()),250).unref();
     const opened:Runtime['onOutput']=onOutput&&(async writer=>{saving=true;await onOutput(writer);});
     try {
     const report=await withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
@@ -1231,18 +1275,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
         ruleOffset:rules?.length});
       const spread=several?{count:cores.count,run:(host:Parameters<NonNullable<Runtime['spread']>['run']>[0])=>
-        runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
+        runOnCores({runnerId:assignment?.runnerId,bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
           settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
             maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
             pluginDir:options.pluginDir,planExecutor:!!assignment,platformRun:!!assignment?.platformRun,capture:!!host.exchange,stepEvents:options.stepEvents},
-          plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
+          plugins:[...options.plugins??[]],controls:options.controls,drainSignal:drain,onUsers:options.onUsers,
           onWarning:options.onWarning,sample,onFailures:collected?.merge,
           tolerated,
           // Threads read plugin files and datasets again.
           ...(revision!==undefined&&{verify(){
             if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
           }})},host)}:undefined;
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,spread,onStepFailure:collected?.add,
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,drainSignal:drain,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,spread,onStepFailure:collected?.add,
         parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
@@ -1263,7 +1307,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     });
     if(rules&&observations){
       const reports=judge();
-      const index=reports.findIndex(r=>r.triggered||r.unavailable);
+      // A rule with a time window that saw no data is no failure, unless its label never appeared. A rule that does not fail the run only reports.
+      const windowed=target!.rules.map(rule=>parseCriterion(rule).timeframeSeconds>0);
+      const index=reports.findIndex((r,i)=>r.fail&&(r.triggered||r.unavailable&&(!windowed[i]||r.missingLabel)));
       if(index!==-1){
         const rule=rules[index];
         // Local diagnostics use authored fields only. Managed logs and saved
@@ -1278,6 +1324,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     return {...report,...(cores&&{cores:cores.count,...(cores.reason&&{coresReason:cores.reason})}),
       ...(engine?.plugins.length&&{plugins:engine.plugins})};
     } finally {
+      clearInterval(timer);
       // Also after a failed step. A summary that cannot be written never replaces the run's own error.
       if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));
     }

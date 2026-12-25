@@ -1,13 +1,14 @@
 import {criterionConfig,parseCriterion,type CriterionConfig} from '../criteria.js';
 import {isObject} from '../plan.js';
 import {countSteps,fields as record,list,type Journey} from './project.js';
+import {labelPattern} from './labels.js';
 
 const fields=new Set(['subject','condition','threshold','tier','label','logic','timeframe','stop','fail','message']);
-const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|stdev-rt|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
+const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
 
 export interface RefusedRule {at:(string|number)[];message:string}
 
-// Journeys read the workload grammar, as text or as a mapping. Rules are checked once, at the end of the run.
+// Steps files read the workload grammar, as text or as a mapping. A rule with a time window or `stop` is judged while the run goes on, the others at its end.
 export function journeyCriteria(reporting:unknown):CriterionConfig[] {
   if(reporting===undefined) return [];
   if(!Array.isArray(reporting)||!reporting.length) throw Error('reporting must contain passfail criteria');
@@ -40,20 +41,16 @@ function journeyCriterion(rule:unknown,where:string):CriterionConfig {
   if(!(typeof config.threshold==='number'||typeof config.threshold==='string'&&config.threshold.length<=128)||
       (config.message!==undefined&&typeof config.message!=='string'))
     throw Error(where+' requires a numeric or unit-bearing threshold and an optional text message');
-  if(config.timeframe!==undefined&&config.timeframe!==0)
-    throw Error(where+': journey rules are checked at the end of the run. Remove the time window.');
-  if(config.subject==='bytes')throw Error(where+': bytes is not measured in journeys.');
-  if(config.subject==='avg-lt')throw Error(where+': avg-lt is not measured for every step in journeys. Use avg-rt.');
   if(typeof config.subject!=='string'||!subjects.test(config.subject))
-    throw Error(where+': journey rules use p0 to p100, avg-rt, stdev-rt, hits, succ, fail or rc.');
+    throw Error(where+': journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.');
   const c=parseCriterion(config);
   if(c.tier==='step')throw Error(where+': use tier transaction or request.');
-  // In text, a rule without an action means "stop" to the parser. Only a written one asks to stop early.
-  if(written?config.actionWritten&&config.stop:config.stop===true)
-    throw Error(where+': journey rules are checked at the end of the run. Remove stop.');
-  if(!c.fail)throw Error(where+': a journey rule always decides the result. Remove as non-failed.');
   return config;
 }
+
+/** In text, a rule without an action means "stop" to the parser. Only a written action asks a steps run to stop early. */
+export const withStops=(rules:readonly CriterionConfig[]):CriterionConfig[]=>
+  rules.map(rule=>({...rule,stop:rule.stop===true&&rule.actionWritten!==false}));
 
 /** A scenario whose top-level steps are all transactions has no sample of its own. */
 export function transactionOnly(steps:unknown[]):boolean {
@@ -91,8 +88,10 @@ export interface CriteriaIssue {index:number;label?:string;message:string}
 export function resolveCriteria(rules:CriterionConfig[],plans:Journey[]):{rules:CriterionConfig[];issues:CriteriaIssue[]} {
   const {transactions,requests,english,sends}=sampleNames(plans);
   const templated=[...transactions,...requests,...english].some(name=>name.includes('${'));
-  const request=(label:string)=>requests.has(label)||english.has(label)||english.has(label.replace(/\.\d+$/,''));
-  const transaction=(label:string)=>transactions.has(label)||english.has(label);
+  // A label written with references names every value that it can take.
+  const named=(names:Set<string>,label:string)=>names.has(label)||[...names].some(name=>name.includes('${')&&labelPattern(name).test(label));
+  const request=(label:string)=>named(requests,label)||english.has(label)||english.has(label.replace(/\.\d+$/,''));
+  const transaction=(label:string)=>named(transactions,label)||english.has(label);
   const issues:CriteriaIssue[]=[];
   const resolved=rules.map((config,index)=>{
     const {subject,label}=parseCriterion(config);
@@ -101,14 +100,14 @@ export function resolveCriteria(rules:CriterionConfig[],plans:Journey[]):{rules:
         issues.push({index,label,message:'No '+(config.tier??'step or transaction')+' is named "'+label+'".'});
     };
     if(subject.startsWith('rc')){
-      if(config.tier==='transaction'||label&&transactions.has(label)&&!request(label))
+      if(config.tier==='transaction'||label&&named(transactions,label)&&!request(label))
         issues.push({index,message:subject+' works for requests only. Use the label of a request.'});
       else if(!sends)issues.push({index,message:subject+' needs a request step.'});
       else if(label)unknown(request(label));
       return {...config,tier:'request' as const};
     }
     if(label)unknown(config.tier==='request'?request(label):config.tier?transaction(label):transaction(label)||request(label));
-    return !config.tier&&label&&!transactions.has(label)&&request(label)?{...config,tier:'request' as const}:config;
+    return !config.tier&&label&&!named(transactions,label)&&request(label)?{...config,tier:'request' as const}:config;
   });
   return {rules:resolved,issues};
 }
