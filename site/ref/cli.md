@@ -233,6 +233,8 @@ Look for two transactions with zero known failures and both book names in the se
 | `secret list` | | List locally stored secret names. |
 | `secret rm NAME` | | Remove a stored secret. Verify its name with `secret list` first. |
 | `secret set NAME` | `--for FILE`, `--any-project` | Use `--for FILE` for each trusted project file. Setting a name replaces its value and access list. Without either flag, MiniPerf allows `miniperf.yaml` in the current directory if present. If that file is missing, every project gets access. `--any-project` grants access to all projects even with `--for`. Use double dashes. |
+| `run JOURNEY` | `--step-events FILE` | Write one JSON line when a step starts, passes, fails or is skipped, with its user, iteration, transaction and label. A second run starts the file again. |
+| `run JOURNEY` | `--platform-run` | For a run that a platform started, with `MAXOPERF_RUN_ID`, `MAXOPERF_RUNNER_ID` and `MAXOPERF_SCENARIO_MANIFEST` set. It allows secrets, config values, tunnels and error bodies without a review. Not with `--frozen`. |
 | `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
 | `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |

@@ -8,6 +8,7 @@ import playwrightLock from './playwright-lock.json' with { type: 'json' };
 import pythonLock from './python-lock.json' with { type: 'json' };
 import { browserPin } from './browsers.js';
 import { runtimePin } from './pins-runtimes.js';
+import { jvmPin } from './pins-jvm.js';
 
 /** One downloaded file and the digest it must have. */
 export interface PinnedFile { url: string; sha256: string; file: string }
@@ -55,11 +56,14 @@ export const enginePins: Readonly<Record<string, readonly (() => EnginePin)[]>> 
   java8: [() => runtimePin('java8')],
   maven: [() => runtimePin('maven')],
   dotnet: [() => runtimePin('dotnet')],
+  junit: [() => jvmPin('junit')],
+  testng: [() => jvmPin('testng')],
   chrome: [() => browserPin('chrome')],
   chromedriver: [() => browserPin('chromedriver')],
   geckodriver: [() => browserPin('geckodriver')],
   firefox: [() => browserPin('firefox')],
   msedgedriver: [() => browserPin('msedgedriver')],
+  edge: [() => browserPin('edge')],
   ab: [() => classicPin('ab')],
   siege: [() => classicPin('siege')],
   tsung: [() => classicPin('tsung')],

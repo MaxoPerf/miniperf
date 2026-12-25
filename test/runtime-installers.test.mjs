@@ -104,8 +104,8 @@ test('a runtime on PATH wins and nothing is installed', async t => {
 test('a JDK without javac is not enough for JUnit; with downloads off the missing program is named', async t => {
   const dir = await scratch(t);
   await writeFile(join(dir, 'java'), '#!/bin/sh\n', {mode: 0o755});
-  await assert.rejects(ensureRuntime('java', {env: {PATH: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /java \(javac\) is not on PATH and downloads are disabled/);
-  await assert.rejects(ensureRuntime('dotnet', {env: {PATH: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /dotnet \(dotnet\) is not on PATH/);
+  await assert.rejects(ensureRuntime('java', {env: {PATH: dir, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /java \(javac\) is not on PATH and downloads are disabled/);
+  await assert.rejects(ensureRuntime('dotnet', {env: {PATH: dir, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}}), /dotnet \(dotnet\) is not on PATH/);
 });
 
 test('archive links stay inside the archive, and only when the caller allows links', async t => {
@@ -150,12 +150,14 @@ test('Chrome and ChromeDriver are one pair, and each system has its own file and
   for (const [platform, arch] of systems) for (const name of Object.keys(browserVersions)) {
     // Microsoft has no msedgedriver (and no Edge) for Linux on arm64.
     if (name === 'msedgedriver' && platform === 'linux' && arch === 'arm64') { assert.throws(() => browserPin(name, platform, arch), /msedgedriver has no build for linux-arm64/); continue; }
+    // Windows ships Edge, and Microsoft has no Edge for Linux on arm64.
+    if (name === 'edge' && (platform === 'win32' || arch === 'arm64' && platform === 'linux')) { assert.throws(() => browserPin(name, platform, arch), /Edge/); continue; }
     const pin = browserPin(name, platform, arch);
     assert.match(pin.archive.sha256, /^[0-9a-f]{64}$/);
     assert.match(pin.archive.url, /^https:\/\//);
     files.add(pin.archive.sha256);
   }
-  assert.equal(files.size, 22, 'the two Mac builds of geckodriver and of Firefox are one universal file each');
+  assert.equal(files.size, 24, 'the two Mac builds of geckodriver, Firefox and Edge are one universal file each');
   assert.equal(browserPin('chrome', 'darwin', 'arm64').check, 'Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing');
   assert.equal(browserPin('chrome', 'win32', 'x64').check, 'chrome.exe');
   assert.equal(browserPin('chromedriver', 'win32', 'x64').check, 'chromedriver.exe');

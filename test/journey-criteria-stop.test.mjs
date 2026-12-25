@@ -157,6 +157,7 @@ test('every action the engine pins is accepted by the schema, with and without a
   }
 });
 
+// feature: errorCodes/reserved_variable
 test('the check refuses a variable with a reserved name, as the run does',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'reserved-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

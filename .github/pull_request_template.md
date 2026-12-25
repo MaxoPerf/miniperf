@@ -24,6 +24,7 @@
 | Documentation, help and runnable examples | | |
 | Adversarial simplicity review of syntax, YAML and examples | | |
 | Regression and integration tests | | |
+| Executor install matrix (installer, pins and row on every system) | | |
 | Managed workers and MaxoPerf integration | | |
 
 ## Test ownership

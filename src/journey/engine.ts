@@ -7,7 +7,7 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
-import {captureGate,journeyEvidence,maskExchange,safeJourneyLabel,secretForms,type FailurePreview,type WireExchange} from './http-evidence.js';
+import {captureGate,failurePreview,journeyEvidence,maskExchange,safeJourneyLabel,secretForms,watchFailedPages,type FailurePreview,type WireExchange} from './http-evidence.js';
 import {labelBook,labelValues,oneLine,renderLabel} from './labels.js';
 import {nativeProjection} from './native-projection.js';
 import {providerHint} from './provider-defaults.js';
@@ -641,7 +641,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     let hooks=userHooks(userSignal);
     const plugins=options.pluginHooks;
     const openPage=<T>(work:()=>Promise<T>)=>plugins?plugins.around('Page',currentSignal(),work,{run}):work();
-    let inSession=false;
+    let inSession=false,pagesRead:(()=>Promise<void>)|undefined;
     async function session():Promise<Awaited<ReturnType<typeof launchBrowser>>> {
       currentSignal().throwIfAborted();
       if(browser) return browser;
@@ -656,6 +656,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic));
           if(JSON.stringify(plan.steps).includes('"wait":{"message":'))await browser.rememberMessages();
           options.debug?.opened?.(browser.page);
+          if(exchanges&&(options.platformRun||assignment?.platformRun))pagesRead=watchFailedPages(browser.page.context(),failure=>captureDue('page '+currentStep+' '+failure),({method,status,message,wire})=>{
+            const label=transactionName||name;
+            exchanges.record({scenarioId:plan.scenarioId??name,scenarioRef:name,executor:plan.executor,label,stepLabel:currentStep||label,sampleKind:'request',
+              timestampMs:Date.now(),elapsedMs:null,outcome:'failed_error_code',...(status!==null&&{responseCode:String(status)}),
+              error:{code:status===null?'REQUEST_FAILED':String(status),message}},{...failurePreview(method,!!wire.requestBody,status,null,''),full:shownExchange(wire)});
+          });
           return browser;
         });
       } finally {opening=false;}
@@ -669,7 +675,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       skipSteps(steps,prefix,record,start,step=>observeOperation(step,'skipped'));
     // The user and what it is in now, as the events of its steps name them.
     const eventUser='w'+partition.index+'-u'+id;
-    let transactionName='';
+    let transactionName='',currentStep='';
+    const measured=new WeakSet<object>();
     const stepEvent=(state:'started'|'passed'|'failed'|'skipped',step:string,label:string,timestampMs:number,rest:{elapsedMs?:number;message?:string}={})=>
       stepEvents?.event({v:1,ts:timestampMs,user:eventUser,iteration:iterationNumber,transaction:transactionName,step,label,state,...rest});
     // What this user received and how long its connections took to open, so a step or transaction reports its own share.
@@ -691,7 +698,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       const timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>={};
       const stepId=String(authoredStep?.id??position);
       if(kind==='transaction')transactionName=label;
-      if(kind==='step')stepEvent('started',stepId,stepLabel!,Date.now());
+      if(kind==='step'){currentStep=stepLabel!;stepEvent('started',stepId,stepLabel!,Date.now());}
       let error:unknown,code:string|undefined,preview:FailurePreview|undefined,exchanged:WireExchange|undefined;
       try {
         const result=await fn(timing,exchanges&&kind==='request'?(item,wire)=>{preview=item;exchanged=wire;}:undefined);
@@ -699,6 +706,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         return result;
       } catch(e) {
         error=e;
+        if(e&&typeof e==='object')measured.add(e);
         if(e instanceof Error && 'responseCode' in e && typeof e.responseCode==='string') code=e.responseCode;
         else if(e instanceof Error && 'status' in e && typeof e.status==='number'&&Number.isInteger(e.status)&&e.status>=100&&e.status<=599)
           code=String(e.status);
@@ -1435,7 +1443,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           try {
             await hooks.phase('Iteration',()=>hooks.phase('Scenario',()=>hooks.local(scenario.hooks,'scenario',async()=>{
               const headers=[project.headers,scenario.headers];
-              if(explicitTransactions.has(plan)) await walk(plan.steps,name,headers);
+              if(explicitTransactions.has(plan)) try {await walk(plan.steps,name,headers);}
+              catch(error) {
+                // A condition that breaks belongs to no transaction, so its failure counts for the scenario.
+                if(userSignal.aborted||drained(error)||measured.has(error as object))throw error;
+                await measure('root','transaction',name,undefined,()=>{throw error;});
+              }
               else await measure('root','transaction',name,undefined,()=>hooks.phase('Transaction',()=>walk(plan.steps,name,headers)));
             })));
             completed++;
@@ -1472,7 +1485,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       clearTimeout(grace);
       pacer.stopped.removeEventListener('abort',drain);
       retire?.removeEventListener('abort',resized);
-      try {await Promise.all([browser?.close(),tools?.close()]);}
+      try {await pagesRead?.();await Promise.all([browser?.close(),tools?.close()]);}
       finally {if(inSession)await plugins?.emit('afterSession',userSignal,{run});}
     }
   }
@@ -1568,7 +1581,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 core?.failed(planIndex,slot,{name:reason instanceof Error?reason.name:'Error',message:vars.redact(reason instanceof Error?reason.message:'Test failed')});
                 throw reason;
               });
-            },!!core);
+            });
           core?.pacer(planIndex,pacer.snapshot);
           options.controls?.registerNative(actorId,{
             runnerId:assignment?.runnerId??'local',scenarioId:plan.scenarioId??plan.name

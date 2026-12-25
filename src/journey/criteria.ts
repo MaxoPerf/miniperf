@@ -2,6 +2,7 @@ import {criterionConfig,parseCriterion,type CriterionConfig} from '../criteria.j
 import {isObject} from '../plan.js';
 import {countSteps,fields as record,list,type Journey} from './project.js';
 import {labelPattern} from './labels.js';
+import {isQuestion} from './control.js';
 
 const fields=new Set(['subject','condition','threshold','tier','label','logic','timeframe','stop','fail','message']);
 const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
@@ -52,11 +53,13 @@ function journeyCriterion(rule:unknown,where:string):CriterionConfig {
 export const withStops=(rules:readonly CriterionConfig[]):CriterionConfig[]=>
   rules.map(rule=>({...rule,stop:rule.stop===true&&rule.actionWritten!==false}));
 
-/** A scenario whose top-level steps are all transactions has no sample of its own. */
+/** A scenario whose top-level steps are all transactions, also inside an `if`, has no sample of its own. */
 export function transactionOnly(steps:unknown[]):boolean {
   return steps.length>0&&steps.every(step=>{
     const row=record(step,'step');
+    const branch=(steps:unknown)=>{const rows=list(steps??[],'branch');return !rows.length||transactionOnly(rows);};
     return row.transaction!==undefined||
+      row.then!==undefined&&!isQuestion(row.if)&&branch(row.then)&&branch(row.else)||
       typeof row.repeat==='number'&&row.repeat>0&&transactionOnly(list(row.steps??row.do,'steps'));
   });
 }

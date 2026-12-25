@@ -132,6 +132,8 @@ Validation returns these before any traffic. Fix the file and validate again.
 | <a id="invalid_step_action"></a>`invalid_step_action` | A step needs exactly one supported action. |
 | <a id="criterion_target"></a>`criterion_target` | A journey rule names a label nothing in the file can carry, or an `rc` rule has no request to read. `check`, `plan`, `compile`, `run` and `ci` fail. A managed run of a stored project warns. |
 | <a id="invalid_criterion"></a>`invalid_criterion` | A journey rule cannot be read or uses something journeys do not support, such as `optional` or the `concurrency` subject. Every such rule is listed at its line. Nothing is sent. |
+| <a id="invalid_label"></a>`invalid_label` | A label refers to a secret, to a dataset that is not declared or to a name that nothing sets. Nothing is sent. Write `$${name}` to show the text itself. |
+| <a id="reserved_variable"></a>`reserved_variable` | A variable has a name that MiniPerf uses itself, such as `data`, `env` or `step`. Choose another name. |
 | <a id="unknown_key"></a>`unknown_key` | A key is not read. `check`, `plan`, `compile`, `run` and `ci` fail. A managed run of a stored project warns. |
 | <a id="invalid_request"></a>`invalid_request` | A `request` has an unknown field or an unusable value. Nothing is sent. |
 | <a id="invalid_profile"></a>`invalid_profile` | A profile sets `execution`, `scenarios` or `reporting`. Profiles set config values only. |

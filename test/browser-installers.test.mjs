@@ -64,9 +64,10 @@ test('a version is read from the program, and a named browser without a pinned d
   assert.deepEqual(await ensureBrowser('chrome', {binary: chrome, driver: '/x/chromedriver'}), {binary: chrome, driver: '/x/chromedriver'});
 });
 
-test('Edge is never copied: a missing Edge stops with how to install it, and downloads off leave the system in charge', async t => {
+test('Edge: the installed one wins; without one, downloads off stop with the way out, and the other browsers leave the system in charge', async t => {
   const dir = await scratch(t), env = {...process.env, XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'};
-  if (!findEdge(env)) await assert.rejects(ensureBrowser('edge', {env}), /Microsoft Edge is not installed, and MiniPerf cannot keep a private copy of it/);
+  const pinned = process.platform === 'darwin' || process.platform === 'linux' && process.arch === 'x64';
+  if (!findEdge(env)) await assert.rejects(ensureBrowser('edge', {env}), pinned ? /Microsoft Edge is not installed and downloads are disabled/ : /Edge/);
   assert.deepEqual(await ensureBrowser('chrome', {env}), {});
   assert.deepEqual(await ensureBrowser('firefox', {env}), {});
 });

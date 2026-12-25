@@ -44,7 +44,7 @@ test('every pinned file has a SHA-256 and the contract versions are present', ()
     playwright: ['1.63.0'], apiritif: ['1.1.3'], selenium: ['4.55.0'], pytest: ['8.3.4'], robot: ['7.2.2'], locust: ['2.47.0'], molotov: ['2.6'],
     cpython: ['3.11.18'], java: ['17.0.21.1'], dotnet: ['8.0.428'],
     chrome: ['159.0.8154.112'], chromedriver: ['159.0.8154.112'], geckodriver: ['0.37.1'],
-    java8: ['8u514'], maven: ['3.9.9'], firefox: ['153.9.0esr'], msedgedriver: ['159.0.4402.72']});
+    java8: ['8u514'], maven: ['3.9.9'], firefox: ['153.9.0esr'], msedgedriver: ['159.0.4402.72'], edge: ['159.0.4402.72'], junit: ['1.14.5'], testng: ['7.10.2']});
   for (const make of own.flatMap(([, pins]) => pins)) {
     const pin = make();
     for (const file of pin.kind === 'archive' ? [pin.archive, ...(pin.extra ?? [])] : []) assert.match(file.sha256, /^[0-9a-f]{64}$/, file.file);

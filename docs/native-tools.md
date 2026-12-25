@@ -25,7 +25,7 @@ The cache defaults to `$XDG_CACHE_HOME/miniperf/tools`, or `~/.cache/miniperf/to
 To bake engines into an image or to prepare an offline machine, install them from pinned files into one folder. Each engine goes to `TOOLS_DIR/<engine>/<version>/`, and `tools.json` lists the name, version, source and SHA-256 of every downloaded file. Node packages are listed with their npm integrity value instead. That value is a SHA-512 digest of the package file, which npm checks on install, and it is accepted as the integrity check for these packages. The versions apiritif 1.1.3 and selenium 4.55.0 are the latest at lock time; they are accepted pins.
 
 ```bash
-miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov,cpython,java,java8,maven,dotnet,chrome,chromedriver,firefox,geckodriver,msedgedriver \
+miniperf --install-tools k6,jmeter@5.5,jmeter@5.6.3,gatling,grinder,locust,apiritif,selenium,pytest,playwright,robot,mocha,vegeta,molotov,cpython,java,java8,maven,dotnet,chrome,chromedriver,firefox,geckodriver,edge,msedgedriver,junit,testng \
   --tools-dir /opt/maxoperf/tools
 ```
 
@@ -49,7 +49,8 @@ To let the `ab`, `siege` and `tsung` executors use the installed copy, set `MINI
 | `chrome`, `chromedriver` | 159.0.8154.112 | `<engine>/159.0.8154.112/`, Chrome for Testing and the ChromeDriver of the same version. Install both: a driver must match its browser |
 | `ab`, `siege`, `tsung` | 2.4.66, 4.1.6, 1.8.0 | `<engine>/<version>/bin/<engine>`. These projects publish source only, so MiniPerf builds them from pinned source in `.github/workflows/classic-builds.yml` and publishes checksummed archives (`<tool>-<version>-<os>-<arch>.tar.gz`, release `tools-<date>`). Siege and Tsung are GPL: the release holds their source and the build scripts. Tsung carries its own Erlang/OTP 27. A system without a published build stops with the reason and a container command |
 | `firefox`, `geckodriver` | 153.9.0esr, 0.37.1 | `firefox/153.9.0esr/` (Mozilla ESR) and the driver for it |
-| `msedgedriver` | 159.0.4402.72 | `msedgedriver/<version>/`, the driver for the installed Edge 159. Edge itself is never installed (see below) |
+| `edge`, `msedgedriver` | 159.0.4402.72 | `edge/<version>/`, Microsoft Edge 159 unpacked from the official `.deb` (Linux x64) or `.pkg` (macOS) without administrator rights, and the driver of the same version. Windows ships Edge, so `edge` has no Windows build (see below) |
+| `junit`, `testng` | 1.14.5, 7.10.2 | `junit/<version>/` holds the JUnit console launcher jar. `testng/<version>/` holds TestNG, and its JCommander, SLF4J and jQuery jars in `lib/ext/`. Both come from Maven Central |
 | `apiritif`, `selenium`, `pytest`, `robot`, `locust`, `molotov` | 1.1.3, 4.55.0, 8.3.4, 7.2.2, 2.47.0, 2.6 | one shared folder `python/`, also for the packages they need. Put it on `PYTHONPATH` |
 
 A name without a version installs the first version of that row. An unknown engine or version stops with its name. A changed byte in a download, an archive entry that leaves the folder and a link in an archive all stop the install for that engine, and the other engines still run. Archives unpack only inside the folder.
@@ -68,7 +69,8 @@ An engine that needs Java or .NET finds it on `PATH` first. A machine without on
 | Maven 3.9.9 (Gatling) | yes | yes | yes |
 | .NET SDK 8.0.428 | yes | yes | yes |
 | Chrome for Testing 159 with ChromeDriver, Firefox ESR 153.9.0 with geckodriver 0.37.1 | yes | yes | yes |
-| msedgedriver 159 for an installed Edge | yes (x64) | yes | yes (x64) |
+| Microsoft Edge 159 with msedgedriver 159 | yes (x64; Microsoft has no arm64 build) | yes | the installed Edge (Windows ships it), with msedgedriver 159 |
+| JUnit console launcher 1.14.5, TestNG 7.10.2 with its libraries | yes | yes | yes |
 
 Archives may contain links (macOS Chrome and the runtimes do). MiniPerf accepts a link only when it is relative and points inside the same archive, and only for these downloads.
 
@@ -84,6 +86,8 @@ The runtimes are separate third-party downloads that keep their own licences and
 | Apache Maven 3.9.9 | [archive.apache.org](https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/) | Apache-2.0 | Apache publishes SHA-512 only; the ZIP was checked against it and the SHA-256 computed then is the pin |
 | Firefox ESR | [archive.mozilla.org](https://archive.mozilla.org/pub/firefox/releases/153.9.0esr/) | MPL-2.0 with the licences of its components in the archive | SHA-256 from the release `SHA256SUMS` |
 | msedgedriver | [msedgedriver.microsoft.com](https://msedgedriver.microsoft.com/) | Microsoft Edge WebDriver licence (in the archive) | SHA-256 computed on the downloaded file, because Microsoft publishes no checksums |
+| Microsoft Edge | [packages.microsoft.com](https://packages.microsoft.com/repos/edge/) (Linux), the Microsoft Edge download feed (macOS) | Microsoft Edge terms; the licence is in the package | SHA-256 from the official release feed `edgeupdates.microsoft.com` |
+| JUnit console launcher, TestNG, JCommander, SLF4J, jQuery | [repo1.maven.org](https://repo1.maven.org/maven2/) | EPL-2.0 (JUnit), Apache-2.0 (TestNG, JCommander), MIT (SLF4J, jQuery) | SHA-256 published next to each file, or computed on the downloaded file where Central has none |
 | .NET SDK 8 | [builds.dotnet.microsoft.com](https://dotnet.microsoft.com/download/dotnet/8.0) | MIT, with the third-party notices in the archive | SHA-512 from the official `releases.json` was checked on each archive, and the SHA-256 computed then is the pin |
 
 A second install changes nothing and downloads nothing. With `MINIPERF_DISABLE_DOWNLOADS=1` an installed folder passes and an empty one fails with the engine name.
@@ -95,8 +99,8 @@ Selenium, WebdriverIO and Playwright tests install the browser that they name, a
 | Browser | Where it comes from | Driver |
 | --- | --- | --- |
 | Chrome | Chrome for Testing 159 in the cache; or the Chrome that the test names (`chromeBinary`, `goog:chromeOptions.binary`) | ChromeDriver of the same major version |
-| Firefox | Firefox ESR 153.9.0 in the cache. Linux needs `tar` and `xz`; macOS mounts the disk image read-only; Windows runs Mozilla's installer in extract-only mode (no administrator rights) | geckodriver 0.37.1 |
-| Edge | The installed Edge only. Microsoft ships Edge through its own installer and licence, so MiniPerf keeps no private copy. A missing Edge stops the run with the install link | msedgedriver of the installed Edge's major version (159 is pinned; Linux has x64 only) |
+| Firefox | Firefox ESR 153.9.0 in the cache. Linux unpacks the `.tar.xz` with `tar` and `xz`, or with Python's `tarfile` when the machine has no `xz` (the Python on `PATH`, else MiniPerf's own); macOS mounts the disk image read-only; Windows runs Mozilla's installer in extract-only mode (no administrator rights) | geckodriver 0.37.1 |
+| Edge | The installed Edge. Without one, Linux x64 gets Edge 159 from Microsoft's official `.deb` and macOS from the official `.pkg` (`pkgutil --expand-full`), both unpacked into the cache without administrator rights and without installing anything. Windows ships Edge: when it is missing the run stops with the link to install it. Linux arm64 has no Edge build | msedgedriver of the Edge's major version (159 is pinned) |
 
 A browser that the test names gets the driver of its version. When MiniPerf has none for that major version, Selenium or WebdriverIO downloads the one that fits, so a Chrome or Edge that updated itself keeps working. With downloads off the run stops and says which version MiniPerf has. A `driverPath` or a `wdio:*driverOptions.binary` that the test sets is used as it is. A `SE_CHROMEDRIVER` of a container image, a remote grid or a cloud provider leaves everything unchanged. With `MINIPERF_DISABLE_DOWNLOADS` and nothing in the cache, the system's own browser handling stays in charge.
 
@@ -104,7 +108,10 @@ A browser that the test names gets the driver of its version. When MiniPerf has 
 - WebdriverIO: every `capabilities` entry that names `chrome`, `firefox` or `MicrosoftEdge` gets the binary and the driver binary, unless it names them.
 - Playwright: `playwright.config.*` is scanned for the browsers it names (Chromium by default). They are installed with the project's own `playwright install`, into Playwright's own cache, so an install that is already there is reused. As root on Linux the system libraries come with it (`--with-deps`).
 - MiniPerf's own browser steps use the same rule: Playwright's cache first, then its install. A missing browser or video encoder is installed before the test starts, so the download takes no time from the test.
-- On Linux the browser in the cache needs system libraries. As root MiniPerf installs them. Otherwise it stops before the test and prints the one command, `npx playwright-core@<version> install-deps <browser>`. It never asks for a password.
+- On Linux the browser in the cache (Chrome, Firefox and Edge) needs system libraries, GTK for Firefox among them. As root MiniPerf installs them the way `playwright install-deps` does. Otherwise it stops before the test and prints the one command, `npx playwright-core@<version> install-deps <browser>`. It never asks for a password.
+- Playwright tests that name the `msedge` channel run MiniPerf's own Edge by path when the machine has none.
+- A k6 script that imports `k6/browser` gets the pinned Chrome from the cache as `K6_BROWSER_EXECUTABLE_PATH`, unless you set that variable or k6 finds a Chrome or Chromium itself.
+- JUnit uses the console launcher jar of `moduleSettings.consoleJar` when you set one, otherwise the pinned jar from the cache. TestNG uses `testngClasspath`, `additional-classpath`, `CLASSPATH` or `/opt/maxoperf/testng` when present, otherwise the pinned TestNG with its libraries from the cache.
 
 ## JMeter plugins
 

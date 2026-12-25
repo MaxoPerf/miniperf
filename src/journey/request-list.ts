@@ -5,7 +5,6 @@ import {parseCsvRows} from '../csv.js';
 import {sniffCsvDelimiter} from '../executors/load/jmeter-csv.js';
 import {durationMs} from '../plan.js';
 import {workloadJmeterAssertion,workloadJmeterRequest,workloadKeys,workloadTransaction} from '../workload-keys.js';
-import {condition} from './conditions.js';
 import {selectsMiniPerf} from './dispatch.js';
 import {checkRequest} from './http.js';
 
@@ -174,17 +173,19 @@ interface Scope {
 }
 
 
-const quoted=/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g;
 /**
- * JMeter evaluates a condition as JavaScript, a step compares typed values. Only a condition that reads the same in both
- * is converted: variables written bare, text in quotes without a variable, and no number, order or function.
+ * JMeter puts the text of a variable into the condition and evaluates the result, so both sides are text. The quotes stay in
+ * both operands, which keeps a step from comparing a number with a text. Only one comparison, or one variable that holds true
+ * or false, reads the same in both.
  */
-function sameMeaning(text:string):boolean {
-  const literals=text.match(quoted)??[];
-  if(literals.some(literal=>literal.includes('${')))return false;
-  const rest=text.replace(quoted,'""').replace(/\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}/g,'v');
-  if(/[^\sv"=!&|()]/.test(rest)||/[=!]==|(?<![=!])=(?!=)/.test(rest))return false;
-  try {condition(text);return true;} catch {return false;}
+function textCondition(value:unknown):Row|undefined {
+  if(typeof value!=='string')return;
+  const variable=String.raw`\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}`,text=String.raw`"[^"\\]*"|'[^'\\]*'`;
+  const side=(operand:string)=>'"'+operand.replace(/^(["'])(.*)\1$/s,'$2')+'"';
+  const compared=new RegExp(`^\\s*(${text}|${variable})\\s*(===?|!==?)\\s*(${text}|${variable})\\s*$`).exec(value);
+  if(compared)return {actual:side(compared[1]!),[compared[2]!.startsWith('!')?'notEquals':'equals']:side(compared[3]!)};
+  if(new RegExp(`^\\s*${variable}\\s*$`).test(value))return {actual:side(value.trim()),equals:'"true"'};
+  return;
 }
 
 function request(item:Row,scope:Scope,ctx:Context,path:string):Row[] {
@@ -300,11 +301,11 @@ function steps(list:unknown,scope:Scope,ctx:Context,path:string):Row[] {
     if('if' in item){
       only(item,['if','then','else'],at,ctx);
       ctx.flat=false;
-      const text=item.if;
-      if(typeof text!=='string'||!sameMeaning(text))need(ctx,at+'.if','if');
+      const condition=textCondition(item.if);
+      if(!condition)need(ctx,at+'.if','if');
       const then=steps(item.then,scope,ctx,at+'.then');
       const otherwise=item.else===undefined?[]:steps(item.else,scope,ctx,at+'.else');
-      return [{if:text,then,...(otherwise.length?{else:otherwise}:{})}];
+      return [{if:condition??false,then,...(otherwise.length?{else:otherwise}:{})}];
     }
     if('loop' in item){
       only(item,['loop','do'],at,ctx);
@@ -347,6 +348,8 @@ function dataset(source:unknown,path:string,ctx:Context):void {
   const bytes=ctx.read?.(file,headerLimit);
   if(!bytes){need(ctx,path+'.path','path');return;}
   const text=bytes.toString('utf8').replace(/^\uFEFF/,'');
+  // A step always reads a quoted value as one value.
+  if(spec.quoted===false&&text.includes('"'))need(ctx,path+'.quoted','quoted');
   const delimiter=typeof spec.delimiter==='string'&&spec.delimiter?spec.delimiter.replaceAll('\\t','\t').replace(/^tab$/i,'\t'):
     sniffCsvDelimiter(text.slice(0,4096).replace(/\r\n?/g,'\n'));
   // The names of the columns are the first line. A line that fills the whole prefix is not read.

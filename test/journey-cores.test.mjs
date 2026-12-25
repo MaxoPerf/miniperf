@@ -102,7 +102,6 @@ const refused={
   'MCP servers':journey({top:'mcp:\n  shop: {command: node, args: [server.js]}'}),
   'shared variables':journey({top:'variables:\n  shared: {count: 0}'}),
   'shared steps':journey({steps:request+'\n    - increment: {name: orders}'}),
-  initialConcurrency:journey({row:'concurrency: 4\n    initialConcurrency: 1\n    duration: 1s'}),
   rampWorkers:journey({row:'concurrency: 4\n    executor: http\n    rampWorkers: 2\n    rampUp: 1s'}),
 };
 test('every feature that needs one core says so, and auto shows it',()=>{

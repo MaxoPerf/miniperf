@@ -107,7 +107,7 @@ Both limits are met. The goal of 350 µs per `get` request is not.
 | Case | What it shows |
 | --- | --- |
 | S04 | 1, 2 and 4 cores give the same URLs, user ids and saved totals with fixed iterations. Timed runs save what the server saw. Arrival counts stay within 2% of one core. All threads take their arrivals from one shared grid, so a slow user in one of them does not lower the rate. |
-| S06 | `--cores 2` is refused before any request for shared variables, shared steps, hooks, `initialConcurrency`, `rampWorkers`, browser scenarios, `judge` steps, AI steps, tools, MCP servers and failed-exchange capture, and for more cores than users. `auto` shows the reason. |
+| S06 | `--cores 2` is refused before any request for shared variables, shared steps, hooks, `rampWorkers`, browser scenarios, `judge` steps, AI steps, tools, MCP servers and failed-exchange capture, and for more cores than users. `auto` shows the reason. |
 | S07 | Pause, resume, a scheduler rate and stop reach both cores. A thread that exits and Ctrl-C end the run with readable samples. |
 
 The reasons for a native driver, a managed run and debugging are checked in `test/journey-cores.test.mjs`, not through the packed command. `miniperf run` refuses a native driver journey with AI controls earlier, for want of a runtime provider. `test/journey-managed.test.mjs` shows that a managed run is unchanged. The stall of one second under an arrival rate is in `test/journey-cores.test.mjs`.

@@ -113,6 +113,26 @@ for(const cores of [1,2]) {
     assert.equal(base.seen.filter(item=>item.url==='/use/1/11/3/15-25').length,4);
   });
 
+  test('the first match of a path is taken on request and compared with its type, on '+cores+' core(s)',async t=>{
+    const base=await target(t);
+    const url=base.base+'/data';
+    const check=(jsonpath,expected)=>({url,'assert-jsonpath':[{jsonpath,first:true,...(expected!==undefined&&{'expected-value':expected})}]});
+    const outcome=await run(t,base,{
+      read:{url,extract:{id:{jsonpath:'$..id',first:true},none:{jsonpath:"$.items[?(@.kind=='z')].id",first:true,default:'gone'}}},
+      use:{url:base.base+'/first/${id}/${none}'},
+      list:check('$.items[*].kind','a'),
+      number:check('$..id',1),
+      exists:check('$..price'),
+      other:check('$.items[*].kind','b'),
+      numberAsText:check('$..id','1'),
+      single:check('$.count','2'),
+      missing:check('$..nothing'),
+    },cores);
+    for(const label of ['use','list','number','exists'])assert.ok(allPassed(outcome,label),label+' '+JSON.stringify(outcome));
+    for(const label of ['other','numberAsText','single','missing'])assert.ok(noneePassed(outcome,label),label+' '+JSON.stringify(outcome));
+    assert.equal(base.seen.filter(item=>item.url==='/first/1/gone').length,4);
+  });
+
   test('a number and a text compare as documented in a check, on '+cores+' core(s)',async t=>{
     const base=await target(t);
     const url=base.base+'/data';

@@ -66,23 +66,25 @@ export async function playwrightBrowsers(cwd: string): Promise<PlaywrightId[]> {
 
 /**
  * Install what the project's Playwright needs, with the project's own `playwright` command, so the revisions match its version.
- * Playwright's own cache is used, so a present install is reused and a second run needs no network. Edge is never installed:
- * the installed one is used, and a missing one stops the run.
+ * Playwright's own cache is used, so a present install is reused and a second run needs no network. The installed Edge is used;
+ * without one, MiniPerf's own copy is unpacked and its path comes back as `MINIPERF_EDGE_PATH` for the test process.
  */
-export async function installPlaywrightBrowsers(command: string, cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<void> {
+export async function installPlaywrightBrowsers(command: string, cwd: string, env: NodeJS.ProcessEnv, signal?: AbortSignal): Promise<Record<string, string>> {
   const ids = await playwrightBrowsers(cwd);
-  if (ids.includes('msedge') && !findEdge(env)) await ensureBrowser('edge', { env });
+  const edge = ids.includes('msedge') && !findEdge(env) ? (await ensureBrowser('edge', { env, signal, driver: false })).binary : undefined;
+  const result: Record<string, string> = edge ? { MINIPERF_EDGE_PATH: edge } : {};
   const install = ids.filter(id => id !== 'msedge');
-  if (!install.length) return;
-  if (downloadsDisabled(env)) return;
+  if (!install.length) return result;
+  if (downloadsDisabled(env)) return result;
   // Chrome comes from Playwright's system installer, which needs administrator rights on Linux: only root may run it.
   const withDeps = process.platform === 'linux' && process.getuid?.() === 0;
   const list = install.filter(id => id !== 'chrome' || process.platform !== 'linux' || withDeps);
-  if (!list.length) return;
+  if (!list.length) return result;
   await exec(command, ['install', ...(withDeps ? ['--with-deps'] : []), ...list], { cwd, env, signal, timeout: 600_000, shell: process.platform === 'win32' })
     .catch(error => {
       // A missing command is reported by the test start itself, with its own name.
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
       throw new PrerequisiteError(`playwright could not install ${list.join(', ')}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error });
     });
+  return result;
 }

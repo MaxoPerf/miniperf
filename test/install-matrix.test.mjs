@@ -1,0 +1,187 @@
+// tier: e2e
+// Every executor installs itself on every system. The rows come from the executor list in the code.
+// The checks of the list run everywhere. The rows themselves run on the machine of the CI leg that names them
+// in MINIPERF_INSTALL_ROWS (`all` or row names) or pick them from MINIPERF_INSTALL_CHANGED (`all`, or the changed paths,
+// comma separated). They need the packed package in MINIPERF_INSTALL_PACKAGES.
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {once} from 'node:events';
+import {existsSync} from 'node:fs';
+import {chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
+import {delimiter, dirname, join, resolve} from 'node:path';
+import {after, test} from 'node:test';
+import {promisify} from 'node:util';
+import {runtimeProgram, runtimeVersions} from '../dist/installers/pins-runtimes.js';
+import {allRows, everyExecutor, here, problems, select, shared, systems, unsupported} from './install-matrix/rows.mjs';
+import {find, install, leaks, machine, tree} from './install-matrix/sandbox.mjs';
+
+const exec = promisify(execFile);
+const rows = allRows();
+
+test('every executor has rows on every system, or a reason that it installs nothing', () => {
+  assert.deepEqual(problems(everyExecutor()), []);
+  for (const row of rows) assert.equal(typeof row.sample, 'function', `${row.name} has no sample`);
+});
+
+test('an executor without a row fails the build', () => {
+  assert.deepEqual(problems([...everyExecutor(), 'brand-new']), ['brand-new is an executor without a row of the install matrix: add it to test/install-matrix/rows.mjs and samples.mjs']);
+});
+
+test('a pair without a build is a named row with a reason and the message to check', () => {
+  for (const [name, entry] of Object.entries(unsupported)) {
+    assert.ok(rows.some(row => row.name === name), `${name} is not a row`);
+    assert.ok(entry.reason.length > 20 && entry.message instanceof RegExp, name);
+  }
+  assert.equal(rows.length, new Set(rows.map(row => row.name)).size);
+});
+
+test('a browser row exists for Chrome and Firefox on each system and for Edge where Microsoft has a build', () => {
+  for (const id of ['selenium', 'playwright', 'wdio']) for (const system of systems) {
+    for (const browser of ['chrome', 'firefox']) assert.ok(rows.some(row => row.name === `${id}/${browser}:${system}` && !row.unsupported), `${id}/${browser}:${system}`);
+    assert.ok(rows.some(row => row.name === `${id}/edge:${system}`), `${id}/edge:${system}`);
+  }
+});
+
+test('a changed installer, pin or executor picks its rows, and a change elsewhere only the cheap row', () => {
+  const names = (system, changed) => select(rows, system, changed).map(row => row.executor + (row.variant ? '/' + row.variant : ''));
+  assert.deepEqual(names('linux-x64', ['docs/executors.md']), ['vegeta']);
+  assert.ok(names('linux-x64', ['src/installers/browsers.ts']).includes('selenium/firefox'));
+  assert.ok(!names('linux-x64', ['src/installers/browsers.ts']).includes('k6'));
+  assert.ok(names('win32-x64', ['src/executors/classic/gatling.ts']).includes('gatling'));
+  assert.ok(!names('win32-x64', ['src/executors/classic/gatling.ts']).includes('locust'));
+  assert.ok(names('darwin-arm64', ['src/installers/python-lock.json']).includes('locust'));
+  assert.equal(select(rows, 'linux-arm64').length, rows.filter(row => row.system === 'linux-arm64').length);
+  for (const path of shared) assert.equal(select(rows, 'linux-x64', [path]).length, rows.filter(row => row.system === 'linux-x64').length, path);
+});
+
+test('the plan gives each system one install leg that runs the matrix: every row on a full run, the changed ones on a pull request', async () => {
+  const {plan} = await import('../scripts/ci/plan-tests.mjs');
+  const config = JSON.parse(await readFile(new URL('../scripts/ci/test-plan.json', import.meta.url), 'utf8'));
+  const groups = config.groups.filter(group => group.installSystem), all = [...new Set(groups.flatMap(group => group.files))];
+  const legs = selection => plan({selection, config: {...config, groups, environments: [], serial: [], commandOnly: []}, durations: {}}).legs;
+  const full = legs({full: true, reason: 'x', all, tests: all});
+  assert.deepEqual(full.map(leg => leg.installSystem).sort(), [...systems].sort());
+  assert.ok(full.every(leg => leg.env.MINIPERF_INSTALL_CHANGED === 'all' && leg.env.MINIPERF_NO_SKIPS === '1'));
+  const pin = legs({full: false, all, tests: [], counts: new Map([['src/installers/browsers.ts', 3]])});
+  assert.ok(pin.every(leg => leg.env.MINIPERF_INSTALL_CHANGED === '-,src/installers/browsers.ts'));
+  for (const leg of pin) assert.ok(select(rows, leg.installSystem, leg.env.MINIPERF_INSTALL_CHANGED.split(',').filter(path => path !== '-')).some(row => row.variant === 'firefox'));
+  assert.ok(config.groups.filter(group => group.installSystem).every(group => group.command === `bash scripts/ci/legs/install-matrix.sh ${group.installSystem} ${group.name}`));
+});
+
+const wanted = process.env.MINIPERF_INSTALL_ROWS, changed = process.env.MINIPERF_INSTALL_CHANGED;
+if (wanted || changed) {
+  const chosen = wanted ? (wanted === 'all' ? rows.filter(row => row.system === here) : wanted.split(',').map(name => {
+    const row = rows.find(row => row.name === name);
+    assert.ok(row, `MINIPERF_INSTALL_ROWS names ${name}, which is not a row`);
+    return row;
+  }).filter(row => row.system === here)) : select(rows, here, changed === 'all' ? undefined : changed.split(',').filter(path => path !== '-'));
+  assert.ok(chosen.length, `no row of ${here} was chosen`);
+  console.log(`Install matrix rows of ${here}: ${chosen.map(row => row.name).join(', ')}`);
+  const packages = process.env.MINIPERF_INSTALL_PACKAGES;
+  assert.ok(packages, 'MINIPERF_INSTALL_PACKAGES must name the folder with the packed tarballs');
+  const tarballs = (await readdir(packages)).filter(file => file.endsWith('.tgz')).map(file => join(packages, file));
+  assert.equal(tarballs.length, 2, 'the folder holds the tarballs of the package and of its SDK');
+  const root = await mkdtemp(join(process.env.MINIPERF_INSTALL_TMP ?? tmpdir(), 'install-matrix-'));
+  await chmod(root, 0o755);
+  const base = await machine(join(root, 'npm'));
+  const project = join(root, 'project');
+  await install(root, tarballs, base.env);
+  const cli = join(project, 'node_modules', '@maxoperf', 'miniperf', 'dist', 'cli.js');
+
+  /** The server of one row: /ok and /page, and what it saw. */
+  async function serve(t) {
+    const hits = [];
+    const server = createServer((req, res) => {
+      hits.push({url: req.url, agent: req.headers['user-agent'] ?? ''});
+      res.writeHead(200, {'content-type': req.url.startsWith('/page') ? 'text/html' : 'text/plain', 'cache-control': 'no-store'});
+      res.end(req.url.startsWith('/page') ? '<!doctype html><title>Matrix</title><h1>Matrix</h1><p id="status">Loaded</p>' : 'ok');
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    return {hits, origin: `http://127.0.0.1:${server.address().port}`};
+  }
+  const run = (env, cwd, args) => exec(process.execPath, [cli, ...args], {cwd, env, timeout: 1_100_000, maxBuffer: 1 << 26}).then(
+    ({stdout, stderr}) => ({code: 0, out: stdout + stderr}), error => ({code: error.code ?? 1, out: `${error.stdout ?? ''}${error.stderr ?? ''}${error.message}`}));
+  const browserAgent = {chrome: /Chrome\/\d+/, firefox: /Firefox\/\d+/, edge: /Edg\/\d+/};
+  const major = text => Number(/(\d+)/.exec(text)?.[1]);
+  const version = async (dir, name) => (await readdir(join(dir, 'runtimes', name)).catch(() => []))[0];
+
+  for (const row of chosen) test(row.name, {timeout: 1_300_000}, async t => {
+    const dir = join(root, row.name.replace(/[^\w]/g, '_'));
+    const m = await machine(dir, {});
+    const tools = join(m.cache, 'miniperf', 'tools');
+    const work = join(dir, 'work');
+    await mkdir(work, {recursive: true});
+    // Nothing the installers must bring is on this machine.
+    assert.deepEqual(await leaks(m.env.PATH), []);
+    for (const key of Object.keys(m.env)) assert.doesNotMatch(key, /^(JAVA_HOME|JDK|JRE|DOTNET|PYTHON|pythonLocation|CHROME|GECKO|EDGE|SE_|M2|MAVEN|PLAYWRIGHT|ANDROID)/i);
+    const {hits, origin} = await serve(t);
+    const sample = row.sample({origin, browser: row.variant, root: process.getuid?.() === 0});
+    for (const [file, text] of Object.entries({...sample.files, ...(row.executor === 'robot' && {'marker.txt': 'verified'})})) {
+      await mkdir(dirname(join(work, file)), {recursive: true});
+      await writeFile(join(work, file), text);
+    }
+    if (sample.npm) {
+      // The project's own packages, as the user installs them. The executor brings the browser and the driver.
+      await writeFile(join(work, 'package.json'), '{"private":true}');
+      await exec(await find('npm', m.env.PATH), ['install', '--no-fund', '--no-audit', ...sample.npm], {cwd: work, env: m.env, timeout: 600_000, shell: process.platform === 'win32'});
+    }
+    // The programs of the project's own packages are on PATH, as when the user starts the test with npm.
+    const runEnv = {...m.env, ...sample.env, PATH: [...(sample.path ?? []).map(path => join(work, path)), m.env.PATH].join(delimiter)};
+    if (sample.dotnet) {
+      const dotnet = join(tools, 'runtimes');
+      const got = await run(m.env, work, ['--install-tools', 'dotnet', '--tools-dir', dotnet]);
+      assert.equal(got.code, 0, got.out);
+      const sdk = runtimeProgram('dotnet', join(dotnet, 'dotnet', runtimeVersions.dotnet));
+      for (const file of ['Fixture.csproj', 'packages.lock.json']) await cp(resolve('test/fixtures/dotnet-load', sample.dotnet, file), join(work, file));
+      await exec(sdk, ['build', 'Fixture.csproj', '--disable-build-servers', '-p:NuGetAudit=false', '-p:RestoreLockedMode=true'],
+        {cwd: work, env: {...m.env, DOTNET_NOLOGO: '1', DOTNET_CLI_TELEMETRY_OPTOUT: '1', DOTNET_ROOT: dirname(sdk), DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: '1'}, timeout: 600_000})
+        .catch(error => { throw new Error(`dotnet build failed:\n${String(error.stdout).slice(-2500)}${String(error.stderr).slice(-1000)}`); });
+    }
+
+    if (row.unsupported) {
+      const got = await run(runEnv, work, ['-n', sample.run]);
+      assert.notEqual(got.code, 0, got.out);
+      assert.match(got.out, row.unsupported.message, `${row.name}: ${row.unsupported.reason}`);
+      return;
+    }
+
+    const check = (label, got) => {
+      assert.equal(got.code, 0, `${row.name} ${label} exited ${got.code}:\n${got.out.slice(0, 1500)}\n...\n${got.out.slice(-2500)}`);
+      const samples = /Samples count: (\d+), (\d+\.\d+)% failures/.exec(got.out) ?? /(\d+) (?:samples|requests|cases)/i.exec(got.out);
+      assert.ok(samples && Number(samples[1]) >= 1, `${row.name} ${label} measured nothing:\n${got.out.slice(-3000)}`);
+    };
+    // First run: empty cache, network on.
+    check('cold', await run(runEnv, work, ['-n', sample.run]));
+    const cached = await tree(m.cache);
+    for (const name of row.cache) assert.ok(cached.some(file => file.split('/').includes(name)),
+      `${row.name}: nothing in the MiniPerf cache for ${name}; it holds ${[...new Set(cached.filter(file => !file.includes('_cacache')).map(file => file.split('/').slice(0, 6).join('/')))].slice(0, 40).join(' ')}`);
+    if (row.variant) {
+      const agents = hits.filter(hit => hit.url.startsWith('/page')).map(hit => hit.agent);
+      assert.ok(agents.some(agent => browserAgent[row.variant].test(agent)), `${row.name}: no page request from ${row.variant}: ${JSON.stringify(hits)}`);
+      const agent = agents.find(agent => browserAgent[row.variant].test(agent));
+      // The browser and its driver have the same major version, from the cache.
+      // Edge comes from the cache when the machine has none (a hosted runner has one, and then the installed Edge is the one that ran).
+      const systemEdge = ['/opt/microsoft/msedge/msedge', '/Applications/Microsoft Edge.app'].some(file => existsSync(file)) || process.platform === 'win32';
+      const names = row.executor === 'k6' ? ['chrome'] : row.variant === 'firefox' ? ['firefox'] : row.variant === 'edge' ? ['msedgedriver', ...(systemEdge ? [] : ['edge'])] : ['chrome', 'chromedriver'];
+      if (row.executor !== 'playwright') for (const name of names) {
+        const v = await version(tools, name);
+        assert.ok(v, `${row.name}: ${name} is not in the MiniPerf cache`);
+        assert.equal(major(v), major(/(?:Chrome|Firefox|Edg)\/(\d+)/.exec(agent)?.[1]), `${row.name}: ${name} ${v} does not match ${agent}`);
+      }
+    }
+    // Second run: same cache, downloads off and every proxy dead.
+    const before = await tree(m.cache);
+    await rm(join(work, 'artifacts'), {recursive: true, force: true});
+    const dead = 'http://127.0.0.1:9';
+    const offline = {...runEnv, MINIPERF_DISABLE_DOWNLOADS: '1', HTTP_PROXY: dead, HTTPS_PROXY: dead, http_proxy: dead, https_proxy: dead, NO_PROXY: '127.0.0.1,localhost,::1', no_proxy: '127.0.0.1,localhost,::1'};
+    check('offline', await run(offline, work, ['-n', sample.run]));
+    assert.deepEqual((await tree(m.cache)).filter(file => !before.includes(file) && !/(^|\/)(Cache|GPUCache|Crashpad|ShaderCache)\b/.test(file)).slice(0, 20), [], `${row.name}: the offline run wrote into the cache`);
+  });
+
+  // MINIPERF_INSTALL_KEEP=1 leaves the machines of the rows in place for a look at what a failed row did.
+  after(() => process.env.MINIPERF_INSTALL_KEEP ? console.log(`Kept ${root}`) : rm(root, {recursive: true, force: true, maxRetries: 10}));
+}

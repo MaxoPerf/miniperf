@@ -199,7 +199,7 @@ scenarios:
 | `retry` | Try a GET or HEAD again on 429, 502, 503 or 504. | `retry: {attempts: 3, delayMs: 200, statuses: [503]}` |
 | `status` | Expected status code. | `status: 201` |
 | `assert` | Text the body or headers must contain (`contains`) or match (`matches`, a list of regular expressions searched in the text, with the limits of `extractRegexp`). `not: true` turns both around. | `assert: {matches: ["welcome .*"]}` |
-| `assertJsonpath` | JSON values to check. Paths take filters, `..`, `*`, slices and unions. A text `expectedValue` matches a number with the same text; a number `expectedValue` never matches a text. | `assertJsonpath: [{jsonpath: $.ok, expectedValue: true}]` |
+| `assertJsonpath` | JSON values to check. Paths take filters, `..`, `*`, slices and unions. A text `expectedValue` matches a number with the same text; a number `expectedValue` never matches a text. Add `first: true` to check only the first match, with its type. | `assertJsonpath: [{jsonpath: $.ok, expectedValue: true}]` |
 | `extract`, `extractJsonpath` | Save values from the answer as variables. | `extract: {token: $.token}` |
 | `extractRegexp`, `extractXpath`, `extractCssJquery` | Save values from text, XML or HTML. | [API assertions and extraction](https://miniperf.io/library/ref-journey.html#api-assertions-extraction-and-saved-responses) |
 | `judge` | Ask a model to judge the response. | [Judge assertions](judge-assertions.md) |

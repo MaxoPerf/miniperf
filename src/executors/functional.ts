@@ -33,7 +33,7 @@ import { observedFailures } from './functional/trace.js';
 import { stringify as stringifyYaml } from 'yaml';
 import { durationMs } from '../plan.js';
 import { pythonChildEnvironment } from '../prerequisites/python-environment.js';
-import { ensureBrowser, ensureRuntime } from '../installers/runtimes.js';
+import { ensureBrowser, ensureJunitJar, ensureRuntime } from '../installers/runtimes.js';
 import { installPlaywrightBrowsers, seleniumBrowsers, seleniumBrowserSetup, withPathFirst } from './functional/browser-names.js';
 import { functionalCommand, isFunctionalTool, resolveFunctionalTool, resolvePytestPackages } from '../prerequisites/functional.js';
 import { stableLabelCatalogId, errorSignature, reasonPhrase } from '../error-identity.js';
@@ -160,7 +160,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         ? async (workDir: string, context: LifecycleContext) => (await resolvePytestPackages(executor, settings, workDir, context.signal)).path
         : undefined;
     if (['nunit','xunit'].includes(executor) && settings.testFilter !== undefined && typeof settings.testFilter !== 'string') throw new Error('testFilter must be a string');
-    if (executor === 'junit' && typeof settings.consoleJar !== 'string') throw new Error('JUnit requires moduleSettings.consoleJar');
+    // Without a console jar of the user's, MiniPerf brings JUnit's own.
+    if (executor === 'junit' && settings.consoleJar !== undefined && typeof settings.consoleJar !== 'string') throw new Error('JUnit moduleSettings.consoleJar must be a path');
     if (executor === 'testng' && !wrappedTestng && (typeof settings.testngClasspath !== 'string' || typeof settings.testClass !== 'string')) throw new Error('TestNG requires moduleSettings.testngClasspath and testClass');
     const cwd = resolve(execution.projectDir ?? process.cwd());
     let script = generated ? '' : resolve(cwd, execution.scenario.script as string);
@@ -196,7 +197,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (settings.command === undefined && ['junit', 'testng'].includes(executor)) await ensureRuntime('java', {signal: context.signal});
         if (settings.command === undefined && ['nunit', 'xunit'].includes(executor)) await ensureRuntime('dotnet', {signal: context.signal});
         // Browsers and drivers: the ones that a test names are installed on first use and run from the MiniPerf cache.
-        if (executor === 'playwright' && settings.command === undefined) await installPlaywrightBrowsers(command, cwd, process.env, context.signal);
+        if (executor === 'playwright' && settings.command === undefined) browserSetup = { dirs: [], env: await installPlaywrightBrowsers(command, cwd, process.env, context.signal) };
         if (requestedExecutor === 'selenium' && !generated && settings.remoteUrl === undefined && settings.provider === undefined) browserSetup = await seleniumBrowserSetup(await seleniumBrowsers(script), context.signal);
         if (executor === 'apiritif' && !generated && !script.endsWith('.py') && !(await stat(script)).isDirectory())
           throw new Error('Apiritif requires a Python pytest script or directory');
@@ -206,7 +207,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         }
         if (mocha) mochaIterations=await prepareMochaIterations(dir,cwd,script,mocha,{scenarioId,scenarioRef:execution.scenarioName,executor:requestedExecutor});
         if (pytestCase) await preparePytestSelection(dir);
-        if (executor === 'junit') junit = await prepareJunit(dir,script,cwd,command,settings,execution.scenario,load,context.signal);
+        if (executor === 'junit') junit = await prepareJunit(dir,script,cwd,command,settings.consoleJar === undefined ? {...settings,consoleJar:await ensureJunitJar({signal:context.signal})} : settings,execution.scenario,load,context.signal);
         if (executor === 'testng') testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal,!wrappedTestng);
         if (executor === 'apiritif' && execution.captureErrorBodies === true && !apiritifCapture)
           await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Apiritif transport evidence requires a POSIX worker pipe'});

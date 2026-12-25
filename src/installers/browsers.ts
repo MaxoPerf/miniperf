@@ -1,14 +1,17 @@
 import { execFile } from 'node:child_process';
-import { cp, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, open, readdir, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import { downloadsDisabled, pathExecutable } from '../native-tools.js';
 import { PrerequisiteError } from '../tools.js';
+import { runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import type { ArchivePin } from './table.js';
 
 const exec = promisify(execFile);
 
 /** Chrome and its ChromeDriver are one pair, and so are Edge and msedgedriver: the driver must have the major version of the browser. geckodriver is for Firefox. */
-export const browserVersions = { chrome: '159.0.8154.112', chromedriver: '159.0.8154.112', geckodriver: '0.37.1', firefox: '153.9.0esr', msedgedriver: '159.0.4402.72' } as const;
+export const browserVersions = { chrome: '159.0.8154.112', chromedriver: '159.0.8154.112', geckodriver: '0.37.1', firefox: '153.9.0esr', msedgedriver: '159.0.4402.72', edge: '159.0.4402.72' } as const;
 export type BrowserTool = keyof typeof browserVersions;
 
 type Sums = Record<string, string>;
@@ -39,6 +42,7 @@ export function browserPin(name: BrowserTool, platform: string = process.platfor
   const system = `${platform}-${arch}`, version = browserVersions[name], exe = platform === 'win32' ? '.exe' : '';
   if (!(system in chromeSums)) throw new PrerequisiteError(`${name} has no build for ${platform === 'win32' ? 'windows' : platform}-${arch}. Use the container image.`);
   if (name === 'msedgedriver') return edgeDriverPin(system, platform);
+  if (name === 'edge') return edgePin(system, platform);
   if (name === 'firefox') return firefoxPin(system, platform);
   if (name === 'geckodriver') {
     const [file, sha256] = geckoFiles[system]!;
@@ -77,20 +81,107 @@ const firefoxFiles: Record<string, [string, string]> = {
   'win32-x64': ['win64/en-US/Firefox%20Setup%20153.9.0esr.exe', '7d63bd167a5bd61fb3a2b3ce2e49f56c6f56a1a28472bb4284d63bfbefa002c0'],
 };
 
-/** The first file with this name below a folder. */
+/** The first file or folder with this name below a folder. */
 async function findFile(dir: string, name: string): Promise<string | undefined> {
   for (const entry of await readdir(dir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name === name) return join(dir, name);
+    if (entry.name === name) return join(dir, name);
     if (entry.isDirectory()) { const found = await findFile(join(dir, entry.name), name); if (found) return found; }
   }
   return undefined;
+}
+
+/**
+ * Unpack a tar archive into a folder. A `.tar.xz` needs the `xz` program, which a clean Linux machine often lacks and
+ * MiniPerf never installs system-wide. Without it Python's `tarfile` reads the archive: the Python on PATH when it has
+ * lzma, otherwise the pinned CPython of the MiniPerf cache. The archives are pinned by SHA-256 before they get here.
+ */
+export async function untar(archive: string, stage: string, what: string, signal?: AbortSignal): Promise<void> {
+  const run = (file: string, args: string[]) => exec(file, args, { signal, timeout: 600_000 })
+    .catch(error => { throw new PrerequisiteError(`${file} could not unpack ${what}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+  if (!archive.endsWith('.xz') || await pathExecutable('xz', process.env.PATH ?? '')) return void await run('tar', ['-xf', archive, '-C', stage]);
+  let python = await pathExecutable('python3', process.env.PATH ?? '');
+  if (!python || !await exec(python, ['-I', '-c', 'import lzma, tarfile']).then(() => true, () => false)) {
+    if (downloadsDisabled(process.env)) throw new PrerequisiteError(`${what} comes as a .tar.xz, and neither xz nor a Python with lzma is on PATH. Install xz-utils, or unset MINIPERF_DISABLE_DOWNLOADS so that MiniPerf can use its own Python`);
+    // This runs inside the install of a browser, which holds the lock of the tools folder: the Python of the machine's cache is used if it
+    // is there, and otherwise installed into a folder of its own (a second install into the locked one would wait for itself).
+    const tools = dirname(dirname(stage)), own = runtimeProgram('cpython', join(tools, 'cpython', runtimeVersions.cpython));
+    if (existsSync(own)) python = own;
+    else {
+      const { installEngine } = await import('./index.js');
+      const [entry] = await installEngine('cpython', { toolsDir: join(tools, '.unpack'), signal });
+      python = runtimeProgram('cpython', join(tools, '.unpack', 'cpython', entry!.version));
+    }
+  }
+  const code = 'import sys, tarfile\nwith tarfile.open(sys.argv[1]) as t: t.extractall(sys.argv[2], **({"filter": "tar"} if hasattr(tarfile, "tar_filter") else {}))';
+  await run(python, ['-I', '-c', code, archive, stage]);
+}
+
+/** Unpack a Debian package into a folder without root: an `ar` archive whose `data.tar.*` member holds the files. */
+export async function unpackDeb(deb: string, stage: string, what: string, signal?: AbortSignal): Promise<void> {
+  const file = await open(deb, 'r');
+  try {
+    const magic = Buffer.alloc(8);
+    await file.read(magic, 0, 8, 0);
+    if (magic.toString('latin1') !== '!<arch>\n') throw new PrerequisiteError(`The ${what} package is not a Debian package`);
+    const header = Buffer.alloc(60);
+    for (let at = 8; (await file.read(header, 0, 60, at)).bytesRead === 60;) {
+      const size = Number(header.toString('latin1', 48, 58)), name = header.toString('latin1', 0, 16).trim().replace(/\/$/, '');
+      const start = at + 60;
+      at = start + size + size % 2;
+      if (!/^data\.tar(?:\.(?:xz|gz|bz2))?$/.test(name)) continue;
+      const data = join(stage, '.' + name), out = await open(data, 'w');
+      try {
+        const chunk = Buffer.alloc(1 << 20);
+        for (let done = 0; done < size;) {
+          const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, size - done), start + done);
+          if (!bytesRead) throw new PrerequisiteError(`The ${what} package is cut short`);
+          await out.write(chunk, 0, bytesRead); done += bytesRead;
+        }
+      } finally { await out.close(); }
+      try { await untar(data, stage, what, signal); } finally { await rm(data, { force: true }); }
+      return;
+    }
+    throw new PrerequisiteError(`The ${what} package has no data archive`);
+  } finally { await file.close(); }
+}
+
+/** Expand a macOS installer package without installing it and put the application into the stage folder (one folder deeper: the installer drops a single top folder). */
+export async function unpackPkg(pkg: string, stage: string, app: string, signal?: AbortSignal): Promise<void> {
+  const scratch = await mkdtemp(join(dirname(stage), '.expand-')), expanded = join(scratch, 'pkg');
+  try {
+    await exec('pkgutil', ['--expand-full', pkg, expanded], { signal, timeout: 600_000 })
+      .catch(error => { throw new PrerequisiteError(`pkgutil could not expand ${app}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
+    const found = await findFile(expanded, app);
+    if (!found) throw new PrerequisiteError(`The installer package has no ${app}`);
+    await mkdir(join(stage, 'app'), { recursive: true });
+    await rename(found, join(stage, 'app', app));
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}
+
+// Microsoft publishes a SHA-256 for each Edge package in its release feed (edgeupdates.microsoft.com). The version matches msedgedriver.
+// Windows ships Edge; Linux arm64 has no Edge build.
+const edgeBrowserFiles: Record<string, [string, string]> = {
+  'linux-x64': ['https://packages.microsoft.com/repos/edge/pool/main/m/microsoft-edge-stable/microsoft-edge-stable_159.0.4402.72-1_amd64.deb', '1cb6ff43d6bb9cb388353a1bc905a04c758bcb22a82aae6e7f1cef5ed8e159ea'],
+  'darwin-x64': ['https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d3586723-8888-478a-885c-4655671a1ae1/MicrosoftEdge-159.0.4402.72.pkg', '3ff8715bf4d0b7ea3960369573da5990eae0b04023d90ec92b1db8de4f42fdd3'],
+  'darwin-arm64': ['https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d3586723-8888-478a-885c-4655671a1ae1/MicrosoftEdge-159.0.4402.72.pkg', '3ff8715bf4d0b7ea3960369573da5990eae0b04023d90ec92b1db8de4f42fdd3'],
+};
+function edgePin(system: string, platform: string): ArchivePin {
+  const row = edgeBrowserFiles[system];
+  if (!row) throw new PrerequisiteError(platform === 'win32'
+    ? 'Microsoft Edge is not installed. Windows ships Edge, and MiniPerf does not install it there: install or repair it from https://www.microsoft.com/edge and run again'
+    : `Microsoft publishes no Edge for ${platform}-${system.split('-')[1]}: use Chrome or Firefox`);
+  const [url, sha256] = row;
+  const linux = platform === 'linux', file = url.split('/').at(-1)!;
+  return { kind: 'archive', version: browserVersions.edge, format: 'tar.gz', links: true, archive: { url, sha256, file },
+    check: linux ? 'opt/microsoft/msedge/msedge' : 'Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    unpack: (archive, stage, signal) => linux ? unpackDeb(archive, stage, 'Edge', signal) : unpackPkg(archive, stage, 'Microsoft Edge.app', signal) };
 }
 
 /** Unpack Firefox into an empty stage folder. None of this needs administrator rights. */
 export async function unpackFirefox(platform: string, archive: string, stage: string, signal?: AbortSignal): Promise<void> {
   const run = (file: string, args: string[]) => exec(file, args, { signal, timeout: 300_000 })
     .catch(error => { throw new PrerequisiteError(`${file} could not unpack Firefox: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
-  if (platform === 'linux') return void await run('tar', ['-xJf', archive, '-C', stage]);
+  if (platform === 'linux') return void await untar(archive, stage, 'Firefox', signal);
   if (platform === 'win32') {
     // The full installer extracts its files without installing when given a folder.
     const scratch = join(stage, 'extracted');

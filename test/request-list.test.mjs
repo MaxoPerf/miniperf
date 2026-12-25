@@ -144,7 +144,7 @@ test('extraction keeps the JMeter defaults',()=>{
   }))assert.equal(convert({requests:[{url:'/a',[key]:value}]}).needs.length>0,true,key);
   assert.deepEqual(needed(convert({requests:[{url:'/a','extract-jsonpath':{j:{jsonpath:'$.a','match-no':2}}}]})),['match-no']);
   assert.deepEqual(needed(convert({requests:[{url:'/a','extract-regexp':{r:{regexp:'a(.)',subject:'body-unescaped'}}}]})),['subject']);
-  assert.deepEqual(needed(convert({requests:[{url:'/a','extract-jsonpath':{j:'$..a[?(@.b)]'}}]})),['extract-jsonpath']);
+  assert.deepEqual(needed(convert({requests:[{url:'/a','extract-jsonpath':{j:'$.a['}}]})),['extract-jsonpath']);
 });
 
 test('controls: transaction, if, loop, include-scenario',()=>{
@@ -160,7 +160,7 @@ test('controls: transaction, if, loop, include-scenario',()=>{
   assert.deepEqual(got.needs,[]);
   const [pay,loop,ref,include]=got.config.scenarios.s.steps;
   assert.equal(pay.transaction,'Pay');
-  assert.equal(pay.steps[1].if,'${ok} == "1"');
+  assert.deepEqual(pay.steps[1].if,{actual:'"${ok}"',equals:'"1"'});
   assert.equal(pay.steps[1].then[0].transaction,'/b');
   assert.equal(pay.steps[1].else[0].transaction,'/c');
   assert.equal(loop.repeat,2);
@@ -179,10 +179,19 @@ test('controls: transaction, if, loop, include-scenario',()=>{
   };
   for(const [field,item] of Object.entries(refused))assert.deepEqual(needed(convert({requests:[item]})),[field],field);
   assert.deepEqual(needed(convert({requests:[{if:'${a} < "b"',then:['/a']}]})),['if']);
-  assert.deepEqual(needed(convert({requests:[{if:'"${a}" == "b"',then:['/a']}]})),['if']);
+  assert.deepEqual(needed(convert({requests:[{if:'"${a}" == "b" && "${c}" == "d"',then:['/a']}]})),['if']);
   assert.deepEqual(needed(convert({requests:[{transaction:'T','include-timers':true,do:['/a']}]})),['include-timers']);
   const loops=requestListToSteps({execution:[{executor:'miniperf',scenario:'s'}],scenarios:{s:{'default-address':A,requests:[{'include-scenario':'s'}]}}});
   assert.deepEqual(loops.needs.map(item=>item.field),['include-scenario']);
+});
+
+test('a condition compares texts, as JMeter does after it put the values in',()=>{
+  const converted=value=>{const got=convert({requests:[{if:value,then:['/a']}]});assert.deepEqual(got.needs,[],value);return got.config.scenarios.s.steps[0].if;};
+  assert.deepEqual(converted('"${a}" == "b"'),{actual:'"${a}"',equals:'"b"'});
+  assert.deepEqual(converted("'${a}' != 'b c'"),{actual:'"${a}"',notEquals:'"b c"'});
+  assert.deepEqual(converted('"17" == "${id}"'),{actual:'"17"',equals:'"${id}"'});
+  assert.deepEqual(converted('"id-${id}" === "id-17"'),{actual:'"id-${id}"',equals:'"id-17"'});
+  assert.deepEqual(converted('${ok}'),{actual:'"${ok}"',equals:'"true"'});
 });
 
 test('the load: users, ramp, hold, iterations, throughput',()=>{
@@ -323,18 +332,24 @@ test('run: a failed check fails its request and the list goes on',async t=>{
 test('run: data, loop, if and include',async t=>{
   const got=await execute(t,origin=>{const built=list({'default-address':origin,'data-sources':[{path:'people.csv',loop:false}],requests:[
     {url:'/who/${name}',label:'Who'},
-    {if:'${name} == "ada"',then:['/ada'],else:['/other']},
+    {if:'"${name}" == "ada"',then:['/ada'],else:['/other']},
     {loop:2,do:['/twice']},
     {'include-scenario':'inner'},
   ]},{concurrency:2,iterations:2},{});built.scenarios.inner={requests:['/inner']};return built;},{files:{'people.csv':'name\nada\nsam\nlee\n'}});
   assert.equal(got.code,0,got.error?.message);
   const urls=got.hits.map(hit=>hit.url).sort();
+  assert.deepEqual([...new Set(got.samples.filter(sample=>sample.sampleKind==='transaction').map(sample=>sample.label))].sort(),['/ada','/inner','/other','/twice','Who']);
   // Three rows are three passes. The data ends the users, as JMeter ends a thread whose file has ended.
   assert.deepEqual(urls.filter(url=>url.startsWith('/who')),['/who/ada','/who/lee','/who/sam']);
   assert.equal(urls.filter(url=>url==='/ada').length,1);
   assert.equal(urls.filter(url=>url==='/other').length,2);
   assert.equal(urls.filter(url=>url==='/twice').length,6);
   assert.equal(urls.filter(url=>url==='/inner').length,3);
+});
+
+test('run: a condition that breaks is a failed sample of the scenario',async t=>{
+  const got=await execute(t,origin=>list({'default-address':origin,requests:['/a',{if:'"${nothing}" == "x"',then:['/b']}]},{iterations:1},{}));
+  assert.deepEqual(got.samples.filter(sample=>sample.sampleKind==='transaction').map(sample=>[sample.label,sample.outcome]),[['/a','passed'],['s','failed_error_code']]);
 });
 
 test('the file of the guide converts and has the load, the data and the criteria it shows',()=>{

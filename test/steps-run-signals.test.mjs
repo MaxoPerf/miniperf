@@ -94,6 +94,7 @@ for(const cores of ['1','2'])
     assert.ok(events.filter(event=>event.state==='passed').every(event=>event.elapsedMs>=0));
   });
 
+// feature: cliFlags/step-events
 test('step events keep their order after a failure, and skipped steps are named',async t=>{
   const {base}=await server(t,req=>({status:req.url==='/boom'?500:200}));
   const made=await project(t,{baseURL:base,scenarios:{shop:{steps:[{transaction:'cart',steps:[

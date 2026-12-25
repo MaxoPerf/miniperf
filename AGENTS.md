@@ -20,6 +20,10 @@ Apply [test ownership](CONTRIBUTING.md#miniperf-and-maxoperf-test-ownership). Pr
 
 Apply [the executor and documentation rule](CONTRIBUTING.md#the-big-6) to every change, including documentation alone. Account for JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright separately in the pull request. Never count an HTTP result as browser evidence.
 
+## Every executor installs itself
+
+Every executor installs itself with everything it needs (runtimes such as Java, packages, browsers and matching drivers) on Linux, macOS and Windows. A new or changed executor ships its installer, its pins and its row in the install matrix in the same change. Follow [the install matrix](CONTRIBUTING.md#the-install-matrix). An executor without a row fails the build.
+
 ## Keep API and browser execution aligned
 
 Apply [native executor parity](CONTRIBUTING.md#native-executor-parity) to every API test feature and executor change. Preserve browser and API intent semantics through the same YAML. Require native export, plugins, custom code, tools, load groups, scheduling and offline result import for each supported API executor. For live decisions require a native plugin per executor calling the configured MiniPerf AI runtime, with scoped permissions, budgets and control traffic excluded from application metrics. Verify the generated artifact on the real engine and through MiniPerf, locally and on MaxoPerf. This is a delivery requirement. Consult the tested capability matrix before advertising support.

@@ -521,6 +521,10 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
    "features": {
+    "onFailure": {
+     "doc": "site/ref/journey.md",
+     "test": "test/steps-load-behaviour.test.mjs"
+    },
     "scenario": {
      "doc": "site/guides/pinned-flows.md",
      "test": "test/tier-journey-keys-schedule-e2e.test.mjs"
@@ -2562,6 +2566,14 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
    "features": {
+    "platform-run": {
+     "doc": "site/ref/cli.md",
+     "test": "test/steps-load-behaviour.test.mjs"
+    },
+    "step-events": {
+     "doc": "site/ref/cli.md",
+     "test": "test/steps-run-signals.test.mjs"
+    },
     "cores": {
      "doc": "site/guides/pace-users.md",
      "test": "test/cores-acceptance.test.mjs"
@@ -3320,6 +3332,14 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
    "features": {
+    "invalid_label": {
+     "doc": "docs/errors.md",
+     "test": "test/label-references.test.mjs"
+    },
+    "reserved_variable": {
+     "doc": "docs/errors.md",
+     "test": "test/journey-criteria-stop.test.mjs"
+    },
     "tool_error": {
      "doc": "site/guides/project-tools.md",
      "test": "test/tier-errors-diagnostics-e2e.test.mjs"

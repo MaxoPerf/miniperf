@@ -11,6 +11,7 @@ import { browserPin, driverTool, type BrowserTool } from './browsers.js';
 import { classicInstalled, classicPin, classicProgram } from './classic.js';
 import { installEngine } from './index.js';
 import type { ClassicTool } from './pins-classic.js';
+import { junitConsoleJar, testngJar } from './pins-jvm.js';
 import { runtimeProgram, runtimeVersions, type RuntimeName } from './pins-runtimes.js';
 
 /** What each runtime must provide on PATH before MiniPerf brings its own. JUnit and TestNG compile, so they need javac. */
@@ -48,9 +49,22 @@ const exec = promisify(execFile);
 /** An engine from the table (Grinder) in the MiniPerf cache. Returns its folder. */
 export async function ensureEngine(name: string, opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string> {
   const dir = toolsDir(opts.env ?? process.env);
-  const [entry] = await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy });
+  const [entry] = await installEngine(name, { toolsDir: dir, signal: opts.signal, proxy: opts.proxy, offline: downloadsDisabled(opts.env ?? process.env) });
   return join(dir, name, entry!.version);
 }
+
+/** JUnit's console launcher jar, from the MiniPerf cache. */
+export async function ensureJunitJar(opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string> {
+  return join(await ensureEngine('junit', opts).catch(error => { throw jvmFailure('JUnit', 'moduleSettings.consoleJar', opts.env, error); }), junitConsoleJar);
+}
+
+/** TestNG and the libraries it needs, as classpath entries, from the MiniPerf cache. */
+export async function ensureTestngClasspath(opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string[]> {
+  const root = await ensureEngine('testng', opts).catch(error => { throw jvmFailure('TestNG', 'moduleSettings.testngClasspath', opts.env, error); });
+  return [join(root, testngJar), join(root, 'lib', 'ext', '*')];
+}
+const jvmFailure = (tool: string, setting: string, env: NodeJS.ProcessEnv = process.env, cause: unknown) => !downloadsDisabled(env) ? cause
+  : new PrerequisiteError(`${tool} is not in the MiniPerf cache and downloads are disabled; set ${setting}, or unset MINIPERF_DISABLE_DOWNLOADS`, { cause });
 
 /**
  * The program of ab, Siege or Tsung. The copy in MINIPERF_TOOLS_DIR wins, then the program on PATH, then the copy that
@@ -82,7 +96,7 @@ export async function browserVersion(binary: string, platform: NodeJS.Platform =
   return /\d+\.\d+(?:\.\d+)*/.exec(text)?.[0];
 }
 
-/** Edge keeps no private copy: Microsoft ships it only through its own installer and licence. Use the installed one. */
+/** The Edge that is installed on this machine. It wins over MiniPerf's own copy. */
 export function findEdge(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.Platform = process.platform): string | undefined {
   const files = platform === 'win32'
     ? [env['ProgramFiles(x86)'], env.ProgramFiles, env.LOCALAPPDATA].filter(Boolean).map(root => join(root!, 'Microsoft', 'Edge', 'Application', 'msedge.exe'))
@@ -90,9 +104,6 @@ export function findEdge(env: NodeJS.ProcessEnv = process.env, platform: NodeJS.
     : ['/opt/microsoft/msedge/msedge', '/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable'];
   return files.find(file => existsSync(file));
 }
-
-const edgeMissing = () => new PrerequisiteError('Microsoft Edge is not installed, and MiniPerf cannot keep a private copy of it (Microsoft ships Edge only through its own installer). '
-  + 'Install Edge from https://www.microsoft.com/edge and run again; MiniPerf then installs the msedgedriver that matches it.');
 
 /** What a Playwright command says about its failure. It writes some reasons to stdout. */
 function installFailure(error: unknown): string {
@@ -103,7 +114,11 @@ function installFailure(error: unknown): string {
 /** Linux browsers need system libraries. As root they are installed with Playwright's list; otherwise stop before the test with the one command. */
 async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', signal?: AbortSignal): Promise<void> {
   if (process.platform !== 'linux') return;
-  const missing = (await exec('ldd', [binary], { timeout: 30_000 }).then(r => r.stdout, () => '')).split('\n').filter(line => line.includes('not found')).map(line => line.trim().split(' ')[0]);
+  // Firefox loads its GTK and media libraries through libxul.so, which the program itself does not list. The browser's own libraries sit beside it.
+  const libxul = join(dirname(binary), 'libxul.so');
+  const env = { ...process.env, LD_LIBRARY_PATH: dirname(binary) };
+  const missing = [...new Set((await Promise.all([binary, ...(existsSync(libxul) ? [libxul] : [])].map(file => exec('ldd', [file], { timeout: 30_000, env }).then(r => r.stdout, () => ''))))
+    .flatMap(text => text.split('\n')).filter(line => line.includes('not found')).map(line => line.trim().split(' ')[0]!))];
   if (!missing.length) return;
   const core = dirname(createRequire(import.meta.url).resolve('playwright-core/package.json'));
   const version = (createRequire(import.meta.url)('playwright-core/package.json') as { version: string }).version;
@@ -118,8 +133,9 @@ async function ensureLibraries(binary: string, kind: 'chromium' | 'firefox', sig
  * An installed browser of another version than the pinned driver comes back without a driver: Selenium and WebdriverIO then fetch the one
  * that fits, which keeps working when Chrome or Edge updates itself.
  * Without downloads and without a cached copy nothing is changed, so the system's own browser handling stays in charge.
+ * `driver: false` asks for the browser only.
  */
-export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<BrowserPaths> {
+export async function ensureBrowser(name: BrowserName, opts: { binary?: string; driver?: string | false; env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<BrowserPaths> {
   const env = opts.env ?? process.env, dir = toolsDir(env);
   const program = (tool: BrowserTool) => join(dir, tool, browserPin(tool).version, browserPin(tool).check);
   // Fetch one pinned tool when it is not cached yet. Undefined when downloads are off and the cache has nothing.
@@ -135,9 +151,15 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
   if (binary && opts.driver) return { binary, driver: opts.driver };
   if (binary) version = await browserVersion(binary);
   else if (name === 'edge') {
+    // The Edge of the machine wins. Without one, Linux x64 and macOS get the official package unpacked into the cache; Windows ships Edge.
     binary = findEdge(env);
-    if (!binary) throw edgeMissing();
-    version = await browserVersion(binary);
+    if (binary) version = await browserVersion(binary);
+    else {
+      binary = await get('edge');
+      if (!binary) throw new PrerequisiteError('Microsoft Edge is not installed and downloads are disabled; install Edge, or unset MINIPERF_DISABLE_DOWNLOADS so that MiniPerf can unpack its own copy');
+      version = browserPin('edge').version;
+      await ensureLibraries(binary, 'chromium', opts.signal);
+    }
   } else {
     binary = await get(name);
     version = binary && browserPin(name).version;
@@ -146,6 +168,7 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
   }
   if (opts.driver) return { binary, driver: opts.driver };
   if (!binary) return {};
+  if (opts.driver === false) return { binary };
   let tool: ReturnType<typeof driverTool>;
   try { tool = driverTool(name, name === 'firefox' ? undefined : version); }
   catch (error) { if (downloadsDisabled(env)) throw error; return { binary }; }
@@ -161,9 +184,8 @@ export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env
   const found = () => { const path = registry.findExecutable(id)?.executablePath() as string | undefined; return path && existsSync(path) ? path : undefined; };
   let path = found();
   if (path) return path;
-  // An installed Chrome or Edge is the user's. Chrome falls back to the pinned copy; Edge cannot.
-  if (id === 'msedge') throw edgeMissing();
-  if (id === 'chrome') return (await ensureBrowser('chrome', { env, signal: opts.signal })).binary;
+  // An installed Chrome or Edge is the user's. Without one, MiniPerf's own copy is used.
+  if (id === 'msedge' || id === 'chrome') return (await ensureBrowser(id === 'chrome' ? 'chrome' : 'edge', { env, signal: opts.signal, driver: false })).binary;
   const core = dirname(require.resolve('playwright-core/package.json'));
   // Another Playwright release would install revisions that this one does not start.
   const { version } = require('playwright-core/package.json') as { version: string };

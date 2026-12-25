@@ -77,7 +77,6 @@ function blocker(bundle:Project,context:Context):[string,string]|undefined {
   if(checked.permissions.includes('tools'))return found('tools');
   if(Object.hasOwn((project.variables??{}) as object,'shared'))return found('shared variables');
   if(checked.sharedSteps.size)return found('shared steps');
-  if(plans.some(plan=>plan.pacing.initialConcurrency!==undefined))return found('initialConcurrency','initialConcurrency');
   if(plans.some(plan=>plan.pacing.rampWorkers!==undefined))return found('rampWorkers','rampWorkers');
   if(context.debug)return found('debugging','debugging');
 }
@@ -112,7 +111,16 @@ export interface CoreThread {
   on(event:'exit',listener:(code:number)=>void):unknown;
   terminate():Promise<unknown>;
 }
+/** The users of one thread among the first `target` users of an execution that has a pool. The engine owns the slot s of
+ *  an execution, counted from `offset`, in thread (offset+s) mod count, and fills a pool in the order of s mod concurrency, then s. */
+export function shareOf(plan:Pick<Project['plans'][number],'concurrency'|'browsers'>,offset:number,count:number,index:number,target:number):number {
+  const size=plan.concurrency*plan.browsers.length;
+  const order=Array.from({length:size},(_,slot)=>slot).sort((a,b)=>a%plan.concurrency-b%plan.concurrency||a-b);
+  return order.slice(0,target).filter(slot=>(offset+slot)%count===index).length;
+}
 export interface CoreRun {
+  /** The runner that the platform assigned. The control socket serves only this one. */
+  runnerId?:string;
   bundle:CoreStart['bundle'];
   count:number;
   settings:CoreStart['options'];
@@ -184,24 +192,38 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   function snapshot(execution:number){
     const pools=threads.map(state=>state.pools[execution]).filter(Boolean);
     const live=threads.filter(state=>!state.gone&&!state.pools[execution]?.finished).map(state=>state.pools[execution]).filter(Boolean);
-    const sum=(key:'admitted'|'waiting'|'users')=>pools.reduce((n,pool)=>n+pool[key],0);
+    const sum=(key:string)=>pools.reduce((n,pool)=>n+Number(pool[key]),0);
     // What a scheduler adds comes from the thread with the lowest index.
     const {finished:_,...own}=pools[0]??{} as Partial<Pool>;
-    return {...own,paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
+    // A pool counts its users per thread. The numbers of a run are the totals.
+    const totals=typeof own.target==='number'?{target:sum('target'),active:sum('active'),draining:sum('draining'),
+      'vus-max':sum('vus-max'),complete:pools.every(pool=>pool.complete)}:{};
+    return {...own,...totals,paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
       admitted:sum('admitted'),waiting:sum('waiting'),users:sum('users')};
   }
   function register(execution:number){
     const plan=plans[execution];
     registered.add(execution);
-    controls!.registerNative(journeyActor(plan,execution),{runnerId:'local',scenarioId:plan.scenarioId??plan.name},{
+    controls!.registerNative(journeyActor(plan,execution),{runnerId:run.runnerId??'local',scenarioId:plan.scenarioId??plan.name},{
       capabilities:threads[0].ready![execution],
       snapshot:()=>snapshot(execution),
       async apply(command,request){
+        // A new number of users is split over the threads, each of which holds its own share of the slots.
+        const shares=new Map<State,NativeControlCommand>();
+        if(command.kind==='concurrency'){
+          const total=command.target,now:Record<string,unknown>=snapshot(execution);
+          const size=plan.concurrency*plan.browsers.length;
+          if(typeof total!=='number'||!Number.isSafeInteger(total)||total<0||total>size)
+            return {status:'rejected',reason:'Target exceeds the reserved journey slots',observed:now};
+          if(now.paused&&total>Number(now.target))return {status:'rejected',reason:'Resume the journey before growing',observed:now};
+          const offset=plans.slice(0,execution).reduce((n,item)=>n+item.concurrency*item.browsers.length,0);
+          for(const state of running())shares.set(state,{...command,target:shareOf(plan,offset,count,threads.indexOf(state),total)});
+        }
         const replies=(await Promise.all(running().map(state=>new Promise<(ToParent&{type:'control'})|undefined>(resolve=>{
           const id=++commands;
           const cancel=()=>state.thread.postMessage({type:'cancel',id});
           state.replies.set(id,reply=>{state.replies.delete(id);request.removeEventListener('abort',cancel);resolve(reply);});
-          state.thread.postMessage({type:'control',id,execution,command});
+          state.thread.postMessage({type:'control',id,execution,command:shares.get(state)??command});
           request.addEventListener('abort',cancel,{once:true});
         })))).filter(reply=>reply!==undefined);
         const observed={...replies[0]?.receipt.observed,...snapshot(execution)};

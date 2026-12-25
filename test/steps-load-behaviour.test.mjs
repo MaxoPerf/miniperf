@@ -49,6 +49,7 @@ const labelled=(transaction,path,extra={})=>({transaction,steps:[{label:transact
 const middle=[labelled('login','/login'),labelled('boom','/boom',{status:200}),labelled('cart','/cart')];
 const answer=url=>url==='/boom'?500:200;
 
+// feature: executionKeys/onFailure
 test('a failure in the middle: later transactions and iterations run, exit 0',async t=>{
   const got=await run(t,{steps:middle,answer,execution:{iterations:4,concurrency:2,onFailure:'next-transaction'}});
   assert.equal(got.code,0,got.error?.message);
@@ -152,6 +153,7 @@ test('bad values name the option',async t=>{
   assert.ok(pattern);
 });
 
+// feature: cliFlags/platform-run
 test('--platform-run: needs a complete assignment, never with --frozen, and a resource grant stays reviewed',async t=>{
   const dir=await mkdtemp(join(tmpdir(),'platform-run-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));

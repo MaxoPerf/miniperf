@@ -168,6 +168,7 @@ Each schedule selects one scenario. Use `--scenario browse` to select entries fo
 | `duration` | Total admission time including ramp. Choose either this or `holdFor`. In-flight work may finish after the deadline. |
 | `rampWorkers` | Optional integer from 1 through `concurrency`. Split the `http` ramp into groups matching the worker count. Omit for one shared ramp. |
 | `browser` | Select one browser by name for this execution. |
+| `onFailure` | What a user does after a failed step. `stop` (default) ends the user. `next-transaction` writes the failed sample, skips the rest of that transaction and goes on with the next one. A failure outside a transaction ends only that iteration. So does a browser that crashes: the next iteration opens a new one. Failed samples then leave the exit code alone, and failure criteria decide it. |
 | `scheduler` | `{plugin, with}` that decides when users start. Needs `duration` or `holdFor`, and replaces `rampUp`, `rampWorkers`, `arrivalRate` and `initialConcurrency`. |
 | `arrivalRate` | Positive iteration starts per second shared across users and browsers in this execution. Slow visits can reduce throughput. |
 | `initialConcurrency` | Start with 1 to `concurrency` users per browser. Requires a timed run without `iterations`. Press **c** in the terminal to adjust active users within the reserved capacity. Works on several cores; a command during `rampUp` changes the number of users that may exist and never starts one ahead of the ramp ([details](../guides/pace-users.md#users-on-several-cores-and-during-a-ramp)). |
@@ -335,7 +336,7 @@ A filter compares with `==`, `!=`, `<`, `<=`, `>` and `>=`, combines tests with 
 
 ### JSONPath array projections
 
-Use `$.books[*].id` to collect IDs in array order. A path that can match several values (`*`, slices, unions, `..` and filters) gives a list. An assertion compares the entire list, including types and duplicates. Missing fields contribute no match. Zero matches count as missing. Use `{jsonpath: "$.books[*].id", default: []}` to accept an empty result.
+Use `$.books[*].id` to collect IDs in array order. A path that can match several values (`*`, slices, unions, `..` and filters) gives a list. An assertion compares the entire list, including types and duplicates. Missing fields contribute no match. Zero matches count as missing. Use `{jsonpath: "$.books[*].id", default: []}` to accept an empty result. Add `first: true` to an extract or a check to take the first match instead of the list. Such a check compares types too, so the number 17 does not equal the text "17".
 
 A request with projections allows 16 projected paths of up to 32 segments each. Assertions and extracts together may look at 4,096 entries through `*`, slices, unions and filters, including repeated visits. Recursive descent may visit 100,000 nodes, and one step may match at most 4,096 values. A request that goes past a limit fails and names it. The JSON response must have unique object keys and fit within 1 MiB, 32 nesting levels, 32,768 keys and 32,768 containers. A smaller configured byte limit still applies. Reduce the page size or select a specific index if you reach a limit.
 
@@ -343,7 +344,7 @@ A request with projections allows 16 projected paths of up to 32 segments each. 
 
 | Action | Required and optional keys |
 | --- | --- |
-| `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. MiniPerf omits the implicit scenario transaction when every top-level step is a transaction or a positive literal repeat of transactions. Mixed steps and zero repeats keep the scenario transaction. |
+| `transaction: Checkout` | Group `steps` under a measured transaction. Optional `headers` and `hooks`. MiniPerf omits the implicit scenario transaction when every top-level step is a transaction, a positive literal repeat of transactions, or an `if` with only transactions in its branches. Mixed steps and zero repeats keep the scenario transaction. An `if` whose condition breaks gives one failed scenario transaction. |
 | `websocket`, `grpc` | [Protocol steps](../../site/guides/protocols.md#call-websocket-and-grpc-services) with the same assertions and extraction as `request`. |
 | `request` | Send an HTTP request with a required URL. See [request fields](#http-request-keys) for headers, body and retries. |
 | `ai` | Supply an instruction string or mapping. See [AI intent](ref-intent.html#step-syntax) for permissions and runtime limits. |

@@ -65,10 +65,11 @@ The server logs `GET /?item=atlas` and `GET /?item=novel`. It answers `/missing`
 | --- | --- |
 | `url`, `method`, `label`, `headers`, `body`, `bodyFile`, `uploadFiles` | A request with the same values. A body mapping is a form on POST, PUT and PATCH, and the query on GET and HEAD. |
 | `defaultAddress`, scenario `headers`, `timeout`, `thinkTime`, `followRedirects`, `storeCookie` | The same option on each request. The address is resolved for each request, so an included scenario keeps its own. |
-| `variables`, `dataSources` | Variables, and a dataset that gives each pass the next row. `loop: false` ends a user at the end of the file. |
+| `variables`, `dataSources` | Variables, and a dataset that gives each pass the next row. `loop: false` ends a user at the end of the file. A value in quotes is always read as one value, also without `quoted: true`. |
 | `assert`, `assertJsonpath` | Checks. `regexp` defaults to a regular expression, as in the list. |
 | `extractJsonpath`, `extractRegexp`, `extractXpath`, `extractCssJquery` | Extraction. A path that finds nothing sets `NOT_FOUND`, as in the list. |
-| `transaction`, `if`, `loop`, `includeScenario` | The same controls. |
+| `transaction`, `loop`, `includeScenario` | The same controls. |
+| `if` | One comparison with `==` or `!=`, such as `'"${name}" == "ada"'`, or one variable that holds `true`. Both sides are compared as text. |
 | `concurrency`, `rampUp`, `holdFor`, `iterations`, `throughput` | The same load. A failed request does not end the user. |
 
 ## When the engine cannot run a field
@@ -79,7 +80,7 @@ A field that only another engine can run stops the run before any request, with 
 catalog.yaml: executor miniperf cannot run scenarios.books.requests.0.jsr223 (jsr223). Remove them or use another executor.
 ```
 
-Nothing is dropped silently. `jsr223`, `${__function()}` expressions, other protocols, `while`, `foreach`, `setVariables`, `assertXpath`, JMeter properties and `modules` settings are examples. Remove the field, or run the file on JMeter.
+Nothing is dropped silently. `jsr223`, `${__function()}` expressions, other protocols, `while`, `foreach`, `setVariables`, `assertXpath`, JMeter properties, `modules` settings, and an `if` with `&&`, `||` or an order are examples. Remove the field, or run the file on JMeter.
 
 A list without an executor still runs on JMeter, which is the default of the `miniperf` command. Set `executor: miniperf` on the row to change that for one file.
 

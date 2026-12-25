@@ -4,6 +4,7 @@ import {mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile} from 'no
 import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
 import {promisify} from 'node:util';
 import {durationMs} from '../../plan.js';
+import {ensureTestngClasspath} from '../../installers/runtimes.js';
 import type {FunctionalCase} from './readers.js';
 
 const compile = promisify(execFile);
@@ -186,7 +187,8 @@ export async function prepareTestng(dir:string, script:string, cwd:string, java:
     return value.split(delimiter);
   });
   const deps = [...entries,...additionalClasspath(settings['additional-classpath']),...additionalClasspath(scenario['additional-classpath']),...await bundledTestngClasspath()];
-  if (!deps.length) throw new Error('Provide TestNG and its dependencies on CLASSPATH, in additional-classpath or in '+bundledTestngDir);
+  // Without a classpath of the user's, MiniPerf brings TestNG and its libraries.
+  if (!deps.length) deps.push(...await ensureTestngClasspath({signal}));
   const isDir = (await stat(script)).isDirectory();
   const sources = isDir ? await listFiles(script,'.java',signal) : script.endsWith('.java') ? [script] : [];
   const archive = sources.length ? javaArchive(dir,settings) : undefined;

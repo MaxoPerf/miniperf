@@ -1,6 +1,8 @@
 import { STATUS_CODES } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import type { BrowserContext, Request } from 'playwright-core';
 import { createEvidenceStore,redactEvidenceText } from '../evidence.js';
 import { stableLabelCatalogId,errorSignature,reasonPhrase } from '../error-identity.js';
 import { redactResultText } from '../ldjson.js';
@@ -43,8 +45,10 @@ export function failurePreview(method:string,hasRequestBody:boolean,status:numbe
 export type FailurePreview=ReturnType<typeof failurePreview>&{full?:ShownExchange};
 
 /** What a platform run keeps of a failed request: everything that crossed the wire. */
-export type WireExchange={url:string;requestHeaders:Record<string,string>;requestBody?:Uint8Array;responseHeaders:Record<string,string>;responseBody?:Uint8Array};
-type Shown={bytes:number;text?:string;cut?:boolean};
+export type WireExchange={url:string;requestHeaders:Record<string,string>;requestBody?:Uint8Array;responseHeaders:Record<string,string>;
+  /** `null` when the page was gone before its body could be read. */
+  responseBody?:Uint8Array|null};
+type Shown={bytes:number;text?:string;cut?:boolean;lost?:boolean};
 export type ShownExchange={url:string;requestHeaders:Record<string,string>;responseHeaders:Record<string,string>;request:Shown;response:Shown};
 // The store shows 64 KiB of a body. Masking costs time per byte, so it reads twice that and no more.
 const maskLimit=131072;
@@ -54,7 +58,8 @@ export function secretForms(secrets:readonly string[]){
   return secrets.filter(Boolean).flatMap(secret=>[secret,encodeURIComponent(secret),JSON.stringify(secret).slice(1,-1),Buffer.from(secret).toString('base64')]);
 }
 
-function shownBody(body:Uint8Array|undefined,mask:(text:string)=>string,longest:number):Shown{
+function shownBody(body:Uint8Array|null|undefined,mask:(text:string)=>string,longest:number):Shown{
+  if(body===null)return {bytes:0,lost:true};
   if(!body?.length)return {bytes:0};
   try {
     // A binary body shows its size only: a secret in it cannot be found.
@@ -84,6 +89,34 @@ export function maskExchange(wire:WireExchange,mask:(text:string)=>string,longes
     request:shownBody(wire.requestBody,mask,longest),response:shownBody(wire.responseBody,mask,longest)};
 }
 
+/**
+ * Reports the requests of a page that fail: a status of 400 or more, or no answer. A request that the page itself gave up is no failure.
+ * `due` decides before a body is read. The returned function waits for the bodies that are still being read.
+ */
+export function watchFailedPages(context:BrowserContext,due:(failure:string)=>boolean,
+  report:(failure:{method:string;status:number|null;message:string;wire:WireExchange})=>void){
+  const reading=new Set<Promise<void>>();
+  const read=(work:()=>Promise<void>)=>{
+    const done=work().catch(()=>{}).finally(()=>reading.delete(done));
+    reading.add(done);
+  };
+  const sent=async(request:Request)=>({url:request.url(),requestHeaders:await request.allHeaders().catch(()=>request.headers()),requestBody:request.postDataBuffer()??undefined});
+  context.on('response',response=>{
+    const status=response.status(),message=STATUS_CODES[status]??'HTTP '+status;
+    if(status<400||!due(String(status)))return;
+    read(async()=>{
+      const [request,responseHeaders,responseBody]=await Promise.all([sent(response.request()),response.allHeaders().catch(()=>response.headers()),response.body().catch(()=>null)]);
+      report({method:response.request().method(),status,message,wire:{...request,responseHeaders,responseBody}});
+    });
+  });
+  context.on('requestfailed',request=>{
+    const message=request.failure()?.errorText??'The request failed';
+    if(/ERR_ABORTED|NS_BINDING_ABORTED|cancelled/i.test(message)||!due(message))return;
+    read(async()=>report({method:request.method(),status:null,message,wire:{...await sent(request),responseHeaders:{}}}));
+  });
+  return async()=>{if(reading.size)await Promise.race([Promise.all(reading),delay(2000,undefined,{ref:false})]);};
+}
+
 export function safeJourneyLabel(value:unknown){
   return typeof value==='string' && value!=='' && value.trim()===value && !/[\p{Cc}]/u.test(value) && !value.includes('${') &&
     redactEvidenceText(value)===value && redactResultText(value)===value;
@@ -92,6 +125,7 @@ export function safeJourneyLabel(value:unknown){
 // A body with no text is binary: the store shows its size and no content.
 function side(body:Shown,headers:Record<string,string>){
   const type=Object.entries(headers).find(([key])=>key.toLowerCase()==='content-type')?.[1];
+  if(body.lost)return {headers,body_content_type:type,body:null,body_availability:'unavailable' as const};
   return {headers,body_content_type:type,
     ...(body.text!==undefined?{body:body.text,...(body.cut&&{original_bytes:Math.max(body.bytes,Buffer.byteLength(body.text))})}:{body:new Uint8Array(),original_bytes:body.bytes,...(body.bytes&&{body_availability:'unavailable' as const})})};
 }

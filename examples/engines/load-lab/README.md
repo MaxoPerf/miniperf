@@ -74,9 +74,9 @@ Select a setup guide in the first column. For the linked YAML files, replace `k6
 
 ## k6 browser
 
-Use k6 0.54.0 with Chrome installed. [Start the Books server](#start-the-books-server) if needed. From the directory containing `examples/`, run `node examples/engines/load-lab/server.mjs` in another terminal and wait for `Books ready`.
+Use k6 0.54.0. MiniPerf installs the pinned Chrome when the machine has none. [Start the Books server](#start-the-books-server) if needed. From the directory containing `examples/`, run `node examples/engines/load-lab/server.mjs` in another terminal and wait for `Books ready`.
 
-If k6 cannot locate Chrome, set `K6_BROWSER_EXECUTABLE_PATH` to its absolute executable path. In a disposable copy of `examples/engines/load-lab/`, save this as `ui.js` beside the original [items.csv](items.csv).
+To run your own Chrome instead, set `K6_BROWSER_EXECUTABLE_PATH` to its absolute executable path. In a disposable copy of `examples/engines/load-lab/`, save this as `ui.js` beside the original [items.csv](items.csv).
 
 ```js
 import { browser } from 'k6/browser';

@@ -111,6 +111,7 @@ test('a value that holds a secret is masked in the label',async t=>{
   assert.ok(!JSON.stringify(got.written).includes('s3cr3t-value'));
 });
 
+// feature: errorCodes/invalid_label
 test('a label that refers to a secret, a dataset or a name that the project never sets is refused at load',async t=>{
   const refused=async(label,pattern)=>{
     const got=await run(t,{steps:[{transaction:label,steps:[{request:{url:'/'}}]}],rows:1});

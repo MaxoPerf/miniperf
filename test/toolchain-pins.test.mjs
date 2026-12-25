@@ -8,7 +8,7 @@ const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const pins=JSON.parse(read('docs/toolchain-pins.json'));
 
 test('pin file names the API engines, the engines that --install-tools installs and the declared xk6 extensions',()=>{
-  assert.deepEqual(Object.keys(pins).sort(),['ab','apiritif','chrome','chromedriver','cpython','dotnet','firefox','gatling','gatling-3.9.5','geckodriver','grinder','java','java8','jmeter','jmeter-5.5','k6','locust','maven','mocha','molotov','msedgedriver','playwright','pytest','robot','selenium','siege','tsung','vegeta','xk6Extensions']);
+  assert.deepEqual(Object.keys(pins).sort(),['ab','apiritif','chrome','chromedriver','cpython','dotnet','edge','firefox','gatling','gatling-3.9.5','geckodriver','grinder','java','java8','jmeter','jmeter-5.5','junit','k6','locust','maven','mocha','molotov','msedgedriver','playwright','pytest','robot','selenium','siege','testng','tsung','vegeta','xk6Extensions']);
 });
 
 // Every installer pin is listed here; a second version of an engine has the version in its key.

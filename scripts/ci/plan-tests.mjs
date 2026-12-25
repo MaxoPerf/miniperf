@@ -28,6 +28,8 @@ export function plan({selection, config, durations}) {
       .map(env => ({file, env, serial: serial.includes(file), seconds: seconds(durations, file)}));
   };
   const legs = groups.flatMap(group => {
+    // The install matrix picks its rows from the changed paths (test/install-matrix/rows.mjs). A full run runs every row.
+    if (group.installSystem) return [{...group, env: {...group.env, MINIPERF_INSTALL_CHANGED: selection.full ? 'all' : ['-', ...(selection.counts?.keys() ?? [])].join(',')}}];
     if (group.command) return !group.files || group.files.some(file => selection.tests.includes(file)) ? [group] : [];
     const {files, maxShards, ...machine} = group;
     const items = selection.tests.filter(file => files === '*' ? !commandOnly.includes(file) : files.includes(file))

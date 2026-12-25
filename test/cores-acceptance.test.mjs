@@ -78,7 +78,6 @@ test('S06: --cores 2 is refused before any request, and auto runs on one core wi
     'shared variables':{top:'variables:\n  shared: {count: 0}'},
     'shared steps':{step:'\n    - increment: {name: orders}'},
     hooks:{top:'plugins: [./burst.mjs]',args:['--trust-tools'],plugin:'export const contributions={hooks:{any:{events:["beforeRun"],run(){}}}};'},
-    initialConcurrency:{row:'concurrency: 64\n    initialConcurrency: 1\n    duration: 1s'},
     rampWorkers:{row:'executor: http\n    concurrency: 64\n    rampWorkers: 2\n    rampUp: 1s'},
     'browser scenarios':{row:'concurrency: 64\n    executor: browser',step:'\n    - go: '+url},
     'judge steps':{step:'\n        judge: {rubric: Is it polite, threshold: 0.5}'},

@@ -64,9 +64,11 @@ const path = z.string().transform((expr,ctx)=>{
   return z.NEVER;
 });
 const sensitive = z.boolean().optional();
+// `first` takes the first match of a path that can match several values, and compares it with its type.
+const first = z.literal(true).optional();
 const extraction = z.union([
-  path.transform(jsonpath => ({jsonpath})),
-  z.strictObject({jsonpath:path, default:z.unknown().optional(), sensitive}),
+  path.transform((jsonpath):{jsonpath:typeof jsonpath;first?:true} => ({jsonpath})),
+  z.strictObject({jsonpath:path, first, default:z.unknown().optional(), sensitive}),
   z.strictObject({form:z.string().refine(locationKey), sensitive}),
   z.strictObject({text:z.string().refine(locationKey), sensitive}),
   z.strictObject({location:z.string().refine(locationKey), sensitive}),
@@ -91,7 +93,7 @@ const check = z.strictObject({
   matches:z.array(pattern).min(1).optional(),
   status:z.number().int().optional(), not:z.boolean().optional(),
 }).refine(row => row.contains !== undefined || row.status !== undefined || row.matches !== undefined);
-const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
+const jsonCheck = z.strictObject({jsonpath:path,first,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
 const anyCheck = z.union([check,z.strictObject(pluginRow)]);
 // Shared with the WebSocket and gRPC steps.
 export const responseChecks={assert:z.union([anyCheck,z.array(anyCheck)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional()};
@@ -269,7 +271,7 @@ export function cookieHeader(jar:Map<string,string>,url:URL) {
 
 /** One response, as the built-in checks and extractors read it. */
 type Read={status:number; headers:Headers; body:string; url:string; cookies?:Map<string,string>;
-  fail(reason:string,detail?:Detail):never; lookup(expr:z.infer<typeof path>):unknown; fields?:Map<string,string>; redirect?:Map<string,string>};
+  fail(reason:string,detail?:Detail):never; lookup(expr:z.infer<typeof path>,first?:boolean):unknown; fields?:Map<string,string>; redirect?:Map<string,string>};
 const contained=(text:string,row:z.infer<typeof check>,read:Read,index:number,subject:'http-code'|'headers'|'body')=>{
   for (const [part,expected] of (typeof row.contains === 'string' ? [row.contains] : row.contains ?? []).entries())
     if (text.includes(expected) === !!row.not) read.fail('unexpected '+subject,{
@@ -330,9 +332,9 @@ export const builtinResponseParts={
       contained(read.body,row,read,index,'body');matched(row,read,index,'body');
     },
     jsonpath:(row:z.infer<typeof jsonCheck>,index:number,read:Read)=>{
-      const value = read.lookup(row.jsonpath), expected = row['expected-value'];
+      const value = read.lookup(row.jsonpath,row.first), expected = row['expected-value'];
       const matched = value !== undefined && (expected === undefined ||
-        (typeof expected === 'string' && !row.jsonpath.project ? (typeof value !== 'object' || value === null) && String(value) === expected : isDeepStrictEqual(value,expected)));
+        (typeof expected === 'string' && !row.jsonpath.project && !row.first ? (typeof value !== 'object' || value === null) && String(value) === expected : isDeepStrictEqual(value,expected)));
       if (matched !== (row.validate ?? true)) read.fail('JSONPath did not match (assert-jsonpath['+index+'])',{
         reason:row.validate===false?'JSON value must not match':value===undefined&&expected===undefined?'JSON value missing':'JSON value differs',
         field:'jsonpath',check:index,...(expected!==undefined&&{expected}),actual:value,
@@ -357,7 +359,7 @@ export const builtinResponseParts={
       return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
     },
     jsonpath:(name:string,selector:Field<'jsonpath'>,read:Read,mark:Context['onSensitive'])=>{
-      const result=read.lookup(selector.jsonpath);
+      const result=read.lookup(selector.jsonpath,selector.first);
       return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
     },
   },
@@ -373,7 +375,7 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
   }
   let parsed:unknown;
   const budget={entries:entryLimit,nodes:nodeLimit};
-  function lookup(expr:z.infer<typeof path>) {
+  function lookup(expr:z.infer<typeof path>,first?:boolean) {
     if (parsed === undefined) {
       try { parsed = projecting ? parseStrictJson(body) : JSON.parse(body); }
       catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response',{reason:'response is not JSON'}); }
@@ -381,7 +383,7 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     let matches:unknown[];
     try {matches=selectJsonPath(expr,parsed,budget);}
     catch(error) {return fail((error as Error).message);}
-    return expr.project && matches.length ? matches : matches[0];
+    return expr.project && !first && matches.length ? matches : matches[0];
   }
   // Without its loaded part, a plugin row would match nothing and pass.
   function plugged(kind:'extractors'|'checks',row:PluginRow,key:string) {
