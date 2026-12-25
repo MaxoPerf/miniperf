@@ -63,11 +63,11 @@ export interface CompileLinesInput{
    * and run on the page again unless the line is in `applied`. A saved step that fails on the page fails its line with its error. The destination
    * of a `go`, `openWindow` or `request` row has to be in `origins`, in the sentence of the line, or the value of a config, tunnel or vs reference.
    */
-  base?:{lineId:string;steps:Row[]}[];
+  base?:{lineId:string;steps:Row[];keep?:boolean}[];
   /**
    * The compile is the one at the start of a run. A line of mode `runtime` that has saved steps in `base` comes back as `runtime` with
    * these steps, and a saved step that failed on the page is tried once more from its sentence, as the provider would compile it. The new steps
-   * are not tried again.
+   * are not tried again. A `base` entry with `keep: true` is never tried again: if its saved steps fail, the line fails.
    */
   onRun?:boolean;
   /** Lines that already ran on the open page. They are not run again. */
@@ -349,7 +349,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
   const tried=new Set<string>();
   for(;;){
     const at=result.lines.findIndex(line=>line.status==='failed'&&!['budget','refused','provider','runtime-page'].includes(line.reason??'')&&!line.question&&!tried.has(line.lineId)&&
-      base.some(row=>row.lineId===line.lineId&&row.steps.length)&&!input.applied?.includes(line.lineId)&&
+      base.some(row=>row.lineId===line.lineId&&row.steps.length&&!row.keep)&&!input.applied?.includes(line.lineId)&&
       input.lines.find(item=>item.lineId===line.lineId)?.mode!=='runtime');
     if(at<0)return result;
     const failed=result.lines[at];

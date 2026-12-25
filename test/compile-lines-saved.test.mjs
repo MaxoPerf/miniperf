@@ -265,3 +265,17 @@ test('compile on run: a runtime line with saved steps keeps them, and a saved st
   assert.deepEqual(log,['Hit Sign in']);
   assert.equal(twice.lines.some(l=>l.lineId==='c'&&l.status==='compiled'),false);
 });
+
+test('compile on run: a base entry with keep is never tried again from its sentence',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const log=[];
+  const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
+  const saved=keep=>[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}],...(keep?{keep:true}:{})}];
+  const run=keep=>compile(w,lines,{base:saved(keep),onRun:true,provider:provider(w.base,[],log)});
+  const kept=await run(true);
+  assert.equal(kept.lines.find(l=>l.lineId==='b').status,'failed','the edited line fails with its own error');
+  assert.deepEqual(log,[],'the sentence was not given to the provider');
+  const plain=await run(false);
+  assert.equal(plain.lines.find(l=>l.lineId==='b').status,'compiled','without keep the line is tried from its sentence');
+  assert.deepEqual(log.slice(0,1),['Hit Sign in']);
+});
