@@ -623,7 +623,9 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
     const decideControl=guard('decideControl');
     // A provider that only decides on the page has no rule to compile: its conditions are decided at the control.
     const compile=guard('compile'),compilePredicate=guard('compilePredicate')??(decideControl&&(async()=>({kind:'needs-runtime'})));
-    const provider=(compile||compilePredicate)&&{...input.provider,...compile&&{compile},...compilePredicate&&{compilePredicate}};
+    // The caller may hand over an object that inherits its fields, which a copy leaves out.
+    const {replies}=input.provider;
+    const provider=(compile||compilePredicate)&&{...input.provider,...replies&&{replies},...compile&&{compile},...compilePredicate&&{compilePredicate}};
     const controls=hasControl(doc.scenarios[SCENARIO].steps);
 
     const onQuestion:QuestionHandler=async question=>{

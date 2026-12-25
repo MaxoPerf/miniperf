@@ -206,6 +206,14 @@ test('the guidance of a line reaches the provider also when the line names the b
   }
 });
 
+test('a provider object that inherits its fields is asked with the page, as a plain one is',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const plain=looking([[/second basket button/,els=>[{click:{ref:refOf(els,/button "Add to basket"/,1)}}]]],[]);
+  const out=await compile(w,[line('a','Go to '+w.base+'/'),line('b','Press the second basket button')],{provider:Object.create(plain)});
+  assert.equal(by(out,'b')?.status,'compiled',JSON.stringify(out.lines));
+  assert.deepEqual(await w.page.evaluate(()=>window.added),[2]);
+});
+
 // ---- a control that appears late ----
 
 test('a line waits for the control it names, within limits, before the page is read',{timeout:120_000},async t=>{
