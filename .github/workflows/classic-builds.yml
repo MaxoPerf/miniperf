@@ -4,7 +4,7 @@ name: Classic tool builds
 on:
   push:
     branches-ignore: [main]
-    paths: ['scripts/build-classic/**', '.github/workflows/classic-builds.yml']
+    paths: ['scripts/build-classic/**', 'src/executors/classic/ab.ts', 'src/executors/classic/siege.ts', 'src/executors/classic/tsung.ts', 'src/installers/classic.ts', '.github/workflows/classic-builds.yml']
   workflow_dispatch:
     inputs:
       publish:
