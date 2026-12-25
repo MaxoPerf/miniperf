@@ -7,8 +7,8 @@ build_openssl
 tar -xzf "$src/httpd-2.4.66.tar.gz" -C "$work"
 tar -xzf "$src/apr-1.7.6.tar.gz" -C "$work"
 tar -xzf "$src/apr-util-1.6.3.tar.gz" -C "$work"
-(cd "$work/apr-1.7.6" && ./configure --prefix="$work/deps" >/dev/null && make -j"$jobs" >/dev/null && make install >/dev/null)
-(cd "$work/apr-util-1.6.3" && ./configure --prefix="$work/deps" --with-apr="$work/deps" --without-crypto --without-sqlite3 --without-pgsql --without-mysql --without-berkeley-db --without-gdbm --without-ldap --without-odbc --without-iconv >/dev/null && make -j"$jobs" >/dev/null && make install >/dev/null)
+(cd "$work/apr-1.7.6" && ./configure --disable-shared --prefix="$work/deps" >/dev/null && make -j"$jobs" >/dev/null && make install >/dev/null)
+(cd "$work/apr-util-1.6.3" && ./configure --disable-shared --prefix="$work/deps" --with-apr="$work/deps" --without-crypto --without-sqlite3 --without-pgsql --without-mysql --without-berkeley-db --without-gdbm --without-ldap --without-odbc --without-iconv >/dev/null && make -j"$jobs" >/dev/null && make install >/dev/null)
 httpd="$work/httpd-2.4.66"
 : > "$work/ap_config_auto.h"
 root="$work/root"; mkdir -p "$root/bin"
