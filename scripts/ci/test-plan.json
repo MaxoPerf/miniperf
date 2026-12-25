@@ -353,6 +353,9 @@
       "test/native-tools.test.mjs",
       "test/offline-bundle.test.mjs"
     ]},
+    {"name": "engine-installs", "runner": "ubuntu-24.04", "node": "22.14.0", "java": "21", "python": "3.11.15", "env": {"MINIPERF_TEST_ENGINE_INSTALLS": "all"}, "command": "bash scripts/ci/legs/engine-installs.sh", "files": [
+      "test/engine-installers.test.mjs", "test/install-missing-parts.test.mjs", "test/runtime-installers.test.mjs"
+    ]},
     {"name": "desktop-macos-arm64", "runner": "macos-15", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin arm64"},
     {"name": "desktop-macos-x64", "runner": "macos-15-intel", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin x64"},
     {"name": "desktop-windows", "runner": "windows-2025", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh win32 x64"},
