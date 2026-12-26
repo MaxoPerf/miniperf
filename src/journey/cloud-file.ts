@@ -152,7 +152,8 @@ async function readJourney(path:string,v:FileOptions){
   const bundle=project??readProject(file);
   if(refused)throw new Stop(bundle.problems.filter(problem=>problem.severity==='error').map(problem=>shown+':'+problem.line+' '+problem.message));
   const runtime='Runtime AI needs its own review: miniperf cloud register --help';
-  if(bundle.plans.some(plan=>plan.controls?.length||plan.resolution.some(row=>row.mode==='runtime')))throw new Stop(runtime,2);
+  // A question that the lock answers is a rule and needs no AI. Questions without a rule stop below, as live ones.
+  if(bundle.plans.some(plan=>plan.resolution.some(row=>row.mode==='runtime')))throw new Stop(runtime,2);
   const publicEnv=await refs(v['public-env'],loadPublicEnv);
   const {list:addresses,local}=targets(bundle,publicEnv);
   if(local)throw new Stop(shown+' targets '+local+', which MaxoPerf cannot reach. Use a public address, or a tunnel: ${tunnel.NAME} in the file and --tunnel-refs.',2);
