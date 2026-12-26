@@ -147,8 +147,8 @@ export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:str
       style.cursor==='pointer'&&!inside&&tag!=='LABEL'&&!el.querySelector(usableCss+',label');
     const own=[...el.childNodes,...el.shadowRoot?.childNodes??[]].some(node=>node.nodeType===3&&norm(node.textContent));
     if(usable&&shown(el))describe(el,frame,true);
-    // A branch that does not run now may name a button or link that is hidden now: it may be shown when the branch runs.
-    else if(off&&usable&&!shown(el)&&el.matches('a[href],button,[role=button],[role=link]'))describe(el,frame,false,true);
+    // A branch that does not run now may name a control that is hidden now: it may be shown when the branch runs.
+    else if(off&&usable&&!shown(el)&&el.matches(usableCss))describe(el,frame,false,true);
     // A frame is listed by its name and its id, so that a line can switch to it. What it holds is read as before.
     else if((tag==='IFRAME'||tag==='FRAME')&&shown(el))describe(el,frame,false);
     else if(!inside&&own&&tag!=='OPTION'&&!control&&!el.matches(sealed)&&shown(el))describe(el,frame,false);
@@ -380,6 +380,22 @@ export async function inFrame(handle:ElementHandle,frame:Frame):Promise<ElementH
   const found=(await frame.evaluateHandle(steps=>steps.reduce<globalThis.Node>((node,step)=>step<0?(node as Element).shadowRoot!:node.childNodes[step],document),path)).asElement();
   if(!found)throw Error('the element of the frame is gone');
   return found as ElementHandle;
+}
+
+/** A selector for an element that has left the page, from what it still says of itself. Nothing on the page may match it. */
+export async function goneSelector(page:Page|Frame,handle:ElementHandle,secrets:readonly string[]):Promise<string|undefined>{
+  const candidates=await handle.evaluate(node=>{
+    const el=node as Element,quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"',tag=el.localName;
+    const named=['data-testid','data-test-id','data-test','data-qa','data-cy','name','aria-label'].flatMap(name=>{
+      const value=el.getAttribute(name);
+      return value&&value.length<=80?[tag+'['+name+'='+quote(value)+']']:[];
+    });
+    const closed='textarea,[contenteditable]:not([contenteditable=false i]),[data-runtime-ai-redact]';
+    const text=el.matches(closed)||el.querySelector(closed)?'':(el.textContent??'').replace(/\s+/g,' ').trim();
+    return [...el.id?['#'+CSS.escape(el.id)]:[],...named,...text&&text.length<=60?[tag+':text-is('+quote(text)+')']:[]];
+  });
+  const clean=redactor(secrets);
+  for(const css of candidates)if(!css.includes('${')&&clean(css)===squash(css)&&await page.locator('css='+css).count()===0)return css;
 }
 
 /** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */

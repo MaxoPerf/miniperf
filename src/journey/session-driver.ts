@@ -220,12 +220,12 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       const one=async(locator:Locator,what:string)=>{
         const total=await count(locator);
         if(absent&&!total){
-          if(!checking||order&&foundByWords(what,sentence))return;
+          if(order?foundByWords(what,sentence):!checking)return;
           const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
           const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');
           if(words&&at>=0&&!/[\p{L}\p{N}]/u.test((sentence[at-1]??' ')+(sentence[at+words.length]??' '))&&
             around&&!/[\s>+~]$/.test(around)&&await count({css:around}))return;
-          throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
+          throw Error('nothing matches '+what+' now, so this proves nothing. '+(order?'Give the "ref" of the element that goes away, or a css with the words of the line':'Leave the check to the run'));
         }
         if(!total&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(total!==1)throw Error(what+' matches '+total+' elements, not one');
@@ -257,6 +257,12 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
         if(!element||!inUsableFrame(seen!.snap,element.frame))throw Error('['+String(ref)+'] is not in the current view');
         // Only a condition and a branch that does not run now may name what is hidden now.
         if(!element.visible&&!seen!.hidden)throw Error('['+String(ref)+'] is hidden now, so no step acts on it here');
+        // What the line waits for went away after the view was read: a wait for that is over, and a run needs the selector it had.
+        if(absent){
+          const own=element.element.locators.flatMap(locator=>'css' in locator?[locator.css]:[]),now=await Promise.all(own.map(css=>count({css},element!.frame)));
+          const css=now.some(Boolean)?undefined:own.find(css=>/^#|\[/.test(css));
+          if(css){looks.frame=element.frame;return {wait:{css,...rest,condition:rest.condition,timeout:rest.timeout??'30s',...stateWait(rest.condition,css)}};}
+        }
         // A role and name form only fits a click, so other kinds get a CSS selector. Both are meant inside the frame of the element.
         const fit=async(locator:Locator)=>await count(locator,element!.frame)===1;
         const byCss=await (async()=>{for(const locator of element!.element.locators)if('css' in locator&&await fit(locator))return locator;})();

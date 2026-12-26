@@ -82,7 +82,8 @@ class Siege implements LifecycleInstance {
     const headers=mapping(scenario.headers,'headers');for(const [k,v] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v))throw new Error('Invalid siege header');
     const delay=scenario['think-time']===undefined?0:durationMs(scenario['think-time']);
     this.args=['--concurrent',String(concurrency),...limit,...(delay>0?['--delay',String(delay/1000)]:['--benchmark']),'--file',file,...Object.entries(headers).flatMap(([k,v])=>['--header',`${k}: ${v}`]),...extraArgs];
-    this.env={...process.env,SIEGERC:rc,TZ:'UTC'};
+    // Siege keeps its cookie jar in ~/.siege. A settings file of the user may name $(HOME), so the home changes only without one.
+    this.env={...process.env,SIEGERC:rc,TZ:'UTC',...(this.config['rc-file']===undefined&&{HOME:this.dir})};
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:'Siege output does not contain failed-exchange bodies'});
   }
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:this.env,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}

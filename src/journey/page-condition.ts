@@ -39,7 +39,7 @@ const NOT='(?:does not|doesn\'t|doesnt|do not|don\'t|did not|is not|isn\'t|isnt|
 export function viewElements(page:PageView):{role:string;name:string}[] {
   const rows:{role:string;name:string}[]=[];
   for(const text of page.elements){
-    const found=/^\[\d+\] (?:\(in a frame\) )?([^"]+?) "(.*?)"(?= (?:checked|unchecked|disabled|selected|current|pressed|not pressed|expanded|collapsed|options:|in ")|$)/.exec(text);
+    const found=/^\[\d+\] (?:\(in a frame\) )?([^"]+?) "(.*?)"(?= (?:hidden|checked|unchecked|disabled|selected|current|pressed|not pressed|expanded|collapsed|options:|in ")|$)/.exec(text);
     if(found&&!found[2].endsWith('…'))rows.push({role:found[1],name:found[2]});
   }
   return rows;

@@ -1948,24 +1948,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const pass=options.live&&(execute||options.live.forced)?options.live:undefined;
           if(!output&&options.live?.forced&&!execute&&!drying)
             throw Error(where+': live compilation did not visit this AI step. Supply a pinned action or exercise this path.');
-          // A provider that looks at the page acts on it while it looks, and a step that does not run must not.
-          // A click on a control that the page shows is known without acting: only the view is read.
+          // A step of a branch that does not run must not act. Its line is read against the page as it is now, with the controls that are hidden, and
+          // nothing of the answer is carried out. A click on a control that the page shows needs no AI for that.
           if(!output&&drying&&options.replies===2&&options.live&&!allow&&!script&&!form&&ai.action!=='type'&&!directives.length){
             const clicked=await options.live.resolveClick(instruction,pathId).catch(()=>undefined);
             if(clicked?.actions&&!clicked.answer){output=clicked.actions;provenance='live';}
           }
-          // A control that is hidden now and that the line names is clicked by its role and name: the branch shows it when it runs.
-          if(!output&&drying&&options.replies===2&&options.live&&!allow&&!script&&!form&&ai.action!=='type'&&!directives.length){
-            const name=/^click (?:the )?(.+?)(?: (?:button|link))?$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1').toLowerCase();
-            const rows=name?(await options.live.looks.view(16384,true).catch(()=>undefined))?.elements.flatMap(row=>{
-              const found=/^\[\d+\] (?:\(in a frame\) )?(button|link) "(.*?)" hidden(?: |$)/.exec(row);
-              const own=found?.[2].toLowerCase().match(/[\p{L}\p{N}]+/gu)??[],wanted=new Set(name!.match(/[\p{L}\p{N}]+/gu));
-              // The name of the control is what the line says or a part of it: "Close" for "Close promo popup".
-              return found&&own.length&&own.every(word=>wanted.has(word))?[{role:found[1] as 'button'|'link',name:/^click (?:the )?(.+)$/i.exec(instruction)![1].replace(/^"(.+)"$/,'$1')}]:[];
-            }):[];
-            if(rows?.length===1){output=[{click:{role:rows[0].role,name:rows[0].name}}];provenance='live';}
-          }
-          if(!output&&drying&&options.replies===2)
+          const dry=drying&&options.replies===2&&!allow&&!script&&!form&&options.sharePage!==false&&options.allowGenerated?options.live:undefined;
+          if(!output&&drying&&options.replies===2&&!dry)
             throw Error(where+': this step is in a branch that does not run in this compile, and the AI cannot look at the page for it without acting');
           // A control may render after the page settled: the first look waits for the one that the line names.
           if(!output&&pass&&!drying&&!allow&&!script){
@@ -2001,7 +1991,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             // Every browser line compiled with a page, for a provider that looks at it.
             const looking=options.replies===2&&!allow&&!script&&!lookups.length&&!names.length&&
-              options.sharePage!==false&&options.allowGenerated?pass:undefined;
+              options.sharePage!==false&&options.allowGenerated?dry??pass:undefined;
             const browser=looking??(allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass);
             if(browser)consent(false);
             const access=names.length?options.toolAccess!(names):undefined;
@@ -2091,7 +2081,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               looking.looks.hide(local);
               const kinds=ai.action==='type'?['type']:sequence;
               const used:string[]=[];
-              let note:string|undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
+              let note:string|undefined=dry?'This line belongs to a branch that is not taken now, so nothing of it is carried out. Answer the steps for the moment when it is taken: '+
+                'an element marked "hidden" is shown then, so use its ref and do not say that it is hidden. Give all steps in one answer':undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
               // The word list or the AI can make this a check. Neither can take that back.
               const pin=options.pinOf?.(pathId);
               let checking=checkLine||ai.action===undefined&&isCheckLine(instruction);
@@ -2099,6 +2090,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const waiting=ai.action===undefined&&waitsFor(instruction);
               // The AI called it a check and acted in the same answer. It may decide again, but then a check needs its proof.
               let doubt=false;
+              // A wait for a css of its own that nothing on the page matched was sent back once.
+              let guessed=false;
               let failures=0,looks=0,malformed=0,insisted=false,judged=false;
               // The years a page showed: "19 March" on such a page needs no year of its own.
               const years=new Set<string>();
@@ -2250,10 +2243,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     }
                   }
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
-                  let action:Entry['actions'][number],missed=false;
+                  let action:Entry['actions'][number],missed=false,ref:unknown;
                   if('script' in raw||'scriptCheck' in raw){
                     try{action=modelScript(raw,checking);}catch(error){failed(error);broken=true;break;}
-                    if(options.runScripts){
+                    if(options.runScripts&&!dry){
                       // Run here, so that a check that is not true, or a script that breaks, goes back to the model like any other action.
                       try{await looking.execute({...metadata,...action},pathId,true,true,true);executed=true;}
                       catch(error){failed(error,{raw,ran:action});broken=true;break;}
@@ -2288,7 +2281,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if('dialog' in raw&&(raw.dialog as Fields|undefined)?.mode==='accept'&&/\bshould\b/i.test(instruction)&&!orders(instruction))
                       throw Error('the line says what should be possible, so MiniPerf does not say yes for it. When it is meant, write - dialog: accept as a step before it');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
-                    const word=(raw.type as Fields|undefined)?.value,ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
+                    const word=(raw.type as Fields|undefined)?.value;
+                    ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
                     if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
                       item.startsWith('['+String((raw.type as Fields).ref)+']')&&quoted(item,word)))throw Error('the page does not ask for this word on the field: '+word);
@@ -2329,6 +2323,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     const line=(view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'));
                     show('Opening "'+clean(/"([^"]*)"/.exec(line??'')?.[1]??(target as {name?:string;css?:string}).name??(target as {css?:string}).css)+'"');
                   }
+                  if(dry){
+                    // Nothing changed on the page, so an answer that counts on what its first action brings cannot be told right from wrong.
+                    if(more){failed(Error('this line is in a branch that does not run now, so no action of it is carried out and the page stays as it is. '+
+                      'Give every step of the line in one answer that ends with {"done":true,"left":[]}, or say why you cannot'));broken=true;break;}
+                    done.push(...(looking.looks.frame??[]).map(css=>({switchFrame:{css}})),action,...(looking.looks.frame?[{switchFrame:'default' as const}]:[]));
+                    names.set(action,chosen);
+                    continue;
+                  }
                   const frame=looking.looks.frame;
                   // One switch for each frame from the page down, so a frame inside a frame is entered from the one around it.
                   const enter=(frame??[]).map(css=>({switchFrame:{css}}));
@@ -2338,7 +2340,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(answers.length)await looking.looks.onlyKnown(isDeepStrictEqual(action,asker));
                     for(const answer of answers)await looking.execute({...metadata,...answer},pathId,true,true,true);
                     for(const step of enter)await looking.execute({...metadata,...step},pathId,true,true,true);
-                    try{await looking.execute({...metadata,...action},pathId,true,true,true);}
+                    // A selector that the AI guessed may never match: the compile gives it some seconds, the run its whole time.
+                    const wait=waiting&&ref===undefined&&'wait' in action?action.wait as {timeout?:string}:undefined;
+                    const tried=wait&&durationMs(String(wait.timeout??'30s'))>8000?{wait:{...wait,timeout:'8s'}}:action;
+                    try{await looking.execute({...metadata,...tried},pathId,true,true,true);}
                     finally{if(frame)await looking.execute({...metadata,switchFrame:'default'},pathId,true,true,true);}
                   }
                   catch(error){
@@ -2346,7 +2351,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(expects(action)===undefined&&!('wait' in action)&&readTextCheck(action)===undefined&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
                     // The line orders a wait for what an earlier line brings: the page may not show it in this compile, and the run waits for it.
                     if(waiting&&'wait' in action&&['visible','present'].includes(String((action.wait as {condition?:string}).condition??'visible'))&&((error as {safeMessage?:boolean}).safeMessage===true||/^Browser wait: (?:failed|timed out)/.test(String((error as Error)?.message)))&&foundByWords(String((action.wait as {css?:string}).css),instruction))
-                      options.onWarning?.((options.locate?.(pathId)??where)+': the page does not show this yet, so it was not verified here. The run waits for it');
+                      // The page may show it by now under another name than the guess: one more look, and the same answer again is taken.
+                      if(ref===undefined&&!guessed){
+                        guessed=true;
+                        failed(error,undefined,'nothing on the page matched '+String((action.wait as {css?:string}).css)+' while it waited. When the page shows now what the line names, give its "ref". '+
+                          'When it does not show it, give the same answer again: the run waits for it');
+                        broken=true;break;
+                      }else options.onWarning?.((options.locate?.(pathId)??where)+': the page does not show this yet, so it was not verified here. The run waits for it');
                     else{failed(error,{raw,ran:action});broken=true;break;}
                   }
                   unmet=unmet.filter(miss=>!replaces(raw,action,miss));
@@ -2477,7 +2488,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const page=await withPage?.evidence();
               // A browser line can still be compiled with its page, unless that is turned off.
               const pageLater=!allow&&!options.api&&options.sharePage!==false;
-              const ending=options.replies===2&&!script&&!names.length&&!lookups.length&&!page;
+              const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
               const looked:string[]=[],answers:unknown[]=[];
               // The first answers first: the API description is read before the rest.
               const seen=()=>answers.reduce<unknown[]>((list,item)=>JSON.stringify([...list,item,look]).length<48000?[...list,item]:list,[]);

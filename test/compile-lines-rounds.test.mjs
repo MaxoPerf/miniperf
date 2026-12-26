@@ -100,11 +100,11 @@ test('a hidden control that a branch names is listed for the branch, and never f
 
   // The branch compiles from the page without acting on it. Outside a branch the line has no such control to act on.
   const log=[];
-  const provider=Object.assign(scripted([],log),{compilePredicate:async()=>({kind:'compiled',predicate:{version:2,domain:'browser',cases:[{test:{kind:'element',role:'button',name:'Close promo popup',is:'visible'},value:true}]}})});
+  const provider=Object.assign(scripted([click(/button "Close promo popup" hidden/)].map(pick=>input=>[pick(input),end]),log),{compilePredicate:async()=>({kind:'compiled',predicate:{version:2,domain:'browser',cases:[{test:{kind:'element',role:'button',name:'Close promo popup',is:'visible'},value:true}]}})});
   const branch=await compile(w,[line('a','If the promo popup is shown:'),line('b','Click Close promo popup',{depth:1})],provider);
-    assert.equal(branch.lines[1].status,'compiled',branch.lines.map(item=>item.error).join());
+  assert.equal(branch.lines[1].status,'compiled',branch.lines.map(item=>item.error).join());
   assert.equal(branch.lines[1].notRun,true);
-  assert.deepEqual(branch.lines[1].steps,[{click:{role:'button',name:'Close promo popup'}}]);
+  assert.deepEqual(branch.lines[1].steps,[{click:{css:'#x'}}]);
   assert.ok(!w.hits.includes('/closed'),'the branch did not run');
   const outside=await compile(w,[line('a','Click Close promo popup')],scripted([input=>{
     assert.ok(!input.view.elements.some(item=>/Close promo popup/.test(item)),'a line outside a branch sees what is shown');
@@ -217,4 +217,41 @@ test('a computed check of the provider is page code too: held by default, run wh
   assert.equal(await w.page.title(),'Shop!!');
   const wrong=await compile(w,lines,scripted([()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end],()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end]]),{scripts:'run'});
   assert.notEqual(wrong.lines[0].status,'compiled');
+});
+
+test('a field of a branch that does not run is found, nothing is typed, and the answer has to be whole',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Login</title><h1>Welcome</h1><button id="in" onclick="fetch(\'/in\')">Sign in</button><div hidden><label>Coupon number <input id="coupon"></label></div>');
+  const log=[],otp=input=>({type:{ref:refOf(input.view.elements,/"Coupon number" hidden/),value:'123456'}});
+  const provider=Object.assign(scripted([input=>[otp(input),{continue:true}],input=>{assert.match(input.note,/branch that does not run/);return [otp(input),end];}],log),
+    {compilePredicate:async()=>({kind:'compiled',predicate:{version:2,domain:'browser',cases:[{test:{kind:'element',role:'textbox',name:'Coupon number',is:'visible'},value:true}]}})});
+  const out=await compile(w,[line('a','If the coupon number field is shown:'),line('b','Type 123456 into the coupon number field',{depth:1})],provider);
+  assert.equal(out.lines[0].error,undefined);
+  assert.deepEqual([out.lines[1].status,out.lines[1].notRun,out.lines[1].steps,out.lines[1].error],['compiled',true,[{type:{css:'#coupon',value:'123456'}}],undefined]);
+  assert.equal(await w.page.locator('#coupon').inputValue(),'');
+  assert.ok(!w.hits.includes('/in'));
+});
+
+test('a wait for something that left the page keeps the selector it had, and a guess that never matched is refused',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><h1>Shop</h1><div id="load" class="spin">Loading your orders</div>');
+  const out=await compile(w,[line('a','Wait for the loading note to disappear')],scripted([async input=>{
+    const ref=refOf(input.view.elements,/Loading your orders/);
+    await w.page.evaluate(()=>document.querySelector('#load').remove());
+    return [{wait:{ref,condition:'hidden'}},end];
+  }]));
+  assert.equal(out.lines[0].error,undefined);
+  assert.deepEqual([out.lines[0].steps[0].wait.css,out.lines[0].steps[0].wait.condition],['#load','notvisible']);
+  const notes=[];
+  const guess=input=>{notes.push(input.note);return [{wait:{css:'.xyzzy',condition:'hidden'}},end];};
+  const bad=await compile(w,[line('a','Wait for the loading note to disappear')],scripted([guess,guess,guess,guess,guess]));
+  assert.equal(bad.lines[0].status,'failed');
+  assert.match(notes[1],/nothing matches \.xyzzy now, so this proves nothing/);
+});
+
+test('a wait for a css that the page never had is looked at once more, and then left to the run',{timeout:120_000},async t=>{
+  const w=await world(t,'<title>Shop</title><h1>Shop</h1><script>setTimeout(()=>{const p=document.createElement("p");p.id="m";p.textContent="Settings saved";document.body.append(p)},900)</script>');
+  const guess={wait:{css:'.settings-saved',condition:'visible',timeout:'2s'}};
+  const found=await compile(w,[line('a','Wait up to 2s for the settings saved message to show')],scripted([()=>[guess,end],input=>[{wait:{ref:refOf(input.view.elements,/Settings saved/),condition:'visible',timeout:'2s'}},end]]));
+  assert.deepEqual([found.lines[0].error,found.lines[0].steps[0]?.wait.css],[undefined,'#m']);
+  const kept=await compile(w,[line('a','Wait up to 2s for the settings saved message to show')],scripted([()=>[guess,end],()=>[guess,end]]));
+  assert.deepEqual([kept.lines[0].error,kept.lines[0].steps[0]?.wait.css],[undefined,'.settings-saved']);
 });

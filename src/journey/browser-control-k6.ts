@@ -99,12 +99,19 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
       await page.setViewportSize({width:800,height:600});
     }
     async function target(){
-      const {targetInfos}=await cdp.send('Target.getTargets');
-      const pages=targetInfos.filter(t=>t.type==='page');
-      const [page,extra]=context.pages();
-      if(unexpected||!targetId||pages.length!==1||pages[0].targetId!==targetId||!page||extra||
-        page.isClosed()||!reviewed(page.url())||pages[0].url!==page.url())throw changed();
-      return page;
+      // On a busy machine this connection hears of the page or of its address a moment after Chrome does.
+      // Wait for both to say the same. Another page or another address is refused at once.
+      for(const end=Date.now()+2000;;await new Promise(done=>setTimeout(done,20))){
+        const {targetInfos}=await cdp.send('Target.getTargets');
+        const pages=targetInfos.filter(t=>t.type==='page');
+        const [page,extra]=context.pages();
+        if(unexpected||!targetId||pages.length!==1||pages[0].targetId!==targetId||extra||page?.isClosed())throw changed();
+        if(page&&pages[0].url===page.url()){
+          if(!reviewed(page.url()))throw changed();
+          return page;
+        }
+        if(Date.now()>end)throw changed();
+      }
     }
     const hidden=secrets.map(value=>value.replace(/\s+/g,' ')).filter(value=>value.trim()).sort((a,b)=>b.length-a.length);
     let previous:Observation|undefined;

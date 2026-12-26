@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
-import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
+import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
@@ -693,13 +693,13 @@ export function liveDriver(bundle:Project,options:Settings){
         if(count<0)throw Error('invalid selector '+what);
         // A selector that never matched anything would always report something as gone.
         if(absent&&!count){
-          if(!checking||order&&foundByWords(what,sentence))return;
+          if(order?foundByWords(what,sentence):!checking)return;
           // It has to name words of the sentence, inside elements that the page has.
           const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
           const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');
           if(words&&at>=0&&!/[\p{L}\p{N}]/u.test((sentence[at-1]??' ')+(sentence[at+words.length]??' '))&&
             around&&!/[\s>+~]$/.test(around)&&await page.locator('css='+around).count().catch(()=>0))return;
-          throw Error('nothing matches '+what+' now, so this proves nothing. Leave the check to the run');
+          throw Error('nothing matches '+what+' now, so this proves nothing. '+(order?'Give the "ref" of the element that goes away, or a css with the words of the line':'Leave the check to the run'));
         }
         if(!count&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(count!==1)throw Error(what+' matches '+count+' elements, not one');
@@ -727,6 +727,12 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!item)throw Error('['+String(ref)+'] is not in the current view');
         // Only a branch that does not run now may name what is hidden now.
         if(item.hidden&&!seenHidden)throw Error('['+String(ref)+'] is hidden now, so no step acts on it here');
+        // What the line waits for went away after the view was read: a wait for that is over, and a run needs the selector it had.
+        if(absent&&await item.handle.evaluate(node=>!node.isConnected).catch(()=>false)){
+          const css=await goneSelector(page,item.handle,secrets());
+          if(!css)throw Error('['+String(ref)+'] is gone and nothing tells it from others. Name it by a css with the words of the line');
+          return {wait:{css,...rest,condition:rest.condition,timeout:rest.timeout??'30s',...stateWait(rest.condition,css)}};
+        }
         const owner=await item.handle.ownerFrame();
         if(owner&&owner!==(page as Page).mainFrame()){
           // The frames from the page down to the one of the element, each named inside the one around it.
