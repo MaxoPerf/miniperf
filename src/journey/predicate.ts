@@ -2,6 +2,7 @@ import {z} from 'zod';
 import {apiCorrelationPath} from './control-correlation-path.js';
 import {validControlLabels} from './control.js';
 import {parseStrictJson} from './strict-json.js';
+import {markedSample,validEvidence,type QuestionEvidence} from './question-evidence.js';
 
 const scalar=z.union([z.string().max(512),z.number().finite(),z.boolean()]);
 export const httpTest=z.union([
@@ -43,7 +44,9 @@ export type PredicateRequest={domain:'http'|'browser';question:string;guidance:r
   /** The lines inside the block, so that the rule can name what they act on. Untrusted like the page. */
   body?:readonly string[];
   /** The response or page of a question whose mode the AI may choose. */
-  sample?:PredicateSample};
+  sample?:PredicateSample;
+  /** The whole visit up to the question, masked and bounded, with the entry that the question is about marked. A provider that reads it prefers it to `sample`, which still holds the same entry for one that does not. */
+  evidence?:QuestionEvidence};
 export type PageNode={role:string;name:string;shown:boolean;text?:string;disabled?:true;checked?:boolean;value?:string};
 export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[];
   nodes?:readonly PageNode[];url?:string;title?:string};
@@ -58,7 +61,8 @@ export type LiveType=typeof liveTypes[number];
 export function validatePredicateRequest(request:PredicateRequest):void {
   const page=request?.page,body=request?.body;
   if(page!==undefined&&(request.domain!=='browser'||!page||typeof page.url!=='string'||typeof page.title!=='string'||!Array.isArray(page.elements)||page.elements.length>512||page.elements.some(x=>typeof x!=='string'||x.length>400)||page.url.length>2000||page.title.length>400)||
-    body!==undefined&&(!Array.isArray(body)||body.length>32||body.some(x=>typeof x!=='string'||x.length>2000)))throw Error('Invalid predicate binding');
+    body!==undefined&&(!Array.isArray(body)||body.length>32||body.some(x=>typeof x!=='string'||x.length>2000))||
+    request?.evidence!==undefined&&!validEvidence(request.evidence))throw Error('Invalid predicate binding');
   if(!request || !['http','browser'].includes(request.domain) || !['auto','compiled','compile-on-run'].includes(request.mode) || typeof request.question!=='string' || !request.question.trim() || request.question.length>2000 || !Array.isArray(request.guidance) || request.guidance.length>32 || request.guidance.some(x=>typeof x!=='string'||x.length>2000) || (request.labels!==undefined&&!validControlLabels(request.labels))) throw Error('Invalid predicate binding');
 }
 export function validatePredicate(raw:unknown,request:PredicateRequest):Predicate {
@@ -205,7 +209,7 @@ export function ruleNamed(rule:FirstPredicate,request:PredicateRequest):boolean 
  * What is not there proves nothing: a wrong wording is not there either. Then the user has to have quoted it.
  * `seen` is the content before masking. It is read here and never sent.
  */
-export function ruleHolds(rule:FirstPredicate,request:PredicateRequest,now?:boolean|string,seen:PredicateSample&{complete?:boolean}|undefined=request.sample):boolean {
+export function ruleHolds(rule:FirstPredicate,request:PredicateRequest,now?:boolean|string,seen:PredicateSample&{complete?:boolean}|undefined=request.sample??(request.evidence?markedSample(request.evidence):undefined)):boolean {
   const {domain,labels}=request;
   if(!seen)return true;
   const {complete=true,...sample}=seen;

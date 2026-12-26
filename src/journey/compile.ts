@@ -5,6 +5,7 @@ import {locateFailure} from './failures.js';
 import {childSlots,controlMode,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
+import {buildEvidence,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
 import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
@@ -57,6 +58,8 @@ export interface LiveDriver{
   forced:boolean;
   /** What the question at the current step is asked about. Only a driver that opens the page itself has it. */
   sample?():Promise<QuestionView|undefined>;
+  /** Every step that the visit ran so far, masked, in order. Only a driver that runs the steps itself keeps one, and only with page sharing on. */
+  tape?():readonly TapeEntry[];
   looks:{
     hide(values:readonly string[]):void;
     view(maxBytes:number,hidden?:boolean):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
@@ -1417,7 +1420,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
-    candidate?:ReviewedRule,action?:'assert',view?:QuestionView){
+    candidate?:ReviewedRule,action?:'assert',view?:QuestionView,evidence?:QuestionEvidence){
     const {mode}=request;
     let binding:PreparedControl,provenance='native',live:LiveType|undefined;
     validatePredicateRequest(request);
@@ -1446,7 +1449,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const compiler=options.compilePredicate;
         // A condition with one clear reading is a fixed rule without the provider.
         const read=!view&&!request.labels&&request.domain==='browser'?readCondition(request.question,request.page):undefined;
-        const asked=view?{...request,sample:view.shown}:request;
+        // A provider that does not know the tape still gets the sample of the marked entry.
+        const asked=view?{...request,sample:view.shown,...evidence&&{evidence}}:request;
         let output:PredicateReply=read?{kind:'compiled',predicate:read}:await infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
         if(read)provenance='miniperf-reader';
         signal.throwIfAborted();
@@ -1601,9 +1605,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(body.length)request.body=body;
                 signal.throwIfAborted();
               }
-              let view:QuestionView|undefined;
+              let view:QuestionView|undefined,evidence:QuestionEvidence|undefined;
               if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
-                if(visit)view=await options.live!.sample?.();
+                if(visit){
+                  view=await options.live!.sample?.();
+                  // The whole visit up to the question, when the driver kept one for the entry that the question is about.
+                  const tape=view&&options.live!.tape?.(),last=tape?.at(-1);
+                  if(tape?.length&&last?.protocol===(domain==='browser'?'browser':'http'))
+                    evidence=buildEvidence(control.question,tape,writtenLater(list.slice(index+1),redactor(options.hide??[])));
+                }
                 else if(options.api)view=await viewResponse(step,list.slice(0,index));
                 else if(!options.live&&options.needsPage){
                   options.needsPage({scenario:name,path:pathId,instruction:control.question});
@@ -1611,7 +1621,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   return;
                 }
               }
-              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view));
+              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);

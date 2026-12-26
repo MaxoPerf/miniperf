@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
-import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
+import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,targetSelector,type Seen} from './page-look.js';
 import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,type ControlMode} from './control.js';
 
 /** The start of a text, in bytes. A cut character at the end is left out. */
@@ -32,6 +32,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
+import {evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
+import {tapeEntry} from './question-evidence-mask.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
 import {basedURL,projectBaseURL,requestValue,withBaseURL} from './yaml-keys.js';
@@ -261,6 +263,23 @@ export function liveDriver(bundle:Project,options:Settings){
       browser.page.context().on('page',watch);
     }
     return browser;
+  }
+  // The tape of the visit feeds the compiler of a question. Without consent to share the page nothing is kept.
+  const tape:TapeEntry[]=[];
+  const taping=()=>options.sharePage!==false&&!!options.allowGenerated;
+  const secretsNow=()=>[...new Set([...sensitive,...vars.sensitive])];
+  const keepEntry=(entry:TapeEntry)=>{tape.push(entry);if(tape.length>evidenceLimits.entries*2)tape.shift();};
+  /** The page as a question may see it: the same masks as `sample`. A page outside the approved origins is not read. */
+  async function snapshot():Promise<PageSnapshot|undefined> {
+    try {
+      const active=await session();
+      await active.settle();
+      checkOrigin(active.page.url());
+      const secrets=secretsNow(),clean=redactor(secrets);
+      const masked=await active.page.evaluate(pageContent,'input,textarea,select,[contenteditable],[data-runtime-ai-redact]');
+      return {url:redactUrl(active.page.url(),base??active.page.url(),secrets),title:clean(await active.page.title()),text:fit(clean(masked.text),evidenceLimits.marked),
+        elements:masked.elements.slice(0,150).map(({role,name})=>({role,name:clean(name)}))};
+    } catch {return;}
   }
   let unsafeEvidence=false;
   let selectedPaths:ReadonlySet<string>|undefined;
@@ -886,6 +905,7 @@ export function liveDriver(bundle:Project,options:Settings){
         shown:{body:fit(clean(masked.text),24000),elements:masked.elements.slice(0,300).map(({role,name})=>({role,name:clean(name)}))
           .filter(item=>(room-=Buffer.byteLength(JSON.stringify(item)))>=0)}};
     },
+    tape:()=>taping()?tape:[],
     async evidence(done?:object[]):Promise<LiveEvidence>{
       if(options.sharePage===false||!options.allowGenerated)
         throw Error('Review page sharing and generated actions before enabling --allow-generated, without --no-share-page.');
@@ -962,14 +982,22 @@ export function liveDriver(bundle:Project,options:Settings){
             const response=await liveRequest(spec,layersFor(headers.get(path)!.slice(0,-1)),context,captureLive);
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
+            if(taping())keepEntry(tapeEntry(path,'http',secretsNow(),{method:String(spec.method??'GET'),url:spec.url,headers:spec.headers as Record<string,unknown>,
+              body:spec.json??spec.body??spec.form},response,base));
           }else if(kind==='websocket'||kind==='grpc'){
             const response=await protocolRequest(kind,fields(resolve(step[kind]),kind),{root,
               headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),layers:layersFor(headers.get(path)!.slice(0,-1)),signal:currentSignal,cookies,onSensitive:mark});
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
+            if(taping()){
+              const spec=fields(resolve(step[kind]),kind);
+              keepEntry(tapeEntry(path,kind,secretsNow(),{method:kind,url:spec.url,body:spec.send??spec.message},response,base));
+            }
           }else{
             result=await tools!.call(step.call as string,fields(resolve(step.with??{}),'tool arguments'),
               {page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run});
+            if(taping())keepEntry(tapeEntry(path,'plugin',secretsNow(),{method:'CALL',url:step.call,body:step.with},
+              {body:typeof result==='string'||result&&typeof result==='object'?result:undefined}));
           }
           keep(step.sensitive,result);
           if(typeof step.save==='string') assign(scope,step.save,result);
@@ -1058,6 +1086,11 @@ export function liveDriver(bundle:Project,options:Settings){
       await dispatch();
       await clean(false);
       if(checked){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
+      if(taping()){
+        const before=tape.findLast(entry=>entry.protocol==='browser')?.page?.after,after=await snapshot();
+        const entry=tapeEntry(path,'browser',secretsNow(),{method:String(action.action??Object.keys(action)[0]??''),url:typeof action.go==='string'?resolve(action.go):'',body:action},undefined,base);
+        keepEntry({...entry,page:{...(before&&{before}),...(after&&{after}),...(action.action==='screenshot'||Object.hasOwn(action,'screenshot'))&&{screenshot:true}}});
+      }
     },
     async finish(){await clean(true);},
     async close(){
