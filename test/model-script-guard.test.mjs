@@ -148,6 +148,24 @@ test('reading, scrolling, clicking, events and hovering pass',()=>{
 
 test('the dataset and the style of an element are read by any plain name, also one that is the name of a method',()=>{
   for(const code of ["return document.body.dataset.sort==='price';","return document.querySelector('#a').dataset.filter;","return document.body.style.filter==='none';"])passes(code);
-  // An object of the script can carry an element under the name "style".
-  refused("const a=document.querySelector('a');const o={style:a};['href'].forEach(o.style.setAttribute,a);a.click();");
+  for(const code of ["document.body.style.color='red';","document.body.dataset.sort='price';","return document.body.style.getPropertyValue('color')==='red';"])passes(code);
+});
+
+test('a form that has a field named "style" or "dataset" gives no way around the rules',()=>{
+  for(const field of ['style','dataset']){
+    const at="document.querySelector('form')."+field;
+    for(const code of [
+      at+".innerHTML='<img src=x onerror=x()>';",
+      at+".outerHTML='x';",
+      at+".insertAdjacentHTML('beforeend','<img src=x onerror=x()>');",
+      at+".setAttributeNS(null,'onclick','x()');",
+      "['href'].forEach("+at+".setAttribute,document.querySelector('a'));",
+      at+".formAction='https://other.example';",
+      at+".formAction='https:other.example';",
+      at+".formAction=' javascript:x()';",
+      at+".formAction='java\\tscript:x()';",
+      "return "+at+".ownerDocument;",
+      "return "+at+".constructor;",
+    ])refused(code);
+  }
 });

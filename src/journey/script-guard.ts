@@ -49,9 +49,11 @@ const objectKeys=words('top left behavior block inline bubbles cancelable compos
 const plainAttribute=/^(?:data-[\w-]+|aria-[\w-]+|class|title|value|checked|selected|disabled|hidden|open|tabindex|name|id|type|role|placeholder)$/;
 const addressAttribute=/^(?:data-?|src|href|action|formaction|srcset|srcdoc|poster|ping|background|xlink:href|on.*|style)$/i;
 // A style takes a plain value: a literal that holds no address.
-const plainStyle=/^[^\\@]*$/;
-// A data attribute takes a literal too: some pages load the address that they find in one.
-const plainData=(node:Node|undefined)=>node!==undefined&&(['NumericLiteral','BooleanLiteral'].includes(node.type)||(node.type==='StringLiteral'&&!node.value.includes('/')));
+const plainStyle=/^[^\\@:]*$/;
+// A form gives its field named "style" or "dataset" in place of its own style or dataset. These names belong to an element only.
+const elementOnly=/Attribute|HTML|^(?:ownerDocument|constructor|__proto__)$/;
+// A data attribute takes a literal too, without an address: some pages load the address that they find in one.
+const plainData=(node:Node|undefined)=>node!==undefined&&(['NumericLiteral','BooleanLiteral'].includes(node.type)||(node.type==='StringLiteral'&&!/[\/\x00-\x1f]|^ *[a-z][\w+.-]*:/i.test(node.value)));
 const addressCss=/url|image|src|expression|var\(|attr\(|env\(|element\(|@/i;
 
 function nameOf(node:Node):string|undefined{
@@ -119,10 +121,9 @@ export function scriptRefusal(text:string):string|undefined{
       else refuse('a computed name (use .item(i), .at(i) or for...of)');
     }else if(key.type==='Identifier')name=key.name;
     else refuse('a private name');
-    // The style and the dataset of an element take any plain name, except the whole text of a style.
-    const plain=styled(object)&&name!=='cssText'&&name!=='setProperty'&&name!=='0';
-    // An object can carry an element under the name "style", so the methods of attributes stay refused there.
-    if(!called&&methods.has(name!)&&(!plain||/Attribute$/.test(name!)))refuse('"'+name+'" as a value (call it directly)');
+    // The style and the dataset of an element are read by any plain name, except the whole text of a style.
+    const plain=!called&&styled(object)&&name!=='cssText'&&name!=='setProperty'&&name!=='0'&&!elementOnly.test(name!);
+    if(!called&&methods.has(name!)&&!plain)refuse('"'+name+'" as a value (call it directly)');
     if(object.type==='Identifier'&&Object.hasOwn(onGlobal,object.name)&&!locals.has(object.name)){
       if(!onGlobal[object.name].has(name!))refuse('"'+object.name+'.'+name+'"');
     }else{
@@ -174,7 +175,7 @@ export function scriptRefusal(text:string):string|undefined{
       if(name===undefined)refuse('a computed name');
       if(styled(target.object)){
         // x.style.color = 'red', x.dataset.state = 'on'. Not cssText, and neither holds an address or page text.
-        if(name==='cssText'||name==='setProperty')refuse('"'+name+'"');
+        if(name==='cssText'||name==='setProperty'||elementOnly.test(name!))refuse('"'+name+'"');
         if(target.object.property.name==='style'&&!(['StringLiteral','NumericLiteral'].includes(node.right.type)&&plainStyle.test(String(node.right.value))&&!addressCss.test(String(node.right.value))))refuse('a style that is not a plain literal');
         if(target.object.property.name==='dataset'&&!plainData(node.right))refuse('a data attribute that is not a plain literal');
         expression(target.object);
