@@ -125,6 +125,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
   const roleTargets=(snap:{elements:SnapshotElement[]})=>snap.elements.filter(item=>!item.frame&&item.visible&&(item.role==='button'||item.role==='link')&&nameOf(item));
 
   let seen:{snap:PageSnapshot;rows:SnapshotElement[];hidden:boolean}|undefined;
+  const doubted=new Set<string>();
   let watched=false;
   let pending:LiveEvidence|undefined;
   let choice:{target:{role:'button'|'link';name:string};id:string;url:string}|undefined;
@@ -220,6 +221,11 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       const one=async(locator:Locator,what:string)=>{
         const total=await count(locator);
         if(absent&&!total){
+          // A selector that never matched makes a wait that passes at once on every run. The AI has to say it a second time.
+          if(order&&foundByWords(what,sentence)&&!doubted.has(sentence+'\n'+what)){
+            doubted.add(sentence+'\n'+what);
+            throw Error('nothing on the page matches '+what+' now. When the view lists the thing or a part of it, give its "ref". When it went away already, give the same answer again');
+          }
           if(order?foundByWords(what,sentence):!checking)return;
           const words=wordsOf(what)?.toLowerCase(),at=words?sentence.toLowerCase().indexOf(words):-1;
           const around=what.replace(/:(?:has-text|text|text-is)\([^()]*\)$/,'');

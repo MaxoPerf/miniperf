@@ -102,11 +102,14 @@ async function pick(frame: Frame, target: unknown, timeout: number, wait?:string
   // instead of reporting a generic timeout; only an array with no match at all keeps that timeout.
   let late:unknown;
   try {await any.first().waitFor({state:'attached',timeout});}
-  catch(error) {if(!(error instanceof errors.TimeoutError)) throw error; late=error;}
+  catch(error) {if(!(timedOut(error))) throw error; late=error;}
   for (const choice of choices) if (await choice.count()) return choice.first();
   if(late) throw late;
   throw new BrowserInputError('selector detached before action');
 }
+
+/** By name, not by class: a page that the caller opened comes from the Playwright of the caller, whose classes are not ours. */
+const timedOut=(error:unknown):error is Error=>error instanceof Error&&!(error instanceof DOMException)&&error.name==='TimeoutError';
 
 function remaining(deadline:number) {
   const ms=deadline-Date.now();
@@ -188,7 +191,7 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
     if(fill && !await el.isEditable(probe)) return 'not editable';
   } catch(error) {
     // A strict-mode violation or invalid selector is a failure, never a safe-to-retry timeout.
-    if(!(error instanceof errors.TimeoutError)&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
+    if(!(timedOut(error))&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
   }
   return 'covered or moving';
 }
@@ -217,7 +220,7 @@ async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill
           found?.(position);
           break search;
         } catch(error) {
-          if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+          if(!(timedOut(error)) || Date.now()>=deadline) throw error;
           if(mode==='fill'||!await candidate.evaluateAll(obstructed)) {
             await delay(Math.min(50,remaining(deadline)),undefined,{signal});
             continue retry;
@@ -455,7 +458,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     if(dir) await discardRecording(dir);
     await releaseProvider().catch(()=>undefined);
     signal.throwIfAborted();
-    if (error instanceof errors.TimeoutError) {
+    if (timedOut(error)) {
       const remote=config.cdp || config.wsEndpoint;
       throw new DOMException(`${normalized} ${remote?'connection':'launch'} timed out after ${remote?timeout:launchTimeout} ms. Check browser availability and browser.timeout.`,'TimeoutError');
     }
@@ -763,7 +766,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const choices=selectors.map(selector=>locator(owner,selector));
       // The first choice gets the implicit wait. Fallbacks inspect the current DOM immediately.
       try {await choices[0].first().waitFor({state:'attached',timeout});}
-      catch(error){if(!(error instanceof errors.TimeoutError))throw error;}
+      catch(error){if(!(timedOut(error)))throw error;}
       for(const choice of choices){
         nodes=await choice.elementHandles();
         if(nodes.length)break;
@@ -799,7 +802,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           // Playwright skips actionability when the control is already in the requested state.
           if(action==='check'||action==='uncheck') {
             // A page too busy to answer one probe is not a control in the wrong state: ask again instead of waiting in the visibility gate.
-            const checked=await el.isChecked(probe()).catch(error=>error instanceof errors.TimeoutError?'busy':undefined);
+            const checked=await el.isChecked(probe()).catch(error=>timedOut(error)?'busy':undefined);
             if(checked===(action==='check')) return;
             if(checked==='busy') throw new errors.TimeoutError('state not readable');
           }
@@ -815,7 +818,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           return;
         }
       } catch(error) {
-        if(!(error instanceof errors.TimeoutError)) throw error;
+        if(!(timedOut(error))) throw error;
       }
       if(Date.now()>=deadline) break;
       // remaining() throws once the deadline passes; a stall between the check above and here must still diagnose.
@@ -1026,7 +1029,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             return ready&&{element:ready,index};
           } catch(error) {
             // Without a provider rung, exhaustion keeps its deadline error.
-            if(error instanceof errors.TimeoutError&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
+            if(timedOut(error)&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
             throw error;
           }
         }};
@@ -1132,7 +1135,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
               if(type===undefined?found!==undefined:type?.toLowerCase()==='password') hidden=true;
             }
             if(hidden) noteFailure(error,{sensitive:true});
-            if(error instanceof errors.TimeoutError&&found===undefined&&await diagnose(el,false)==='not found')
+            if(timedOut(error)&&found===undefined&&await diagnose(el,false)==='not found')
               noteFailure(error,{reason:'element not found'});
             throw error;
           });
@@ -1152,7 +1155,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
               }
               if(ready===(condition==='clickable')) return;
             } catch(error) {
-              if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+              if(!(timedOut(error)) || Date.now()>=deadline) throw error;
               // A probe timeout is inconclusive, including the final partial probe
               // just before the deadline. Require evidence before a negative wait passes.
               if(condition==='notclickable') {
@@ -1250,12 +1253,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       // Playwright refuses to pick one of several equal elements. The message says so and the caller can tell it from other failures.
       const several=/strict mode violation/i.test(String((error as Error)?.message));
       const message = error instanceof BrowserInputError ? error.message :
-        error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
+        timedOut(error) ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
       const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
         ?{reason:networkReason(error.message)}:undefined);
-      if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
+      if(expired||timedOut(error))throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
       // An action on a connected browser is a failed step. A lost browser or a closed session is not.
       throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'},several&&{targetState:'several'}),reason);
     } finally { clearTimeout(timer); }

@@ -25,7 +25,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -2249,7 +2249,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(options.runScripts&&!dry){
                       // Run here, so that a check that is not true, or a script that breaks, goes back to the model like any other action.
                       try{await looking.execute({...metadata,...action},pathId,true,true,true);executed=true;}
-                      catch(error){failed(error,{raw,ran:action});broken=true;break;}
+                      catch(error){
+                        failed(error,{raw,ran:action},'assertEval' in action?'the page check gave false on this page: '+clean(action.assertEval.expression).slice(0,600)+'. Look at the elements it reads ({"look":"dom","css":"..."}). '+
+                          'When it reads others than the line names, such as a header row or a hidden copy, correct that. Never make it weaker so that it passes: when the page does not do what the line says, answer cannot':undefined);
+                        broken=true;break;
+                      }
                     }
                     const code=String('scriptEval' in action?action.scriptEval.code:(action as {assertEval:{expression:string}}).assertEval.expression);
                     modelled.add(code);
@@ -2286,6 +2290,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
                     if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
                       item.startsWith('['+String((raw.type as Fields).ref)+']')&&quoted(item,word)))throw Error('the page does not ask for this word on the field: '+word);
+                    // The spinner that goes away says nothing about the results that have to come up.
+                    if(waiting&&waitsToAppear(instruction)&&['hidden','notvisible','notpresent'].includes(String((raw.wait as Fields|undefined)?.condition)))
+                      throw Error('the line waits for something to come up, so a wait for something else to go away does not do it. Wait for what the line names with the condition "visible": by its "ref", or by "css" with words of the line when the page does not show it yet');
                     missed=true;
                     const found=await ownStep(raw,instruction,item=>looking.looks.target(item,guidance,checking,waiting))??await looking.looks.target(raw,guidance,checking,waiting);
                     if(checking&&acting.some(kind=>kind in found))throw Error('a check line may only assert or wait');

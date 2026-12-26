@@ -24,6 +24,9 @@ export function isCheckLine(sentence:string){
  *  A pause of a stated time, a line that checks ("verify", "should") and a line that also acts are none of this. */
 const waitOrder=/^\W*(?:please\s+)?(?:wait|warte|attends|attendez|espera|aspetta|aguarde)(?!\p{L})[^.;]*?(?<!\p{L})(?:for|until|till|bis|auf|que|hasta|che|até)(?!\p{L})/iu;
 export const waitsFor=(sentence:string)=>waitOrder.test(sentence)&&!checks.test(sentence)&&!acts.test(sentence);
+/** Whether a wait order names something that has to come up, and nothing that has to go away. */
+export const waitsToAppear=(sentence:string)=>/(?<!\p{L})(?:appears?|shows? up|to show|(?:is|are|be|becomes?) (?:visible|shown|displayed))(?!\p{L})/iu.test(sentence)&&
+  !/(?<!\p{L})(?:not?|never|no longer|disappears?|hidden|hides?|gone|goes|go away|vanish(?:es)?|closes?|closed|removed|without)(?!\p{L})|n['\u2019]t(?!\p{L})/iu.test(sentence);
 /** Whether a selector for something that is not on the page now names a word of the sentence, so the sentence says how to find it. */
 export function foundByWords(css:string,sentence:string){
   const line=sentence.toLowerCase();

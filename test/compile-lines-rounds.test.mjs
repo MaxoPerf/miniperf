@@ -247,6 +247,17 @@ test('a wait for something that left the page keeps the selector it had, and a g
   assert.match(notes[1],/nothing matches \.xyzzy now, so this proves nothing/);
 });
 
+test('a line that waits for something to come up is not done by a wait for something else to go away',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><div id="spin">Loading</div><p id="r" style="display:none">Search results</p>');
+  const notes=[];
+  const out=await compile(w,[line('a','Wait until the search results appear')],scripted([
+    input=>[{wait:{ref:refOf(input.view.elements,/Loading/),condition:'hidden'}},end],
+    async input=>{notes.push(input.note);await w.page.evaluate(()=>{document.querySelector('#spin').remove();document.querySelector('#r').style.display='';});return [{wait:{css:'p:has-text("Search results")',condition:'visible'}},end];}]));
+  assert.equal(out.lines[0].error,undefined);
+  assert.equal(out.lines[0].steps[0].wait.condition,'visible');
+  assert.match(notes[0],/waits for something to come up/);
+});
+
 test('a wait for a css that the page never had is looked at once more, and then left to the run',{timeout:120_000},async t=>{
   const w=await world(t,'<title>Shop</title><h1>Shop</h1><script>setTimeout(()=>{const p=document.createElement("p");p.id="m";p.textContent="Settings saved";document.body.append(p)},900)</script>');
   const guess={wait:{css:'.settings-saved',condition:'visible',timeout:'2s'}};

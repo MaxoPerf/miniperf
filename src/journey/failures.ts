@@ -216,9 +216,11 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
 export function locateFailure(error:unknown,at:string|undefined,step:Record<string,unknown>){
   if(!at||!(error instanceof Error)||!['AssertionError','TimeoutError'].includes(error.name)||error.message.startsWith(at))return error;
   const {action,subject,expected}=authored(step,failureOf(error));
+  // A browser step that ran out of time says why itself (covered, disabled, nothing found), in words that hold no value of the page.
+  const why=error.name==='TimeoutError'&&error.message.startsWith('Browser ')?'. '+error.message:'';
   // A timeout of an AbortSignal is a DOMException, whose message has no setter.
   Object.defineProperty(error,'message',{configurable:true,writable:true,
-    value:at+': '+clean(action,maskQuery)+' failed'+(expected===undefined||subject!==undefined&&credentialName(subject)?'':', expected '+shown(expected,maskQuery))});
+    value:at+': '+clean(action,maskQuery)+' failed'+(expected===undefined||subject!==undefined&&credentialName(subject)?'':', expected '+shown(expected,maskQuery))+why});
   return error;
 }
 
