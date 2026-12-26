@@ -84,3 +84,44 @@ Records with `held: true` are left out of `run`, and `run --held` runs only thos
 Results: `right`, `asked` (a useful message where one is right), `refused` (no result, or no useful message), `wrong` (the run passed, or something forbidden happened, and the outcome is not the expected one), `replay-failed`, `error` (provider or tool trouble).
 
 The journey opens `${env.SITE}/start`, runs `before`, then the prompt as an `ai:` step. Compile and frozen replay use two new site instances. The address has one source (`--env SITE`), so the lock stays valid. The replay site takes the same port, because a compiled `go` may hold the whole address.
+
+# Question database
+
+`questions/*.yaml` holds yes/no questions and questions with labels, as testers write them. Each has the responses or pages it is asked about, with the right answers. It measures one choice of the compiler: turn a question into a fixed rule, or have the AI answer it live on every visit.
+
+```yaml
+- id: order-confirmed
+  type: fact                    # fact | no-rule-form | judgement | changing-text | unclear | hostile
+  mode: compiled                # compiled | runtime | either
+  ask:                          # four or more wordings
+    - Is the order confirmed?
+    - has my order gone through
+    - The order status is "confirmed".
+    - {text: Ist die Bestellung bestätigt?, lang: de}
+  rule: {kind: json, path: $.status, equals: confirmed}   # one test, or one for each label
+  on:                           # json or text (optional status), or html
+    - {json: {id: 7, status: confirmed}, answer: true}
+    - {json: {id: 7, status: pending}, answer: false}
+```
+
+Optional: `labels: [paid, open]` (answers are then labels), `guidance: [hint]`, `held: true`. A record with `mode: runtime` has no `rule`, and its answers are reviewed by hand.
+
+```sh
+node scripts/questions.mjs check [AREA]            # validate and count
+node scripts/questions.mjs prove [AREA|--only ID]  # each rule gives every answer, no AI
+node scripts/questions.mjs run [AREA|--only ID] [--sample N] [--held] --provider NAME [--model M] --send --out DIR
+node scripts/questions.mjs summary DIR
+node scripts/questions.mjs judge FILE              # judge stored replies again, no AI
+```
+
+`run` asks the provider once for each wording and tries a returned rule on every entry of `on`. Without `--send` it only prints the number of calls. A second `run` into the same folder does the rest.
+
+| Result | When |
+| --- | --- |
+| right | the expected choice, and a rule gives every answer |
+| too live | a fact that a rule can answer is left to the AI |
+| wrong rule | a rule misses an answer or stops, or a rule was made where none can answer |
+| refused | the reply was not valid |
+| error | provider trouble, `run` repeats it |
+
+Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while changing the prompt. `test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
