@@ -41,6 +41,10 @@
         "wsproto",
         "zope-event",
         "zope-interface"
+      ],
+      "win32": [
+        "colorama",
+        "pywin32"
       ]
     },
     "molotov": {
@@ -89,6 +93,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/42/74/2a2b22953de15c6c8a80debf26db3047e4e8a5a5db6dd7c2c6c01eec0605/aiohttp-3.14.5-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "50a195903119008fe9cc68710535eb37f556ffffd6a7759afe70a2c145587045"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/d8/f3/8997f18890a92c79f77fcfbb4f78ca17c2d4ab109e9eb6d31b4e9de194a0/aiohttp-3.14.5-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "d51db97c96384fbfcaf8f4c65922183a68b94f891c3c10c862ef5f6df2adbb1f"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/d8/f3/8997f18890a92c79f77fcfbb4f78ca17c2d4ab109e9eb6d31b4e9de194a0/aiohttp-3.14.5-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "d51db97c96384fbfcaf8f4c65922183a68b94f891c3c10c862ef5f6df2adbb1f"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/0f/15/52b5e65f02b33686ae49f1518548ae4f5a7adaf31d9d3c54fa12a143137b/aiohttp-3.14.5-cp311-cp311-win_amd64.whl",
+        "sha256": "6f275c11d1aa6d4c458e05a68be084efe3c55a113d99e3f46a318098e52948fc"
       }
     },
     "aiosignal": {
@@ -123,6 +139,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/71/7e/c1d314406ce47a39180fc66114681d9ac10c2c667e14e4dc1a5e5089f4fb/brotli-1.2.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
         "sha256": "6b3c3d5794212a54434b4856f808f7bdf7ad48eacadaadb5b2346fc9a639365a"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/63/f5/213512faee9562f069cc0d228a8dce8097d5517e15fdf48b8f05d53e6b55/brotli-1.2.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "970a3dbce807a3f5c2b8232036052bade01e4bc92ade37d73ea3750418307fa1"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/63/f5/213512faee9562f069cc0d228a8dce8097d5517e15fdf48b8f05d53e6b55/brotli-1.2.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "970a3dbce807a3f5c2b8232036052bade01e4bc92ade37d73ea3750418307fa1"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/f4/6d/1001898f9e6666027f5357f846d8d7b80e743a3e49703d128cf8ed91abe8/brotli-1.2.1-cp311-cp311-win_amd64.whl",
+        "sha256": "7248c282d7d6aef4ae89363da5fc3df7b9250eb04b252622955296eb5d0ea82f"
       }
     },
     "certifi": {
@@ -139,12 +167,30 @@
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/45/16/fcd396b14758f491a8dcb6c81373f0d2e3ba8a28d3cec4c1dea24ec0bea0/charset_normalizer-3.5.3-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
         "sha256": "90b1ff6cb9c7a204a3b79b1b0ed6ac8a1d8fed3b6dc69e50ae5de0f358ee81d4"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/20/f2/fe2bc8a01ed1f3ede348d8afb8e416e81abe801a4ad789a8c5276d95b370/charset_normalizer-3.5.3-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "01b35bec964b92b89bdf94adf931d2e80a15f1c7b93bf850b4430cca23f7a2a2"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/20/f2/fe2bc8a01ed1f3ede348d8afb8e416e81abe801a4ad789a8c5276d95b370/charset_normalizer-3.5.3-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "01b35bec964b92b89bdf94adf931d2e80a15f1c7b93bf850b4430cca23f7a2a2"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/50/92/529dd4a3af41874d0cac3c495ec9622c1457cbe7b8276fa8b767235ab8d2/charset_normalizer-3.5.3-cp311-cp311-win_amd64.whl",
+        "sha256": "cd5422fd4f8a7859846c9289e310dd95c0d1890c31819667942753e510f88f69"
       }
     },
     "click": {
       "any": {
         "url": "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl",
         "sha256": "8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37"
+      }
+    },
+    "colorama": {
+      "any": {
+        "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+        "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"
       }
     },
     "configargparse": {
@@ -185,6 +231,18 @@
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/45/7e/afe40eca3a2dc19b9904c0f5d7edfe82b5304cb831391edec0ac04af94c2/frozenlist-1.8.0-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
         "sha256": "957e7c38f250991e48a9a73e6423db1bb9dd14e722a10f6b8bb8e16a0f55f695"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/bc/03/077f869d540370db12165c0aa51640a873fb661d8b315d1d4d67b284d7ac/frozenlist-1.8.0-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "09474e9831bc2b2199fad6da3c14c7b0fbdd377cce9d3d77131be28906cb7d84"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/bc/03/077f869d540370db12165c0aa51640a873fb661d8b315d1d4d67b284d7ac/frozenlist-1.8.0-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "09474e9831bc2b2199fad6da3c14c7b0fbdd377cce9d3d77131be28906cb7d84"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/0a/f5/603d0d6a02cfd4c8f2a095a54672b3cf967ad688a60fb9faf04fc4887f65/frozenlist-1.8.0-cp311-cp311-win_amd64.whl",
+        "sha256": "ac913f8403b36a2c8610bbfd25b8013488533e71e62b4b4adce9c86c8cea905b"
       }
     },
     "gevent": {
@@ -195,6 +253,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/31/e8/5c1f6968e5547e501cfa03dcb0239dff55e44c3660a37ec534e32a0c008f/gevent-25.9.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
         "sha256": "b28b61ff9216a3d73fe8f35669eefcafa957f143ac534faf77e8a19eb9e6883a"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/c6/eb/015e93f16a718e2f836ecebecae9bcd7b4d2a5695d1c8bd5bba2d5d91548/gevent-25.5.1-cp311-cp311-macosx_11_0_universal2.whl",
+        "sha256": "12380aba5c316e9ff53cc21d8ab80f4a91c0df3ada58f65d4f5eb2cf693db00e"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/c6/eb/015e93f16a718e2f836ecebecae9bcd7b4d2a5695d1c8bd5bba2d5d91548/gevent-25.5.1-cp311-cp311-macosx_11_0_universal2.whl",
+        "sha256": "12380aba5c316e9ff53cc21d8ab80f4a91c0df3ada58f65d4f5eb2cf693db00e"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/1d/6c/bb21fd9c095506aeeaa616579a356aa50935165cc0f1e250e1e0575620a7/gevent-25.9.1-cp311-cp311-win_amd64.whl",
+        "sha256": "72152517ecf548e2f838c61b4be76637d99279dbaa7e01b3924df040aa996586"
       }
     },
     "geventhttpclient": {
@@ -205,6 +275,18 @@
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/69/20/2a31af200b0c2b7e5f19bbdb21599d3b9ba6a8473d4e2a8b51823811fef3/geventhttpclient-2.6.2-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
         "sha256": "3f9be8b54c97d92c7deeeec2a8bd763fb7d9ae9f69a878b2a6dd0b5f4263be43"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/3e/65/fae13216067a93f8ed45526da5f45aa4e14f189cae125976fcd573a415cd/geventhttpclient-2.5.1-cp311-cp311-macosx_10_9_x86_64.whl",
+        "sha256": "7849fd965e58949a6c9e71b8fd4db76a2ecd87ab77082ae959335cedc6f65b1a"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/64/8b/e813680b44cc762a6fadb5d1befbe8abe76850df813a832c275db0e19ae3/geventhttpclient-2.5.1-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "b74e0ae8144c722d7493d1428cdef7d16f8ab2c1efc6d64559f2b74fd625e5d0"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/2a/36/db60ff0ab00b7087183623ec26ddd8d9250cfbf9a1fc6b81d67e86e0a446/geventhttpclient-2.6.2-cp311-cp311-win_amd64.whl",
+        "sha256": "abb115e95272f5837048e1c5312334b9535f09fede3a950c295fcc30640e08ed"
       }
     },
     "greenlet": {
@@ -215,6 +297,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/ec/d3/63d4477ce31dff2fd802a9a20240f6606aac85977e0fb18443aae33de3f6/greenlet-3.5.6-cp311-cp311-manylinux_2_24_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "1c20ea32a73d17b9b60e3371240e17b0068120c98a5ec01a224a7dd8c89733ba"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/f1/d7/41511ee2696f14be4200b524d9553dc4295e2bdeb20aa8962c3cb25e71c6/greenlet-3.5.6-cp311-cp311-macosx_11_0_universal2.whl",
+        "sha256": "a6a4b98a9132e0f45c9fc245a63894cfd8c45fb7a0d6bffc5eab3ec327cf7324"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/f1/d7/41511ee2696f14be4200b524d9553dc4295e2bdeb20aa8962c3cb25e71c6/greenlet-3.5.6-cp311-cp311-macosx_11_0_universal2.whl",
+        "sha256": "a6a4b98a9132e0f45c9fc245a63894cfd8c45fb7a0d6bffc5eab3ec327cf7324"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/ce/6c/019d2ef898f4b9ac845167f1c6f73229e9a4e2439362a5e2ce50205a19b0/greenlet-3.5.6-cp311-cp311-win_amd64.whl",
+        "sha256": "a6b4ff33f7e011bbaa148238d131c4fd4f8afbab3c104ddfbdb2b12b74ff7016"
       }
     },
     "h11": {
@@ -267,6 +361,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/81/a5/a513b76c139a3915b43404324e55c0b7979ae4f0d39eb6f075b0282e90a8/markupsafe-3.0.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "6da83a088f8ef93b2d483a8232a4dbf4d69d3d8496b568a03c56becac43e1808"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/32/55/18dbb4778b30ada5ce071608503cc3edc9e14e13d868c17a6d178fc30f7a/markupsafe-3.0.4-cp311-cp311-macosx_10_9_x86_64.whl",
+        "sha256": "9e25feb9e330b63edb0278a0acdf85e50d0cb0fbf49c3084abbe4e24ae195346"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/6c/14/0b05f79b4733e264a18d08fe08fa1df7347630ff32a6cb82180d9dccec55/markupsafe-3.0.4-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "7d3391b2188d18737cb2fa147028b1096236eaa7e156446c650a489fa2cadc91"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/91/89/f2b509f7bf79352e40117824c1070dbeafd4df67031d3fa98165a3134228/markupsafe-3.0.4-cp311-cp311-win_amd64.whl",
+        "sha256": "fdb4ca07ab75ffadab4a8b135ad59cdbb3156b99310f3d565370da74a15d6bd3"
       }
     },
     "molotov": {
@@ -283,6 +389,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/03/41/ed5517a107628f6f7f3a1f46f19de3aca979bd1fc95861cb56ce0e4bcc02/msgpack-1.2.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "a45ceb5f199d5e388f28b550ba881096a3740d4bda10e661d77f59d9a2e8187a"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/64/cb/a3bd4d234c0f2f7e646b9be259b801c5d6a35c97f93dded4f722e6b80acd/msgpack-1.2.4-cp311-cp311-macosx_10_9_x86_64.whl",
+        "sha256": "1095b1ebcc8c9d3e70c51240b7160d8e9da66044e0a45c3ef8403d3a9ef0c5ad"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/56/3c/fc87d06bdfc99b302f4379f0eb34bb8695b6ecd90b965652d0a3195d1acd/msgpack-1.2.4-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "a4b47ec7422bef149223786a87df80067ac65bfc7c0565e5cf1dfbdc40acee50"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/b9/9e/67a97d5caa41bcbdbb4fae7bf5009b60222c72d0748364ac9e32de334a4e/msgpack-1.2.4-cp311-cp311-win_amd64.whl",
+        "sha256": "9db832747bd05834530189e564a3fe31e2617547dc1f3a005f835eafc2b8e048"
       }
     },
     "multidict": {
@@ -293,6 +411,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/d0/38/b8403d97ae5273002fa664c3c440c5cc186082fa0ba20fcc93885d13a686/multidict-7.2.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "3b7542fad2706595c1b1853b46f2c3c4ae5cc5a6252b7225f294d607a29e1bdf"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/ef/24/4347a7502ad47cb05a1b8d4e219514b4f0b1e38d4e4734c053c20328949f/multidict-7.2.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "fd24c4425fdb8e822601335602375c6d0cb020f7a368e1d5842eb7925a9c8748"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/ef/24/4347a7502ad47cb05a1b8d4e219514b4f0b1e38d4e4734c053c20328949f/multidict-7.2.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "fd24c4425fdb8e822601335602375c6d0cb020f7a368e1d5842eb7925a9c8748"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/1f/02/41d769148f32c9bd535fd0ddd946c4e42f38acaddf7899f3bf49d9e67703/multidict-7.2.1-cp311-cp311-win_amd64.whl",
+        "sha256": "a789e3d27fc5665cc0477f10a35a89383313e4c9cf8b5e6af7ea71f039cdcc0e"
       }
     },
     "multiprocess": {
@@ -327,6 +457,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/c7/06/519a5ebb48b6f94beb48396e55c905f12246a25c3a3608a7ec7bceabf50e/propcache-0.5.4-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "6e9368e87a3efc285e559131092c5db643eb8e56de4ee42064d5baec22ef2bb5"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/1e/40/14b21e505b7921617466576423f188a5c9caddfdaa1cf4b2b8a83d8fe216/propcache-0.5.4-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "897d1ddf6716e8f47200f7aad9a0efa6cc7586df66c6defa572f9eab379c078e"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/1e/40/14b21e505b7921617466576423f188a5c9caddfdaa1cf4b2b8a83d8fe216/propcache-0.5.4-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "897d1ddf6716e8f47200f7aad9a0efa6cc7586df66c6defa572f9eab379c078e"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/0a/8a/3db6a3543d8101263b4c52978b6276a04ead2caff2c5ab880d934f47bd89/propcache-0.5.4-cp311-cp311-win_amd64.whl",
+        "sha256": "e904d4d01f36bd6e197590be1533c44e06058771e0746dd073a8ebb3ef880858"
       }
     },
     "psutil": {
@@ -337,6 +479,18 @@
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/63/65/37648c0c158dc222aba51c089eb3bdfa238e621674dc42d48706e639204f/psutil-7.2.2-cp36-abi3-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl",
         "sha256": "b0726cecd84f9474419d67252add4ac0cd9811b04d61123054b9fb6f57df6e9e"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/e7/36/5ee6e05c9bd427237b11b3937ad82bb8ad2752d72c6969314590dd0c2f6e/psutil-7.2.2-cp36-abi3-macosx_10_9_x86_64.whl",
+        "sha256": "ed0cace939114f62738d808fdcecd4c869222507e266e574799e9c0faa17d486"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/80/c4/f5af4c1ca8c1eeb2e92ccca14ce8effdeec651d5ab6053c589b074eda6e1/psutil-7.2.2-cp36-abi3-macosx_11_0_arm64.whl",
+        "sha256": "1a7b04c10f32cc88ab39cbf606e117fd74721c831c98a27dc04578deb0c16979"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/b4/90/e2159492b5426be0c1fef7acba807a03511f97c5f86b3caeda6ad92351a7/psutil-7.2.2-cp37-abi3-win_amd64.whl",
+        "sha256": "eb7e81434c8d223ec4a219b5fc1c47d0417b12be7ea866e24fb5ad6e84b3d988"
       }
     },
     "pygments": {
@@ -363,6 +517,12 @@
         "sha256": "23146e7f687f9c2e4e33f0daa0c46a21a57173c3b4d4e3193a99a0421e42c856"
       }
     },
+    "pywin32": {
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/35/c4/dcd2d62b5944b6d5db53413a5899016ccd57ffcb7278f3f81655d25d2027/pywin32-312-cp311-cp311-win_amd64.whl",
+        "sha256": "d11417d84412f859b722fad0841b3614459ed0047f7542d8362e77884f6b6e8a"
+      }
+    },
     "pyzmq": {
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/ca/b4/85be2f47469f13bf31a778c88475bd33824299243af36b18728f96631658/pyzmq-27.3.0-cp311-cp311-manylinux_2_26_aarch64.manylinux_2_28_aarch64.whl",
@@ -371,6 +531,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/8e/09/9f33bee7acbb95b0b8b4847a20f0ca15650bbfbed53795c2ca88f3390391/pyzmq-27.3.0-cp311-cp311-manylinux_2_26_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "477b8ad30d66fc905c5388351e83b9ac25824b00e82c0d052b72ea6392636dfd"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/ba/ea/4b0f153994ff26f654ca4f941b3e38216ae368cf578e10a1a6d1d8847f01/pyzmq-27.3.0-cp311-cp311-macosx_10_15_universal2.whl",
+        "sha256": "86fb4408797aabb54a31e147176ae0f2474d99f1715a36a4564089eca9ef9ce8"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/ba/ea/4b0f153994ff26f654ca4f941b3e38216ae368cf578e10a1a6d1d8847f01/pyzmq-27.3.0-cp311-cp311-macosx_10_15_universal2.whl",
+        "sha256": "86fb4408797aabb54a31e147176ae0f2474d99f1715a36a4564089eca9ef9ce8"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/9e/3b/d3f6c6a3d46781f723ceb90fdfafe403fbcc5494b440e70c37c60e3acfdc/pyzmq-27.3.0-cp311-cp311-win_amd64.whl",
+        "sha256": "df98c790f86b6aa2378b4bb94dec7b85b0adb195b880b41e429a4990aed2a8c9"
       }
     },
     "requests": {
@@ -411,6 +583,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/b8/5e/bdc1d849bea14c735c8a9f467c7b807e6618b63a7dba2e90bee43a122492/wcwidth-0.9.6-cp310-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
         "sha256": "d71521ccee1bf117a6cc7d1fed8c8d926e908e5b8cda9bc6f84fef386be7233b"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/87/e4/7ae068d2f79d9a9251f1dda5e830aa337a233f80b66fe21f971ca0475e82/wcwidth-0.9.6-cp310-abi3-macosx_10_9_x86_64.whl",
+        "sha256": "282021de86c9a0df4e256368e23fb3051e125a796e3e1c23a127a0f7facfe08c"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/68/30/899d780b74db3c81ab3ccf0d9b33e9c0ece66d44ef339d57522a27e73d97/wcwidth-0.9.6-cp310-abi3-macosx_11_0_arm64.whl",
+        "sha256": "588d1eca0332b5032ac36d659a429f6a0ed37e30a9160101d08352568d9f7349"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/79/81/c60d05fc0430850c8d0c775aca04aec293c021ab072f7261337a64eeff8b/wcwidth-0.9.6-cp310-abi3-win_amd64.whl",
+        "sha256": "b5ed974aa361ba250d70d00aa03d6d5ba3badfb3c966c9243cc10c3ef7e0621d"
       }
     },
     "websocket-client": {
@@ -445,6 +629,18 @@
       "x64": {
         "url": "https://files.pythonhosted.org/packages/95/0c/a71501bbc1a674ff72c4d6c2b75f4d9a5af819f5244c3a7558080a8802c5/yarl-1.25.1-cp311-cp311-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl",
         "sha256": "d5add7b4ca7afeea91d52e4d4e4db3b1fe9885b71f07054560d8c4296b7441a2"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/83/b3/2cea721d495ca57f8f414aa4867ee263f486b274e07463158cf52f02ba7f/yarl-1.25.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "9d693bf4bf534e9ba3ae2780cfd577f5135629f7b5ac653490859d0b77864865"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/83/b3/2cea721d495ca57f8f414aa4867ee263f486b274e07463158cf52f02ba7f/yarl-1.25.1-cp311-cp311-macosx_10_9_universal2.whl",
+        "sha256": "9d693bf4bf534e9ba3ae2780cfd577f5135629f7b5ac653490859d0b77864865"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/aa/9d/8cdceec66a9b940700cb45931741403f045b162afd79bcb93c41cadd0972/yarl-1.25.1-cp311-cp311-win_amd64.whl",
+        "sha256": "d7306dee25b8a0e737363f347362b875094b4dc4e367311470656ae420fdbf8e"
       }
     },
     "zope-event": {
@@ -461,6 +657,18 @@
       "arm64": {
         "url": "https://files.pythonhosted.org/packages/05/4f/074c440baf355d24344517f293b238838cb60f92b8165843e88ce1bb0982/zope_interface-8.7-cp311-cp311-manylinux2014_aarch64.manylinux_2_17_aarch64.whl",
         "sha256": "45d7294d7a513ce81913c42ff14e0f54e75444563e50433546e7bc6406f1d1ae"
+      },
+      "darwin-x64": {
+        "url": "https://files.pythonhosted.org/packages/f2/23/707882c1e361341ac2e561ce11dca374ff08a96990e9962ac5a7b27f1c7c/zope_interface-8.7-cp311-cp311-macosx_10_9_x86_64.whl",
+        "sha256": "a9809133ec9979d2dbcb33f6aff2cd7d30dc66cf6dbe6fc22860db93a9caf7cc"
+      },
+      "darwin-arm64": {
+        "url": "https://files.pythonhosted.org/packages/e6/60/d2191467ea41d3432868405abfa3c3dbe72dfe0eb437289174448e463d24/zope_interface-8.7-cp311-cp311-macosx_11_0_arm64.whl",
+        "sha256": "88449ed0b3dccfc5a68f9a90adcd8013fc1765cfae9cdcbfc64a98e5e62259c4"
+      },
+      "win32-x64": {
+        "url": "https://files.pythonhosted.org/packages/d2/ce/cb417c57138de270c409da7af39b4793e2516c70b5f93eb8b599901b7ac1/zope_interface-8.7-cp311-cp311-win_amd64.whl",
+        "sha256": "0d0fbadd5a8a6fb3924514a5fc28da627a141a08d50beb8c1153b75a6046cdab"
       }
     }
   }

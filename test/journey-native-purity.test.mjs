@@ -9,6 +9,8 @@ import {fileURLToPath} from 'node:url';
 const dist=fileURLToPath(new URL('../dist/',import.meta.url));
 const legacy=['b','zt'].join('');
 const forbidden=new RegExp(`(?:^|[\\/'"\\s_.-])(?:${legacy}|selenium|webdriver|python|pytest)(?:[\\/'"\\s_.-]|$)`,'i');
+// The table of pinned downloads also lists the wheels of Python engines. It is data, and the engine takes only its browser and video rows.
+const data='installers/python-lock.json';
 // Line-anchored so generated-code templates inside strings are not mistaken for imports.
 const edge=/^(?:import|export)\b[^;'"\n]*?['"](\.{1,2}\/[^'"]+)['"]|(?:await\s+|\()import\(\s*['"](\.{1,2}\/[^'"]+)['"]/gm;
 
@@ -30,8 +32,9 @@ test('native journey engine closure has no legacy runner, Python or Selenium ref
   const hits=[];
   for(const [file,source] of files){
     const name=relative(dist,file);
+    if(name===data)continue;
     if(forbidden.test(name))hits.push(name);
-    for(const m of source.matchAll(edge))if(forbidden.test(m[1]??m[2]))hits.push(name+' -> '+(m[1]??m[2]));
+    for(const m of source.matchAll(edge))if(forbidden.test(m[1]??m[2])&&relative(dist,resolve(dirname(file),m[1]??m[2]))!==data)hits.push(name+' -> '+(m[1]??m[2]));
   }
   assert.deepEqual(hits,[]);
 });

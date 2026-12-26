@@ -74,7 +74,7 @@ test('the corrected project is valid and sends its request',async()=>{
 
 // feature: errorCodes/invalid_criterion
 test('invalid_criterion lists every refused rule at its line and stops the run',async()=>{
-  await writeFile(join(dir,'rules.yaml'),project(home,criteria('bytes > 1','p95 > 1s','fail > 1%, stop')));
+  await writeFile(join(dir,'rules.yaml'),project(home,criteria('latency > 1','p95 > 1s','fail > 1%, sometimes')));
   seen.length=0;
   const check=await miniperf('check','rules.yaml','--json');
   assert.equal(check.code,1);
@@ -84,7 +84,7 @@ test('invalid_criterion lists every refused rule at its line and stops the run',
   assert.deepEqual(JSON.parse(author.stdout).validation.diagnostics.map(({code,line})=>[code,line]),[['invalid_criterion',10],['invalid_criterion',12]]);
   const run=await miniperf('run','rules.yaml');
   assert.equal(run.code,1);
-  assert.match(run.text,/rules\.yaml:10:\d+ Journey criterion 1: bytes is not measured/);
+  assert.match(run.text,/rules\.yaml:10:\d+ Journey criterion 1: journey rules use p0 to p100/);
   assert.deepEqual(seen,[]);
 });
 

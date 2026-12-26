@@ -5,6 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, extname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { ensureBrowser, type BrowserName } from '../../installers/runtimes.js';
 
 const startProperty = 'miniperf.case-attempt';
 const assertionProperty = 'miniperf.assertion-attempt';
@@ -52,6 +53,31 @@ export function observeWdio(config: Config, originalFile: string): Config {
   })};
 }
 
+type Caps = Record<string, unknown>;
+const kinds: Record<string, {browser: BrowserName; options: string; driver: string}> = {
+  chrome: {browser: 'chrome', options: 'goog:chromeOptions', driver: 'wdio:chromedriverOptions'},
+  firefox: {browser: 'firefox', options: 'moz:firefoxOptions', driver: 'wdio:geckodriverOptions'},
+  microsoftedge: {browser: 'edge', options: 'ms:edgeOptions', driver: 'wdio:edgedriverOptions'},
+};
+
+/**
+ * The browser that each capability names (Chrome, Firefox, Edge) and the driver of its version come from the MiniPerf cache.
+ * A binary that the test already names is kept and gets the driver of its version. A remote grid or a cloud service is left alone.
+ */
+export async function installWdioBrowsers<T extends Config>(config: T, signal?: AbortSignal): Promise<T> {
+  const {capabilities: list, hostname, user} = config as {capabilities?: unknown; hostname?: unknown; user?: unknown};
+  if (hostname !== undefined || user !== undefined || !Array.isArray(list)) return config;
+  const capabilities = await Promise.all(list.map(async (cap: Caps) => {
+    const kind = kinds[String(cap?.browserName ?? '').toLowerCase().replace(/[^a-z]/g, '')];
+    if (!kind) return cap;
+    const options = {...(cap[kind.options] as Caps | undefined)}, driver = {...(cap[kind.driver] as Caps | undefined)};
+    if (driver.binary !== undefined) return cap;
+    const found = await ensureBrowser(kind.browser, {binary: options.binary as string | undefined, signal});
+    return {...cap, [kind.options]: {...options, ...(found.binary && {binary: found.binary})}, [kind.driver]: {...driver, ...(found.driver && {binary: found.driver})}};
+  }));
+  return {...config, capabilities};
+}
+
 export async function wdioConfig(original: string, dir: string): Promise<string> {
   const extension = extname(original);
   if (!/^\.[cm]?[jt]sx?$/.test(extension)) return original;
@@ -60,7 +86,8 @@ export async function wdioConfig(original: string, dir: string): Promise<string>
   await writeFile(wrapper, [
     'import * as authored from ' + JSON.stringify(pathToFileURL(original).href) + ';',
     'import {observeWdio} from ' + JSON.stringify(import.meta.url) + ';',
-    'export const config = observeWdio(authored.config ?? authored.default?.config, ' + JSON.stringify(original) + ');',
+    'import {installWdioBrowsers} from ' + JSON.stringify(import.meta.url) + ';',
+    'export const config = await installWdioBrowsers(observeWdio(authored.config ?? authored.default?.config, ' + JSON.stringify(original) + '));',
   ].join('\n'));
   return wrapper;
 }

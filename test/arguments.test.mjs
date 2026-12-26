@@ -91,3 +91,14 @@ test('the passed transaction switch applies in order with explicit overrides', (
   assert.deepEqual(parseArguments(['--','--exclude-failed-transactions']).configFiles,['--exclude-failed-transactions']);
   assert.throws(()=>parseArguments(['--exclude-failed-transactions=true']), CliArgumentError);
 });
+
+test('--install-tools LIST --tools-dir DIR becomes install-checker settings; without a folder LIST stays a config file', () => {
+  const a = parseArguments(['--install-tools', 'k6,jmeter@5.5', '--tools-dir', '/opt/t']);
+  assert.deepEqual(a.aliases, ['install-tools']);
+  assert.deepEqual(a.configFiles, []);
+  assert.deepEqual(a.overrides, ['modules.install-checker.include=k6,jmeter@5.5', 'modules.install-checker.tools-dir=/opt/t']);
+  assert.deepEqual(parseArguments(['-tools-dir=/x', '-install-tools', 'k6']).overrides, ['modules.install-checker.tools-dir=/x', 'modules.install-checker.include=k6']);
+  assert.deepEqual(parseArguments(['--install-tools', 'prewarm.yaml']).configFiles, ['prewarm.yaml']);
+  assert.throws(() => parseArguments(['--tools-dir', '/x']), CliArgumentError);
+  assert.throws(() => parseArguments(['--install-tools', '--tools-dir']), CliArgumentError);
+});

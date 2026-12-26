@@ -1,8 +1,18 @@
 import {normalizeTiming} from './timing-keys.js';
+import {YamlKeyConflict} from './yaml-keys.js';
 import {setImmediate as yieldTurn, setTimeout as sleep} from 'node:timers/promises';
 import type {NativeControlRegistration,Scheduler} from '@maxoperf/miniperf-sdk';
 import {bounded} from './part-limits.js';
 import {durationMs as milliseconds} from '../plan.js';
+
+/** `onFailure` of an execution row: `stop` (the default) or `next-transaction`. */
+export function parseOnFailure(row:Record<string,unknown>):'next-transaction'|undefined {
+  if(Object.hasOwn(row,'onFailure')&&Object.hasOwn(row,'on-failure'))throw new YamlKeyConflict('onFailure','on-failure');
+  const value=Object.hasOwn(row,'onFailure')?row.onFailure:row['on-failure'];
+  if(value===undefined||value==='stop')return;
+  if(value==='next-transaction')return value;
+  throw Error('onFailure must be stop or next-transaction');
+}
 
 export function parsePacing(input: Record<string,unknown>) {
   const row=normalizeTiming(input);
@@ -75,11 +85,13 @@ export interface PacingHost {
   /** Resolves when a pause ends. Undefined while the run is not paused. */
   gate:()=>Promise<void>|undefined;
   admitted:()=>void;
+  /** Counts the users that the ramp holds back: +1 when one begins to wait for its place, -1 when it is released. */
+  ramped?:(delta:number)=>void;
 }
 
 /** `miniperf:pacing`: the ramp-up of each first iteration, and the arrival grid. It has host access, because the
  *  shared arrival grid is not part of the public scheduler contract. */
-export function builtinPacing({settings,users,start,deadline,group,pending,gate,admitted}:PacingHost) {
+export function builtinPacing({settings,users,start,deadline,group,pending,gate,admitted,ramped}:PacingHost) {
   const interval=settings.arrivalRate===null ? 0 : 1000/settings.arrivalRate;
   // Each partition takes every Nth arrival. Never multiply a project rate by worker count.
   const stride=group?.stride??1;
@@ -96,7 +108,12 @@ export function builtinPacing({settings,users,start,deadline,group,pending,gate,
     const total=group?.total??users;
     const workerUsers=Math.ceil((total-globalIndex%workers)/workers);
     const position=Math.floor(globalIndex/workers);
-    await waitUntil(start+settings.rampMs*position/workerUsers,signal);
+    const at=start+settings.rampMs*position/workerUsers;
+    // Only a user that the ramp holds back counts as held: one whose time has come starts at once.
+    const held=at>performance.now();
+    if(held)ramped?.(1);
+    try {await waitUntil(at,signal);}
+    finally {if(held)ramped?.(-1);}
   }
 
   async function takeSlot(signal:AbortSignal,asked:number) {
@@ -181,7 +198,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   const drain=new AbortController();
   const stopped=runDrain?AbortSignal.any([runDrain,drain.signal]):drain.signal;
   const signal=AbortSignal.any([parent,stopped]);
-  let paused=false,pausedThroughDeadline=false,admitted=0;
+  let paused=false,pausedThroughDeadline=false,admitted=0,ramping=0;
   let wake:(()=>void)|undefined;
   let gate:Promise<void>|undefined;
   let timer:ReturnType<typeof setTimeout>|undefined;
@@ -236,7 +253,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
   const control=scheduler?.part.control?withSchedulerControl(host,scheduler.part.control,snapshot,
     request=>request.aborted||signal.aborted||performance.now()>=deadline):host;
   const shared=settings.arrivalRate===null?undefined:group?.slots;
-  const {ramp,arrival}=pacing({settings,users,start,deadline,group,pending,gate:()=>gate,admitted(){admitted++;}});
+  const {ramp,arrival}=pacing({settings,users,start,deadline,group,pending,gate:()=>gate,admitted(){admitted++;},ramped(delta){ramping+=delta;}});
 
   const sessionSignals=new WeakMap<AbortSignal,AbortSignal>();
   function sessionSignal(retire?:AbortSignal){
@@ -307,7 +324,7 @@ export function createPacer(settings:ReturnType<typeof parsePacing>, users:numbe
       if(shared)Atomics.sub(shared,1,1n);
     }
   }
-  return {admit,control,snapshot,signal,stopped,deadline,dispose(){clearTimeout(dueTimer);release();}};
+  return {admit,control,snapshot,signal,stopped,deadline,ramping:()=>ramping,dispose(){clearTimeout(dueTimer);release();}};
 }
 
 /** Pause, resume, stop and user count stay with the host. A scheduler adds only the other live commands. */

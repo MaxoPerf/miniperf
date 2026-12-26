@@ -211,7 +211,7 @@ test('auto cannot publish a browser runtime fallback with an HTTP-only evaluator
   ]}}}));
   const compileProvider={compilePredicate:async()=>({kind:'needs-runtime'})};
   const runtimeProvider={supportsVision:false,decideControl(){throw Error('unexpected inference');}};
-  await assert.rejects(runJourney(file,{signal:t.signal,directory:join(dir,'out'),compileProvider,runtimeProvider}),/explicitly authorized/);
+  await assert.rejects(runJourney(file,{signal:t.signal,directory:join(dir,'out'),compileProvider,runtimeProvider}),/deciding it while the test runs is not allowed/);
   const {access}=await import('node:fs/promises');
   const {lockPath}=await import('../dist/journey/compile.js');
   await assert.rejects(access(lockPath(file)),{code:'ENOENT'});

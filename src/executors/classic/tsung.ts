@@ -1,4 +1,6 @@
-import {spawn,type ChildProcess} from 'node:child_process';
+import {execFile,spawn,type ChildProcess} from 'node:child_process';
+import {classicVersions} from '../../installers/classic.js';
+import {ensureClassic} from '../../installers/runtimes.js';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,readdir,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -151,9 +153,19 @@ async function userStats(path:string) {
   return {peaks,started};
 }
 
+/** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. MiniPerf starts its own copy this way: Windows has no bash, and the script fails in a folder with a space. */
+export function erlangArguments(root:string,id:string,file:string,logs:string):string[]{
+  const text=(value:string)=>`"${value.replaceAll('\\','/')}"`;
+  const modules=(name:string)=>join(root,'lib','tsung',`${name}-${classicVersions.tsung}`,'ebin');
+  const settings={web_gui:'false',keep_web_gui:'false',smp_disable:'true',debug_level:'5',warm_time:'1',exclude_tag:'""',config_file:text(file),log_dir:text(`${logs}/`),mon_file:'"tsung.log"'};
+  return ['-smp','auto','+A','8','+K','true','-noshell','-proto_dist','inet_tcp','-sname',`tsung_controller_${id}`,'-setcookie',`tsung_${id}`,'+P','250000',
+    '-kernel','inet_dist_listen_min','64000','-kernel','inet_dist_listen_max','65500','-s','tsung_controller','-pa',modules('tsung'),'-pa',modules('tsung_controller'),
+    '-ssl','session_cb','ts_ssl_session_cache','-ssl','session_lifetime','600','-sasl','sasl_error_logger','false',
+    ...Object.entries(settings).flatMap(([name,value])=>['-tsung_controller',name,value])];
+}
 class Tsung implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
-  private requestsPerUser?:number;
+  private requestsPerUser?:number;private home?:string;
   private binary='';private dir='';private file='';private args:string[]=[];
   constructor(private readonly config:Obj){}
   async prepare(context:LifecycleContext){
@@ -161,7 +173,10 @@ class Tsung implements LifecycleInstance {
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported tsung load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('tsung requires scenarioId');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
-    const binary=settings.path??process.env.MINIPERF_TSUNG_PATH??'tsung';if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
+    const chosen=settings.path??process.env.MINIPERF_TSUNG_PATH;
+    const own=chosen===undefined?await ensureClassic('tsung',{signal:context.signal}):undefined;
+    const binary=chosen??own!.binary;if(typeof binary!=='string'||!binary)throw new Error('Invalid tsung executable');this.binary=binary;
+    const home=own?.managed?join(own.binary,'..','..',...(process.platform==='win32'?['..']:[])):undefined;
     const scenario=mapping(this.config.scenario,'scenario');
     const native=scenario.script!==undefined;
     const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];
@@ -176,16 +191,25 @@ class Tsung implements LifecycleInstance {
       const text=nativePlan(source,override?loadPhase(this.config):undefined);
       if(override)generated=text;
     }else{
-      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd',this.dir);
+      generated=await generatedPlan(scenario,loadPhase(this.config),settings.dtd??process.env.MINIPERF_TSUNG_DTD??(home?join(home,'share','tsung','tsung-1.0.dtd').replaceAll('\\','/'):'/usr/share/tsung/tsung-1.0.dtd'),this.dir);
     }
     if(!native&&Array.isArray(scenario.requests))this.requestsPerUser=scenario.requests.length;
     if(generated!==undefined){
       this.file=join(this.dir,'generated.xml');await writeFile(this.file,generated,{mode:0o600});
     }
-    this.args=['-n','-i',randomBytes(4).toString('hex'),'-f',this.file,'-l',logs,'start'];
+    const id=randomBytes(4).toString('hex');
+    this.home=home;
+    if(home)this.binary=join(home,'erlang','bin',process.platform==='win32'?'erl.exe':'erl');
+    this.args=home?erlangArguments(home,id,this.file,logs):['-n','-i',id,'-f',this.file,'-l',logs,'start'];
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'tsung',message:'Tsung protocol dump has no captured failed-exchange bodies'});
   }
-  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
+  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:{...process.env,HOME:this.dir},stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;void this.stopNames().then(()=>{this.done=true;});});}finally{closeSync(out);closeSync(err);}}
+  /** On Windows the name server of Erlang (epmd) outlives the run and keeps this folder and the output of MiniPerf open. It refuses to stop while another run uses it. */
+  private async stopNames(){
+    if(process.platform!=='win32'||!this.home)return;
+    const root=join(this.home,'erlang'),version=(await readdir(root).catch(()=>[])).find(name=>name.startsWith('erts-'));
+    if(version)await new Promise<void>(resolve=>{execFile(join(root,version,'bin','epmd.exe'),['-kill'],{timeout:10_000},()=>resolve());});
+  }
   async check(context:LifecycleContext){
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start tsung: ${this.failure.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{

@@ -32,8 +32,8 @@ Run `miniperf run jsonpath.yaml`. The assertion passes.
 
 ## Limits and errors
 
-- Fields, `$["a.b"]`, indexes and `[*]` work. Filters, object wildcards and recursive descent do not.
-- `[*]` collects a list. A request allows 16 projections of up to 32 segments and 4096 array entries, within 1 MiB.
+- Fields, `$["a.b"]`, indexes (also `[-1]`), `[*]`, `.*`, slices such as `[1:3]`, unions such as `[0,2]`, `..` descent and filters such as `[?(@.kind=='a' && @.price>10)]` work. [JSONPath syntax](ref-journey.html#jsonpath-syntax) lists them. A path is never run as script, and one that uses code is refused.
+- A path that can match several values collects a list. A request allows 16 such paths of up to 32 segments, 4096 entries looked at and 100,000 nodes visited, within 1 MiB.
 - A response that is not JSON fails. A JSON `null` counts as found.
 - One request cannot mix JSONPath, form and text extraction.
 

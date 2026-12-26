@@ -1,3 +1,4 @@
+import { functionalCommand } from '../../prerequisites/functional.js';
 import { pythonChildEnvironment } from '../../prerequisites/python-environment.js';
 import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -93,8 +94,9 @@ export async function discoverPytest(command: string, cwd: string, script: strin
     await preparePytestSelection(dir);
     const env=await pythonChildEnvironment(command,cwd,process.env,signal);
     signal.throwIfAborted();
-    const child = spawn(command,[resolve(cwd,script),'--collect-only','-q',...selectionPluginArgs],{
-      cwd,env:{...env,...pytestSelectionEnv(dir,framework,'',env)},stdio:['ignore','pipe','pipe'],detached:process.platform !== 'win32',
+    const invocation = functionalCommand('pytest',command,[resolve(cwd,script),'--collect-only','-q',...selectionPluginArgs],env);
+    const child = spawn(invocation.file,invocation.args,{
+      cwd,env:{...invocation.env,...pytestSelectionEnv(dir,framework,'',invocation.env)},stdio:['ignore','pipe','pipe'],detached:process.platform !== 'win32',
     });
     let diagnostics = '', timer: ReturnType<typeof setTimeout> | undefined;
     for (const stream of [child.stdout,child.stderr]) stream.on('data',chunk => {diagnostics=(diagnostics+chunk).slice(-8192);});

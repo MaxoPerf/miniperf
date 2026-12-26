@@ -11,7 +11,7 @@ export function isJourneyFile(path:string):boolean{
     if(!statSync(path).isFile())return false;
     return parseAllDocuments(readFileSync(path,'utf8'),{prettyErrors:false}).some(doc=>{
       const root:unknown=doc.toJS({maxAliasCount:50});
-      return isJourneyDocument(root);
+      return isJourneyDocument(root)||selectsMiniPerf(root);
     });
   } catch {
     // The configuration reader owns file and syntax diagnostics.
@@ -24,6 +24,17 @@ export function isJourneyDocument(root:unknown):boolean{
     Object.values(root.scenarios).some(s=>mapping(s)&&Object.hasOwn(s,'steps'));
 }
 
+/** A request list that the executor `miniperf` runs: the engine reads it as steps. A list without an executor stays
+ * on the default executor of the command. */
+export function selectsMiniPerf(root:unknown):boolean {
+  if(!mapping(root)||root.version!==undefined||!mapping(root.scenarios))return false;
+  if(!Object.values(root.scenarios).some(scenario=>mapping(scenario)&&Object.hasOwn(scenario,'requests')))return false;
+  const settings=mapping(root.settings)?root.settings:{};
+  const fallback=settings['default-executor']??settings.defaultExecutor;
+  const rows=Array.isArray(root.execution)?root.execution:root.execution===undefined?[]:[root.execution];
+  return rows.some(row=>mapping(row)&&(row.executor??fallback)==='miniperf');
+}
+
 /** What a project file is, for `run`, `check` and `ci`. A scenario with steps is a journey. Without `version`,
  * `execution` or a scripted scenario is a workload. Undefined: another file, or one the reader has to report. */
 export function projectKind(source:string):'journey'|'workload'|undefined{
@@ -32,6 +43,7 @@ export function projectKind(source:string):'journey'|'workload'|undefined{
     if(doc.errors.length)return;
     const root:unknown=doc.toJS({maxAliasCount:50});
     if(!mapping(root))return;
+    if(selectsMiniPerf(root))return 'journey';
     const scenarios=mapping(root.scenarios)?Object.values(root.scenarios):[];
     const has=(key:string)=>scenarios.some(row=>mapping(row)&&Object.hasOwn(row,key));
     if(has('steps'))return 'journey';

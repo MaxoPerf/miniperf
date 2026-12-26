@@ -7,6 +7,7 @@ import {dirname,join,resolve,delimiter} from 'node:path';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
 import {grinderSamples} from '../import-grinder.js';
 import {mapping} from '../../plan.js';
+import {ensureEngine,ensureJava8} from '../../installers/runtimes.js';
 type Obj=Record<string,unknown>;
 const pos=(value:unknown,fallback:number,name:string)=>{const n=value??fallback;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${name} must be a positive integer`);return n;};
 class Grinder implements LifecycleInstance {
@@ -19,7 +20,12 @@ class Grinder implements LifecycleInstance {
     if(typeof scenario.script!=='string'||!scenario.script.endsWith('.py')||Object.keys(scenario).some(k=>k!=='script'))throw new Error('grinder requires a native Jython script');
     this.project=resolve(typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd());const script=resolve(this.project,scenario.script);if(/[\r\n]/.test(script)||(await stat(script)).isFile()===false)throw new Error('Invalid grinder script path');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['java-path','home'].includes(k)))throw new Error('Unsupported grinder module option');
-    const java=settings['java-path']??process.env.MINIPERF_GRINDER_JAVA,home=settings.home??process.env.MINIPERF_GRINDER_HOME;if(typeof java!=='string'||!java||typeof home!=='string'||!home)throw new Error('grinder requires Java 8 and grinder distribution paths');this.java=resolve(java);this.home=resolve(home);
+    const given=(value:unknown,name:string)=>{if(value!==undefined&&(typeof value!=='string'||!value))throw new Error(`Invalid grinder ${name}`);return value as string|undefined;};
+    let java=given(settings['java-path']??process.env.MINIPERF_GRINDER_JAVA,'java-path'),home=given(settings.home??process.env.MINIPERF_GRINDER_HOME,'home');
+    // Without settings, Java 8 (on PATH, or the pinned one) and the pinned Grinder come from the MiniPerf cache.
+    if(!java)java=await ensureJava8({signal:context.signal});
+    if(!home)home=await ensureEngine('grinder',{signal:context.signal});
+    this.java=resolve(java);this.home=resolve(home);
     if(!(await stat(join(this.home,'lib','grinder.jar'))).isFile())throw new Error('Invalid grinder distribution');
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'grinder-'));
     if(/[\r\n]/.test(this.dir))throw new Error('Invalid grinder artifact path');this.properties=join(this.dir,'grinder.properties');const prop=(s:string)=>s.replace(/\\/g,'\\\\').replace(/([:=])/g,'\\$1');

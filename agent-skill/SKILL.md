@@ -421,6 +421,20 @@ executable or one on PATH can mask a missing cache. For an offline check, set
 restored cache and set `downloadsDisabled: true`. Check the managed version
 before running any workload. Never enable downloads to bypass a failed check.
 
+To prepare an offline machine or an image, install pinned engines into one folder with
+`miniperf --install-tools k6,jmeter,playwright --tools-dir DIR`, then set `MINIPERF_TOOLS_DIR` to it.
+See [the engine list](../docs/native-tools.md#install-engines-into-a-folder).
+
+## Run a request list or go on after a failure
+
+A workload file with `requests:` runs on the MiniPerf engine when its execution says `executor: miniperf`.
+Without it, such a list still runs on JMeter. Before switching a file, read
+[what a request list supports](../site/guides/request-lists.md): MiniPerf names a field it cannot run and sends nothing.
+
+By default a failed step ends the user. For a load test that has to go on, set `onFailure: next-transaction` on the
+execution and add [failure criteria](../docs/failure-criteria.md), because failed samples then no longer decide the exit code. With test data,
+`exhaustion: stop` ends each user when its rows have run out.
+
 ## Coordinate local users
 
 Keep shared state on one worker by default. From the project root, try

@@ -2,7 +2,7 @@ import {constants, existsSync} from 'node:fs';
 import {access, stat} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 import {parseArgs} from '../cli-options.js';
-import {cliLauncher} from '../native-tools.js';
+import {cliLauncher,downloadsDisabled} from '../native-tools.js';
 import {BrowserSelectionError,playwrightExecutable,playwrightInstallCommand} from './browser.js';
 import {browserConfiguration, countSteps, requiresBrowser, fields, readProject} from './project.js';
 import {reviewOfflinePlan} from './api.js';
@@ -205,7 +205,8 @@ export async function doctorCommand(args:string[]):Promise<number> {
       if (!needs.browser&&!(controls&&plan.executor!=='http')) continue;
       const video=config.video || (config.recording as {video?:unknown}|undefined)?.video;
       if (video && !config.wsEndpoint && !await browserInstalled('ffmpeg'))
-        check('browser','error','Install the video encoder with '+playwrightInstallCommand('ffmpeg')+'.');
+        if(downloadsDisabled(process.env)) check('browser','error','Install the video encoder with '+playwrightInstallCommand('ffmpeg')+'.');
+        else check('browser','warning','The first run installs the video encoder. To install it now, run '+playwrightInstallCommand('ffmpeg')+'.');
       if (typeof config.provider==='string') {
         const ref=typeof config.credentialsRef==='string'?config.credentialsRef:undefined;
         const name=ref?.slice(4);
@@ -222,7 +223,11 @@ export async function doctorCommand(args:string[]):Promise<number> {
           check('browser',found?'ok':'error',found?'Found custom '+name+' binary.':'Check browser.executablePath and execute permissions.');
         } else {
           const found=await browserInstalled(name,config.headless!==false);
-          check('browser',found?'ok':'error',found?'Found '+name+'.':'Install '+name+' with '+playwrightInstallCommand(name)+' or select another --browsers value.');
+          // MiniPerf cannot install Edge, and installs nothing while downloads are off.
+          const later=name!=='msedge'&&!downloadsDisabled(process.env);
+          check('browser',found?'ok':later?'warning':'error',found?'Found '+name+'.':later?
+            'The first run installs '+name+'. To install it now, run '+playwrightInstallCommand(name)+'.':
+            'Install '+name+' with '+playwrightInstallCommand(name)+' or select another --browsers value.');
         }
       }
     }
@@ -260,6 +265,8 @@ export async function doctorCommand(args:string[]):Promise<number> {
   else {
     for (const c of checks) console.log('['+c.status+'] '+c.name+'  '+c.detail);
     console.log('Installed browser defaults: '+(browsers.filter(b=>b.installed).map(b=>b.name).join(', ')||'none detected'));
+    console.log(downloadsDisabled(process.env)?'Engines: downloads are off, so MiniPerf uses only what is installed or cached. Check with: miniperf --install-tools CONFIG':
+      'Engines: MiniPerf installs what a test needs at its first run. Install before that with: miniperf --install-tools CONFIG');
     providerHelp(items);
   }
   return ok?0:1;

@@ -47,6 +47,7 @@ import { escapeJmx, jmeterHandlerNames, prepareJmeterRequestTree } from './jmete
 import { K6Results, portableK6Header, perUserK6Header } from './load/k6-results.js';
 import { K6Metrics } from './load/k6-metrics.js';
 import { pinK6Schedule } from './load/k6-preflight.js';
+import { k6BrowserEnvironment } from './load/k6-browser-chrome.js';
 import { checkManagedK6Flags, k6GeneratedIterations, k6Imports, k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
@@ -590,6 +591,8 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       const versioned=major===undefined ? undefined : process.env[`MINIPERF_K6_V${major}_PATH`];
       const tool=await resolveNativeTool(this.id,{configuredPath:stringOption('path') ?? versioned,javaPath:stringOption('java-path'),cacheDir:stringOption('cache-dir'),mirror:stringOption('mirror'),proxy:stringOption('proxy'),downloadsDisabled:settings['downloads-disabled'] as boolean|undefined,env:{...process.env,...this.executionEnv},signal:context.signal});
       this.binary=tool.path; this.nativeEnv=tool.env; prefixArgs=tool.prefixArgs;
+      // A k6 script that opens a browser gets a Chrome from the MiniPerf cache unless the user or the machine provides one.
+      if (this.id==='k6') this.nativeEnv={...this.nativeEnv,...await k6BrowserEnvironment(this.script,{...process.env,...this.nativeEnv,...this.executionEnv},context.signal)};
       if (major!==undefined && tool.version.split('.')[0]!==major)
         throw new Error(`This run requires k6 ${major}.x but found ${tool.version}. Set MINIPERF_K6_V${major}_PATH or modules.k6.path.`);
       if (this.pinSchedule) {
@@ -605,7 +608,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
         throw Error('auto-install must be boolean');
       const tool = await resolveLoadPython(this.id, this.managedLocust ? {...settings,'auto-install':false} : settings, {...process.env,...this.executionEnv},
         typeof this.config.projectDir === 'string' ? this.config.projectDir : process.cwd(), context.signal);
-      this.binary = tool.path;
+      this.binary = tool.path; prefixArgs = tool.prefix;
       this.pythonWorkDir = tool.workDir;
     }
     if (this.id === 'k6' && this.maxControlVUs !== undefined) {

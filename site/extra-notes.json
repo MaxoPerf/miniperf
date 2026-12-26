@@ -247,6 +247,27 @@
     ],
     "format": "Workload YAML"
   },
+  "examples/engines/load-lab/miniperf-list.yaml": {
+    "title": "Run a list of requests on the MiniPerf engine",
+    "why": "Keep a workload file with a list of requests and run it on the same engine that runs steps. No other tool is needed.",
+    "read": "One line, executor: miniperf, turns the list into steps in memory. Two users make up to two passes. Each pass takes the next row of items.csv, and the users stop at the end of the file. The second request expects the status 404, which replaces the usual verdict of the status.",
+    "verify": "This starts local traffic. Start node examples/engines/load-lab/server.mjs in another terminal first. Expect two passes, four transactions and no failed sample. The server logs one lookup for atlas and one for novel.",
+    "command": "miniperf run examples/engines/load-lab/miniperf-list.yaml --output ./artifacts/miniperf-list --plain",
+    "project": "examples/engines/load-lab",
+    "entrypoint": "examples/engines/load-lab/miniperf-list.yaml",
+    "testType": "Load",
+    "executor": [
+      "miniperf"
+    ],
+    "difficulty": "Intermediate",
+    "requires": [
+      "Node.js"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Workload YAML"
+  },
   "examples/engines/load-lab/playwright.yaml": {
     "title": "Run two Playwright cases in isolated processes",
     "why": "Give each browser case a distinct place in the test file so the runner can schedule it independently.",

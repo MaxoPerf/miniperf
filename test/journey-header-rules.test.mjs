@@ -189,13 +189,13 @@ test('Firefox blocks a redirect it cannot apply a rule to and says why',{timeout
   t.after(()=>session.close());
   await session.setHeaders(layers(o));
   await session.execute({go:shop+'/api/a'});
-  await assert.rejects(session.execute({go:shop+'/public?to=cdn:/b'}),/Journey headers cannot follow a browser redirect in firefox/);
+  await assert.rejects(session.execute({go:shop+'/public?to=cdn:/b'}),/Header rules cannot follow a browser redirect in firefox/);
   // Without plain headers an unmatched redirect needs nothing added.
   await session.setHeaders(layers(o,[{}]));
   await session.execute({go:shop+'/public?to=/open'});
   // A same-origin hop would silently lose the plain headers, so it is blocked too.
   await session.setHeaders(headerLayers([{'X-Shop':'plain'}],[]));
-  await assert.rejects(session.execute({go:shop+'/public?to=/lost'}),/Journey headers cannot follow a browser redirect in firefox/);
+  await assert.rejects(session.execute({go:shop+'/public?to=/lost'}),/Header rules cannot follow a browser redirect in firefox/);
   assert.deepEqual(calls.map(c=>[c.site,c.path,c.authorization]),[
     ['shop','/api/a','Bearer shop'],['shop','/public',undefined],['shop','/public',undefined],['shop','/open',undefined],
     ['shop','/public',undefined],

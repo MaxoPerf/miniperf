@@ -140,6 +140,16 @@ Each supervisor launches one frozen worker with its run ID, runner ID and scenar
 3. A wait or scroll requests a new observation with a fresh attempt ID. All decisions share the same invocation ID and a 20-second deadline. A protected action acquires a shared lock on the supervisor fence. The supervisor removes the fence before draining active actions. The worker caps a managed click or fill at two seconds.
 4. MiniPerf waits for a completion acknowledgment. If the broker cannot confirm delivery, the run fails with `RUNTIME_AI_RECEIPT_UNCONFIRMED`. Inspect the application and broker records before retrying. An earlier browser action might already have succeeded. A cancel or deadline during a decision closes the connection, so the run reports `RUNTIME_AI_CANCELLED` or `RUNTIME_AI_TIMEOUT` and sends no completion. MaxoPerf answers an uncertain verdict with `RUNTIME_AI_TARGET_UNCERTAIN`. An assertion reports it as `RUNTIME_AI_ASSERTION_UNCERTAIN`, as a local run does.
 
+With `--platform-run`, the supervisor started the run itself and no review is bound to it. The same broker then also accepts these grants, and a reviewed run keeps every rule above:
+
+- A node whose origin list is exactly `*`, for any site. A list of origins must still include the page origin and no `*`.
+- Grant version 1 for `act` and `assert` steps. It has no `op` and no variable list. MiniPerf sends the older observation (no `editable` flag, the older roles, at most 64 elements) and reads the decision as a version 2 decision.
+- Grant version 2 with a list of variable names, the real `input` of a `type` step and the variable name of a `read` step. MiniPerf types and saves from its own steps. It sends only the values of the listed variables, taken from the current user, in `values`.
+- A value that is missing, holds a secret, is over 1,024 characters or makes the list exceed 2,048 bytes is never sent. The step ends with `RUNTIME_AI_EVIDENCE_UNAVAILABLE` before the first observation, and its completion is `capture_failed`.
+- The step ID is the `id` of the step in the file, when it has one that fits the ID rules. Receipts carry the same ID.
+
+Run `node --test test/journey-broker-platform.test.mjs` after building on Linux with `/usr/bin/flock` to check these rules against a local socket.
+
 For the [public cart example](../site/guides/approve-runtime.md#combine-a-public-site-with-an-ai-assertion), the origin check uses the page's actual origin after navigation. The broker grant supplies the allowed origins independently of `SITE`. The worker sends neither the public environment map nor the tunnel map in its decision request. The request identifies the page origin. Values rendered on the page can still appear in the evidence. Keep secrets out of the map and review the destination before allowing evidence sharing.
 
 Run `node --test test/journey-broker.test.mjs` after building on Linux with `/usr/bin/flock`. These checks use a local socket and exercise mismatched grants, response limits, concurrent lock exclusion and an unconfirmed receipt. Set `MINIPERF_TEST_CHROME` to an installed Chrome executable to include the loopback browser check. It tries a public URL with a mismatched origin first, then repeats the assertion with the correct origin. Only the approved origin should produce an evaluation request.

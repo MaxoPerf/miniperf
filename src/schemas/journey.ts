@@ -1,11 +1,11 @@
 import {runtimeSequenceSchema} from '../journey/runtime-sequence.js';
-import {publishedPredicate} from './journey-rule.js';
+import {publishedPredicate,publishedAnyPredicate} from './journey-rule.js';
 import {controlLabel,controlDestinationPattern} from '../journey/control.js';
 import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions} from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions,nextActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -594,8 +594,8 @@ function pausedScriptLockSchema(includeReads=false){
   return schema;
 }
 // 1.5.0: select, hover, drag, upload, assertValue, switchFrame and dialog.
-function pointerLockSchema(){
-  const schema=predicateLockSchema();
+function pointerLockSchema(predicate:typeof publishedPredicate|typeof publishedAnyPredicate=publishedPredicate){
+  const schema=predicateLockSchema(predicate);
   const added=[currentActions,answeredActions].map(item=>{
     const {$schema,...definition}=z.toJSONSchema(item);
     return definition;
@@ -609,10 +609,24 @@ function pointerLockSchema(){
   visit(schema);
   return {...schema,$id:'urn:miniperf:journey-lock:1.5.0'};
 }
-function predicateLockSchema(){
+// 1.6.0: what a line can also do: double click, right click, mouse down, up and out, submit, editing, a pause or a script of a fixed template
+// inside a line, windows, values kept in variables, output, and checks of the title, the page text and the address.
+function lineLockSchema(){
+  const schema=pointerLockSchema(publishedAnyPredicate);
+  const {$schema,...definition}=z.toJSONSchema(nextActions);
+  function visit(node:unknown){
+    if(!node||typeof node!=='object')return;
+    Object.values(node).forEach(visit);
+    const {properties}=node as {properties?:Record<string,unknown>};
+    if(properties&&Object.hasOwn(properties,'actions'))(properties.actions as {anyOf:unknown[]}).anyOf.push(definition);
+  }
+  visit(schema);
+  return {...schema,$id:'urn:miniperf:journey-lock:1.6.0'};
+}
+function predicateLockSchema(predicate:typeof publishedPredicate|typeof publishedAnyPredicate=publishedPredicate){
   const schema=pausedScriptLockSchema(true);
   const scenarios=schema.properties!.scenarios as {additionalProperties:{properties:Shape}};
-  const compiled=compiledControlEntry.extend({predicate:publishedPredicate});
+  const compiled=compiledControlEntry.extend({predicate});
   const active=z.union([compiled,controlEntry.options[1]]);
   for(const [key,item] of [['controls',active],['inactiveControls',compiled]] as const){
     const {$schema,...definition}=z.toJSONSchema(item);
@@ -1025,7 +1039,57 @@ function shortFormSchema(){
   ]};
   return schema;
 }
+// onFailure on an execution, and the text of the end-of-data and text-match options.
+function loadBehaviourSchema(){
+  const schema=structuredClone(shortFormSchema()) as unknown as Shape&{allOf?:Shape[];properties:Record<string,Shape>;$defs:{execution:Shape&{properties:Record<string,Shape>}}};
+  schema.$id='urn:miniperf:journey-project:1.36.0';
+  const added=withYamlAliases({type:'object',properties:{onFailure:{type:'string',enum:['stop','next-transaction'],
+    description:'What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict.'}}});
+  Object.assign(schema.$defs.execution.properties,added.properties);
+  const row=schema.$defs.execution as {allOf?:Shape[]};
+  row.allOf=[...row.allOf??[],...added.allOf as Shape[]];
+  schema.properties.datasets={...schema.properties.datasets,description:
+    'Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used).'};
+  return schema;
+}
+// Rules with a time window, stop and a non-failing action, and the subjects bytes, avg-lt and avg-ct.
+function earlyStopSchema(){
+  const schema=structuredClone(loadBehaviourSchema()) as unknown as Shape&{properties:Record<string,Shape>};
+  schema.$id='urn:miniperf:journey-project:1.37.0';
+  // A pause and a page script may carry an id like every other pinned action.
+  const identified=[pauseAction,scriptAction].map(item=>{
+    const {$schema,...definition}=z.toJSONSchema(item.extend({id:z.string().min(1)}));
+    return withYamlAliases(definition) as Shape;
+  });
+  const pins=(schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:Shape[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf;
+  const items=pins.flatMap(pin=>pin.type==='array'&&pin.items&&!pin.contains?[(pin.items as Shape).anyOf?(pin.items as {anyOf:Shape[]}).anyOf:[pin.items as Shape]].flat():[]);
+  pins.push(...identified,{type:'array',minItems:1,maxItems:maxCompiledActions,items:{anyOf:[...identified,...items]}});
+  const criteria=(schema.properties.reporting as {items:{properties:{criteria:{items:Shape&{anyOf:Shape[]}}}}}).items.properties.criteria;
+  const former=criteria.items.anyOf[2] as {properties:Record<string,Shape>};
+  const duration='(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*';
+  criteria.items={...criteria.items,
+    description:'A rule as text, like p95 of Get order > 500ms for 30s, stop as failed, or as a mapping. A rule with a time window or stop is judged while the run goes on, the others when it ends.',
+    anyOf:[...criteria.items.anyOf,object({...former.properties,
+      subject:{type:'string',pattern:'^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$'},
+      threshold:{anyOf:[{type:'string',maxLength:128,pattern:'^(?=[0-9])'+duration+'(?:[0-9]+(?:\\.[0-9]+)?)?%?$'},
+        {type:'string',maxLength:128,pattern:'^[0-9]+(?:\\.[0-9]+)?(?:[kKmM][iI]?[bB]|[kKmMbB])?$'},{type:'number',minimum:0}]},
+      tier:values('transaction','request'),
+      timeframe:{anyOf:[{type:'string',pattern:'^(?=[0-9])'+duration+'$',maxLength:128},{type:'number',minimum:0}]},
+      stop:{type:'boolean'},fail:{type:'boolean'},
+    },['subject','condition','threshold'])]};
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.37.0' as const,
+    changes:'Judge failure criteria while a steps run goes on: a time window, stop as failed or non-failed, continue as non-failed, and the subjects bytes, avg-lt and avg-ct. A pinned pause and a pinned page script take an id.',
+    schema:earlyStopSchema(),
+  },
+  {
+    kind:'project', version:'1.36.0' as const,
+    changes:'Go on after a failed step with execution onFailure, end a user quietly at the end of its data with dataset exhaustion: stop, read a file with another delimiter, and match response text with assert.matches.',
+    schema:loadBehaviourSchema(),
+  },
   {
     kind:'project', version:'1.35.0' as const,
     changes:'Add baseURL, a request written as its address, JSON checks written as a map, text failure criteria, an optional stop, any sentence as a step and select, hover, drag, upload, switchFrame and dialog in ai.compiled.',
@@ -1216,6 +1280,11 @@ export const journeyContracts = [
     schema: journeySchema,
     changes:
       'Initial offline structural completion and validation for native journey YAML.',
+  },
+  {
+    kind:'lock',version:'1.6.0' as const,
+    schema:lineLockSchema(),
+    changes:'Lock the other pointer steps (double click, right click, press, release and leave), submit, editing an editable area, a pause or a page script of a fixed template inside a line, windows, a value kept in a variable, output, and checks of the title, the text of the page and the address.',
   },
   {
     kind:'lock',version:'1.5.0' as const,

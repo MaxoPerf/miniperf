@@ -6,6 +6,7 @@ export const timingAliases = {
   holdFor: 'hold-for',
   arrivalRate: 'arrival-rate',
   initialConcurrency: 'initial-concurrency',
+  onFailure: 'on-failure',
 } as const;
 export const timingKeys = [...Object.keys(timingAliases), ...Object.values(timingAliases)];
 

@@ -8,11 +8,14 @@ type Start=(slot:number,first:boolean,retire:AbortSignal,started:()=>void)=>Prom
 /** Each reserved slot owns at most one session, including teardown. A retire
  * signal stops admissions. A 'resize' reason also starts the user's drain grace.
  * A replacement always gets new user state. A failed session costs only its own
- * slot, as in a fixed journey: run() rejects when the pool finishes. */
+ * slot, as in a fixed journey: run() rejects when the pool finishes. A pool that a command took to zero
+ * stays open until its deadline, so that a later command can give it users again. */
 export function journeyPool(pacer:Pacer, order:number[], initial:number, start:Start) {
   const sessions=new Map<number,Session>();
   const used=new Set<number>();
   const lost=new Set<number>();
+  // A user that ended on its own, for example at the end of its data. It is not restarted and costs the others nothing.
+  const ended=new Set<number>();
   const listeners=new Set<()=>void>();
   const {signal,deadline}=pacer;
   let target=initial,closed=false,active=0,draining=0;
@@ -57,9 +60,12 @@ export function journeyPool(pacer:Pacer, order:number[], initial:number, start:S
       session.active=true;
       notify();
     }).then(()=>{
+      const retired=session.retire.signal.aborted;
       remove(slot,session);
-      if(!session.retire.signal.aborted||performance.now()>=deadline)close();
+      if(performance.now()>=deadline)close();
+      else if(!retired)ended.add(slot);
       else if(!closed&&wanted.has(slot))launch(slot);
+      if(!sessions.size&&!closed&&target>0)close();
       notify();
     },cause=>{
       error??=cause??Error('Journey session failed');
@@ -73,7 +79,7 @@ export function journeyPool(pacer:Pacer, order:number[], initial:number, start:S
   let wanted=new Set<number>();
   function resize(value:number){
     target=value;
-    wanted=new Set(order.filter(slot=>!lost.has(slot)).slice(0,target));
+    wanted=new Set(order.filter(slot=>!lost.has(slot)&&!ended.has(slot)).slice(0,target));
     for(const [slot,session] of sessions)if(!wanted.has(slot))retire(session,'resize');
     for(const slot of wanted)if(!sessions.has(slot))launch(slot);
     if(target>0&&!sessions.size)close();
@@ -101,8 +107,9 @@ export function journeyPool(pacer:Pacer, order:number[], initial:number, start:S
       return new Promise(resolve=>{
         const observe=()=>{
           const observed=snapshot();
-          const running=chosen.filter(slot=>!lost.has(slot)).length, failed=value-running;
-          const settled=!closed&&observed.active===running&&!observed.draining&&sessions.size===running;
+          const alive=chosen.filter(slot=>!lost.has(slot)).length, running=chosen.filter(slot=>!lost.has(slot)&&!ended.has(slot)).length, failed=value-alive;
+          // A user that still waits for its place on the ramp is present: the ramp starts it in time, a command never hurries it.
+          const settled=!closed&&observed.active+(pacer.ramping?.()??0)===running&&!observed.draining&&sessions.size===running;
           if(!settled&&!closed&&!request.aborted)return;
           listeners.delete(observe);
           request.removeEventListener('abort',observe);

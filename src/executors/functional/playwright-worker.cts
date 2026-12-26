@@ -6,6 +6,17 @@ function install() {
   const native = createRequire(process.argv[1]);
   let playwright;
   try { playwright = native('playwright-core'); } catch { return; }
+  // Playwright looks for the msedge channel in the system folder only, even when a path is given. MiniPerf's own Edge is handed over by path instead.
+  const edge = process.env.MINIPERF_EDGE_PATH;
+  if (edge) for (const [method, at] of [['launch', 0], ['launchPersistentContext', 1]] as const) {
+    const original = playwright.chromium[method];
+    playwright.chromium[method] = function (this: unknown, ...args: any[]) {
+      // The test runner puts the project's `use` options into `_defaultLaunchOptions`, which the call's own options override.
+      const options = { ...playwright._defaultLaunchOptions, ...args[at] };
+      if (options.channel === 'msedge' && !options.executablePath) args[at] = { ...args[at], channel: undefined, executablePath: edge };
+      return original.apply(this, args);
+    };
+  }
   const contexts = new WeakMap<object, () => Promise<void>>();
   playwright._instrumentation?.addListener({
     runAfterCreateBrowserContext(context: any) {

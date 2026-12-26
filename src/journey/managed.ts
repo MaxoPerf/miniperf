@@ -4,7 +4,7 @@ import {validateShared,type SharedBinding} from './coordinator.js';
 import {parseTunnelOrigins} from './tunnels.js';
 import {parsePublicEnv} from './public-env.js';
 import {parseTraceConfig,type TraceConfig} from './trace.js';
-import {fstatSync} from 'node:fs';
+import {fstatSync,lstatSync,readFileSync,unlinkSync} from 'node:fs';
 import {readFile} from 'node:fs/promises';
 import {Socket} from 'node:net';
 import {parseScenarioManifest} from '../scenario-manifest.js';
@@ -43,9 +43,12 @@ export function takeResourceGrant(){
   }catch{throw Error('Invalid managed MCP resource grant');}
 }
 
-export interface Assignment {browserDriver?:NativeBrowserDriver;captureErrorBodies?:boolean;nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
+/** A platform started this run and no review is bound to it. Set by `--platform-run`, never by a file. */
+export interface Assignment {platformRun?:true;browserDriver?:NativeBrowserDriver;captureErrorBodies?:boolean;nativeApiEngine?:NativeApiEngine;resourceGrant?:ResourceGrant;shared?:SharedBinding;trace?:TraceConfig;broker?:import('./broker.js').Broker;runId:string;runnerId:string;manifestPath:string;releasedAtUnixMs?:number;partition?:{index:number;count:number}}
 
 function validate(assignment:Assignment) {
+  if(assignment.platformRun!==undefined&&(assignment.platformRun!==true||assignment.resourceGrant||assignment.browserDriver||assignment.nativeApiEngine))
+    throw Error('Invalid platform run');
   if(assignment.captureErrorBodies!==undefined&&typeof assignment.captureErrorBodies!=='boolean')
     throw Error('Invalid managed capture option');
   if(assignment.browserDriver!==undefined&&(!isBrowserDriver(assignment.browserDriver)||assignment.nativeApiEngine||
@@ -69,8 +72,8 @@ function validate(assignment:Assignment) {
 
 // Consume the supervisor envelope once. Only named journey bindings should
 // receive its contents, never ambient lookups or child processes.
-function takeBindings(name:string,limit:number,parse:(value:unknown)=>Record<string,string>,message:string){
-  const raw=process.env[name];
+function takeBindings(name:string,limit:number,parse:(value:unknown)=>Record<string,string>,message:string,file?:string){
+  const raw=file??process.env[name];
   delete process.env[name];
   if(raw===undefined)return;
   try {
@@ -81,27 +84,83 @@ function takeBindings(name:string,limit:number,parse:(value:unknown)=>Record<str
   } catch {throw Error(message);}
 }
 
-export function takePublicEnv(){
-  return takeBindings('MAXOPERF_PUBLIC_ENV',4096,parsePublicEnv,'Invalid managed public environment');
+// A platform-started run carries more bindings than a reviewed one: names up to 128 characters, and any text
+// without NUL, such as a certificate with line breaks.
+const platformBindingBytes=16*1024*1024;
+const platformBindingCount=4096;
+const platformName=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
+
+function parsePlatformEnv(value:unknown):Record<string,string>{
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error();
+  const keys=Object.keys(value).sort();
+  if(!keys.length||keys.length>platformBindingCount||Reflect.ownKeys(value).length!==keys.length)throw Error();
+  const result:Record<string,string>={};
+  for(const key of keys){
+    const item=(value as Record<string,unknown>)[key];
+    if(!platformName.test(key)||['__proto__','prototype','constructor'].includes(key)||
+        typeof item!=='string'||!item||item.includes('\0'))throw Error();
+    result[key]=item;
+  }
+  return result;
 }
 
-export function takeTunnelOrigins(){
-  return takeBindings('MAXOPERF_TUNNEL_ORIGINS',8192,parseTunnelOrigins,'Invalid managed tunnel origins');
+function parsePlatformTunnels(value:unknown):Record<string,string>{
+  if(!value||typeof value!=='object'||Array.isArray(value))throw Error();
+  const names=Object.keys(value).sort();
+  if(!names.length||names.length>platformBindingCount||Reflect.ownKeys(value).length!==names.length)throw Error();
+  const origins:Record<string,string>={};
+  for(const name of names){
+    const item=(value as Record<string,unknown>)[name];
+    const url=typeof item==='string'?URL.parse(item):null;
+    if(!/^[a-zA-Z_][a-zA-Z0-9_-]{0,62}$/.test(name)||['__proto__','prototype','constructor'].includes(name)||
+        item!==undefined&&(typeof item!=='string'||item.length>2048||url?.protocol!=='https:'||url.origin!==item||url.hostname.includes('*')))throw Error();
+    origins[name]=item as string;
+  }
+  return origins;
+}
+
+/** Config values over 4,096 bytes come from a private file, because an environment value has a size limit. The file is deleted once read. */
+function takePublicEnvFile(){
+  const file=process.env.MAXOPERF_PUBLIC_ENV_FILE;
+  delete process.env.MAXOPERF_PUBLIC_ENV_FILE;
+  if(file===undefined)return;
+  try {
+    const info=lstatSync(file);
+    if(!info.isFile()||(info.mode&0o777)!==0o600||info.size>platformBindingBytes||(process.getuid&&info.uid!==process.getuid()))throw Error();
+    const raw=readFileSync(file,'utf8');
+    unlinkSync(file);
+    return raw;
+  } catch {throw Error('Invalid managed public environment file');}
+}
+
+export function takePublicEnv(platform=false){
+  if(!platform){
+    if(process.env.MAXOPERF_PUBLIC_ENV_FILE!==undefined)throw Error('MAXOPERF_PUBLIC_ENV_FILE needs --platform-run');
+    return takeBindings('MAXOPERF_PUBLIC_ENV',4096,parsePublicEnv,'Invalid managed public environment');
+  }
+  const file=takePublicEnvFile();
+  if(file!==undefined&&process.env.MAXOPERF_PUBLIC_ENV!==undefined)throw Error('Give the public environment once, in a variable or in a file');
+  return takeBindings('MAXOPERF_PUBLIC_ENV',platformBindingBytes,parsePlatformEnv,'Invalid managed public environment',file);
+}
+
+export function takeTunnelOrigins(platform=false){
+  return platform?takeBindings('MAXOPERF_TUNNEL_ORIGINS',platformBindingBytes,parsePlatformTunnels,'Invalid managed tunnel origins'):
+    takeBindings('MAXOPERF_TUNNEL_ORIGINS',8192,parseTunnelOrigins,'Invalid managed tunnel origins');
 }
 
 const maxSecretBytes=65536;
 
-export function parseSecretBindings(bytes:Buffer):Record<string,string> {
+export function parseSecretBindings(bytes:Buffer,platform=false):Record<string,string> {
   try {
-    if(bytes.length>maxSecretBytes)throw Error();
+    if(bytes.length>(platform?platformBindingBytes:maxSecretBytes))throw Error();
     const raw=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
     const values=JSON.parse(raw);
     if(!values||typeof values!=='object'||Array.isArray(values))throw Error();
     const keys=Object.keys(values).sort();
-    if(!keys.length||keys.length>32)throw Error();
+    if(!keys.length||keys.length>(platform?platformBindingCount:32))throw Error();
     for(const key of keys){
       const value=values[key];
-      if(!/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/.test(key)||['__proto__','prototype','constructor'].includes(key)||
+      if(!(platform?platformName:/^[a-zA-Z_][a-zA-Z0-9_]{0,63}$/).test(key)||['__proto__','prototype','constructor'].includes(key)||
           typeof value!=='string'||!value||value.includes('\0'))throw Error();
     }
     // A round trip also rejects duplicate keys, alternate escapes and trailing data.
@@ -112,8 +171,8 @@ export function parseSecretBindings(bytes:Buffer):Record<string,string> {
 
 // A Node supervisor's extra stdio pipe is a socket pair on Unix. Never accept
 // a file path or a caller-selected descriptor, even with a valid JSON payload.
-export async function readManagedSecrets(signal:AbortSignal):Promise<Record<string,string>> {
-  const bytes=Buffer.alloc(maxSecretBytes);
+export async function readManagedSecrets(signal:AbortSignal,platform=false):Promise<Record<string,string>> {
+  const bytes=Buffer.alloc(platform?platformBindingBytes:maxSecretBytes);
   let pipe:Socket|undefined;
   try {
     const fd=fstatSync(3);
@@ -126,7 +185,7 @@ export async function readManagedSecrets(signal:AbortSignal):Promise<Record<stri
         size+=chunk.copy(bytes,size);
       } finally {chunk.fill(0);}
     }
-    return parseSecretBindings(bytes.subarray(0,size));
+    return parseSecretBindings(bytes.subarray(0,size),platform);
   } catch {throw Error('Invalid managed secret bindings');}
   finally {
     pipe?.destroy();
@@ -220,7 +279,7 @@ export async function bindAssignment({plans,project}:Project,input:Assignment) {
     }
   }
   await bindManifest(plans,manifestPath);
-  return {runId,runnerId,partition,shared,releasedAtUnixMs,captureErrorBodies,broker:input.broker,trace,...(input.browserDriver&&{browserDriver:input.browserDriver}),...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
+  return {...(input.platformRun&&{platformRun:true as const}),runId,runnerId,partition,shared,releasedAtUnixMs,captureErrorBodies,broker:input.broker,trace,...(input.browserDriver&&{browserDriver:input.browserDriver}),...(nativeApiEngine&&{nativeApiEngine}),...(resourceGrant&&{resourceGrant})};
 }
 
 export async function bindManifest(plans:Project['plans'],manifestPath:string){

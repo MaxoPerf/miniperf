@@ -1,5 +1,8 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { rootCertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { appendFile, writeFile, copyFile, mkdir, mkdtemp, open, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -50,8 +53,24 @@ function natural(value:unknown, key:string) {
 
 // Keep the build retry policy local to the .NET subprocess tree. On Windows
 // differently cased copies of an environment key compete at spawn time.
-export function dotnetEnvironment(base:NodeJS.ProcessEnv):NodeJS.ProcessEnv {
+export function dotnetEnvironment(base:NodeJS.ProcessEnv, certificateFolder='/etc/ssl/certs'):NodeJS.ProcessEnv {
   const env={...base};
+  // .NET trusts only the system certificates, and a bare Linux image has none, so the NuGet restore of the load host fails.
+  // Node brings its own roots: they go into a file in the MiniPerf cache. Certificates that the machine or the user set win.
+  if(process.platform==='linux' && !env.SSL_CERT_FILE && !env.SSL_CERT_DIR && !existsSync(certificateFolder)){
+    const folder=join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf'), file=join(folder,'node-ca.pem'), bundle=rootCertificates.join('\n')+'\n';
+    // Runs in parallel share the file: write a temporary file and rename it, so that a reader never sees half of it. An equal file stays.
+    // A folder that cannot be written is not a reason to stop: the run goes on with the environment as it is.
+    try {
+      mkdirSync(folder,{recursive:true});
+      if(!existsSync(file) || readFileSync(file,'utf8')!==bundle){
+        const temporary=`${file}.${process.pid}.${randomUUID()}.tmp`;
+        try { writeFileSync(temporary,bundle); renameSync(temporary,file); }
+        catch(error){ rmSync(temporary,{force:true}); throw error; }
+      }
+      env.SSL_CERT_FILE=file;
+    } catch { /* keep the environment unchanged */ }
+  }
   if(process.platform==='win32'){
     for(const key of Object.keys(env))if(key.toLowerCase()==='copyretrycount')delete env[key];
   }

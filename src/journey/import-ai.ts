@@ -39,6 +39,8 @@ const editorLine = z.strictObject({
   reset: z.literal(false).optional(),
   scenarioId: z.string().min(1).max(128).optional(),
   answers: z.array(z.never()).max(0).optional(),
+  // A line that starts with Use and is a sentence, because no flow of that name is given.
+  sentence: z.literal(true).optional(),
 });
 export type AIEditorLine = z.input<typeof editorLine>;
 
@@ -92,6 +94,16 @@ function convert(input: string | readonly AIEditorLine[]) {
     const metadata = guidance.length ? { directives: guidance } : {};
     if (!instruction || instruction.startsWith('@'))
       fail(line, 'Use one mode (@auto, @compiled, @compile-on-run or @runtime) followed by an instruction. Set executionMode on editor rows.');
+    // A loop that waits for a state has no step. Say what is missing and what to write, not where a colon goes.
+    if (/^repeat\s+until\b/i.test(instruction))
+      fail(line, 'Repeat until is not supported. Write a number of times, such as "Repeat 3 times:", or wait for the state with one line such as "Wait until the cart is empty".');
+    // Loops over data and loops that keep going until a state are not steps. Name the construct and what to write instead.
+    if (/^for\s+each\b[^:]*\b(?:in|of|from)\s+\S+\.(?:csv|json|tsv|xlsx?|txt)\b/i.test(instruction))
+      fail(line, 'Looping over data is not supported: "For each row in a file" has no step. Write a number of times, such as "Repeat 3 times:", or one line for one row.');
+    if (/^(?:keep|continue|go on|carry on)\b.*\b(?:until|while)\b/i.test(instruction))
+      fail(line, 'Keeping on until or while a state holds (a while or repeat until loop) is not supported. Write a number of times, such as "Repeat 3 times:", or wait for the state with one line such as "Wait until the cart is empty".');
+    if (/^while\b/i.test(instruction))
+      fail(line, 'While is not supported. Write a number of times, such as "Repeat 3 times:", or wait for the state with one line such as "Wait until the spinner is gone".');
     if (/^(if|repeat|else|otherwise)\b/i.test(instruction)) {
       if (row?.pin || ((mode || guidance.length) && !/^if\s/i.test(instruction)))
         fail(line, 'Put modes and guidance on questions or actions and pins on Click actions.');
@@ -128,7 +140,7 @@ function convert(input: string | readonly AIEditorLine[]) {
       return;
     }
     const id = identify(instruction, line, row);
-    if (/^use(?:\s|$)/i.test(instruction)) {
+    if (!row?.sentence && /^use(?:\s|$)/i.test(instruction)) {
       let call;
       try {
         call = readUse(instruction, true);
@@ -152,6 +164,10 @@ function convert(input: string | readonly AIEditorLine[]) {
     checkLine(instruction, 'AI instructions line ' + line);
     // A legacy Type value is opaque data. Validate the rest of the instruction.
     const syntax = instruction
+      // A JSON text that the line quotes is words, not an expression.
+      .replace(/\{\s*"[^{}]*(?:\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}[^{}]*)*\}/g, 'JSON')
+      // An address carries its own ? & = # signs.
+      .replace(/https?:\/\/[^\s"'`<>)]+/gi, 'https://x')
       .replace(/^(type|enter) [^\s$]+ (in|into) /i, '$1 $2 ')
       .replace(/(matches the regex .+)$/i, match => match.replace(/\{\d+(?:,\d*)?\}/g, ''));
     if (hasInstructionExpression(syntax) || /^\S+(?:\s+(?:for|in))?\s+\[[^\]]*$/i.test(syntax))
@@ -165,12 +181,17 @@ function convert(input: string | readonly AIEditorLine[]) {
       if (!ai.action) fail(line, 'Use Verify, Assert, Click or Tap for runtime import. Specify other operations explicitly in journey YAML.');
     }
     if (row?.pin) {
-      if (!/^click\s/i.test(instruction)) fail(line, 'A locator pin needs an explicit Click instruction.');
       if (mode === 'compile-on-run') fail(line, 'Remove the pin before choosing compile-on-run.');
-      ai.action = 'act';
-      ai.compiled = [{ click: { locators: row.pin } }];
+      // A click keeps the picked element in its step. Any other action on an element is compiled from its sentence on that element
+      // (the caller of the compile hands the pin on, see `pinOf`).
+      if (/^click\s/i.test(instruction)) {
+        ai.action = 'act';
+        ai.compiled = [{ click: { locators: row.pin } }];
+      }
     }
-    body.push({ id, ...metadata, ai });
+    // "Read the order number into @id" says where the value goes.
+    const into = !mode && /^(?:read|extract)\s.+\b(?:into|as|to)\s+@([A-Za-z_]\w*)\s*\.?$/i.exec(instruction)?.[1];
+    body.push({ id, ...metadata, ...(into && { save: into }), ai });
   }
   function identify(text: string, line: number, row?: AIEditorLine) {
     if (row) {

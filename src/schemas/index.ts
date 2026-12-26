@@ -1,4 +1,4 @@
-import {publishedPredicate} from './journey-rule.js';
+import {publishedPredicate,publishedAnyPredicate} from './journey-rule.js';
 import {lockSchema} from '../journey/artifacts.js';
 import {decisionFields,decisionGrant,reviewedControls} from './cloud-controls.js';
 import {addedProjectEvents} from '../journey/declarations.js';
@@ -478,11 +478,23 @@ export function published<T>(id: string, value: T): T {
   if (errors.length) throw new Error(`Invalid ${id} output: ${errors.join('; ')}`);
   return value;
 }
+function hasPageRule(value:unknown){
+  const lock=value as {scenarios?:Record<string,{controls?:{predicate?:{version?:unknown}}[];inactiveControls?:{predicate?:{version?:unknown}}[]}|null>}|null;
+  return Object.values(lock?.scenarios??{}).some(scenario=>[...scenario?.controls??[],...scenario?.inactiveControls??[]].some(rule=>rule?.predicate?.version===2));
+}
 function hasPointerAction(value:unknown){
   type Lock={scenarios?:Record<string,{steps?:{actions?:unknown[]}[];inactive?:{actions?:unknown[]}[]}|null>};
   return Object.values((value as Lock|null)?.scenarios??{}).some(scenario=>
     [scenario?.steps,scenario?.inactive].some(list=>Array.isArray(list)&&list.some(step=>Array.isArray(step?.actions)&&
       step.actions.some(action=>!!action&&typeof action==='object'&&('select' in action||'hover' in action||'drag' in action||'upload' in action||'assertValue' in action||'switchFrame' in action||'dialog' in action)))));
+}
+const lineKeys=['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow',
+  'screenshot','echoString','storeAttribute','storeTitle','storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','storeEval','assertEval','assertTitle','assertPageContains'];
+function hasLineAction(value:unknown){
+  type Lock={scenarios?:Record<string,{steps?:{actions?:unknown[]}[];inactive?:{actions?:unknown[]}[]}|null>};
+  return Object.values((value as Lock|null)?.scenarios??{}).some(scenario=>
+    [scenario?.steps,scenario?.inactive].some(list=>Array.isArray(list)&&list.some(step=>Array.isArray(step?.actions)&&
+      step.actions.some(action=>!!action&&typeof action==='object'&&(lineKeys.some(key=>key in action)||'save' in action)))));
 }
 export function validate(id: string, version: string, value: unknown): string[] {
   const entry = entryFor(id, version);
@@ -492,16 +504,18 @@ export function validate(id: string, version: string, value: unknown): string[] 
     validators.set(entry, validator);
   }
   // An older reader names the version it lacks, not only the shape it cannot read.
-  if(id==='journey-lock'&&version!=='1.5.0'&&hasPointerAction(value))return ['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
+  if(id==='journey-lock'&&!['1.5.0','1.6.0'].includes(version)&&hasPointerAction(value))return ['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
+  if(id==='journey-lock'&&version!=='1.6.0'&&hasLineAction(value))return ['the steps of a line (double click, windows, variables, output and checks of the page) require journey-lock 1.6.0'];
+  if(id==='journey-lock'&&version!=='1.6.0'&&hasPageRule(value))return ['rules of version 2 (more page tests, such as a number of elements, the address or a state) require journey-lock 1.6.0'];
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
   // The generated grammar cannot encode all Zod refinements, including
   // safe JSON paths, reserved names and distinct case outputs.
-  if(id==='journey-lock'&&(version==='1.4.0'||version==='1.5.0')){
+  if(id==='journey-lock'&&(version==='1.4.0'||version==='1.5.0'||version==='1.6.0')){
     const lock=lockSchema.safeParse(value);
     if(!lock.success)return ['Invalid journey lock'];
     for(const scenario of Object.values(lock.data.scenarios)){
       for(const rule of [...scenario.controls??[],...scenario.inactiveControls??[]])
-        if(rule.mode==='compiled'&&!publishedPredicate.safeParse(rule.predicate).success)return ['Invalid control rule at '+rule.path];
+        if(rule.mode==='compiled'&&!(version==='1.6.0'?publishedAnyPredicate:publishedPredicate).safeParse(rule.predicate).success)return ['Invalid control rule at '+rule.path];
     }
   }
   const modes=modeOutputVersion(id,value);
@@ -509,10 +523,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
     return ['AI control output requires '+id+' '+modes];
   if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
     return ['Invalid control summary'];
-  const prompts=['1.33.0','1.34.0','1.35.0'].includes(version);
-  if(id==='journey-project'&&version!=='1.35.0'&&hasJourneyFeature(value,'release135'))
+  const prompts=['1.33.0','1.34.0','1.35.0','1.36.0','1.37.0'].includes(version);
+  if(id==='journey-project'&&version!=='1.37.0'&&hasJourneyFeature(value,'release137'))
+    return ['Failure criteria with a time window, stop or a non-failing action, bytes, avg-lt and avg-ct, and a pinned pause or page script with an id require journey-project 1.37.0'];
+  if(id==='journey-project'&&!['1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release136'))
+    return ['onFailure requires journey-project 1.36.0'];
+  if(id==='journey-project'&&!['1.35.0','1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release135'))
     return ['baseURL, short forms, text criteria and any sentence as a step require journey-project 1.35.0'];
-  if(id==='journey-project'&&!['1.34.0','1.35.0'].includes(version)&&hasJourneyFeature(value,'release134'))
+  if(id==='journey-project'&&!['1.34.0','1.35.0','1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release134'))
     return ['Engine plugins require journey-project 1.34.0'];
   if(id==='journey-project'&&!prompts&&hasJourneyFeature(value,'release133'))
     return ['AI modes and prompt shorthand require journey-project 1.33.0'];
@@ -650,7 +668,7 @@ const uses135=(scope:Record<string,unknown>)=>typeof scope.request==='string'||[
 });
 const newRule=(rule:unknown)=>typeof rule==='string'||record(rule)&&(!('stop' in rule)||
   !['p100','hits','fail'].includes(String(rule.subject))||rule.tier!==undefined&&rule.tier!=='transaction');
-function hasJourneyFeature(project:unknown,field:'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+function hasJourneyFeature(project:unknown,field:'release137'|'release136'|'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   if(field==='release134'){
     if(!record(project))return false;
     const named=(row:unknown)=>record(row)&&typeof row.plugin==='string';
@@ -714,6 +732,10 @@ function hasJourneyFeature(project:unknown,field:'release135'|'release134'|'rele
     return record(project)&&(chosen(project)||[project.scenarios,project.execution].some(group=>
       record(group)||Array.isArray(group)?Object.values(group as object).some(chosen):false));
   }
+  if(field==='release137'&&record(project)&&Array.isArray(project.reporting)&&project.reporting.some(entry=>record(entry)&&
+    Array.isArray(entry.criteria)&&entry.criteria.some(rule=>record(rule)&&(rule.stop===true||rule.fail===false||
+      rule.timeframe!==undefined&&rule.timeframe!==0||['avg-lt','avg-ct','bytes'].includes(String(rule.subject))))))return true;
+  if(field==='release136')return record(project)&&Array.isArray(project.execution)&&project.execution.some(row=>record(row)&&('onFailure' in row||'on-failure' in row));
   if(field==='release135'&&record(project)&&('baseURL' in project||'base-url' in project||
     Array.isArray(project.reporting)&&project.reporting.some(entry=>record(entry)&&Array.isArray(entry.criteria)&&entry.criteria.some(newRule))))return true;
   if(field==='release124')return record(project)&&Array.isArray(project.reporting)&&project.reporting.some(
@@ -779,7 +801,11 @@ function hasJourneyFeature(project:unknown,field:'release135'|'release134'|'rele
         const pin=step.ai.compiled;
         if(field==='formLocator'&&(Array.isArray(pin)?pin:[pin]).some(item=>record(item)&&
           [item.wait,item.press].some(spec=>record(spec)&&('locators' in spec||'target' in spec))))return true;
-        if(field==='pin' && record(pin) && ['go','press','wait'].some(k=>Object.hasOwn(pin,k)))return true;
+        // A pin, or each pin of a list, with or without an id.
+        const pins=[pin].flat().filter(record);
+        if(field==='pin' && pins.some(item=>['go','press','wait'].some(k=>Object.hasOwn(item,k))))return true;
+        if(field==='release137' && pins.some(item=>Object.hasOwn(item,'id')&&['pauseFor','pause-for','scriptEval','script-eval'].some(k=>Object.hasOwn(item,k))))return true;
+        if(field==='release135' && pins.some(item=>['select','hover','drag','upload','switchFrame','dialog'].some(k=>Object.hasOwn(item,k))))return true;
       }
       return ['steps','do','then','else','otherwise'].some(k=>visit(step[k],scope))||
         record(step.cases)&&Object.values(step.cases).some(arm=>visit(arm,scope));
@@ -880,6 +906,8 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release137'))return '1.37.0';
+  if(id==='journey-project'&&hasJourneyFeature(value,'release136'))return '1.36.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release135'))return '1.35.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release134'))return '1.34.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release133'))return '1.33.0';
@@ -919,6 +947,7 @@ export function minimumVersion(id: string, value: unknown): Version {
     if(!validate(id,'1.3.0',value).length)return '1.3.0';
     if(!validate(id,'1.4.0',value).length)return '1.4.0';
     if(id==='journey-lock'&&!validate(id,'1.5.0',value).length)return '1.5.0';
+    if(id==='journey-lock'&&!validate(id,'1.6.0',value).length)return '1.6.0';
     if(id==='journey-project'&&!validate(id,'1.5.0',value).length)return '1.5.0';
   }
   if (id === 'compiled-plan' && (!value || typeof value !== 'object' || (value as Record<string, unknown>).version !== '1.0.0')) throw new Error('Unsupported plan version');
@@ -972,7 +1001,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   const walk = (a: Schema, b: Schema, path: string) => {
     // Compare the entire historical step grammar after peeling off exactly the
     // newly claimed action forms. Narrowing a legacy branch still fails.
-    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0'].includes(newVersion)){
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0','1.36.0','1.37.0'].includes(newVersion)){
       for(const selector of [...(newVersion==='1.32.0'?[]:scalarSelectors),...controlSelectors]){
         if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
         if(same(a.if,selector)&&a.then&&a.else&&Object.keys(a).length===3){
@@ -1024,8 +1053,8 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
       // to existing parameter types, required keys or constraints still fail.
       else if(key==='additionalProperties'&&
         ((source?.id==='journey-project'&&path==='$/$defs/tool/functions')||
-         (typeof before.$id==='string'&&/^urn:miniperf:journey-lock:1\.[0-4]\.0$/.test(before.$id)&&
-          /^urn:miniperf:journey-lock:1\.[45]\.0$/.test(String(after.$id))&&path==='$/scenarios'))&&
+         (typeof before.$id==='string'&&/^urn:miniperf:journey-lock:1\.[0-5]\.0$/.test(before.$id)&&
+          /^urn:miniperf:journey-lock:1\.[456]\.0$/.test(String(after.$id))&&path==='$/scenarios'))&&
         (a[key] as Schema)?.additionalProperties===false&&(b[key] as Schema)?.additionalProperties===false)
         walk(a[key] as Schema,b[key] as Schema,path+'/*');
       // Runtime already rejects generated action lists. Only the exact
@@ -1073,6 +1102,10 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         walk(a.anyOf[1],b.anyOf[1],path+'/mapping');
         if(b.anyOf.length>a.anyOf.length)additive=true;
       }
+      // The forms of a saved control are compared one by one, so a rule that gains a branch inside one is seen as an addition.
+      else if(key==='anyOf'&&/^\$\/scenarios\/\*\/(?:controls|inactiveControls)\/\*$/.test(path)&&
+          Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===b.anyOf.length)
+        a.anyOf.forEach((choice:Schema,i:number)=>walk(choice,(b.anyOf as Schema[])[i],path));
       // The forms of an ai step are compared one by one, so a new pin choice inside one is seen as an addition.
       else if(key==='anyOf'&&source?.id==='journey-project'&&path==='$/$defs/ai'&&
           Array.isArray(a.anyOf)&&Array.isArray(b.anyOf)&&a.anyOf.length===b.anyOf.length)

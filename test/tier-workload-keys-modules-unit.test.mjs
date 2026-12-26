@@ -280,13 +280,14 @@ test('Selenium settings end in the generated journey',async t=>{
 });
 
 // feature: workloadKeys/auto-install workloadKeys/python-path
-test('a missing Python engine is installed only on request and with the chosen Python',{skip:process.platform!=='linux'&&'installs only on Linux'},t=>{
+test('a missing Python engine is installed on every system unless refused, with the chosen Python',t=>{
   // Without PATH there is no engine and no Python, so nothing starts.
   const resolve=(name,settings)=>message(()=>resolveLoadPython(name,settings,{},tmpdir()));
   return rows(t,[
-    ['auto-install',key=>resolve('molotov',{[key]:true,version:'0.0'}),'No managed distribution for molotov 0.0'],
-    ['auto-install',key=>resolve('locust',{[key]:false}),'locust executable is required'],
-    ['python-path',key=>resolve('locust',{[key]:' '}),'python-path must be a non-empty string'],
+    // Both engines install by default, so the key shows its effect by refusing the install.
+    ['auto-install',key=>resolve('molotov',{[key]:false,version:'0.0'}),'molotov executable is required'],
+    ['auto-install',key=>resolve('locust',{[key]:false,version:'0.0'}),'locust executable is required'],
+    ['python-path',key=>resolve('locust',{[key]:' ','downloads-disabled':true}),'python-path must be a non-empty string'],
   ]);
 });
 

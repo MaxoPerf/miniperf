@@ -40,6 +40,7 @@ miniperf inspect journey-results --tier=step --filter=failed_assertion > asserti
 | --- | --- |
 | Load, functional executor or replay | `settings.artifactsDir` resolves from the working directory. Default local time pattern is `%Y-%m-%d_%H-%M-%S.%f`. The log prints the resolved directory. |
 | Versioned journey | `.miniperf/results/<uuid>` beside the project, or `--output DIR`. Use `--json` for the completion report, including users, completed iterations, failures and directory. |
+| Steps test rows | Every transaction, step and request row of a steps test carries `concurrency` (users running now, summed over cores), `bytes` (received body, decoded) and `avg_ct` (connect time in seconds, `0` when the connection was already open). A step or transaction reports the sum of its requests. Error rows carry a cause of at most 500 characters, such as `Status 200, expected 201`, `Text "welcome" not found`, `connect ECONNREFUSED` or `Element not found: #buy`. |
 | Hosted or managed | Check the assigned runner and saved report. A detached launch can return before the remote test completes. Provider summaries alone cannot reconstruct local one-second observations. |
 
 ## Read a failure and compare runs
@@ -261,11 +262,13 @@ A terminated load can retain partial measurements with `status: interrupted`, `r
 
 ## Failed requests in managed journeys
 
-For a frozen, single-worker journey, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
+For a frozen journey, on one core or on several, MaxoPerf can collect failed explicit HTTP steps when the test enables capture and the selected image is certified for journey evidence. Browser navigation and page subrequests are outside this scope. Check the request tier for the final response after retries and redirects. A failed assertion on HTTP 200 keeps status 200.
 
-The worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML.
+A reviewed run keeps the short form: the worker omits URLs and headers, masks request bodies and keeps only approved response status fields or a standard HTTP error phrase. A redaction marker means the original content was withheld. An empty body and a failure before any response are different cases. The CLI cannot grant itself access by changing the uploaded YAML. A reviewed run whose file cannot give that short form is refused.
 
-This path excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.
+A run that a platform started keeps the full exchange of each failed HTTP request, and of each request of a page in a browser step that fails with a status of 400 or more or gets no answer. A page request that fails does not fail its step. Nothing in the file switches this off, not labels with references, control steps, hooks, tools, plugins or AI steps. The file shows the address, method, request and response headers, request and response bodies and the status. Every known secret is hidden in its plain, URL-encoded, JSON-escaped and base64 spelling, then the usual masks apply: tokens, `Authorization`, cookies, and password fields. A header whose name says it is secret shows `[REDACTED]`. A body is masked and then cut at 64 KiB, and the file says that it was cut. A binary body shows its size and no content. A request that got no response keeps its address, headers and body. When the same failure repeats, a load generator thread keeps the first ten and then one each second, so a target that always fails does not slow the load.
+
+The short form excludes AI runtime, shared workers, data files, secrets, environment bindings, tunnels and tools. Load capture has a separate image requirement. For local portable Gatling, query parameters, CSV and correlated inputs also limit what can be retained.
 
 ## Failure criteria by sample tier
 

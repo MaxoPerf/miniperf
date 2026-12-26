@@ -6,7 +6,7 @@ import {childSlots,controlMode,controlTree,controlNode,controlInstruction,broker
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {CriteriaEvaluator,parseCriterion} from '../criteria.js';
-import {resolveCriteria,toleratedBy} from './criteria.js';
+import {resolveCriteria,toleratedBy,withStops} from './criteria.js';
 import {liveWindowMs,ResultAggregator,type SampleObservation} from '../results.js';
 import {existsSync} from 'node:fs';
 import {nativeProjection} from './native-projection.js';
@@ -34,6 +34,7 @@ import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
+import {sessionDriver} from './session-driver.js';
 import {httpSample} from './api-runtime.js';
 import {createTools} from './tools.js';
 import {compilationInputs,writtenAddresses,coordinationDigest} from './dependencies.js';
@@ -41,7 +42,7 @@ import {basename,dirname,join,relative,resolve} from 'node:path';
 import {shellQuote} from './failures.js';
 import {mkdir,writeFile} from 'node:fs/promises';
 import {journeyBundle,previewJourneyBundle,restoreJourney} from './exchange.js';
-import {compiledOperation,beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine} from './compile.js';
+import {compiledOperation,beginCompilation,reviewedActions,compileSteps,isHttpAssertion,lockPath,explainDeferred,reviewedPlanEntries,compiledRequests,linkCompiledRequests,type CompileOptions,type CompiledLine,type LiveDriver} from './compile.js';
 import {linkResponses} from './api-autolink.js';
 import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,estimateBillable,runtimeAiWarning,sharedBudget} from './decision-budget.js';
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
@@ -88,6 +89,26 @@ type Provider=Partial<import('./api-runtime.js').ApiRuntimeProvider> & Pick<Retu
 type Settings=Selection & {tunnels?:TunnelBindings;provider?:Provider;compileProvider?:{compile?:CompileOptions['provider'];compilePredicate?:CompileOptions['compilePredicate'];includeOwner?:boolean}} & Pick<Runtime,'signal'|'trustTools'|'secrets'|'env'|'judge'> & {providerId?:string;frozen?:boolean};
 type RuntimeProvider=NonNullable<Runtime['provider']>;
 type CompileSettings=Settings & {
+  /** False when the test may not decide anything while it runs: a line is then compiled to fixed steps or it fails. */
+  runtime?:boolean;
+  /** A page that the caller opened for a live compile. It is used and never closed. */
+  page?:import('playwright-core').Page;
+  /** A page that answers by messages, instead of `page`. Not every kind of step and look works on it. */
+  session?:import('./page-session.js').PageSession;
+  /** Private values of the caller. They are hidden from the provider and the page view whatever their length. */
+  mask?:readonly string[];
+  /** Origins that a live compile may visit beside those the steps name. */
+  origins?:readonly string[];
+  /** First-row values of data columns, by `set.column`. They answer `${data.set.column}` while compiling and are never written down. */
+  data?:Readonly<Record<string,string>>;
+  /** A script that the provider wrote: true returns it with the line and does not run it, false runs it. Left out, the line fails. A line the caller passes in `kept` runs. */
+  holdScripts?:boolean;
+  /** The element that the user picked for the line at this path, as locators. An action of the line on an element acts on it. */
+  pinOf?:(path:string)=>readonly {by:string;value:string}[]|undefined;
+  /** Awaited before each step that a live compile runs. A rejection stops the step. */
+  beforeStep?:()=>Promise<void>;
+  /** Each line as the compile ends it, also when a later line fails. */
+  onLine?:(line:CompiledLine)=>void;
   /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
   confirmActions?:(lines:CompiledLine[])=>Promise<void>;
   /** Lines that need the page. Return to open a browser for them, or throw to write nothing. */
@@ -103,8 +124,20 @@ type CompileSettings=Settings & {
   confirmHttpLook?:(origins:string[])=>Promise<boolean>;
   /** Internal: provider replies of the pass before the page question. */
   kept?:CompileOptions['kept'];
+  /** The caller owns the page and the steps: the steps of the project add no origin, and may hold frames, files and screenshots. */
+  owned?:boolean;
+  /** Ask the provider for a condition at the control, after the lines before it ran in the same call. */
+  liveControls?:CompileOptions['liveControls'];
+  /** Steps of a branch or loop body that does not run, one by one. See `CompileOptions`. */
+  untaken?:CompileOptions['untaken'];
   /** Internal: freeze and activation load projects that already worked, so problems do not stop them. */
   lenient?:boolean;
+  /** Called with each value that joins the private ones while a live compile runs. */
+  onMark?:(value:string)=>void;
+  /** Variables set before the first step of a live compile, such as the ones earlier scripts forwarded. */
+  variables?:Readonly<Record<string,string>>;
+  /** Called once with the variables of a live compile, which later steps change. The caller reads them when the compile ends. */
+  onScope?:(scope:Readonly<Record<string,unknown>>)=>void;
   /** Called at most once: when a browser driver is first needed, or in runJourney before anything runs if `secrets` is unset. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;
@@ -402,14 +435,23 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
     if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
   }
   // One driver per scenario. Auto uses the first browser of a scenario.
-  const drivers=new Map<string,ReturnType<typeof liveDriver>>(),legacy=new Set<string>();
-  const driver=(plan:Project['plans'][number])=>liveDriver(
-    {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
-    {...options,secrets,forced,legacy,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
-      looking:(compiler as {replies?:2}|undefined)?.replies===2});
+  const drivers=new Map<string,LiveDriver>(),legacy=new Set<string>();
+  const driver=(plan:Project['plans'][number]):LiveDriver=>{
+    const scenario={...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]};
+    const settings={...options,secrets,forced,legacy,checkSource:batch.checkSource,
+      onMark:(value:string)=>{if(!sensitive.includes(value))sensitive.push(value);options.onMark?.(value);},evaluator:options.runtimeProvider??options.provider,
+      looking:(compiler as {replies?:2}|undefined)?.replies===2};
+    const made:LiveDriver=options.session?sessionDriver(scenario,{...settings,session:options.session}):liveDriver(scenario,settings);
+    const {beforeStep}=options;
+    if(beforeStep){
+      const execute=made.execute.bind(made);
+      made.execute=async(...step)=>{await beforeStep();return execute(...step);};
+    }
+    return made;
+  };
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
-  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{})];
+  const sensitive=[...Object.values(secrets??{}),...Object.values(options.env??{}),...(options.mask??[])];
   /** Read before anything of the site is sent to a provider, so that their values can be left out. */
   const readSecrets=async()=>{
     if(!options.secretSource||secrets!==options.secrets)return;
@@ -425,15 +467,15 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
       [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
       [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal);
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
-      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
-      evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
+      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,runScripts:options.holdScripts===false,
+      evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,...(options.pinOf&&{pinOf:options.pinOf}),
       onLegacy:path=>legacy.add(plan.name+'.'+path),
       onRuntimeStep:(step,path,mode)=>{
         const ai=fields(fields(step,'step').ai,'ai');
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
-      askClicks:!!options.onQuestion,kept,onLine:line=>lines.push(line),
+      askClicks:!!options.onQuestion,kept,liveControls:options.liveControls,untaken:options.untaken,onLine:line=>{lines.push(line);options.onLine?.(line);},
       needsPage:pass||precheck?undefined:()=>{},blindQuestions:options.blindQuestions,
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,
@@ -1004,22 +1046,24 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // A managed secret must only enter deterministic replay. In particular,
   // debug callbacks receive the entire scope and live AI can observe the page.
   function checkRuntimeAccess(runtime:boolean){
-    if(assignment?.captureErrorBodies&&(overrides||assignment.nativeApiEngine||
+    // A platform run started this run itself: secrets, config values, tunnels, capture and a broker may meet. A resource grant never does.
+    const reviewed=!assignment?.platformRun;
+    if(reviewed&&assignment?.captureErrorBodies&&(overrides||assignment.nativeApiEngine||
        tunnels||grant||Object.keys(options.env??{}).length||Object.keys(options.secrets??{}).length))
       throw Error('Managed capture requires isolated frozen HTTP steps without external bindings');
     if(runtime&&assignment?.partition&&(!assignment.broker||assignment.releasedAtUnixMs===undefined))
       throw Error('Partitioned runtime AI requires a managed broker and shared release time');
     if(assignment?.shared&&overrides)throw Error('Shared coordinator requires isolated frozen replay');
-    if(assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
+    if(reviewed&&assignment&&!grant&&Object.keys(options.secrets??{}).length&&(overrides||assignment.broker||runtime))
       throw Error('Managed secrets require isolated frozen replay without AI providers, tools, debug or project overrides');
     // With a resource grant the only secrets are reviewed MCP tunnel tokens, keyed by tunnel alias.
     if(grant&&(localOverrides||assignment.broker||runtime||
       Object.keys(options.secrets??{}).some(alias=>!Object.hasOwn(grant.origins,alias))||
       !isDeepStrictEqual(grant.origins,tunnels)||sourceRevision!==grant.revision))
       throw Error('Incompatible managed MCP resource grant');
-    if(assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
+    if(reviewed&&assignment&&tunnels&&!grant&&(overrides||(runtime&&!assignment.broker)))
       throw Error('Managed tunnel origins require isolated frozen replay and a managed broker for runtime AI');
-    if(assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
+    if(reviewed&&assignment?.broker&&(overrides||(assignment.partition&&assignment.releasedAtUnixMs===undefined)))
       throw Error('Runtime broker requires isolated frozen replay without provider or project overrides');
   }
   checkRuntimeAccess(runtime);
@@ -1031,7 +1075,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       [alias,Object.hasOwn(tokens,alias)?{origin:url,token:tokens[alias]}:url]));
     options={...options,secrets:{}};
   }
-  if(assignment?.captureErrorBodies){
+  if(assignment?.captureErrorBodies&&!assignment.platformRun){
     const {bindings}=previewJourneyBundle(path);
     if(bindings.env.length||bindings.secret.length||bundle.plans.some(plan=>tunnelNames(bundle,plan).length))
       throw Error('Managed capture does not support project bindings');
@@ -1121,10 +1165,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error('Reviewed native extension files changed during preparation');
     bundle.plans[0].nativeHookBundle=reviewedNativeHooks(hookSnapshot);
   }
-  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment,
+  const cores=options.cores===undefined?undefined:chooseCores(bundle,{cores:options.cores,managed:!!assignment&&!assignment.platformRun,
     // Only plugins that bring hooks keep a run on one core.
-    pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug,
-    capture:process.env.MAXOPERF_RUNNER_ERROR_BODY_CAPTURE==='1'});
+    pluginHooks:engine?.plugins.length?!!engine.parts.hooks.size:!!options.pluginHooks,debug:!!options.debug});
   const several=!!cores&&cores.count>1;
   // Data sources get the run id, so it is chosen before the engine starts.
   const runId=assignment?undefined:options.controls?.runId??randomUUID();
@@ -1176,24 +1219,59 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const tolerated=failRules.map(({tier,label})=>({tier,label})),tolerates=toleratedBy(tolerated);
   const observations=rules?new ResultAggregator():undefined;
   if(observations) observations.liveWindowMs=liveWindowMs;
+  // A rule may name a label as written, such as "Order ${data.items.row_id}". Those samples are also counted under that
+  // label, apart from the others, so a rule without a label counts each sample once.
+  const writtenLabels=observations&&target?.rules.some(rule=>parseCriterion(rule).label.includes('${'))?new ResultAggregator():undefined;
+  if(writtenLabels) writtenLabels.liveWindowMs=liveWindowMs;
+  // One evaluator reads the seconds of the samples while the run goes on. A rule with `stop` ends the run through the
+  // drain signal, so running steps keep their grace time and the results are written as for any other end.
+  const stopping=new AbortController();
+  const drain=rules?AbortSignal.any([...(options.drainSignal?[options.drainSignal]:[]),stopping.signal]):options.drainSignal;
+  const live=observations&&target?new CriteriaEvaluator(withStops(target.rules)):undefined;
+  const view=live&&(!writtenLabels?observations!:Object.assign(Object.create(observations!),{
+    snapshot:(filter?:Parameters<ResultAggregator['snapshot']>[0])=>(filter?.label?.includes('${')?writtenLabels:observations!).snapshot(filter)}));
+  const waiting=new Set<number>();
+  let lastSecond=-1;
+  // A second is read once its samples have had time to arrive from the threads.
+  const lateMs=500;
+  const readSeconds=(through:number)=>{
+    if(!live||!view||judged)return;
+    for(const second of [...waiting].sort((a,b)=>a-b)){
+      if(second+1000+lateMs>through)break;
+      waiting.delete(second);
+      live.observeSecond(second,view);
+      lastSecond=second;
+      if(!stopping.signal.aborted&&live.firstVerdict(rule=>rule.stop))stopping.abort();
+    }
+  };
   let samples=0;
   // Nothing of this exists for a managed run: its output is a saved log.
   const sample=observations||!assignment?(observation:SampleObservation)=>{
     samples++;
-    if(observation.sampleKind==='transaction') observations?.add(observation);
+    if(live){
+      const second=Math.floor(observation.timestampMs/1000)*1000;
+      if(second>lastSecond&&(observation.sampleKind==='transaction'||requestRules&&observation.sampleKind==='request'))waiting.add(second);
+    }
+    if(observation.sampleKind==='transaction'){
+      observations?.add(observation);
+      if(writtenLabels&&observation.labelTemplate)writtenLabels.add({...observation,label:observation.labelTemplate});
+    }
     // A request is selected by its own name. One without an answer has no code, and '0' matches none.
-    else if(requestRules&&observation.sampleKind==='request')observations!.add({...observation,
-      label:observation.stepLabel??observation.label,stepLabel:undefined,responseCode:observation.responseCode??'0'});
+    else if(requestRules&&observation.sampleKind==='request'){
+      const request={...observation,label:observation.stepLabel??observation.label,stepLabel:undefined,responseCode:observation.responseCode??'0'};
+      observations!.add(request);
+      if(writtenLabels&&observation.stepLabelTemplate)writtenLabels.add({...request,label:observation.stepLabelTemplate});
+    }
     options.sample?.(observation);
   }:options.sample;
   // Steps are reported by the built-in engine only. Native and browser drivers report errors, not steps.
   const collected=assignment||bundle.plans.some(plan=>plan.driver||plan.browserDriver)?undefined:collectFailures();
   let judged:ReturnType<CriteriaEvaluator['reports']>|undefined;
   const judge=()=>{
-    if(!judged&&rules&&observations){
-      const criteria=new CriteriaEvaluator(target!.rules);
-      criteria.finish(observations);
-      judged=criteria.reports();
+    if(!judged&&live&&view){
+      readSeconds(Infinity);
+      live.finish(view);
+      judged=live.reports();
     }
     return judged??[];
   };
@@ -1237,6 +1315,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     const startedAt=new Date();
     // Only a run that opened its results folder has a summary to save there.
     let saving=false;
+    const timer=live&&setInterval(()=>readSeconds(Date.now()),250).unref();
     const opened:Runtime['onOutput']=onOutput&&(async writer=>{saving=true;await onOutput(writer);});
     try {
     const report=await withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
@@ -1246,18 +1325,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
         permissions:options.monitorPermissions,sources:options.monitorSources,partition:assignment?.partition,warning:options.onMonitorWarning,
         ruleOffset:rules?.length});
       const spread=several?{count:cores.count,run:(host:Parameters<NonNullable<Runtime['spread']>['run']>[0])=>
-        runOnCores({bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
+        runOnCores({runnerId:assignment?.runnerId,bundle:{project:bundle.project,plans:bundle.plans,root:bundle.root,file:bundle.file},count:cores.count,
           settings:{secrets:options.secrets,env:options.env,profile:options.profile,tunnel,trustTools:options.trustTools,
             maxResponseBytes:options.maxResponseBytes,drainGraceMs:options.drainGraceMs,pluginTimeoutMs:options.pluginTimeoutMs,
-            pluginDir:options.pluginDir},
-          plugins:[...options.plugins??[]],controls:options.controls,drainSignal:options.drainSignal,onUsers:options.onUsers,
+            pluginDir:options.pluginDir,planExecutor:!!assignment,platformRun:!!assignment?.platformRun,capture:!!host.exchange,stepEvents:options.stepEvents},
+          plugins:[...options.plugins??[]],controls:options.controls,drainSignal:drain,onUsers:options.onUsers,
           onWarning:options.onWarning,sample,onFailures:collected?.merge,
           tolerated,
           // Threads read plugin files and datasets again.
           ...(revision!==undefined&&{verify(){
             if(previewJourneyBundle(path).revision!==revision)throw Error('Project revision changed during preparation');
           }})},host)}:undefined;
-      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,spread,onStepFailure:collected?.add,
+      const execute=(signal:typeof options.signal)=>executeProject(bundle,{...options,drainSignal:drain,tunnel,signal,provider:session??evaluator,onOutput:opened,sample,tolerates,spread,onStepFailure:collected?.add,
         parts:engine?.parts,runId},assignment,datasets,undefined,executeBrowserControls);
       if(!monitors) return await execute(signal);
       let report;
@@ -1278,7 +1357,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     });
     if(rules&&observations){
       const reports=judge();
-      const index=reports.findIndex(r=>r.triggered||r.unavailable);
+      // A rule with a time window that saw no data is no failure, unless its label never appeared. A rule that does not fail the run only reports.
+      const windowed=target!.rules.map(rule=>parseCriterion(rule).timeframeSeconds>0);
+      const index=reports.findIndex((r,i)=>r.fail&&(r.triggered||r.unavailable&&(!windowed[i]||r.missingLabel)));
       if(index!==-1){
         const rule=rules[index];
         // Local diagnostics use authored fields only. Managed logs and saved
@@ -1293,6 +1374,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     return {...report,...(cores&&{cores:cores.count,...(cores.reason&&{coresReason:cores.reason})}),
       ...(engine?.plugins.length&&{plugins:engine.plugins})};
     } finally {
+      clearInterval(timer);
       // Also after a failed step. A summary that cannot be written never replaces the run's own error.
       if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));
     }

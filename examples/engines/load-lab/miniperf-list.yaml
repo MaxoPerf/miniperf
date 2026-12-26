@@ -1,0 +1,31 @@
+# Run a list of requests on the MiniPerf engine
+# executor: miniperf turns the list into steps before the run. Each pass takes the next
+# row of items.csv, and the users stop at the end of the file. The second request expects
+# the status 404, which replaces the usual verdict of the status.
+execution:
+  - executor: miniperf
+    scenario: books
+    concurrency: 2
+    iterations: 2
+scenarios:
+  books:
+    defaultAddress: http://127.0.0.1:8787
+    dataSources:
+      - path: items.csv
+        loop: false  # Stop a user at the end of the file.
+    requests:
+      - url: /?item=${item}
+        label: Find book
+        assert:
+          - contains: '<h1>Books</h1>'
+            regexp: false
+      - url: /missing
+        label: Missing book
+        assert:
+          - subject: http-code
+            contains: '^404$'
+            assume-success: true
+reporting:
+  - module: passfail
+    criteria:
+      - fail > 0%

@@ -8,7 +8,7 @@ For editor help, put this comment on the first line:
 # yaml-language-server: $schema=https://miniperf.io/schemas/journey-v1.json
 ```
 
-Workload files, which run JMeter, k6 and other engines, have their own [reference](https://miniperf.io/library/ref-workload.html).
+Workload files, which run JMeter, k6 and other engines, have their own [reference](https://miniperf.io/library/ref-workload.html). A workload file with `requests:` and `executor: miniperf` runs as steps: see [run a list of requests on the MiniPerf engine](../site/guides/request-lists.md).
 
 ## A complete file
 
@@ -57,7 +57,7 @@ miniperf check journey.yaml
 | `variablesLifetime` | `iteration` or `virtualUser`: how long a variable is kept. | `variablesLifetime: virtualUser` |
 | `config` | Values you read as `${config.NAME}`. | `config: {origin: "http://localhost:3000"}` |
 | `profiles` | Named sets of `config` values, chosen with `--profile`. | `profiles: {local: {config: {origin: "http://localhost:3000"}}}` |
-| `datasets` | Rows of test data for users and iterations. | `datasets: {readers: {rows: [{name: Ada}]}}` |
+| `datasets` | Rows of test data for users and iterations. `exhaustion` is `error` (default), `reuse` or `stop`: with `stop` a user whose rows have run out ends without a failed sample, and the run completes when all users ended. A `file` is read with `delimiter`, one character or `tab` (default `,`). | `datasets: {people: {file: people.csv, allocation: unique-per-iteration, exhaustion: stop, delimiter: ";"}}` |
 | `pages` | Named page elements from page map files or inline. | [Page maps](https://miniperf.io/library/guide-page-map.html) |
 | `tools` | Your own functions, packages, MCP methods or HTTP tools. | `tools: {catalog: {module: ./catalog.mjs}}` |
 | `mcp` | MCP servers that tools use. | `mcp: {servers: {shop: {url: "http://127.0.0.1:8787/mcp"}}}` |
@@ -81,11 +81,27 @@ miniperf check journey.yaml
 | `rampUp` | Time to start all users. | `rampUp: 10s` |
 | `holdFor` | Time after the ramp-up. Use it or `duration`. | `holdFor: 1m` |
 | `arrivalRate` | New iterations per second. | `arrivalRate: 5` |
-| `initialConcurrency` | Users at the start of a timed run. Needs `duration` and `concurrency`. You can raise the number while it runs. | `initialConcurrency: 2` |
+| `initialConcurrency` | Users at the start of a timed run. Needs `duration` and `concurrency`. You can change the number while it runs, also on several cores. | `initialConcurrency: 2` |
 | `rampWorkers` | Ramp HTTP users on this many workers. Needs `executor: http` and `rampUp`. | `rampWorkers: 4` |
 | `executor` | `journey`, `browser` or `http`. | `executor: http` |
 | `driver` | Run the journey with `k6`, `jmeter`, `locust`, `gatling`, `playwright`, `selenium` or `k6-browser`. The HTTP engines need `executor: http`. | `driver: k6` |
 | `browser` | Browser for this row. | `browser: chrome` |
+| `onFailure` | What a user does after a failed step. `stop` (default) ends the user. `next-transaction` writes the failed sample, skips the rest of that transaction and goes on with the next one. A failure outside a transaction ends only that iteration. So does a browser that crashes: the next iteration opens a new one. Failed samples then leave the exit code alone, and failure criteria decide it. | `onFailure: next-transaction` |
+
+```yaml
+version: 1
+execution:
+  - {scenario: shop, executor: http, concurrency: 10, holdFor: 5m, onFailure: next-transaction}
+scenarios:
+  shop:
+    steps:
+      - transaction: login
+        steps:
+          - {label: login, request: {url: "https://shop.example/login", status: 200, assert: {matches: ["welcome .*"]}}}
+      - transaction: cart        # runs although login failed
+        steps:
+          - {label: cart, request: {url: "https://shop.example/cart"}}
+```
 
 `--users` and `--duration` replace the load of a file with one execution row.
 
@@ -170,7 +186,7 @@ scenarios:
 | `headers` | Headers of this request. | `headers: {X-Reader: guest}` |
 | `params`, `query` | Query values. | `query: {page: "2"}` |
 | `json` | JSON body. | `json: {user: ada}` |
-| `body` | Text body. | `body: "a=1"` |
+| `body` | Text body, also with GET and HEAD. Without a `Content-Type` header the command sends `text/plain;charset=UTF-8`; a platform run (`--platform-run`) sends none. | `body: "a=1"` |
 | `form` | Form fields. | `form: {user: ada}` |
 | `multipart` | Multipart fields and files. | `multipart: {note: hello}` |
 | `auth` | Bearer token, or user name and password. | `auth: {bearer: "${token}"}` |
@@ -182,13 +198,15 @@ scenarios:
 | `cookieTransfer` | Carry cookies to or from the browser: `from-browser`, `to-browser` or `both`. | `cookieTransfer: both` |
 | `retry` | Try a GET or HEAD again on 429, 502, 503 or 504. | `retry: {attempts: 3, delayMs: 200, statuses: [503]}` |
 | `status` | Expected status code. | `status: 201` |
-| `assert` | Text the body or headers must contain. | `assert: {contains: ready}` |
-| `assertJsonpath` | JSON values to check. | `assertJsonpath: [{jsonpath: $.ok, expectedValue: true}]` |
+| `assert` | Text the body or headers must contain (`contains`) or match (`matches`, a list of regular expressions searched in the text, with the limits of `extractRegexp`). `not: true` turns both around. | `assert: {matches: ["welcome .*"]}` |
+| `assertJsonpath` | JSON values to check. Paths take filters, `..`, `*`, slices and unions. A text `expectedValue` matches a number with the same text; a number `expectedValue` never matches a text. Add `first: true` to check only the first match, with its type. | `assertJsonpath: [{jsonpath: $.ok, expectedValue: true}]` |
 | `extract`, `extractJsonpath` | Save values from the answer as variables. | `extract: {token: $.token}` |
 | `extractRegexp`, `extractXpath`, `extractCssJquery` | Save values from text, XML or HTML. | [API assertions and extraction](https://miniperf.io/library/ref-journey.html#api-assertions-extraction-and-saved-responses) |
 | `judge` | Ask a model to judge the response. | [Judge assertions](judge-assertions.md) |
 
 Write `label` beside `request`, not inside it, to use it in a criterion.
+
+A `label` and a transaction name may hold references such as `Order ${data.items.row_id}`. Each sample carries the value of its iteration. A reference that names nothing in the file, and `${secret.NAME}`, are refused when the file loads. A label is one line of at most 200 characters, and one written label takes at most 1,000 values in a run. See [Labels with references](https://miniperf.io/library/ref-journey.html#labels-with-references).
 
 ## Browser steps
 

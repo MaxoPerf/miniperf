@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:miniperf:journey-project:1.35.0",
+  "$id": "urn:miniperf:journey-project:1.37.0",
   "title": "MiniPerf journey project",
   "type": "object",
   "properties": {
@@ -157,7 +157,8 @@
       "type": "object"
     },
     "datasets": {
-      "type": "object"
+      "type": "object",
+      "description": "Data for steps. A dataset has rows, file (with delimiter: one character or tab, default a comma), generate or plugin; allocation; and exhaustion: error (default), reuse or stop (a user ends quietly when the rows are used)."
     },
     "pages": {
       "type": "object"
@@ -399,7 +400,7 @@
             "type": "array",
             "minItems": 1,
             "items": {
-              "description": "A rule as text, like p95 of Get order > 500ms, or as a mapping. Rules are checked when the run ends.",
+              "description": "A rule as text, like p95 of Get order > 500ms for 30s, stop as failed, or as a mapping. A rule with a time window or stop is judged while the run goes on, the others when it ends.",
               "anyOf": [
                 {
                   "type": "object",
@@ -596,6 +597,93 @@
                     },
                     "fail": {
                       "const": true
+                    },
+                    "message": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "subject",
+                    "condition",
+                    "threshold"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "subject": {
+                      "type": "string",
+                      "pattern": "^(?:p(?:100(?:\\.0+)?|\\d{1,2}(?:\\.\\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$"
+                    },
+                    "condition": {
+                      "type": "string",
+                      "enum": [
+                        "=",
+                        "==",
+                        "<",
+                        ">",
+                        "<=",
+                        ">=",
+                        "!="
+                      ]
+                    },
+                    "threshold": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "maxLength": 128,
+                          "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*(?:[0-9]+(?:\\.[0-9]+)?)?%?$"
+                        },
+                        {
+                          "type": "string",
+                          "maxLength": 128,
+                          "pattern": "^[0-9]+(?:\\.[0-9]+)?(?:[kKmM][iI]?[bB]|[kKmMbB])?$"
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      ]
+                    },
+                    "tier": {
+                      "type": "string",
+                      "enum": [
+                        "transaction",
+                        "request"
+                      ]
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "logic": {
+                      "type": "string",
+                      "enum": [
+                        "for",
+                        "within",
+                        "over"
+                      ]
+                    },
+                    "timeframe": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^(?=[0-9])(?:[0-9]+(?:\\.[0-9]+)?(?:ms|s|m|h|d))*$",
+                          "maxLength": 128
+                        },
+                        {
+                          "type": "number",
+                          "minimum": 0
+                        }
+                      ]
+                    },
+                    "stop": {
+                      "type": "boolean"
+                    },
+                    "fail": {
+                      "type": "boolean"
                     },
                     "message": {
                       "type": "string",
@@ -827,6 +915,22 @@
           ],
           "additionalProperties": false,
           "description": "A plugin that decides when users start."
+        },
+        "onFailure": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "next-transaction"
+          ],
+          "description": "What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict."
+        },
+        "on-failure": {
+          "type": "string",
+          "enum": [
+            "stop",
+            "next-transaction"
+          ],
+          "description": "What a user does after a failed step. stop (the default) ends the iteration. next-transaction goes on with the next transaction; failure criteria still decide the verdict."
         }
       },
       "required": [
@@ -975,6 +1079,14 @@
             "required": [
               "browser",
               "ramp-workers"
+            ]
+          }
+        },
+        {
+          "not": {
+            "required": [
+              "onFailure",
+              "on-failure"
             ]
           }
         }
@@ -11218,6 +11330,1859 @@
                       {
                         "required": [
                           "dialog"
+                        ]
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "pauseFor": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                    },
+                    "pause-for": {
+                      "type": "string",
+                      "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "pauseFor",
+                          "pause-for"
+                        ]
+                      }
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "pauseFor"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "pause-for"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scriptEval": {
+                      "type": "object",
+                      "properties": {
+                        "vars": {
+                          "type": "object",
+                          "properties": {
+                            "read": {
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_]\\w{0,63}$"
+                              }
+                            },
+                            "write": {
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_]\\w{0,63}$"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192
+                        }
+                      },
+                      "required": [
+                        "vars",
+                        "code"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "script-eval": {
+                      "type": "object",
+                      "properties": {
+                        "vars": {
+                          "type": "object",
+                          "properties": {
+                            "read": {
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_]\\w{0,63}$"
+                              }
+                            },
+                            "write": {
+                              "maxItems": 32,
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "pattern": "^[A-Za-z_]\\w{0,63}$"
+                              }
+                            }
+                          },
+                          "additionalProperties": false
+                        },
+                        "code": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 8192
+                        }
+                      },
+                      "required": [
+                        "vars",
+                        "code"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "id": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "id"
+                  ],
+                  "additionalProperties": false,
+                  "allOf": [
+                    {
+                      "not": {
+                        "required": [
+                          "scriptEval",
+                          "script-eval"
+                        ]
+                      }
+                    },
+                    {
+                      "anyOf": [
+                        {
+                          "required": [
+                            "scriptEval"
+                          ]
+                        },
+                        {
+                          "required": [
+                            "script-eval"
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "array",
+                  "minItems": 1,
+                  "maxItems": 40,
+                  "items": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "pauseFor": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                          },
+                          "pause-for": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "pauseFor",
+                                "pause-for"
+                              ]
+                            }
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "pauseFor"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "pause-for"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "scriptEval": {
+                            "type": "object",
+                            "properties": {
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  },
+                                  "write": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "vars",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "script-eval": {
+                            "type": "object",
+                            "properties": {
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  },
+                                  "write": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "vars",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "scriptEval",
+                                "script-eval"
+                              ]
+                            }
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "scriptEval"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "script-eval"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "click": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "object"
+                          },
+                          "storeText": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-text": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "storeValue": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-value": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "assertText": {
+                            "type": "object"
+                          },
+                          "assert-text": {
+                            "type": "object"
+                          },
+                          "assertValue": {
+                            "type": "object"
+                          },
+                          "assert-value": {
+                            "type": "object"
+                          },
+                          "assertTitle": {
+                            "type": "object"
+                          },
+                          "assert-title": {
+                            "type": "object"
+                          },
+                          "assertPageContains": {
+                            "type": "object"
+                          },
+                          "assert-page-contains": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "click"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "type"
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertTitle"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-title"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertPageContains"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-page-contains"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "storeText",
+                                "store-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "storeValue",
+                                "store-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertText",
+                                "assert-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertValue",
+                                "assert-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertTitle",
+                                "assert-title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertPageContains",
+                                "assert-page-contains"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "click": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "object"
+                          },
+                          "storeText": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-text": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "storeValue": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-value": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "assertText": {
+                            "type": "object"
+                          },
+                          "assert-text": {
+                            "type": "object"
+                          },
+                          "assertValue": {
+                            "type": "object"
+                          },
+                          "assert-value": {
+                            "type": "object"
+                          },
+                          "assertTitle": {
+                            "type": "object"
+                          },
+                          "assert-title": {
+                            "type": "object"
+                          },
+                          "assertPageContains": {
+                            "type": "object"
+                          },
+                          "assert-page-contains": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "click"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "type"
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertTitle"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-title"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertPageContains"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-page-contains"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "storeText",
+                                "store-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "storeValue",
+                                "store-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertText",
+                                "assert-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertValue",
+                                "assert-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertTitle",
+                                "assert-title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertPageContains",
+                                "assert-page-contains"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "go": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "press": {
+                            "type": "object"
+                          },
+                          "wait": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "go"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "press"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "wait"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "wait": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "locators": {
+                                        "minItems": 1,
+                                        "maxItems": 100,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "by": {
+                                              "type": "string",
+                                              "enum": [
+                                                "id",
+                                                "name",
+                                                "css",
+                                                "xpath",
+                                                "linktext"
+                                              ]
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 8192
+                                            }
+                                          },
+                                          "required": [
+                                            "by",
+                                            "value"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "locators"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "condition": {
+                                        "type": "string",
+                                        "enum": [
+                                          "visible",
+                                          "notvisible",
+                                          "present",
+                                          "notpresent",
+                                          "clickable"
+                                        ]
+                                      },
+                                      "timeout": {
+                                        "type": "string",
+                                        "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                                      },
+                                      "locators": {
+                                        "minItems": 1,
+                                        "maxItems": 100,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "by": {
+                                              "type": "string",
+                                              "enum": [
+                                                "id",
+                                                "name",
+                                                "css",
+                                                "xpath",
+                                                "linktext"
+                                              ]
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 8192
+                                            }
+                                          },
+                                          "required": [
+                                            "by",
+                                            "value"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      }
+                                    },
+                                    "required": [
+                                      "condition",
+                                      "timeout",
+                                      "locators"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "target": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "target"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "condition": {
+                                        "type": "string",
+                                        "enum": [
+                                          "visible",
+                                          "notvisible",
+                                          "present",
+                                          "notpresent",
+                                          "clickable"
+                                        ]
+                                      },
+                                      "timeout": {
+                                        "type": "string",
+                                        "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                                      },
+                                      "target": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "condition",
+                                      "timeout",
+                                      "target"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "wait"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "press": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "locators": {
+                                        "minItems": 1,
+                                        "maxItems": 100,
+                                        "type": "array",
+                                        "items": {
+                                          "type": "object",
+                                          "properties": {
+                                            "by": {
+                                              "type": "string",
+                                              "enum": [
+                                                "id",
+                                                "name",
+                                                "css",
+                                                "xpath",
+                                                "linktext"
+                                              ]
+                                            },
+                                            "value": {
+                                              "type": "string",
+                                              "minLength": 1,
+                                              "maxLength": 8192
+                                            }
+                                          },
+                                          "required": [
+                                            "by",
+                                            "value"
+                                          ],
+                                          "additionalProperties": false
+                                        }
+                                      },
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 8192
+                                      }
+                                    },
+                                    "required": [
+                                      "locators",
+                                      "key"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "key": {
+                                        "type": "string",
+                                        "minLength": 1,
+                                        "maxLength": 8192
+                                      },
+                                      "target": {
+                                        "type": "string",
+                                        "minLength": 1
+                                      }
+                                    },
+                                    "required": [
+                                      "key",
+                                      "target"
+                                    ],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
+                            },
+                            "required": [
+                              "press"
+                            ],
+                            "additionalProperties": false
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "click": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "object"
+                          },
+                          "storeText": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-text": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "storeValue": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-value": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "assertText": {
+                            "type": "object"
+                          },
+                          "assert-text": {
+                            "type": "object"
+                          },
+                          "assertValue": {
+                            "type": "object"
+                          },
+                          "assert-value": {
+                            "type": "object"
+                          },
+                          "assertTitle": {
+                            "type": "object"
+                          },
+                          "assert-title": {
+                            "type": "object"
+                          },
+                          "assertPageContains": {
+                            "type": "object"
+                          },
+                          "assert-page-contains": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "click"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "type"
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertTitle"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-title"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertPageContains"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-page-contains"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "storeText",
+                                "store-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "storeValue",
+                                "store-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertText",
+                                "assert-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertValue",
+                                "assert-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertTitle",
+                                "assert-title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertPageContains",
+                                "assert-page-contains"
+                              ]
+                            }
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "go": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "press": {
+                            "type": "object"
+                          },
+                          "wait": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "go"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "press"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "wait"
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "pauseFor": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                          },
+                          "pause-for": {
+                            "type": "string",
+                            "pattern": "^[1-9][0-9]{0,4}(ms|s)$"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "pauseFor",
+                                "pause-for"
+                              ]
+                            }
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "pauseFor"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "pause-for"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "scriptEval": {
+                            "type": "object",
+                            "properties": {
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  },
+                                  "write": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "vars",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "script-eval": {
+                            "type": "object",
+                            "properties": {
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  },
+                                  "write": {
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "additionalProperties": false
+                              },
+                              "code": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 8192
+                              }
+                            },
+                            "required": [
+                              "vars",
+                              "code"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "scriptEval",
+                                "script-eval"
+                              ]
+                            }
+                          },
+                          {
+                            "anyOf": [
+                              {
+                                "required": [
+                                  "scriptEval"
+                                ]
+                              },
+                              {
+                                "required": [
+                                  "script-eval"
+                                ]
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "click": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "type": {
+                            "type": "object"
+                          },
+                          "storeText": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-text": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "storeValue": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "store-value": {
+                            "anyOf": [
+                              {
+                                "type": "object"
+                              },
+                              {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            ]
+                          },
+                          "assertText": {
+                            "type": "object"
+                          },
+                          "assert-text": {
+                            "type": "object"
+                          },
+                          "assertValue": {
+                            "type": "object"
+                          },
+                          "assert-value": {
+                            "type": "object"
+                          },
+                          "assertTitle": {
+                            "type": "object"
+                          },
+                          "assert-title": {
+                            "type": "object"
+                          },
+                          "assertPageContains": {
+                            "type": "object"
+                          },
+                          "assert-page-contains": {
+                            "type": "object"
+                          }
+                        },
+                        "required": [],
+                        "additionalProperties": false,
+                        "oneOf": [
+                          {
+                            "required": [
+                              "click"
+                            ]
+                          },
+                          {
+                            "required": [
+                              "type"
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "storeValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "store-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertText"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-text"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertValue"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-value"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertTitle"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-title"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "required": [],
+                            "allOf": [
+                              {
+                                "anyOf": [
+                                  {
+                                    "required": [
+                                      "assertPageContains"
+                                    ]
+                                  },
+                                  {
+                                    "required": [
+                                      "assert-page-contains"
+                                    ]
+                                  }
+                                ]
+                              }
+                            ]
+                          }
+                        ],
+                        "allOf": [
+                          {
+                            "not": {
+                              "required": [
+                                "storeText",
+                                "store-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "storeValue",
+                                "store-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertText",
+                                "assert-text"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertValue",
+                                "assert-value"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertTitle",
+                                "assert-title"
+                              ]
+                            }
+                          },
+                          {
+                            "not": {
+                              "required": [
+                                "assertPageContains",
+                                "assert-page-contains"
+                              ]
+                            }
+                          }
                         ]
                       }
                     ]

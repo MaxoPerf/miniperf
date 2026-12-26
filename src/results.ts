@@ -26,6 +26,8 @@ export interface SampleObservation {
   error?: { code: string; message: string };
   responseCode?: string; bytes?: number; latencyMs?: number; connectMs?: number;
   concurrency?: number; partitionId?: string;
+  /** The label as written, when `label` or `stepLabel` was rendered from references. */
+  labelTemplate?: string; stepLabelTemplate?: string;
   [replayGauge]?: ReplayGauge;
 }
 export type HistoricalObservation = Omit<SampleObservation, 'outcome'> & { outcome: 'unclassified'; failureObserved?: boolean };

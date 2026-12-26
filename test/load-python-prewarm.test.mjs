@@ -104,7 +104,9 @@ async def browse(session):
     assert.ok(stdout.includes(name + ': ' + release.version + ' (managed)'), stdout);
   }
   assert.deepEqual(traffic, []);
-  const expected = Object.values(lock.packages).map(entry => basename((entry.any ?? entry[process.arch]).url)).sort();
+  const system = process.platform === 'linux' ? process.arch : process.platform + '-' + process.arch;
+  const names = new Set(Object.values(lock.engines).flatMap(engine => [...engine.packages, ...(process.platform === 'win32' ? engine.win32 ?? [] : [])]));
+  const expected = [...names].map(pkg => basename((lock.packages[pkg].any ?? lock.packages[pkg][system]).url)).sort();
   assert.deepEqual([...downloads].sort(), expected);
   await run('offline', [], true);
   assert.deepEqual(traffic.sort(), ['/locust', '/molotov']);

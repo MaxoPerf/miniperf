@@ -11,6 +11,7 @@ import {resultPartition} from '../dist/result-watermarks.js';
 import {transactionRecordedValue} from '../dist/hdr.js';
 
 // Every expected hash was recorded from the writer that queued every sample.
+// The errors of the mixed samples also hold the reasons of failures without a classification.
 async function setup(t, options = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'miniperf-fast-path-'));
   t.after(() => rm(directory, {recursive:true, force:true}));
@@ -197,7 +198,7 @@ test('whole and fractional response times round as before', () => {
 
 const EXPECTED = {
   mixed: {kpi:'30d4cc7bf9fcf41faaa90d1bc1236f20ead49a20b82a9051443b91dafc5745c3',
-    error:'d44914477a01bca542bc0a0de5487bc603c78cf35fb26df9b3684c1ec6f77973',
+    error:'ec8f25a0c319c7992ae0f06ed2449239474a75847ddb160a5ceea5ea189be02f',
     untimed:'d6aaf9ab7fe710493670c465eb99898e824c8edcb5af48c98a22be2817d9d4b1'},
   late: {kpi:'97b612123f2399179fe222cef965bc7dcd7acf69bbbc26e582cbad9b3e6fff4c',
     error:'bc695a9b42d8f0fa8b597677e81f4a3dfa5679986ef65c00381dacf59f93d32a',
@@ -220,4 +221,13 @@ test('by default a fast run fits in memory, and a long import still writes older
   assert.ok((await allRows(long)).length > 0, 'older seconds are on disk before the import ends');
   await long.finalize();
   assert.equal((await allRows(long)).filter(row => row.label === 'checkout').reduce((sum, row) => sum + row.count, 0), 150_000);
+});
+
+test('an observed failure without a classification keeps its reason, and an unknown verdict has none', async t => {
+  const writer = await setup(t), error = {code:'', message:'no stock'};
+  await writer.add(sample({outcome:'unclassified', failureObserved:true, error}));
+  await writer.add(sample({outcome:'unclassified', error}));
+  await writer.finalize();
+  assert.deepEqual((await readRows(writer.errorPath)).map(row => [row.label, row.responseMessage, row.errorType, row.sample_count]),
+    [['checkout', 'no stock', 'error', 1], ['COMBINED', 'no stock', 'error', 1]]);
 });

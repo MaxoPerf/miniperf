@@ -1,7 +1,7 @@
 import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,dragAction,uploadAction,frameSwitch,dialogAnswer,messageWait} from './twin.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
-import {predicateSchema,httpTest} from './predicate.js';
+import {predicateSchema,anyPredicateSchema,httpTest} from './predicate.js';
 import {apiMethods} from './api-destinations.js';
 export const selectionAnswer = z.strictObject({
   questionId: z.string().uuid(),
@@ -68,8 +68,44 @@ const pointerActions=[
   z.strictObject({type:z.strictObject({css:text,value:z.literal('')})}),
 ] as const;
 const currentActions=z.array(z.union([...action.options,...pointerActions])).min(1).max(maxCompiledActions);
-export const compiledActions = z.union([currentActions, pauseActions]);
-export {currentActions};
+// Lock 1.6.0 adds what a line can also do (src/journey/line-steps.ts): the other pointer kinds, a pause or a script of a fixed template
+// inside a line, windows, the values of the page kept in variables, output, and checks of the title, the text and the address.
+// Lock 1.5.0 keeps its union above, so a reader of it refuses a lock that holds one.
+const css1=z.strictObject({css:text});
+const variable=z.string().regex(/^[A-Za-z_]\w{0,63}$/);
+const evalVars=z.strictObject({read:z.array(variable).min(1).max(32)}).optional();
+const windowNumber=z.string().regex(/^[0-9]{1,2}$/);
+const lineActions=[
+  z.strictObject({doubleClick:css1}),z.strictObject({contextClick:css1}),z.strictObject({mouseDown:css1}),z.strictObject({mouseUp:css1}),z.strictObject({mouseOut:css1}),z.strictObject({submit:css1}),
+  z.strictObject({editContent:z.strictObject({css:text,value:text})}),
+  pauseAction,scriptAction,
+  z.strictObject({openWindow:z.strictObject({target:text})}),
+  z.strictObject({switchWindow:z.strictObject({target:windowNumber})}),
+  z.strictObject({closeWindow:z.union([z.literal(true),z.strictObject({target:windowNumber})])}),
+  z.strictObject({resizeWindow:z.strictObject({width:z.int().min(100).max(10000),height:z.int().min(100).max(10000)})}),
+  z.strictObject({maximizeWindow:z.literal(true)}),
+  z.strictObject({switchFrame:z.strictObject({target:z.string().regex(/^(?:name=[^\u0000-\u001f]{1,100}|index=\d{1,2})$/)})}),
+  z.strictObject({screenshot:z.literal(true)}),
+  z.strictObject({echoString:z.strictObject({text})}),
+  z.strictObject({storeText:css1,save:variable}),
+  z.strictObject({storeValue:css1,save:variable}),
+  z.strictObject({storeAttribute:z.strictObject({css:text,attribute:z.string().regex(/^[A-Za-z_:][\w:.-]{0,63}$/)}),save:variable}),
+  z.strictObject({storeTitle:z.literal(true),save:variable}),
+  z.strictObject({storeString:z.strictObject({value:text}),save:variable}),
+  z.strictObject({storeUrl:z.union([z.literal(true),z.strictObject({queryParam:text})]),save:variable}),
+  z.strictObject({storeStorage:z.strictObject({area:z.enum(['local','session']),key:text}),save:variable}),
+  z.strictObject({storeCookie:text,save:variable}),
+  z.strictObject({setCookie:z.strictObject({cookie:text,value:text})}),
+  z.strictObject({clearCookies:z.literal(true)}),
+  z.strictObject({resetVariables:z.array(variable).min(1).max(32)}),
+  z.strictObject({storeEval:z.strictObject({expression:text,vars:evalVars}),save:variable}),
+  z.strictObject({assertEval:z.strictObject({expression:text,vars:evalVars})}),
+  z.strictObject({assertTitle:z.strictObject({expected:z.string().max(8192)})}),
+  z.strictObject({assertPageContains:z.strictObject({text,match:z.enum(['contains','regex']).optional(),ignoreCase:z.boolean().optional(),negate:z.boolean().optional()})}),
+] as const;
+const nextActions=z.array(z.union([...action.options,...pointerActions,...lineActions])).min(1).max(maxCompiledActions);
+export const compiledActions = z.union([nextActions, pauseActions]);
+export {currentActions,nextActions};
 export const scriptActions = z.tuple([scriptAction]);
 // HTTP scenarios compile to requests. A browser step never replays them.
 export const requestAction = z.strictObject({request:z.strictObject({
@@ -99,7 +135,7 @@ const answeredRequest=z.strictObject({request:requestAction.shape.request.extend
   json:z.record(z.string().max(128),z.union([z.string().max(1024),z.number().finite(),z.boolean()])).optional(),
 })});
 export const answeredActions=z.array(z.union([answeredRequest,httpAssertionActions.def.items[0]])).min(1).max(maxCompiledActions);
-export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions, answeredActions]);
+export const lockedActions = z.union([deferredActions, pauseActions, scriptActions, requestActions, readActions, httpAssertionActions, currentActions, answeredActions, nextActions]);
 export const entry = z.strictObject({
   id: text,
   sourceHash: text,
@@ -115,7 +151,7 @@ export const hashes = z.record(
 const controlIdentity={
   id:text, path:text, sourceHash:text, outputHash:text, provider:text,
 };
-export const compiledControlEntry=z.strictObject({...controlIdentity,mode:z.literal('compiled'),predicate:predicateSchema});
+export const compiledControlEntry=z.strictObject({...controlIdentity,mode:z.literal('compiled'),predicate:anyPredicateSchema});
 export const controlEntry=z.discriminatedUnion('mode',[
   compiledControlEntry,z.strictObject({...controlIdentity,mode:z.literal('runtime')}),
 ]);

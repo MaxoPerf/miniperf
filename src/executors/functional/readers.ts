@@ -173,7 +173,7 @@ export function readPlaywrightCases(text: string,options?:PlaywrightOptions,exte
         (!counts.every(count=>Number.isSafeInteger(count)&&count>=0)||counts.reduce((a,b)=>a+b,0)!==attempts))
       throw Error('Incomplete Playwright results');
   }
-  return {cases,traces,attempts,completed:complete&&failed};
+  return {errors:safeNewmanText((report.errors??[]).map((error:any)=>String(error?.message??'')).join('\n')).trim().slice(0,2000),cases,traces,attempts,completed:complete&&failed};
 }
 function safeNewmanText(text: string) {
   return redactResultText(redactEvidenceText(stripVTControlCharacters(text))).replace(
@@ -225,7 +225,7 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
         ...(item.connectMs !== undefined && {connectMs:item.connectMs}),
         ...(item.latencyMs !== undefined && {latencyMs:item.latencyMs}),
         ...(item.responseCode !== undefined && {responseCode:item.responseCode}),
-        ...(!unknown && item.status === 'failed' && item.message && {error:{code:item.responseCode ?? '',message:item.message}}),
+        ...((item.status === 'failed' || item.status === 'broken') && item.message && {error:{code:item.responseCode ?? '',message:item.message}}),
         outcome:unknown ? 'unclassified' : outcome,
         ...(unknown && item.status !== 'unknown' && {failureObserved:true}), elapsedMs:item.elapsedMs,
       });
@@ -286,6 +286,6 @@ export function readTrxCases(text: string, external=false): FunctionalCase[] {
         (match && (Number(match[2])>=60 || Number(match[3])>=60 || match[3].length>10)) ||
         (elapsedMs!==null && elapsedMs>Number.MAX_SAFE_INTEGER)))
       throw Error('Invalid TRX case');
-    return { ...(external && {timestampSource:'case' as const}), label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.)/i.test(JSON.stringify(item.Output?.ErrorInfo ?? '')) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(typeof item.Output?.ErrorInfo?.StackTrace==='string' && {stacktrace:item.Output.ErrorInfo.StackTrace}), ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
+    return { ...(external && {timestampSource:'case' as const}), label: definitions.get(item['@_testId']) ?? item['@_testName'], status, timestampMs: Number.isFinite(date)?date:Date.now(), elapsedMs, ...(status === 'failed' ? {failureKind: /(?:AssertionError|assertion|\bassert\b|\bassert\.|^\{\"Message\":\"\s*Expected: .*But was: )/i.test(JSON.stringify(item.Output?.ErrorInfo ?? '')) ? 'assertion' as const : 'unknown' as const} : status === 'broken' ? {failureKind:'unknown' as const} : {}), ...(typeof item.Output?.ErrorInfo?.StackTrace==='string' && {stacktrace:item.Output.ErrorInfo.StackTrace}), ...(item.Output?.ErrorInfo?.Message ? {message:String(item.Output.ErrorInfo.Message)} : {}) };
   });
 }

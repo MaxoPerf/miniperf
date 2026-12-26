@@ -5,7 +5,11 @@ import {compileSteps,deterministic} from '../../dist/journey/compile.js';
 
 // Hosted draft actions that the MiniPerf compiler can write, by their MiniPerf name. `if` and `repeat`
 // are native blocks, and `scriptEval` counts only for a step that explicitly asks for a script.
-const writable={go:'go',click:'click',type:'type',assertText:'assertText',waitFor:'wait',pauseFor:'pauseFor',keys:'press',scriptEval:'scriptEval'};
+const writable={go:'go',click:'click',type:'type',assertText:'assertText',waitFor:'wait',pauseFor:'pauseFor',keys:'press',scriptEval:'scriptEval',
+  // The kinds that a line can also write since lock 1.6.0 (src/journey/line-steps.ts).
+  ...Object.fromEntries(['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','storeText','storeValue','storeAttribute','storeTitle','storeString',
+    'storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','echoString','screenshot','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow',
+    'assertTitle','assertPageContains','assertEval','storeEval'].map(kind=>[kind,kind]))};
 
 function imported(item){
   if(!item.guidance)return parse(importAIInstructions(item.lines.join('\n')).yaml).scenarios.main.steps;

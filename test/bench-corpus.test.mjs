@@ -9,6 +9,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {compileJourney} from '../dist/journey/api.js';
 import {createProvider} from '../dist/journey/provider.js';
+import {localStep} from '../dist/journey/line-steps.js';
 
 const root=new URL('../examples/bench-corpus/',import.meta.url).pathname;
 const suites=['browser','api','load','runtime-ai'];
@@ -74,7 +75,8 @@ test('C3 every corpus case compiles through the unmodified compileJourney, C5 an
         // A browser step's prompt may lead with an earlier-steps block; the instruction is its last line.
         async compile(prompt){const instruction=prompt.slice(prompt.lastIndexOf('\n')+1);asked.push(instruction);return structuredClone(script[instruction]);},
         async decide(){throw Error('compile must not decide');}}});
-      assert.deepEqual(asked.sort(),c.expected.aiDecisions.filter(d=>c.suite!=='runtime-ai').map(d=>d.instruction).sort(),c.suite+'/'+c.id);
+      // A pause, a scroll or a check of the page that the sentence spells out compiles without a model.
+      assert.deepEqual(asked.sort(),c.expected.aiDecisions.filter(d=>c.suite!=='runtime-ai'&&!localStep(d.instruction)).map(d=>d.instruction).sort(),c.suite+'/'+c.id);
       assert.ok((await readFile(join(dir,'journey.lock.yaml'),'utf8')).length>0);
     }finally{await fx.close();await rm(dir,{recursive:true,force:true});}
   }

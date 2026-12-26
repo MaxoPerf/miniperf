@@ -67,7 +67,8 @@ test('the refused examples have a documented form that needs no model guess',()=
 
 test('the compiler subpath loads no Node or third-party module',()=>{
   const root=new URL('../dist/compiler/',import.meta.url);
-  for(const file of readdirSync(root).filter(name=>name.endsWith('.js'))){
+  // server.js is the Node entry for servers (./compiler/server). Every other file is the browser-safe subpath.
+  for(const file of readdirSync(root).filter(name=>name.endsWith('.js')&&name!=='server.js')){
     for(const [,from] of readFileSync(new URL(file,root),'utf8').matchAll(/(?:from\s*|import\s*\(?\s*)['"]([^'"]+)['"]/g))
       assert.match(from,/^\.\/[a-z-]+\.js$/,file);
   }

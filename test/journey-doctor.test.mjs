@@ -66,6 +66,14 @@ test('API-only project checks neither contact endpoints nor import project code'
 });
 
 // feature: commands/doctor
+test('doctor says how the engines get onto the machine',async t=>{
+  const {put,run,env}=await fixture(t);
+  await put('api.yaml',{apiVersion:'miniperf.io/v1',kind:'Project',name:'Engines',scenarios:[{name:'One',steps:[{http:{method:'GET',url:'https://example.com/'}}]}]});
+  assert.match((await run('doctor','api.yaml')).stdout,/^Engines: MiniPerf installs what a test needs at its first run\. .*miniperf --install-tools CONFIG$/m);
+  env.MINIPERF_DISABLE_DOWNLOADS='1';
+  assert.match((await run('doctor','api.yaml')).stdout,/^Engines: downloads are off/m);
+});
+
 test('doctor catches nested browser, provider and credential requirements before traffic',async t=>{
   const {put,run}=await fixture(t);
   await put('shop.yaml',{browser:{name:'chromium',executablePath:'missing-executable'},scenarios:{
@@ -212,16 +220,21 @@ test('doctor bounds runtime requests and cost, warns about agent capacity and va
   assert.ok(missing.checks.some(c=>c.name==='provider'&&c.status==='error'&&/Install journey-probe/.test(c.detail)));
 });
 
-test('a missing browser names the matching Playwright version and video requires the encoder',async t=>{
-  const {put,run,cwd}=await fixture(t);
+test('a missing browser and encoder are installed by the first run, and without downloads the matching command is named',async t=>{
+  const {put,run,cwd,env}=await fixture(t);
   const {version}=createRequire(import.meta.url)('playwright-core/package.json');
   await put('shop.yaml',{browser:{name:'firefox',recording:{video:true}},scenarios:{shop:{steps:[{go:'https://example.invalid/'}]}}});
+  const online=JSON.parse((await run('doctor','shop.yaml','--json')).stdout).checks.filter(c=>c.name==='browser');
+  assert.deepEqual(online.map(c=>c.status),['warning','warning']);
+  assert.match(online.map(c=>c.detail).join(),/The first run installs the video encoder.*The first run installs firefox/s);
+  env.MINIPERF_DISABLE_DOWNLOADS=process.env.MINIPERF_DISABLE_DOWNLOADS='1';
+  t.after(()=>delete process.env.MINIPERF_DISABLE_DOWNLOADS);
   const {code,stdout}=await run('doctor','shop.yaml','--json');
   assert.equal(code,1);
   const details=JSON.parse(stdout).checks.filter(c=>c.name==='browser'&&c.status==='error').map(c=>c.detail).join('\n');
   assert.ok(details.includes('npx playwright-core@'+version+' install firefox'),details);
   assert.ok(details.includes('npx playwright-core@'+version+' install ffmpeg'),details);
-  await assert.rejects(launchBrowser('firefox',{recording:{video:true}},AbortSignal.timeout(5000),cwd),/install ffmpeg/);
+  await assert.rejects(launchBrowser('firefox',{recording:{video:true}},AbortSignal.timeout(5000),cwd),/install (firefox|ffmpeg)/);
 });
 
 test('documented Playwright install commands pin the shipped release',async()=>{

@@ -1,7 +1,7 @@
 import {condition} from './conditions.js';
 import {journeyCriteria,resolveCriteria,type RefusedRule} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
-import {profileValues,resolvedDuration} from './variables.js';
+import {profileValues,reservedVariable,resolvedDuration} from './variables.js';
 import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
 import {commentProblems,describeProblem,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
@@ -14,8 +14,9 @@ import {elementSelectors,loadLoopFiles,type LoopFiles} from './data-loop.js';
 import {tunnelNames} from './tunnels.js';
 import {estimateRuntime,estimateBillable,sharedBudget,excessDecisionPath,decisionsPerRun} from './decision-budget.js';
 import {readSnapshot,type Pins} from './flow-storage.js';
-import {parsePacing,parseThinkTime} from './pacing.js';
+import {parseOnFailure,parsePacing,parseThinkTime} from './pacing.js';
 import {readMonitors} from './monitors.js';
+import {projectSource} from './request-list.js';
 import {readFileSync} from 'node:fs';
 import {basename,dirname} from 'node:path';
 import {isMap,isNode,isScalar,LineCounter,parseDocument,visit} from 'yaml';
@@ -23,6 +24,7 @@ import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {localPredicate} from './predicate.js';
 import {childSlots,controlMode,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 import {checkDriverScheduler,checkPluginUse,whereIs} from './engine-parts.js';
+import {labelProblems,mentionedNames} from './labels.js';
 
 export type Fields = Record<string,unknown>;
 // An authored explanation of an invalid journey, safe to show to an assistant.
@@ -65,6 +67,8 @@ export interface Journey {
   sources?:ReturnType<typeof resolveFlows>['sources'];
   runtimeNodes?:Map<object,import('./runtime-step.js').RuntimeNode>;
   mixed?:'protocol'|'browser';
+  /** After a failed transaction the user goes on with the next one. */
+  onFailure?:'next-transaction';
   name:string; executor:string; scenarioId?:string; flowPins:Pins; pageUses?:ReturnType<typeof resolveFlows>['pageUses']; otherFiles?:Set<string>; resolution:Resolution[]; flowHashes:Record<string,string>; scenario:Fields; steps:unknown[]; concurrency:number; pacing:ReturnType<typeof parsePacing>; browsers:string[];
 }
 
@@ -183,7 +187,7 @@ export function stepLocations(plan:Pick<Journey,'name'|'sources'|'flowPins'>,fil
 export interface LoadOverride {users?:number;durationMs?:number}
 
 export function readProject(file:string,selected?:string,browserOverride?:string[],temporary?:string[],load?:LoadOverride) {
-  return parseProject(readFileSync(file,'utf8'),file,selected,browserOverride,temporary,false,load);
+  return parseProject(projectSource(file),file,selected,browserOverride,temporary,false,load);
 }
 
 export function parseProject(text:string,file:string,selected?:string,browserOverride?:string[],temporary?:string[],upstream:boolean|Pins|((key:string)=>string|undefined)=false,load?:LoadOverride) {
@@ -237,7 +241,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(typeof name!=='string'||!name.trim()||!Object.hasOwn(scenarios,name)) throw new InvalidJourney(typeof name==='string'&&name.trim()?`Unknown or empty scenario: execution uses '${name}', which isn't defined under scenarios`:'Unknown or empty scenario: an execution item names no scenario');
     const driver=isNativeApiEngine(row.driver)?row.driver:undefined;
     if(driver&&(row.executor!=='http'||execution.length!==1||Object.keys(scenarios).length!==1||
-       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&Object.hasOwn(row,key))))
+       row.duration!==undefined||timingKeys.some(key=>key!=='rampUp'&&key!=='ramp-up'&&key!=='onFailure'&&key!=='on-failure'&&Object.hasOwn(row,key))))
       throw new InvalidJourney('A native API driver requires one executor: http scenario with fixed iterations');
     if(selected!==undefined && selected!==name) continue;
     if(row.executor!==undefined && (typeof row.executor!=='string'||!['browser','http','journey'].includes(row.executor))) throw new InvalidJourney('Use the native script entry point for external executors');
@@ -245,6 +249,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     const scenario=fields(scenarios[name],name);
     const load=mixedLoad(scenario.load,name);
     if(load?.duration!==undefined&&row.duration!==undefined)throw new InvalidJourney(name+': set the duration once, in load.duration or in execution');
+    const onFailure=addressed(()=>parseOnFailure(row));
     const pacing=parsePacing(load?.duration!==undefined?{...row,duration:load.duration}:row);
     if(row.browser!==undefined&&!allocated.has(name))allocated.set(name,[]);
     if(row.browser!==undefined&&(browserOverride!==undefined||scenario.browsers!==undefined))
@@ -261,6 +266,13 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       for(const values of Object.values(fields(layer.headerRules??{},'headerRules')))fields(values,'headerRules entry');
       if(layer.variablesLifetime!==undefined&&layer.variablesLifetime!=='iteration'&&layer.variablesLifetime!=='virtualUser')
         throw new InvalidJourney('variablesLifetime must be iteration or virtualUser');
+      // The run refuses these names, so the check says so before it starts.
+      const declared=isObject(layer.variables)?Object.keys(layer.variables):[];
+      for(const key of declared.filter(reservedVariable)){
+        const at=layer===project?['variables',key]:['scenarios',String(name),'variables',key];
+        problems.push({...locate(doc,lines,at),severity:'error',code:'reserved_variable',
+          message:'"'+key+'" is a reserved name and cannot be a variable. Choose another name.'});
+      }
     }
     const snapshot=typeof upstream==='object'?{pins:upstream,hashes:{}}:
       !upstream&&scenario.flowSnapshot!==undefined?readSnapshot(root,scenario.flowSnapshot):undefined;
@@ -297,8 +309,15 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       }
       return {...locate(flow.doc,flow.lines,at),file:source.file};
     };
+    // A label may refer to data and to variables. What it refers to must exist before any traffic.
+    let known:Set<string>|undefined;
+    const datasets=new Set(Object.keys(isObject(project.datasets)?project.datasets:{}));
     countSteps(steps,(row,kind,path)=>{
       for(const {at,...problem} of stepProblems(row,kind))problems.push({...problem,...position(path,at)});
+      const labelKey=kind==='transaction'?'transaction':row.label!==undefined?'label':'id';
+      if(typeof row[labelKey]==='string'&&row[labelKey].includes('${'))
+        for(const message of labelProblems(row[labelKey],known??=mentionedNames([project,scenario,steps]),datasets))
+          problems.push({...position(path,[labelKey]),severity:'error',code:'invalid_label',message});
       if(kind==='branch'&&!isQuestion(row.if)||
           kind==='assert'&&!(isObject(row.assert)&&Object.hasOwn(row.assert,'css'))){
         const expression=kind==='branch'?row.if:row.assert;
@@ -341,7 +360,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       only(scenario,['steps','flowSnapshot'],'native browser scenario');
       only(project,['version','name','execution','scenarios'],'native browser project');
     }
-    const base={...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
+    const base={...(onFailure&&{onFailure}),...(evidenceOrigins.size&&{evidenceOrigins}),...(browserDriver&&{browserDriver}),...(controls.length&&{controls}),...(driver&&{driver}),loopFiles:loadLoopFiles(root,steps,cache),name,executor:row.executor??'journey',flowPins:pins,sources,pageUses,otherFiles,resolution,flowHashes,scenario,steps,browsers:browsers as string[],concurrency:positive(row.concurrency??1,'concurrency',10000),pacing};
     // A load block splits one scenario into a protocol pool and a browser pool of one run.
     if(load){
       if(driver||row.executor==='http')throw new InvalidJourney(name+': load needs a journey execution, not a native API driver or executor: http');

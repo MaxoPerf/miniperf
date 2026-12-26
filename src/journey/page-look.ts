@@ -40,7 +40,7 @@ type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
 
 // The one ancestor test, run in the page: an element or text node matches when it or anything around it
 // does, also through a slot, out of a shadow root and out of a frame of the same origin.
-function ancestorTest(){
+export function ancestorTest(){
   return (node:globalThis.Node|null,selector:string)=>{
     for(;node;node=(node as Element).assignedSlot??node.parentElement??(node.getRootNode() as ShadowRoot).host??
         node.ownerDocument?.defaultView?.frameElement??null)
@@ -52,7 +52,7 @@ type Within=ReturnType<typeof ancestorTest>;
 
 // Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boolean;within:Within}){
+export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
@@ -95,7 +95,7 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
     !children(el).some(node=>holds(node.nodeType===1?textOf(node as Element):node.textContent??''));
   const elements:Element[]=[];
   const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}}[]=[];
-  function describe(el:Element,frame:boolean,usable:boolean){
+  function describe(el:Element,frame:boolean,usable:boolean,unseen_=false){
     const tag=el.tagName.toLowerCase(),type=(el.getAttribute('type')??'').toLowerCase();
     // A label of a hidden control stands for it, such as a drawn checkbox or switch.
     const control=tag==='label'?(el as HTMLLabelElement).control:null;
@@ -103,17 +103,25 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
     const kind=(subject.getAttribute('type')??'').toLowerCase();
     let role=el.getAttribute('role')||
       (subject.tagName==='INPUT'?({checkbox:'checkbox',radio:'radio',button:'button',submit:'button',reset:'button',image:'button',range:'slider',file:'file input'} as Record<string,string>)[kind]??'textbox'+(kind&&kind!=='text'?' ('+kind+')':''):
-      ({a:'link',button:'button',summary:'button',select:'select',textarea:'textbox'} as Record<string,string>)[tag]);
+      ({a:'link',button:'button',summary:'button',select:'select',textarea:'textbox',iframe:'frame',frame:'frame'} as Record<string,string>)[tag]);
     if(!role&&/^h[1-6]$/.test(tag))role='heading';
     role||=usable?'clickable':'text';
     const field=el.matches(controls+','+sealed);
     let name=labelOf(el);
     if(!name&&el.matches('input[type=button i],input[type=submit i],input[type=reset i]'))name=norm(el.getAttribute('value'));
-    if(!name&&!field)name=textOf(el);
+    const isFrame=tag==='iframe'||tag==='frame';
+    // A frame is named by its title, name or id, never by the text that it holds.
+    if(!name&&!field&&!isFrame)name=textOf(el);
     name||=norm(field&&!el.getAttribute('placeholder')&&!el.getAttribute('name')?el.id:'');
+    if(isFrame)name||=norm(el.getAttribute('title')||el.getAttribute('name')||el.id);
     name||=norm(el.getAttribute('alt')||[...el.querySelectorAll('img[alt]')].find(img=>!unseen(img))?.getAttribute('alt')||el.getAttribute('title')||
       el.getAttribute('placeholder')||el.getAttribute('name'));
+    // A control that is not shown is listed only with a name, and says so.
+    if(unseen_&&!name)return;
     const state:string[]=[];
+    if(unseen_)state.push('hidden');
+    // A frame is told apart by its id and its name, which a line may write.
+    if(isFrame)for(const attribute of ['id','name'])if(el.getAttribute(attribute))state.push(attribute+' '+el.getAttribute(attribute));
     const checked=subject.getAttribute('aria-checked');
     if(subject.matches('input[type=checkbox i],input[type=radio i]'))state.push((subject as HTMLInputElement).checked?'checked':'unchecked');
     else if(checked)state.push(checked==='true'?'checked':'unchecked');
@@ -128,7 +136,7 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
     const box=el.getBoundingClientRect();
     elements.push(el);
     rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:elements.length,frame,
-      shown:box.bottom>0&&box.top<innerHeight,usable}});
+      shown:!unseen_&&box.bottom>0&&box.top<innerHeight,usable}});
   }
   function walk(el:Element,frame:boolean,inside:boolean){
     if(within(el,dropped))return;
@@ -139,6 +147,10 @@ function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boo
       style.cursor==='pointer'&&!inside&&tag!=='LABEL'&&!el.querySelector(usableCss+',label');
     const own=[...el.childNodes,...el.shadowRoot?.childNodes??[]].some(node=>node.nodeType===3&&norm(node.textContent));
     if(usable&&shown(el))describe(el,frame,true);
+    // A branch that does not run now may name a control that is hidden now: it may be shown when the branch runs.
+    else if(off&&usable&&!shown(el)&&el.matches(usableCss))describe(el,frame,false,true);
+    // A frame is listed by its name and its id, so that a line can switch to it. What it holds is read as before.
+    else if((tag==='IFRAME'||tag==='FRAME')&&shown(el))describe(el,frame,false);
     else if(!inside&&own&&tag!=='OPTION'&&!control&&!el.matches(sealed)&&shown(el))describe(el,frame,false);
     if(tag==='SELECT'||split(el))return;
     const framed=frame||tag==='IFRAME'||tag==='FRAME';
@@ -199,7 +211,7 @@ export interface PageView {url:string;title:string;elements:string[];truncated?:
 export interface Seen {
   view:PageView;
   /** The element behind a [n] of this view, its role and name as the browser read them. */
-  element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string}|undefined>;
+  element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string;hidden?:true}|undefined>;
   dispose():Promise<void>;
 }
 
@@ -268,9 +280,9 @@ export async function goneTexts(page:Page,secrets:readonly string[]){
   return texts.map(text=>clean(text));
 }
 
-export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes):Promise<Seen>{
+export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false):Promise<Seen>{
   const within=await page.evaluateHandle(ancestorTest);
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within});
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off});
   const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
   const clean=redactor(secrets);
   const lines=rows.map(row=>line(row as Row,clean));
@@ -291,8 +303,8 @@ export async function pageView(page:Page,secrets:readonly string[],maxBytes=view
       const at=rows.findIndex(row=>row.ref===ref);
       if(at<0||!ref||!kept.has(at))return;
       const found=await handle.evaluateHandle(({elements},index)=>elements[index],ref-1);
-      const {role,name,context}=rows[at];
-      return {handle:found.asElement() as ElementHandle,role,name,context};
+      const {role,name,context,state}=rows[at];
+      return {handle:found.asElement() as ElementHandle,role,name,context,...(state.includes('hidden')&&{hidden:true as const})};
     },
     dispose:()=>handle.dispose()
   };
@@ -370,6 +382,22 @@ export async function inFrame(handle:ElementHandle,frame:Frame):Promise<ElementH
   return found as ElementHandle;
 }
 
+/** A selector for an element that has left the page, from what it still says of itself. Nothing on the page may match it. */
+export async function goneSelector(page:Page|Frame,handle:ElementHandle,secrets:readonly string[]):Promise<string|undefined>{
+  const candidates=await handle.evaluate(node=>{
+    const el=node as Element,quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"',tag=el.localName;
+    const named=['data-testid','data-test-id','data-test','data-qa','data-cy','name','aria-label'].flatMap(name=>{
+      const value=el.getAttribute(name);
+      return value&&value.length<=80?[tag+'['+name+'='+quote(value)+']']:[];
+    });
+    const closed='textarea,[contenteditable]:not([contenteditable=false i]),[data-runtime-ai-redact]';
+    const text=el.matches(closed)||el.querySelector(closed)?'':(el.textContent??'').replace(/\s+/g,' ').trim();
+    return [...el.id?['#'+CSS.escape(el.id)]:[],...named,...text&&text.length<=60?[tag+':text-is('+quote(text)+')']:[]];
+  });
+  const clean=redactor(secrets);
+  for(const css of candidates)if(!css.includes('${')&&clean(css)===squash(css)&&await page.locator('css='+css).count()===0)return css;
+}
+
 /** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */
 export async function targetSelector(page:Page|Frame,target:{handle:ElementHandle;role:string;name:string;context:string},
     secrets:readonly string[]):Promise<{css:string}|{role:string;name:string}|undefined>{
@@ -388,6 +416,11 @@ export async function targetSelector(page:Page|Frame,target:{handle:ElementHandl
     for(const name of ['name','aria-label','placeholder','for','title','href']){
       const value=el.getAttribute(name);
       if(value&&value.length<=80&&!(name==='href'&&/[?#]/.test(value)))(name==='name'?first:later).push(tag+'['+name+'='+quote(value)+']');
+    }
+    // A test id is made to be stable: it is kept before the text, which changes with the data.
+    for(const name of ['data-testid','data-test-id','data-test','data-qa','data-cy']){
+      const value=el.getAttribute(name);
+      if(value&&value.length<=80)later.push(tag+'['+name+'='+quote(value)+']');
     }
     const own=textOf(el);
     const self=own&&own.length<=60?tag+':text-is('+quote(own)+')':tag;

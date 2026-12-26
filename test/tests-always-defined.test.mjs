@@ -10,7 +10,8 @@ import {isTest} from '../scripts/test-affected.mjs';
 // CI proves that every test ran by its record. A test that is not even defined without its tool leaves no record.
 // Define it always, with {skip:!tool&&'Set MINIPERF_…'}.
 // These files choose a fixed set of cases per engine or per CI job, not per installed tool.
-const fixedSets=['test/api-intent-engines.test.mjs','test/control-native-extensions.test.mjs','test/control-parity.test.mjs'];
+const fixedSets=['test/api-intent-engines.test.mjs','test/control-native-extensions.test.mjs','test/control-parity.test.mjs',
+  'test/install-matrix.test.mjs'];
 
 /** Lines that define a test only under a condition, or in a loop over a list that depends on the machine. */
 function conditional(source) {

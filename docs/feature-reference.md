@@ -21,7 +21,7 @@ Failure recovery: `docs/errors.md`.
 | `cloud` | `site/guides/cloud-monitoring.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
 | `compile` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze previews the locked input and writes only the reviewed frozen copy |
 | `connect` | `docs/connect.md` | `test/connect.test.mjs` | a journey runs through connect with scoped credentials and fails closed without them |
-| `doctor` | `agent-skill/SKILL.md` | `test/journey-doctor.test.mjs` | doctor catches nested browser, provider and credential requirements before traffic |
+| `doctor` | `agent-skill/SKILL.md` | `test/journey-doctor.test.mjs` | doctor says how the engines get onto the machine |
 | `flow` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
 | `import` | `docs/native-reports.md` | `test/import-version-capture.test.mjs` | miniperf import records results, exports a portable report and re-imports it with equal outcomes |
 | `init` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |
@@ -162,6 +162,7 @@ Failure recovery: `docs/errors.md`.
 | `holdFor` | `agent-skill/SKILL.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
 | `initialConcurrency` | `agent-skill/SKILL.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
 | `iterations` | `docs/executors.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
+| `onFailure` | `site/ref/journey.md` | `test/steps-load-behaviour.test.mjs` | a failure in the middle: later transactions and iterations run, exit 0 |
 | `rampUp` | `agent-skill/SKILL.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
 | `rampWorkers` | `site/guides/pace-users.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
 | `scenario` | `site/guides/pinned-flows.md` | `test/tier-journey-keys-schedule-e2e.test.mjs` | executionKeys/ |
@@ -483,7 +484,7 @@ Failure recovery: `docs/errors.md`.
 | `at-least` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
 | `at-most` | `site/ref/modules.md` | `test/monitor-registry.test.mjs` | inclusive thresholds, mean windows and end checks |
 | `auto-assert-ok` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | auto-assert-ok removes the status check from the Apiritif script |
-| `auto-install` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `auto-install` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed on every system unless refused, with the chosen Python |
 | `autodetect-xml` | `site/ref/workload.md` | `test/tier-workload-keys-execution-unit.test.mjs` | autodetect-xml decides whether the testng.xml next to the script is used |
 | `body-file` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `bridge-token` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | bridge settings choose the worker and how long it waits |
@@ -615,7 +616,7 @@ Failure recovery: `docs/errors.md`.
 | `proxy2jmx` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of a provider, the recorder and shell commands come from their own section only |
 | `public-report` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |
 | `pytest` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
-| `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed only on request and with the chosen Python |
+| `python-path` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | a missing Python engine is installed on every system unless refused, with the chosen Python |
 | `query-key-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `ramp-up` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
 | `ramp-up-exclude` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
@@ -847,6 +848,7 @@ Failure recovery: `docs/errors.md`.
 | `package` | `site/guides/project-tools.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
 | `path` | `site/guides/project-tools.md` | `test/journey-libraries.test.mjs` | a Git library is reviewed, vendored at its pinned commit and runs as an ordinary tool |
 | `plain` | `site/guides/import-results.md` | `test/terminal-plain.test.mjs` | a normal plain YAML run emits append-only results, its real verdict, and no TUI commands |
+| `platform-run` | `site/ref/cli.md` | `test/steps-load-behaviour.test.mjs` | --platform-run: needs a complete assignment, never with --frozen, and a resource grant stays reviewed |
 | `plugin` | `docs/assistants.md` | `test/mcp-plugins.test.mjs` | installed developer package is opt-in and its stdio tool receives the selected result cohort |
 | `portable` | `docs/k6-options.md` | `test/api-intent-cli.test.mjs` | documented HTTP intent compiles once and travels to all four exports offline |
 | `preview` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | SDK and CLI share offline plans, partial compilation and frozen replay |
@@ -894,6 +896,7 @@ Failure recovery: `docs/errors.md`.
 | `show-source` | `site/guides/pinned-flows.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
 | `since` | `docs/ci.md` | `test/ci-end-to-end.test.mjs` | 4 + 5 selection: attributable change runs one file, unattributable change forces a full run with its reason |
 | `step` | `site/guides/compile-review.md` | `test/journey-flow-rewrite.test.mjs` | detaching the last pinned call removes the snapshot, and unpreservable calls fail |
+| `step-events` | `site/ref/cli.md` | `test/steps-run-signals.test.mjs` | step events keep their order after a failure, and skipped steps are named |
 | `steps` | `docs/editor.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
 | `stream` | `site/guides/check-model.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
 | `strict-replay` | `site/ref/cli.md` | `test/control-clients.test.mjs` | strict replay identifies a nested flow without starting the target, driver or provider |
@@ -975,10 +978,12 @@ Failure recovery: `docs/errors.md`.
 | `free_exhausted` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | free_exhausted stops the run with the reset time before its first request |
 | `invalid_action_sequence` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_criterion` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | invalid_criterion lists every refused rule at its line and stops the run |
+| `invalid_label` | `docs/errors.md` | `test/label-references.test.mjs` | a label that refers to a secret, a dataset or a name that the project never sets is refused at load |
 | `invalid_profile` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_step_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
+| `reserved_variable` | `docs/errors.md` | `test/journey-criteria-stop.test.mjs` | the check refuses a variable with a reserved name, as the run does |
 | `score_regression` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | score_regression fails the run whose judge score fell below the last one |
 | `tool_error` | `site/guides/project-tools.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | tool_error is saved for a tool call that the server refuses, without its text |
 | `unknown_key` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |

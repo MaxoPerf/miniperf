@@ -1,4 +1,4 @@
-import {failurePreview,type FailurePreview} from './http-evidence.js';
+import {failurePreview,type FailurePreview,type WireExchange} from './http-evidence.js';
 import {requestEchoes} from './api-request-echoes.js';
 import {privateField} from './api-native-payload.js';
 import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSelector} from './http-extract.js';
@@ -9,7 +9,9 @@ import {addAbortListener} from 'node:events';
 import {createHmac} from 'node:crypto';
 import {AssertionError} from 'node:assert';
 import {noteFailure,type Detail} from './failures.js';
+import {timeConnect} from './samples.js';
 import {isDeepStrictEqual} from 'node:util';
+import {entryLimit,nodeLimit,parseJsonPath,selectJsonPath} from './jsonpath.js';
 import {parseCookie, Headers} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
@@ -22,7 +24,7 @@ import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number}; onFailure?:(item:FailurePreview)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts;
+type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
   /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -55,35 +57,18 @@ function queryEntries(params?:z.infer<typeof queryFields>,query?:z.infer<typeof 
   if (!Array.isArray(params) && !Array.isArray(query)) return Object.entries({...params,...query});
   return [...first,...second];
 }
-const wildcard=Symbol('array wildcard');
-type PathField=string|number|typeof wildcard;
-
-// Consume one complete selector at a time. Never skip malformed segments or
-// treat dots and brackets inside a quoted field as another traversal.
-function pathFields(expr:string) {
-  if (!expr.startsWith('$')) return;
-  const segment=/\.([\w-]+)|\[(\d+|\*)\]|\['((?:[^'\\\p{Cc}]|\\['\\])*)'\]|\["((?:[^"\\\p{Cc}]|\\["\\])*)"\]/uy;
-  const keys:PathField[]=[];
-  segment.lastIndex=1;
-  while (segment.lastIndex<expr.length) {
-    const match=segment.exec(expr);
-    if (!match) return;
-    keys.push(match[2]==='*' ? wildcard : match[2]!==undefined ? Number(match[2]) : match[1] ?? (match[3] ?? match[4]!).replace(/\\(.)/g,'$1'));
-  }
-  const project=keys.includes(wildcard);
-  if(project && keys.length>32) return;
-  return {keys,project};
-}
 const path = z.string().transform((expr,ctx)=>{
-  const parsed=pathFields(expr);
+  const parsed=parseJsonPath(expr);
   if(parsed)return parsed;
-  ctx.addIssue({code:'custom',message:'Expected JSONPath fields, quoted keys, array indices or [*] (32 segments maximum for projections)'});
+  ctx.addIssue({code:'custom',message:'Expected JSONPath: fields, quoted keys, indices, [*], slices, unions, .. or [?filters] (32 segments maximum for lists)'});
   return z.NEVER;
 });
 const sensitive = z.boolean().optional();
+// `first` takes the first match of a path that can match several values, and compares it with its type.
+const first = z.literal(true).optional();
 const extraction = z.union([
-  path.transform(jsonpath => ({jsonpath})),
-  z.strictObject({jsonpath:path, default:z.unknown().optional(), sensitive}),
+  path.transform((jsonpath):{jsonpath:typeof jsonpath;first?:true} => ({jsonpath})),
+  z.strictObject({jsonpath:path, first, default:z.unknown().optional(), sensitive}),
   z.strictObject({form:z.string().refine(locationKey), sensitive}),
   z.strictObject({text:z.string().refine(locationKey), sensitive}),
   z.strictObject({location:z.string().refine(locationKey), sensitive}),
@@ -97,11 +82,18 @@ const pluginRow = {plugin:z.string(), with:z.record(z.string(),z.unknown()).opti
 // Plugin rows are read under `extract` only, which the project check covers.
 export const pluginExtracts = z.record(extractionName,z.union([extraction,z.strictObject({...pluginRow,sensitive})]));
 const contains = z.union([z.string(),z.array(z.string()).min(1)]);
+// The same pattern language, limits and time bound as the regex extractors.
+const emptyResponse={body:'',headers:[],status:200,url:''};
+const pattern = z.string().min(1).max(4096).refine(source=>{
+  try {matches({kind:'regex',source,subject:'body',template:'$0$'},emptyResponse,false);return true;}
+  catch {return false;}
+},'Invalid regex');
 const check = z.strictObject({
   subject:z.enum(['http-code','body','headers']).optional(), contains:contains.optional(),
+  matches:z.array(pattern).min(1).optional(),
   status:z.number().int().optional(), not:z.boolean().optional(),
-}).refine(row => row.contains !== undefined || row.status !== undefined);
-const jsonCheck = z.strictObject({jsonpath:path,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
+}).refine(row => row.contains !== undefined || row.status !== undefined || row.matches !== undefined);
+const jsonCheck = z.strictObject({jsonpath:path,first,validate:z.boolean().optional(),'expected-value':z.unknown().optional()});
 const anyCheck = z.union([check,z.strictObject(pluginRow)]);
 // Shared with the WebSocket and gRPC steps.
 export const responseChecks={assert:z.union([anyCheck,z.array(anyCheck)]).optional(),'assert-jsonpath':z.array(jsonCheck).optional()};
@@ -154,7 +146,7 @@ const schema = z.strictObject({
 type Spec = z.infer<typeof schema>;
 export const requestKeys=[...Object.keys(schema.shape),'judge'];
 const issueMessage=(issue:z.core.$ZodIssue)=>
-  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments with [*]) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
+  (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments when it can match several values) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
     : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;
 
 /** The offline request check. A value holding ${...} is only known at run time, so it is not type checked.
@@ -279,7 +271,7 @@ export function cookieHeader(jar:Map<string,string>,url:URL) {
 
 /** One response, as the built-in checks and extractors read it. */
 type Read={status:number; headers:Headers; body:string; url:string; cookies?:Map<string,string>;
-  fail(reason:string,detail?:Detail):never; lookup(expr:z.infer<typeof path>):unknown; fields?:Map<string,string>; redirect?:Map<string,string>};
+  fail(reason:string,detail?:Detail):never; lookup(expr:z.infer<typeof path>,first?:boolean):unknown; fields?:Map<string,string>; redirect?:Map<string,string>};
 const contained=(text:string,row:z.infer<typeof check>,read:Read,index:number,subject:'http-code'|'headers'|'body')=>{
   for (const [part,expected] of (typeof row.contains === 'string' ? [row.contains] : row.contains ?? []).entries())
     if (text.includes(expected) === !!row.not) read.fail('unexpected '+subject,{
@@ -287,6 +279,17 @@ const contained=(text:string,row:z.infer<typeof check>,read:Read,index:number,su
       // Cookie and credential headers never reach a screen.
       actual:subject==='headers'?Array.from(read.headers,([key,v])=>key+': '+(privateField.test(key)?'[redacted]':v)).join('\n'):text});
 };
+function matched(row:z.infer<typeof check>,read:Read,index:number,subject:'http-code'|'headers'|'body'){
+  for(const [part,source] of (row.matches??[]).entries()){
+    let found:boolean;
+    try {found=matches({kind:'regex',source,subject,template:'$0$'},{body:read.body,headers:read.headers,status:read.status,url:read.url},false).length>0;}
+    catch(error) {return read.fail((error as Error).message+' (assert matches)',{reason:'pattern could not be evaluated',field:subject==='http-code'?'status':subject,check:index,part});}
+    if(found===!!row.not)read.fail('unexpected '+subject,{
+      reason:row.not?'unwanted pattern found':'expected pattern not found',field:subject==='http-code'?'status':subject,check:index,part,expected:source,
+      actual:subject==='headers'?Array.from(read.headers,([key,v])=>key+': '+(privateField.test(key)?'[redacted]':v)).join('\n'):
+        subject==='http-code'?String(read.status):read.body});
+  }
+}
 const unread=(name:string):Detail=>({reason:'missing extraction',field:'extraction',name});
 const missing=(name:string,selector:object,read:Read):[string,unknown][]=>
   'default' in selector?[[name,selector.default]]:read.fail('missing extraction for '+name,unread(name));
@@ -319,14 +322,19 @@ export const builtinResponseParts={
       if((expected===read.status)===!!not) read.fail('status '+read.status,{reason:not?'status must differ':'unexpected status',field:'status',
         ...(index!==undefined&&{check:index}),expected,actual:read.status});
     },
-    'http-code':(row:z.infer<typeof check>,read:Read,index:number)=>contained(String(read.status),row,read,index,'http-code'),
-    headers:(row:z.infer<typeof check>,read:Read,index:number)=>
-      contained(Array.from(read.headers,([key,v])=>key+': '+v).join('\n'),row,read,index,'headers'),
-    body:(row:z.infer<typeof check>,read:Read,index:number)=>contained(read.body,row,read,index,'body'),
+    'http-code':(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(String(read.status),row,read,index,'http-code');matched(row,read,index,'http-code');
+    },
+    headers:(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(Array.from(read.headers,([key,v])=>key+': '+v).join('\n'),row,read,index,'headers');matched(row,read,index,'headers');
+    },
+    body:(row:z.infer<typeof check>,read:Read,index:number)=>{
+      contained(read.body,row,read,index,'body');matched(row,read,index,'body');
+    },
     jsonpath:(row:z.infer<typeof jsonCheck>,index:number,read:Read)=>{
-      const value = read.lookup(row.jsonpath), expected = row['expected-value'];
+      const value = read.lookup(row.jsonpath,row.first), expected = row['expected-value'];
       const matched = value !== undefined && (expected === undefined ||
-        (typeof expected === 'string' && !row.jsonpath.project ? String(value) === expected : isDeepStrictEqual(value,expected)));
+        (typeof expected === 'string' && !row.jsonpath.project && !row.first ? (typeof value !== 'object' || value === null) && String(value) === expected : isDeepStrictEqual(value,expected)));
       if (matched !== (row.validate ?? true)) read.fail('JSONPath did not match (assert-jsonpath['+index+'])',{
         reason:row.validate===false?'JSON value must not match':value===undefined&&expected===undefined?'JSON value missing':'JSON value differs',
         field:'jsonpath',check:index,...(expected!==undefined&&{expected}),actual:value,
@@ -351,7 +359,7 @@ export const builtinResponseParts={
       return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
     },
     jsonpath:(name:string,selector:Field<'jsonpath'>,read:Read,mark:Context['onSensitive'])=>{
-      const result=read.lookup(selector.jsonpath);
+      const result=read.lookup(selector.jsonpath,selector.first);
       return result===undefined?missing(name,selector,read):found(name,selector,result,mark);
     },
   },
@@ -366,32 +374,16 @@ export function inspect(spec:Pick<Spec,'status'|'assert'|'assert-jsonpath'|(type
     throw noteFailure(Object.assign(new AssertionError({message:protocol+' assertion failed: '+reason}),{status}),detail);
   }
   let parsed:unknown;
-  let remaining=4096;
-  function lookup({keys,project}:z.infer<typeof path>) {
+  const budget={entries:entryLimit,nodes:nodeLimit};
+  function lookup(expr:z.infer<typeof path>,first?:boolean) {
     if (parsed === undefined) {
       try { parsed = projecting ? parseStrictJson(body) : JSON.parse(body); }
       catch { fail(projecting?'expected bounded JSON without duplicate keys':'expected a JSON response',{reason:'response is not JSON'}); }
     }
-    const matches:unknown[]=[];
-    // Only wildcard paths recurse, bounded by the validated segment count.
-    function select(item:unknown, start:number) {
-      for(let i=start;i<keys.length;i++){
-        const field=keys[i];
-        if(field===wildcard){
-          if(!Array.isArray(item))return;
-          remaining-=item.length;
-          if(remaining<0)fail('JSONPath expansion exceeded 4096 array entries per response');
-          for(const child of item)select(child,i+1);
-          return;
-        }
-        if(typeof field==='number'&&!Array.isArray(item))return;
-        if(!item||typeof item!=='object'||!Object.hasOwn(item,field))return;
-        item=(item as Record<string,unknown>)[field];
-      }
-      matches.push(item);
-    }
-    select(parsed,0);
-    return project && matches.length ? matches : matches[0];
+    let matches:unknown[];
+    try {matches=selectJsonPath(expr,parsed,budget);}
+    catch(error) {return fail((error as Error).message);}
+    return expr.project && !first && matches.length ? matches : matches[0];
   }
   // Without its loaded part, a plugin row would match nothing and pass.
   function plugged(kind:'extractors'|'checks',row:PluginRow,key:string) {
@@ -536,7 +528,6 @@ const failed=(cause:unknown)=>new TypeError('fetch failed',{cause});
 async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fallback:Transport=defaultTransport){
   const {method,body,signal}=request;
   if(unsupported.has(method))throw new TypeError("'"+method+"' HTTP method is unsupported.");
-  if(body!==undefined&&(method==='GET'||method==='HEAD'))throw new TypeError('Request with GET/HEAD method cannot have body.');
   const plugin=parts?.transport;
   let handed=false;
   try{
@@ -697,6 +688,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
   // Only multipart is async. No other request may yield before it is sent, so a same-tick abort stays uncertain.
   const encoded = encodeBody(spec);
   let {body,type} = encoded instanceof Promise ? await encoded : encoded;
+  if (ctx.platformRun && spec.body !== undefined) type = undefined;
   if (spec.sign && spec.multipart) throw Error('sign cannot cover a multipart body. Use json, body or form.');
   if (spec.sign) ctx.onSensitive?.(spec.sign.secret,true);
   let trace = ctx.trace;
@@ -732,10 +724,13 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     const dispatched=performance.now();
     let response:Awaited<ReturnType<typeof fetchHop>>;
     const wire=wireHeaders(outgoing,target.protocol==='https:',method,payload,type);
-    try{response=await fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts,ctx.builtin?.transport);}
+    try{response=await timeConnect(ctx.timing,()=>fetchHop(target,{url:target.href,method,body:payload,signal,headers:wire},ctx.parts,ctx.builtin?.transport));}
     catch(error){
-      // DNS, reset and timeout errors have no response, so say the evidence is unavailable.
-      if(!signal.aborted)ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''));
+      // DNS, reset and timeout errors have no response, so say the evidence is unavailable. The request is known.
+      const full=ctx.platformRun||ctx.fullExchange;
+      if(!signal.aborted||full&&(signal.reason as Error|undefined)?.name==='TimeoutError')
+        ctx.onFailure?.(failurePreview(method,!!payload?.length,null,null,''),full?{url:target.href,requestHeaders:wire,
+          requestBody:payload===undefined?undefined:Buffer.from(payload),responseHeaders:{}}:undefined);
       throw error;
     }
     latencyMs+=performance.now()-dispatched;
@@ -786,7 +781,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
     if (!location || !redirectStatus(status) || !follow) {
       // A discarded redirect or retry alone is not a terminal response.
       if(ctx.timing)ctx.timing.latencyMs=Math.round(latencyMs);
-      let text:string;
+      let text:string,bytes:Buffer;
       {
         const chunks:Uint8Array[]=[];
         const empty=method==='HEAD'||nullBodyStatus.has(status);
@@ -805,13 +800,18 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
             withoutCredentials(ctx.parts!.redact,wire,pluginHeaders(response.headers)));
           throw new TypeError('terminated',{cause:error});
         }
+        if(ctx.timing)ctx.timing.bytes=size;
         if(size>maxBytes) throw Error('HTTP response exceeded the configured byte limit');
-        text=utf8.decode(Buffer.concat(chunks));
+        bytes=Buffer.concat(chunks);
+        text=utf8.decode(bytes);
       }
       const details=spec.retry?{attempts}:{};
       let shown=response.headers;
       if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal,wire));
-      const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text));
+      // A platform run keeps the whole exchange as it crossed the wire. The caller masks it.
+      const preview=()=>ctx.onFailure?.(failurePreview(method,!!payload?.length,status,shown.get('content-type'),text),ctx.platformRun||ctx.fullExchange?{
+        url:target.href,requestHeaders:wire,requestBody:payload===undefined?undefined:Buffer.from(payload),
+        responseHeaders:Object.fromEntries(shown),responseBody:ctx.parts?.hooks?Buffer.from(text):bytes}:undefined);
       let extracted;
       try {
         extracted=inspect(spec,status,shown,text,target.href,projections>0,

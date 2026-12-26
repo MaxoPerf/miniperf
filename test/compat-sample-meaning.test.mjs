@@ -23,7 +23,7 @@ const pair = (origin) => [origin + '/catalog', origin + '/item'];
 test('a request cap, an arrival rate and a single URL are different plans for the same two GETs', async (t) => {
   const artifactsDir = await workspace(t);
   const scenario = { requests: pair('http://127.0.0.1') };
-  const shared = { artifactsDir, scenarioId: 'shop', scenario, concurrency: 4 };
+  const shared = { artifactsDir, scenarioId: 'shop', scenario, concurrency: 4, moduleSettings: { path: 'not-started' } };
   const messages = [];
   const ctx = { signal: t.signal, emit: async (event) => messages.push(event) };
   const plan = await locustPlan({ concurrency: 4, iterations: 3 }, scenario, artifactsDir);

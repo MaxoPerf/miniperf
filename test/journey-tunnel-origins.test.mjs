@@ -174,5 +174,5 @@ test('a managed tunnel lost mid-write reports the step as uncertain and is never
   // What a managed run uploads: the lost step, marked uncertain, with the same advice.
   const errors=(await readFile(join(root,'out','maxoperf-errors.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
   assert.deepEqual([...new Set(errors.filter(e=>e.sample_kind==='request').map(e=>[e.scenario_ref,e.step_label,e.responseCode,e.responseMessage].join('|')))],
-    ['shop|Step 1|UNCERTAIN|Journey outcome uncertain. Check effects before retrying.']);
+    ['shop|Step 1|UNCERTAIN|Result unknown. Check for side effects before you run it again.']);
 });

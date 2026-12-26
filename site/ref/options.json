@@ -170,6 +170,8 @@
   "package": "With project tools add, an installed package that provides the tool.",
   "plain": "Print plain text without terminal styling.",
   "plugin": "Load this installed plugin package. Repeatable.",
+  "platform-run": "Accept a run that a platform started, with its secrets, config values, tunnels and error bodies, without a review.",
+  "step-events": "Write one JSON line to this file when a step starts, passes, fails or is skipped.",
   "cores": "Run the users of a local HTTP journey on this many worker threads, 1 to 64, or auto.",
   "portable": "With editor commands, restrict to portable steps.",
   "preview": "Show the result without writing it. With compile, no lock is written.",

@@ -3,10 +3,12 @@ import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gte, valid } from 'semver';
+import { systemProgram } from './installers/system-program.js';
+import { runtimePin } from './installers/pins-runtimes.js';
 import { installTool, PrerequisiteError, probeToolVersion } from './tools.js';
 
 export type NativeToolName = 'k6' | 'jmeter' | 'java' | 'vegeta';
-export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string }
+export interface NativeManifest { version:string; sha256:string; url:string; format:'tar.gz'|'zip'; executable:string; links?:boolean }
 function k6Release(target:string, sha256:string): Readonly<NativeManifest> {
   const format = target.startsWith('linux-') ? 'tar.gz' : 'zip';
   const base = `k6-v0.54.0-${target}`;
@@ -25,6 +27,12 @@ const jmeter = Object.freeze({version:'5.6.3', sha256:'f68efc17fe060f698c48a6abe
   url:'https://downloads.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', format:'tar.gz', executable:'apache-jmeter-5.6.3/bin/jmeter'} as const);
 // Apache's macOS shell launcher splits its icon argument when the install path contains spaces.
 const jmeterJar = Object.freeze({...jmeter, executable:'apache-jmeter-5.6.3/bin/ApacheJMeter.jar'});
+// A JMeter that cannot start for lack of Java is not installed. The pinned JDK is the managed Java.
+function javaRelease(platform:string, arch:string): Readonly<NativeManifest> {
+  const pin = runtimePin('java', platform, arch);
+  return Object.freeze({version:'17.0.21.1', sha256:pin.archive.sha256, url:pin.archive.url, format:pin.format,
+    executable:`jdk-17.0.21.1+2/${pin.check}`, links:true});
+}
 /** Release artifacts are separate third-party downloads, retaining their own licenses. */
 export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifest>>> = Object.freeze({
   'k6:linux:x64': k6Release('linux-amd64', 'c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589'),
@@ -37,6 +45,8 @@ export const nativeToolManifests: Readonly<Record<string, Readonly<NativeManifes
   'vegeta:darwin:x64': vegetaRelease('darwin_amd64', '4e912c83ce07db4e1e394e1cbb657f2396dff2f7ed90f03869a184cc17d0f994'),
   'vegeta:darwin:arm64': vegetaRelease('darwin_arm64', 'fc408e242c4f4839e6fe536dbf1130bb02f430134827f6d831bf367a0929a799'),
   'vegeta:win32:x64': vegetaRelease('windows_amd64', '421362edb7c8e1b97db9faf43806d2a8850067afc97c2f1bf9bc5cdcdfc9c0b6'),
+  'java:linux:x64': javaRelease('linux','x64'), 'java:linux:arm64': javaRelease('linux','arm64'),
+  'java:darwin:x64': javaRelease('darwin','x64'), 'java:darwin:arm64': javaRelease('darwin','arm64'), 'java:win32:x64': javaRelease('win32','x64'),
   'jmeter:linux:x64': jmeter, 'jmeter:linux:arm64': jmeter,
   'jmeter:darwin:x64': jmeterJar, 'jmeter:darwin:arm64': jmeterJar, 'jmeter:win32:x64': jmeterJar,
 });
@@ -145,7 +155,7 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
   const configured=options.configuredPath ?? (name==='java' ? undefined : env[`MINIPERF_${name.toUpperCase()}_PATH`]);
   if (configured !== undefined && (!configured || !isAbsolute(configured))) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
   const existing = configured ?? (name==='java' && env.JAVA_HOME
-    ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable(name,pathEnv));
+    ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await (name==='java' ? systemProgram : pathExecutable)(name,pathEnv));
   if (existing) {
     try {
       let path = existing;
@@ -164,14 +174,17 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
       throw error;
     }
   }
-  if (name==='java') throw new PrerequisiteError('Java 8 or newer is required; install it or configure javaPath');
   const manifest=options.manifest ?? nativeToolManifests[`${name}:${process.platform}:${process.arch}`];
+  // No Java and nothing to fetch: keep the message that the CLI and docs refer to.
+  const noJava=()=>new PrerequisiteError('Java 8 or newer is required; install it or configure javaPath');
+  if (name==='java' && !manifest) throw noJava();
   if (!manifest) throw new PrerequisiteError(`No managed ${name} distribution for ${process.platform}/${process.arch}; configure an installed executable`);
   if (!supported(name,manifest.version)) throw new PrerequisiteError(`Managed ${name} version is unsupported`);
   const cacheDir=options.cacheDir ?? join(env.XDG_CACHE_HOME || join(homedir(),'.cache'),'miniperf','tools');
   const urls=nativeDownloadUrls(manifest,options.mirror);
   const runtime = java && manifest.executable.toLowerCase().endsWith('.jar') ? jarRuntime(java) : undefined;
-  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env,probeRuntime:runtime});
+  const offlineJava=name==='java' && (options.downloadsDisabled || downloadsDisabled(env));
+  const result=await installTool({name,version:manifest.version,sha256:manifest.sha256,urls,cacheDir,versionArgs:args[name],expectedVersion:manifest.version,versionPattern:patterns[name],archive:{format:manifest.format,executable:manifest.executable,links:manifest.links},offline:options.downloadsDisabled || downloadsDisabled(env),proxy:options.proxy,signal:options.signal,probeEnv:env,probeRuntime:runtime}).catch(error=>{throw offlineJava ? noJava() : error;});
   return {path:runtime?.path ?? result.path, prefixArgs:runtime ? [...runtime.args,result.path] : [], version:result.version,source:'managed',env};
 }
 

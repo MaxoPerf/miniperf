@@ -1,0 +1,114 @@
+# Builds ab, Siege and Tsung from pinned source for each system, and publishes the archives as a release `tools-<date>`.
+# A branch that changes the build scripts builds and tests, and publishes nothing. A release is started by hand. The publish job prints the SHA-256 lines for src/installers/pins-classic.ts.
+name: Classic tool builds
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['scripts/build-classic/**', 'src/executors/classic/ab.ts', 'src/executors/classic/siege.ts', 'src/executors/classic/tsung.ts', 'src/installers/classic.ts', '.github/workflows/classic-builds.yml']
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish a release when every build and smoke test passed
+        type: boolean
+        default: false
+permissions:
+  contents: read
+env:
+  NPM_CONFIG_FETCH_RETRIES: 5
+  NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
+  NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, macos-15-intel, windows-2025]
+        tool: [ab, siege, tsung]
+        exclude:
+          - { os: windows-2025, tool: tsung }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - name: Fetch the pinned sources
+        run: node scripts/build-classic/fetch.mjs ${{ matrix.tool }} "$RUNNER_TEMP/src"
+      - name: Build in Ubuntu 22.04 (Linux) or on the runner (macOS)
+        if: runner.os != 'Windows'
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            sh scripts/build-classic/linux-container.sh ${{ matrix.tool }} "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          else
+            sh scripts/build-classic/${{ matrix.tool }}.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+          fi
+      - uses: msys2/setup-msys2@v2
+        if: runner.os == 'Windows'
+        with:
+          msystem: MSYS
+          install: base-devel gcc perl libexpat-devel
+      - name: Build under MSYS2 (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: sh scripts/build-classic/${{ matrix.tool }}.sh "$(cygpath -u "$RUNNER_TEMP")/src" "$(cygpath -u "$RUNNER_TEMP")/out"
+      - name: Build MiniPerf and run a load test with the archive
+        run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs ${{ matrix.tool }} "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.tool }}-${{ matrix.os }}
+          path: ${{ runner.temp }}/out/*.tar.gz
+  tsung-windows:
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.14.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: tsung-ubuntu-24.04
+          path: ${{ runner.temp }}/linux
+      - name: Put Tsung and Erlang for Windows together
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          node scripts/build-classic/fetch.mjs tsung-windows "$RUNNER_TEMP/src"
+          sh scripts/build-classic/tsung-windows.sh "$temp/src" "$temp/out" "$temp/linux/tsung-1.8.0-linux-x64.tar.gz"
+      - name: Build MiniPerf and run a load test with the archive
+        run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs tsung "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tsung-windows-2025
+          path: ${{ runner.temp }}/out/*.tar.gz
+  publish:
+    needs: [build, tsung-windows]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: archives
+          merge-multiple: true
+      - name: Release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="tools-$(date -u +%F)"
+          (cd archives && sha256sum *.tar.gz | tee SHA256SUMS)
+          gh release create "$tag" archives/*.tar.gz archives/SHA256SUMS --repo "$GITHUB_REPOSITORY" --latest=false --title "Classic tools $tag" \
+            --notes "ab 2.4.66 (Apache-2.0), Siege 4.1.6 and Tsung 1.8.0 (GPL; source in the *-source archives). The Windows archives contain the MSYS2 runtime (LGPL) or Erlang/OTP 27.3.4 (Apache-2.0). Set classicRelease.tag to $tag and add the SHA-256 lines to classicBuilds."

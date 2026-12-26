@@ -489,4 +489,98 @@ import {parseAiStepLines, AI_DIRECTIVES} from '@maxoperf/miniperf/compiler';
 const lines = parseAiStepLines('1: If the banner shows: click Accept\n2: pay now');
 ```
 
-`miniperf project import-ai` reads the same grammar (`AI_LINES_CONTRACT` 2, shared with the hosted editor): lines before the first `# Heading` belong to a transaction named `Main`; an indent counts only under a line that ends with a colon (two spaces or one tab per level, an odd indent rounds down); the hosted editor flattens a stray indent to its level, while `import-ai` refuses it with `Indent only under a block` so a reviewed draft never hides the mistake; `If cond: step`, `Repeat N times: step` and `Otherwise: step` expand to a header and a child. Drafts written before contract 2 had no `Main` block; re-import to get it. `import-ai` additionally checks blocks, native conditions and sensitive instructions. The catalog is editor vocabulary: `project import-ai` refuses the examples for `clearCookies`, `typeSecret`, `storeCookie`, `storeStorage` and `setCookie` (exported as `HOSTED_ONLY_DIRECTIVES`, and the hosted editor pins the same list) and the guard stays that way: a compiled instruction can only produce `go`, `click`, `wait`, `type`, a text check or a key press, so a draft with a cookie or storage instruction could not compile. For a secret, write `Type ${secret.NAME} into the password field` (see [journeys](../../docs/journeys.md)). For cookies and storage, write the YAML steps yourself, for example `- {clearCookies: true}`, `- setCookie: {cookie: session_id, value: abc}` or `- storeCookie: session_id`. Page capture and the compile step itself are not part of this subpath.
+`miniperf project import-ai` reads the same grammar (`AI_LINES_CONTRACT` 2, shared with the hosted editor): lines before the first `# Heading` belong to a transaction named `Main`; an indent counts only under a line that ends with a colon (two spaces or one tab per level, an odd indent rounds down); the hosted editor flattens a stray indent to its level, while `import-ai` refuses it with `Indent only under a block` so a reviewed draft never hides the mistake; `If cond: step`, `Repeat N times: step` and `Otherwise: step` expand to a header and a child. Drafts written before contract 2 had no `Main` block; re-import to get it. `import-ai` additionally checks blocks, native conditions and sensitive instructions. The catalog is editor vocabulary: `project import-ai` refuses the examples for `clearCookies`, `typeSecret`, `storeCookie`, `storeStorage` and `setCookie` (exported as `HOSTED_ONLY_DIRECTIVES`, and the hosted editor pins the same list) and the guard stays that way: a compiled instruction can only produce `go`, `click`, `wait`, `type`, a text check or a key press, so a draft with a cookie or storage instruction could not compile. For a secret, write `Type ${secret.NAME} into the password field` (see [journeys](../../docs/journeys.md)). For cookies and storage, write the YAML steps yourself, for example `- {clearCookies: true}`, `- setCookie: {cookie: session_id, value: abc}` or `- storeCookie: session_id`. Page capture and the compile step itself are not part of this subpath. To compile lines on a page, see [Compile lines on a server](#compile-lines-on-a-server).
+
+## Compile lines on a server
+
+`@maxoperf/miniperf/compiler/server` turns sentences into steps in memory, on a page that your program has already opened. It is the compiler of `miniperf compile --live` behind one function, so a line gives the same steps in both. It runs in Node and needs no project folder of yours: it writes a private folder in the system temporary folder (mode 0700) and deletes it on every way out, also after an error or a cancel. No secret or data value is written to it.
+
+```js
+import {chromium} from 'playwright-core';
+import {compileLines} from '@maxoperf/miniperf/compiler/server';
+
+const browser = await chromium.launch();
+const page = await browser.newPage();
+const {lines} = await compileLines({
+  lines: [
+    {lineId: 'a', text: 'Go to https://example.com/'},
+    {lineId: 'b', text: 'Clear the cookies'},
+  ],
+  page,
+  runtime: {allowed: false},
+  provider: {compile: async () => { throw Error('these two lines need no provider'); }},
+  secrets: [], references: [], flows: [], pages: {},
+  onEvent: event => console.log(event.lineId, event.type),
+  signal: AbortSignal.timeout(60_000),
+});
+console.log(JSON.stringify(lines.map(line => [line.lineId, line.status, line.steps])));
+await browser.close();
+```
+
+The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled",[{"clearCookies":true}]]]`. Lines that need the page or a decision (`Click Sign in`) call `provider`: pass the provider of the compiler (`createJourneyProvider` from `@maxoperf/miniperf`, or your own object with the same `compile` method).
+
+### Input of compileLines
+
+| Field | Meaning |
+| --- | --- |
+| `lines` | `{lineId, text, depth?, mode?, guidance?, pin?, skip?}`. `depth` nests a line under a block header. `mode` is `auto`, `compiled`, `compile-on-run` or `runtime`. A `runtime` line is not compiled: it comes back as `runtime` with its saved steps from `base` (none if it has none), or `failed` with `runtime.reason` when `runtime.allowed` is false. |
+| `page` | An open Playwright page, or a `PageSession` (see below). The page is used and never closed. |
+| `base`, `applied` | `base` holds saved steps of earlier lines. A line in `base` is reused without the provider and without a comparison with its sentence. It runs on the page again, unless its id is in `applied`, which lists lines that already ran on this page. Its rows are any rows a steps file accepts, one or more per line, also blocks (`if`, `repeat`, `for-each`) with rows inside. They come back unchanged as `reused`. The destination of a `go`, `openWindow` or `request` row must be in `origins`, in the sentence of the line, or the value of a `config`, `tunnel` or `vs` reference. A saved row that fails on the page fails its line with its own error. An entry may carry `keep: true`: with `onRun` it is never tried again from its sentence, and its line fails. |
+| `onRun` | `true` at the start of a run. A saved step that failed on the page is then compiled once more from its sentence, by the provider. The new steps are not tried again, and a line that fails again stays failed. |
+| `only`, `upTo` | Compile one line, or every line up to and including one. Lines before it need their steps in `base` or an id in `applied`. A line may be inside a block, and `upTo` may end inside one; the depth rules hold for the whole text. A line that uses a variable (`@name` or `${name}`) that only a later line sets is refused before anything runs: it fails with `reason: "refused"` and an error that names the line, the variable and the line that sets it. Compile through that line, or put its steps in `base`. |
+| `answers` | A question id and the choice (its id, its label, or free text). |
+| `secrets` | `{name, value}`. A line reaches one by name (`Type the password using the secret CODE`). The value is typed on the page and hidden from the provider, events, errors and results. |
+| `references` | `{kind, name, value?, masked?}` for `secret`, `config`, `tunnel`, `vs`, `data`, `env` and `variable`. `config` and `vs` values are used while compiling and the step keeps the name (`${config.NAME}`, `${vs.NAME}`). `env` is a value that the platform fills in at run time (`${env.NAME}`) and `variable` is a variable that an earlier script forwarded (`${name}`): the caller gives the value by name, and both need `value`. The values of `secret`, `data` and `env` are always hidden. `masked: true` hides the value of any other kind the same way: it is typed on the page and never reaches the provider, the events, the results or the errors. |
+| `files` | `{name, path}`: files a line may upload by the name it writes. A copy lives in the private folder for the length of the call. |
+| `flows`, `pages` | Flows that a `Use` line calls, and page maps by name, as in a project. |
+| `origins` | Origins the page may visit, beside the ones the lines name and the one the page is on. A frame on another origin is read only when its origin is here. The entry `"*"` lets links lead to any `http` or `https` address, so a click that opens a window or tab and the lines after it work; a secret is still typed only on a named origin. |
+| `directive`, `notes` | Guidance for the whole test, and from the project, a flow or the run. |
+| `budget` | `{tokens?, calls?}`. Over it, the line fails with `reason: "budget"`. `tokens` needs a provider with a `tokens()` method. |
+| `beforeStep` | Optional check, awaited before each step that runs on the page and before each provider call. If it rejects, nothing else runs and the call ends with that error. Use it to stop a compile when a right or a quota is gone. |
+| `signal` | Cancel. The call ends within two seconds, also during a provider call. |
+
+### Output of compileLines
+
+`compileLines` returns `{lines, usage, engineVersion}`. Each line has `status` (`compiled`, `reused`, `runtime`, `question`, `failed` or `skipped`) and `steps`, which are rows of a MiniPerf file. `onEvent` reports `started`, `activity` and `finished` for each line, with its result.
+
+- **Why a line failed**: a failed line has `error` for people and `reason` for programs, one of the words below. A failed line without a `reason` failed for another cause; read its `error`.
+
+  | `reason` | Meaning |
+  | --- | --- |
+  | `timeout` | A time limit of the page ran out (a wait, or an element that did not become ready). |
+  | `not-found` | No element, option or target matches. |
+  | `ambiguous` | Several elements match. Nothing was clicked or typed. A sentence that names equal buttons (`Click Add to basket`) comes back as a `question` with the buttons as choices. |
+  | `assertion` | A check found something other than it expected. |
+  | `refused` | A rule of the compile forbids the line: an origin that was not named, a secret or a tool that was not allowed, a `runtime` line that is not allowed or that a run cannot import, or a line that uses a variable that only a later line sets. |
+  | `budget` | The `budget` of the caller is used up. |
+  | `provider` | The provider of the AI failed. |
+  | `runtime-page` | The line needs a page that the compile does not have: a line of mode `runtime` before it acts (`kind: "act"` or `"type"`) and does not run in a compile. A line that goes to a web address (`Go to https://...`, at the top level) brings the page back, and lines that need no page (a wait, a saved `go`) are not refused. The lines after it are compiled. |
+
+  A sentence that the compiler never accepts (it holds a password, or is no plain instruction) fails its own line with `refused`. The lines before it are compiled.
+
+  With `onRun`, a saved step that failed is tried once more from its sentence unless the reason is `budget`, `refused`, `provider` or `runtime-page`.
+- **A line of mode `runtime`** comes back with `kind`: `assert` when the run checks something, `act` when it acts (a click), or `read` and `type`. It is read by the code that imports the line for a run.
+- **A control that appears late**: before a line that names a control (`Click the Action button`) is compiled, the compile waits for a visible control with one of its words, for at most 4 seconds for the page to load and 10 seconds for the control. The lines that name no control, or name it through a variable, do not wait.
+- **Guidance** of a line (`guidance: ["use the second product"]`) always reaches the provider. A click that needs no AI (one button with that name) is kept only for a line without guidance of its own.
+- **Values read from cookies, storage and scripts** (`Remember the cookie sid as @c`, a saved `storeStorage` or `storeEval` row, the variables that a script writes) are hidden from then on in what the provider sees of the page, in the events, in the results and in the errors.
+
+- **A question** ends the call at its line. The line has `question: {id, text, choices}`. Send the same call again with `answers: {[id]: choice}`, `applied` for the lines that ran, and their steps in `base`. Nothing waits in memory. A click that the sentence does not name (two buttons called Buy) and a line that changes data without naming how come back this way.
+- **A data column** in a sentence (`Type ${email} into the user field`, or `${data.users.email}`) becomes the reference `${data.users.email}` in the step. Give `references: [{kind: 'data', name: 'users.email', value}]` with the value of the first row. The page gets the value. The provider, the steps, the events, the errors and the private folder only see the name.
+- **A page script** that the provider writes (a block such as `Add every product to the cart:` with its steps indented under it) comes back as `compiled` with `needsReview: true` and is never run during the call. Lines after it are not compiled, because they would see a page without its effect. To approve, review the steps and send the line back in `base`, without `applied`: a line in `base` runs on the page, and the lines after it follow. Until then a later line sees the page as it was before the script.
+- **A page map** in `pages`: when a click of a line uses an element of a map (same selector, or the same role and name), the line has `pageElements: ["shop.signin"]`. Bind the element in your project to keep it up to date.
+- **Frames**: a line may use an element in a frame, a frame inside a frame, and a frame on another origin that is in `origins`. The steps enter the frames one by one (`switchFrame` with a selector inside the frame around it) and leave with `switchFrame: default`.
+- **Windows and tabs**: the compile stays on the page you give it. A click that opens a tab compiles, the tab stays open in the context of the caller, and a line that follows still sees the first page. To continue on the new tab, give that tab as `page` in the next call, with `applied` for the lines that ran. A provider cannot switch or open windows during a compile. Frames, the open tab and variables of earlier lines are state of the call: after a restart only `applied` and the page are left.
+- **A branch that does not run** (the other side of an `If` whose condition is false, a repeat with zero rounds): its lines keep their saved steps, or are compiled against the page as it is and not run, and carry `notRun: true`. A line there that cannot be compiled is `skipped` with an `error` that starts with `not verified`, and the compile goes on. A provider that must act on the page to look is not asked for these lines.
+- **An `If` or `While` that the AI decides** (`If Does the page contain Order 7?:`) is decided in the call on the page as the lines before it left it. The provider turns the question into a rule with `compilePredicate` or, when that answers `needs-runtime` or is missing, decides it on the page with `decideControl(question, evidence)`, which answers `{schemaVersion: 3, kind: 'decision', observationId: evidence.observationId, value: true}`.
+- **A page without JavaScript** (a context created with `javaScriptEnabled: false`) compiles go, click, type, select and checks on a static page. The compile does not wait for page timers there.
+- **Cookies and storage** (`Clear the cookies`, `Set cookie N to V`, `Remember the cookie N as @v`, `Remember localStorage K as @v`) compile without the provider.
+
+### A page that answers by messages
+
+Give `page` a `PageSession` when the page is not a Playwright page, for example the Chrome of a customer behind an extension. It has four methods that take and return JSON text, each ending within 10 seconds (a step within its own timeout): `snapshot()`, `execute(step, {timeoutMs})`, `count(locators, frame?)` and `findText(text)`. Every answer is checked for shape and size (2 MB at most) and a late answer is dropped. A lost page, a wrong shape and a late answer end the line with a clear error. A page behind a slow connection can ask for more time with `limits: {callMs, stepExtraMs}`: the time for one read, and what a step may take beyond its own timeout, both in milliseconds.
+
+The snapshot carries `url`, `title`, `truncated` and up to 500 `elements`: `role`, `visible`, `text`, `element` (`tag`, `attributes`, `accessibleName`, `textContent`, `locators`, `options`) and `frame`. Controls come first. Visible text outside controls (a paragraph, a table cell, a message) follows as elements with `role: 'text'`, so that `Verify "Order 7 is ready" is shown` works. A `select` lists the labels of its `options`, up to 100. `frame` is the list of selectors from the top page down to the frame of the element, each inside the one around it, and `frames` lists every frame with its url and that list. `locators` are in the order a live compile tries them, CSS first by `#id` and `name`, then role and name, then the rest (Playwright CSS, so `p:text-is("Order 7 is ready")` works). The attribute `value` of a field never leaves the page, whatever the snapshot says.
+
+What works over messages: every kind of line that needs controls, text, options of a list or frames (same steps as on a page), questions, references, flows, cookies, `applied`, `base`, `only` and `upTo`, cancel and budget. What does not, and the compile goes on without it: screenshots and the DOM of the page (a provider that asks gets "not available"), the messages of the browser (`dialog` answers), a click on one of several equal buttons by element id inside a frame. What is refused with a clear error: page scripts (a block is returned for review and never run), file uploads, hooks, header rules, requests, controls and loops that need the page. `pageElements` is not reported.
+
+Over a Playwright page the compile also reads the page itself, so these limits do not apply there.

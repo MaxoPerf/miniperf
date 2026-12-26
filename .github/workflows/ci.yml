@@ -68,7 +68,8 @@ jobs:
     name: test (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
-    timeout-minutes: 30
+    # A full run of the install matrix downloads every runtime and browser on every system, and Windows is the slowest.
+    timeout-minutes: 45
     defaults:
       run:
         shell: bash
@@ -104,7 +105,7 @@ jobs:
       - uses: actions/setup-java@v4
         if: matrix.java
         with:
-          distribution: temurin
+          distribution: zulu
           java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         if: matrix.python

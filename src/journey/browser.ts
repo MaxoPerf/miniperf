@@ -1,3 +1,4 @@
+import '../installers/playwright-platform.js';
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
 import {pageScript,scriptAccess} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
@@ -12,7 +13,7 @@ import {chmod, constants, copyFile, lstat, mkdir, mkdtemp, readFile, rm, writeFi
 import {join, parse, resolve, sep} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {validateHeaderName, validateHeaderValue} from 'node:http';
-import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Frame, type Locator, type Page} from 'playwright-core';
+import {chromium, devices, errors, firefox, webkit, type Browser, type ElementHandle, type BrowserContext, type Dialog, type Frame, type Locator, type Page} from 'playwright-core';
 import {optionsSchema,browserActions} from './declarations.js';
 import {resolvedDuration} from './variables.js';
 import {reasonPhrase} from '../error-identity.js';
@@ -21,6 +22,8 @@ import {resolveWithFallback,type HealEvent,type HealPolicy,type Rung} from './he
 import {installDeterminism,recordedAnswer,type DeterministicRun} from './deterministic-replay.js';
 import {BrowserSessionManager,SessionError,type BrowserSessionProvider} from './session-provider.js';
 import {providerPart,sessionProviderNames} from './builtin-providers.js';
+import {downloadsDisabled} from '../native-tools.js';
+import {ensurePlaywrightBrowser,type PlaywrightProgram} from '../installers/runtimes.js';
 
 type Spec = Record<string, unknown>;
 const actions = new Set<string>(browserActions);
@@ -99,11 +102,14 @@ async function pick(frame: Frame, target: unknown, timeout: number, wait?:string
   // instead of reporting a generic timeout; only an array with no match at all keeps that timeout.
   let late:unknown;
   try {await any.first().waitFor({state:'attached',timeout});}
-  catch(error) {if(!(error instanceof errors.TimeoutError)) throw error; late=error;}
+  catch(error) {if(!(timedOut(error))) throw error; late=error;}
   for (const choice of choices) if (await choice.count()) return choice.first();
   if(late) throw late;
   throw new BrowserInputError('selector detached before action');
 }
+
+/** By name, not by class: a page that the caller opened comes from the Playwright of the caller, whose classes are not ours. */
+const timedOut=(error:unknown):error is Error=>error instanceof Error&&!(error instanceof DOMException)&&error.name==='TimeoutError';
 
 function remaining(deadline:number) {
   const ms=deadline-Date.now();
@@ -185,7 +191,7 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
     if(fill && !await el.isEditable(probe)) return 'not editable';
   } catch(error) {
     // A strict-mode violation or invalid selector is a failure, never a safe-to-retry timeout.
-    if(!(error instanceof errors.TimeoutError)&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
+    if(!(timedOut(error))&&/strict mode violation/i.test(String((error as Error)?.message))) throw error;
   }
   return 'covered or moving';
 }
@@ -214,7 +220,7 @@ async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill
           found?.(position);
           break search;
         } catch(error) {
-          if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+          if(!(timedOut(error)) || Date.now()>=deadline) throw error;
           if(mode==='fill'||!await candidate.evaluateAll(obstructed)) {
             await delay(Math.min(50,remaining(deadline)),undefined,{signal});
             continue retry;
@@ -363,12 +369,26 @@ export function playwrightInstallCommand(id:string):string {
   return `npx playwright-core@${resolveModule('playwright-core/package.json').version} install ${id}`;
 }
 
+/**
+ * Install what this browser needs before anything is measured. Returns the program to start when it is not the one Playwright would pick.
+ * A remote browser and one that the test names by path are the user's own.
+ */
+export async function readyBrowser(name:string,options:Spec,signal:AbortSignal):Promise<string|undefined> {
+  const {engine,channel,config}=validateBrowser(name,options);
+  if(config.wsEndpoint||config.cdp||config.provider) return;
+  if((config.video||config.recording?.video)&&!downloadsDisabled(process.env)) await ensurePlaywrightBrowser('ffmpeg',{signal});
+  if(config.executablePath) return;
+  const id=(channel??(engine.name()==='chromium'&&config.headless!==false?'chromium-headless-shell':engine.name())) as PlaywrightProgram;
+  const path=await ensurePlaywrightBrowser(id,{signal});
+  return path===playwrightExecutable(id)?undefined:path;
+}
+
 /** Cloud and Appium adapters register here once at module load. Journeys resolve `browser.provider` against it. */
 export const cloudSessionProviders:BrowserSessionProvider[]=sessionProviderNames.filter(name=>!['installed','download','attach'].includes(name))
   .map(name=>providerPart<()=>BrowserSessionProvider>('sessionProviders',name)());
 /** WebDriver-only vendors never serve journeys, even before an adapter exists. */
 const webDriverOnly=new Set(['saucelabs','appium']);
-const playwrightOnly='journeys require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
+const playwrightOnly='tests with steps require a Playwright-capable provider (browserstack|lambdatest|browserbase). Use it as a functional-test provider instead.';
 
 /** Reads the `env:NAME` credential. Only NAME appears in errors, never the value. */
 function resolveCredentialsRef(ref:string|undefined):void {
@@ -377,7 +397,7 @@ function resolveCredentialsRef(ref:string|undefined):void {
   if(!process.env[name]) throw new SessionError('auth-failed','Missing '+name);
 }
 
-export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun) {
+export async function launchBrowser(name:string, options:Spec, signal:AbortSignal, artifactDir?:string, fixture?:(page:Page)=>Promise<void>, fixtureScripts=false, apmTrace?:TraceSession, deterministic?:DeterministicRun, open?:Page) {
   signal.throwIfAborted();
   const validated=validateBrowser(name,options);
   const {normalized,engine,timeout,device,channel}=validated;
@@ -387,6 +407,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     'Use boolean recording flags instead of recording paths');
   const enabled=recording && (recording.har || recording.video || recording.trace);
   requireInput(!enabled || artifactDir?.trim(),'Browser recording requires a trusted artifact directory');
+  const installed=open?undefined:await readyBrowser(name,options,signal);
   // Playwright reports a missing encoder as an uncaught exception from the first page. Refuse before launch.
   if((recording?.video || config.video) && !config.wsEndpoint && !config.provider) {
     const ffmpeg=playwrightExecutable('ffmpeg');
@@ -403,7 +424,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const video=dir && recording?.video ? dir : config.video;
   let providerSession:{manager:BrowserSessionManager,id:string}|undefined;
   const releaseProvider=()=>providerSession?providerSession.manager.close(providerSession.id):Promise.resolve();
-  if(config.provider) {
+  if(config.provider&&!open) {
     const id=config.provider;
     if(webDriverOnly.has(id)) throw new SessionError('capability-unsupported',`${id} is WebDriver-only; ${playwrightOnly}`);
     const manager=new BrowserSessionManager(cloudSessionProviders);
@@ -422,11 +443,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   }
   let browser: Browser;
   const launchTimeout=fixture ? Math.max(15000,timeout) : timeout;
+  // A page of the caller: its browser and context stay theirs. Closing this session only lets go of them.
+  const lent=open?.context().browser()??undefined;
+  requireInput(!open||lent,'the open page has no browser to share');
   try {
-    browser = config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
+    browser = lent ? lent : config.cdp ? await chromium.connectOverCDP(config.cdp,{timeout}) :
       config.wsEndpoint ? await engine.connect(config.wsEndpoint,{timeout}) :
         // The CLI owns cancellation and must finish publishing recordings and results before exit.
-        await engine.launch({channel,executablePath:config.executablePath,headless:config.headless ?? true,
+        await engine.launch({channel:installed?undefined:channel,executablePath:config.executablePath??installed,headless:config.headless ?? true,
           // A cold debug process can take longer than a single fixture operation.
           // Keep the action timeout below on the context and all network reads.
           handleSIGINT:false,handleSIGTERM:false,timeout:launchTimeout});
@@ -434,7 +458,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     if(dir) await discardRecording(dir);
     await releaseProvider().catch(()=>undefined);
     signal.throwIfAborted();
-    if (error instanceof errors.TimeoutError) {
+    if (timedOut(error)) {
       const remote=config.cdp || config.wsEndpoint;
       throw new DOMException(`${normalized} ${remote?'connection':'launch'} timed out after ${remote?timeout:launchTimeout} ms. Check browser availability and browser.timeout.`,'TimeoutError');
     }
@@ -448,7 +472,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function finishContext() {
     try {
       if (tracing) await context?.tracing.stop({path:trace});
-    } finally { await context?.close(); }
+    } finally { if(!open) await context?.close(); }
     // With browserType.connect the video artifact lives on the server until explicitly saved.
     if(video && config.wsEndpoint) {
       for(const tab of await journeyWindows(remotePages)) {
@@ -462,9 +486,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   function close():Promise<void> {
     return closing ??= (async () => {
       signal.removeEventListener('abort',cancel);
+      if(open){
+        context?.off('page',answerDialogs);
+        for(const [tab,onDialog] of lentTabs) tab.off('dialog',onDialog);
+      }
       try {
         try { await finishContext(); }
-        finally { try { await browser.close(); } finally { await releaseProvider(); } }
+        finally { try { if(!open) await browser.close(); } finally { await releaseProvider(); } }
         if(dir && trace && tracing) {
           await copyFile(trace,join(dir,'trace.zip'),constants.COPYFILE_EXCL);
           await rm(trace);
@@ -488,19 +516,22 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   const unanswered:string[]=[];
   const raised=new Set<string>();
   let known=false;
+  const lentTabs:[Page,(dialog:Dialog)=>void][]=[];
   function answerDialogs(tab:Page){
-    tab.on('dialog',dialog => {
+    const onDialog=(dialog:Dialog) => {
       // While a line is compiled, an answer is only for a question that was shown to the provider.
       const text=dialog.message().slice(0,300),next=known&&!raised.has(text)?undefined:dialogs.shift();
       raised.add(text);
       if(!next&&['confirm','prompt'].includes(dialog.type()))unanswered.push(text);
       (next?.mode==='accept'?dialog.accept(next.prompt):dialog.dismiss()).catch(() => { /* already handled or page closed */ });
-    });
+    };
+    tab.on('dialog',onDialog);
+    if(open)lentTabs.push([tab,onDialog]);
   }
   try {
     signal.throwIfAborted();
     requireInput(!config.version || browser.version() === config.version,'browser version mismatch');
-    context = await browser.newContext({
+    context = open ? open.context() : await browser.newContext({
       ...device,
       ...(fixture?{offline:true,serviceWorkers:"block" as const,acceptDownloads:false,javaScriptEnabled:fixtureScripts}:{}),
       viewport:config.viewport ?? device?.viewport,
@@ -509,7 +540,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       recordHar:har ? {path:har,content:'omit'} : undefined,
       recordVideo:video ? {dir:video} : undefined
     });
-    context.setDefaultTimeout(timeout);
+    if(!open) context.setDefaultTimeout(timeout);
     if(video && config.wsEndpoint) context.on('page',tab=>remotePages.push(tab));
     if (trace) {
       await context.tracing.start({snapshots:true,screenshots:true});
@@ -517,7 +548,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
     context.on('page',answerDialogs);
     if(deterministic) await installDeterminism(context,deterministic);
-    page = await context.newPage();
+    page = open ?? await context.newPage();
+    if(open) answerDialogs(open);
     if(fixture) await fixture(page);
     signal.throwIfAborted();
   } catch (error) {
@@ -651,7 +683,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   async function blockServiceWorkers() {
     function block() {
       if (typeof ServiceWorkerContainer === 'function') ServiceWorkerContainer.prototype.register = () =>
-        Promise.reject(new DOMException('Service workers are blocked while journey headers are active','SecurityError'));
+        Promise.reject(new DOMException('Service workers are blocked while header rules are active','SecurityError'));
     }
     const registered = session.addInitScript(block);
     // The context call also visits a tab that never initialized (see journeyWindows), one tab at a time, and
@@ -670,6 +702,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       await frame.evaluate(block).catch(() => { /* the frame navigated or closed, the init script covers it */ });
     }
   }
+  // A context whose scripts are turned off runs no page timers, so the quiet wait below would never end.
+  const scripts=new WeakMap<object,boolean>();
+  async function scripted(at:Frame) {
+    const context=at.page().context();
+    if(!scripts.has(context)){
+      let timer:ReturnType<typeof setTimeout>|undefined;
+      const answered=await Promise.race([at.evaluate(()=>new Promise<boolean>(resolve=>{window.setTimeout(resolve,0,true);})).catch(()=>false),new Promise<boolean>(resolve=>{timer=setTimeout(resolve,2000,false);})]);
+      clearTimeout(timer);
+      scripts.set(context,answered);
+    }
+    return scripts.get(context)!;
+  }
   let needsSettle = false;
   async function settle(limit = timeout) {
     if (!needsSettle) return;
@@ -682,7 +726,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       try {
         await frame.waitForLoadState('load',{timeout:remaining});
         // Static fixtures disable the page timers used by the SPA observer.
-        if(fixture&&!fixtureScripts){needsSettle=false;return;}
+        if(fixture&&!fixtureScripts||!await scripted(frame)){needsSettle=false;return;}
         await frame.evaluate(cap => new Promise<void>(resolve => {
           let quiet:number;
           const observer = new MutationObserver(reset);
@@ -722,7 +766,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const choices=selectors.map(selector=>locator(owner,selector));
       // The first choice gets the implicit wait. Fallbacks inspect the current DOM immediately.
       try {await choices[0].first().waitFor({state:'attached',timeout});}
-      catch(error){if(!(error instanceof errors.TimeoutError))throw error;}
+      catch(error){if(!(timedOut(error)))throw error;}
       for(const choice of choices){
         nodes=await choice.elementHandles();
         if(nodes.length)break;
@@ -758,7 +802,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           // Playwright skips actionability when the control is already in the requested state.
           if(action==='check'||action==='uncheck') {
             // A page too busy to answer one probe is not a control in the wrong state: ask again instead of waiting in the visibility gate.
-            const checked=await el.isChecked(probe()).catch(error=>error instanceof errors.TimeoutError?'busy':undefined);
+            const checked=await el.isChecked(probe()).catch(error=>timedOut(error)?'busy':undefined);
             if(checked===(action==='check')) return;
             if(checked==='busy') throw new errors.TimeoutError('state not readable');
           }
@@ -774,7 +818,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           return;
         }
       } catch(error) {
-        if(!(error instanceof errors.TimeoutError)) throw error;
+        if(!(timedOut(error))) throw error;
       }
       if(Date.now()>=deadline) break;
       // remaining() throws once the deadline passes; a stall between the check above and here must still diagnose.
@@ -782,7 +826,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
     const reason=await diagnose(el,fill);
     throw Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
-      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true});
+      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true,targetState:reason});
   }
 
   async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
@@ -985,7 +1029,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             return ready&&{element:ready,index};
           } catch(error) {
             // Without a provider rung, exhaustion keeps its deadline error.
-            if(error instanceof errors.TimeoutError&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
+            if(timedOut(error)&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
             throw error;
           }
         }};
@@ -1091,7 +1135,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
               if(type===undefined?found!==undefined:type?.toLowerCase()==='password') hidden=true;
             }
             if(hidden) noteFailure(error,{sensitive:true});
-            if(error instanceof errors.TimeoutError&&found===undefined&&await diagnose(el,false)==='not found')
+            if(timedOut(error)&&found===undefined&&await diagnose(el,false)==='not found')
               noteFailure(error,{reason:'element not found'});
             throw error;
           });
@@ -1111,7 +1155,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
               }
               if(ready===(condition==='clickable')) return;
             } catch(error) {
-              if(!(error instanceof errors.TimeoutError) || Date.now()>=deadline) throw error;
+              if(!(timedOut(error)) || Date.now()>=deadline) throw error;
               // A probe timeout is inconclusive, including the final partial probe
               // just before the deadline. Require evidence before a negative wait passes.
               if(condition==='notclickable') {
@@ -1138,7 +1182,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
   function checkRedirects() {
     if (!unsupported) return;
     unsupported = false;
-    throw new Error('Journey headers cannot follow a browser redirect in '+browser.browserType().name()+
+    throw new Error('Header rules cannot follow a browser redirect in '+browser.browserType().name()+
       '. The redirected request was blocked. Use a Chromium browser or open the destination directly.');
   }
   // The page keeps the messages that an action brings up, also on the page it opens. Only a test that checks one pays for it.
@@ -1175,7 +1219,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
           if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
-            requireInput(scope!==undefined,'script variables require a journey');
+            requireInput(scope!==undefined,'script variables require a test');
             changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
             if(action==='assertEval'&&!changes.ok)mismatch();
             return changes.value;
@@ -1206,15 +1250,17 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if (error instanceof Error && error.name === 'AssertionError') throw error;
       // Raised before anything was sent: its text is already safe and final.
       if (error instanceof DOMException && error.name === 'TimeoutError' && (error as {safeMessage?:boolean}).safeMessage === true) throw error;
+      // Playwright refuses to pick one of several equal elements. The message says so and the caller can tell it from other failures.
+      const several=/strict mode violation/i.test(String((error as Error)?.message));
       const message = error instanceof BrowserInputError ? error.message :
-        error instanceof errors.TimeoutError ? 'timed out after ' + limit + 'ms' :
-        !browser.isConnected() ? 'browser disconnected' : 'failed, check the page and selector';
+        timedOut(error) ? 'timed out after ' + limit + 'ms' :
+        !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
       const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
         ?{reason:networkReason(error.message)}:undefined);
-      if(expired||error instanceof errors.TimeoutError)throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
+      if(expired||timedOut(error))throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
       // An action on a connected browser is a failed step. A lost browser or a closed session is not.
-      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'}),reason);
+      throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'},several&&{targetState:'several'}),reason);
     } finally { clearTimeout(timer); }
   }
   // A locator can transparently retarget after a render. A live provider

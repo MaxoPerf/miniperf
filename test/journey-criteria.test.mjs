@@ -61,7 +61,6 @@ test('criteria schema is versioned and rejects unsupported rules',async()=>{
   for(const criterion of [
     ...['5000ms','5ms','5s','5%'].map(threshold=>({...exact,threshold})),
     {subject:'hits',condition:'!==',threshold:5,stop:false},
-    {subject:'hits',condition:'<',threshold:5,stop:true},
     {subject:'hits',condition:'<',threshold:5,stop:false,extra:true},
     {subject:'hits',condition:'<',threshold:'invalid',stop:false},
     {subject:'hits',condition:'<',threshold:'5%',stop:false},
@@ -155,17 +154,12 @@ test('every subject passes and fails a run',async t=>{
 
 test('refused rules say what to do',()=>{
   const refused=(rule,message)=>assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[rule]}]),message,JSON.stringify(rule));
-  refused('bytes > 1kb',/bytes is not measured in journeys\./);
-  refused('avg-lt > 1s',/avg-lt is not measured for every step in journeys\. Use avg-rt\./);
-  for(const rule of ['avg-ct > 1s','concurrency > 1'])refused(rule,/journey rules use p0 to p100/);
-  for(const rule of ['fail > 1%, stop','fail > 1%, stop as failed',{subject:'fail',condition:'>',threshold:'1%',stop:true}])
-    refused(rule,/Remove stop\./);
-  for(const rule of ['p95 > 1s for 10s',{subject:'p95',condition:'>',threshold:'1s',timeframe:10}])refused(rule,/Remove the time window\./);
-  for(const rule of ['fail > 1%, continue as non-failed',{subject:'fail',condition:'>',threshold:'1%',fail:false}])
-    refused(rule,/Remove as non-failed\./);
+  refused('concurrency > 1',/journey rules use p0 to p100/);
+  refused('p95 > 1s for soon',/invalid/);
   refused({subject:'hits',condition:'>',threshold:1,tier:'step'},/tier transaction or request/);
   for(const rule of ['fail > 1%','fail > 1%, continue',{subject:'fail',condition:'>',threshold:'1%'},
-    {subject:'fail',condition:'>',threshold:'1%',fail:true}])
+    {subject:'fail',condition:'>',threshold:'1%',fail:true},'bytes > 1kb','avg-lt > 1s','avg-ct > 1s','p95 > 1s for 10s, stop as failed',
+    {subject:'p95',condition:'>',threshold:'1s',timeframe:10,stop:true},'fail > 1%, continue as non-failed'])
     assert.equal(journeyCriteria([{module:'passfail',criteria:[rule]}]).length,1);
 });
 
@@ -181,13 +175,13 @@ reporting:
       - {subject: p95, label: Home, condition: '>', threshold: 1s, optional: true}
       - p95 of Home > 1s
       - {subject: p96x, condition: '>', threshold: 1s}
-      - bytes > 1
+      - concurrency > 1
 `;
   assert.throws(()=>parseProject(text,'shop.yaml'),error=>{
     assert.deepEqual(error.problems.map(({line,code,message})=>[line,code,message.replace(/ See https\S+$/,'')]),[
       [9,'invalid_criterion','Journey criterion 1: optional works only in workload files. Remove it.'],
-      [11,'invalid_criterion','Journey criterion 3: journey rules use p0 to p100, avg-rt, stdev-rt, hits, succ, fail or rc.'],
-      [12,'invalid_criterion','Journey criterion 4: bytes is not measured in journeys.'],
+      [11,'invalid_criterion','Journey criterion 3: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.'],
+      [12,'invalid_criterion','Journey criterion 4: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.'],
     ]);
     return true;
   });
@@ -213,7 +207,9 @@ test('labels pick a transaction, then a request, and rc reads requests only',()=
   assert.deepEqual(read([{go:url}],['rc500 > 0']).messages,['rc500 needs a request step.']);
   // English steps get their names when compiled.
   assert.deepEqual(read([{label:'Buy',ai:'Buy the book'}],['hits of Buy > 0','hits of Buy.2 > 0','rc500 > 0']).messages,[]);
-  assert.deepEqual(read([{label:'Item ${n}',request:url}],['hits of Item 1 > 0']).messages,[]);
+  // A label with a reference names every value it can take. A reference that nothing sets is refused at load.
+  assert.deepEqual(read([{label:'Item ${iteration}',request:url}],['hits of Item 1 > 0','hits of Item ${iteration} > 0']).messages,[]);
+  assert.deepEqual(read([{label:'Item ${n}',request:url}],['hits of Item 1 > 0']).messages,['The label reference ${n} is not set anywhere in this project.']);
 });
 
 test('the documented file runs, and a label inside request is named',()=>{

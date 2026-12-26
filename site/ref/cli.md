@@ -233,6 +233,8 @@ Look for two transactions with zero known failures and both book names in the se
 | `secret list` | | List locally stored secret names. |
 | `secret rm NAME` | | Remove a stored secret. Verify its name with `secret list` first. |
 | `secret set NAME` | `--for FILE`, `--any-project` | Use `--for FILE` for each trusted project file. Setting a name replaces its value and access list. Without either flag, MiniPerf allows `miniperf.yaml` in the current directory if present. If that file is missing, every project gets access. `--any-project` grants access to all projects even with `--for`. Use double dashes. |
+| `run JOURNEY` | `--step-events FILE` | Write one JSON line when a step starts, passes, fails or is skipped, with its user, iteration, transaction and label. A second run starts the file again. |
+| `run JOURNEY` | `--platform-run` | For a run that a platform started, with `MAXOPERF_RUN_ID`, `MAXOPERF_RUNNER_ID` and `MAXOPERF_SCENARIO_MANIFEST` set. It allows secrets, config values, tunnels and error bodies without a review. Not with `--frozen`. |
 | `import FILE` | `--format NAME`, `--format-version N` | The [reader name](../../docs/import-formats.md) is required. Specify its version if needed. |
 | `import FILE` | `--output DIR`, `--report FILE`, `--plain`, `--json` | Results default to a fresh directory under `.miniperf/imports/`. Optionally write a new report file. Use one output style. |
 | `lsp` | `--stdio` | Connect an [editor](../../docs/editor.md) over standard input and output. |
@@ -252,6 +254,7 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 | Option | Effect |
 | --- | --- |
 | `--cores N\|auto` | With `run` on a local HTTP journey, run the users on `N` worker threads, 1 to 64. The default is `auto`; `runJourney` defaults to 1. `--json` reports `cores`, and `coresReason` when something in the journey keeps `auto` at one. An unusable number fails before traffic. See [Run on several cores](../guides/pace-users.md#run-on-several-cores). |
+| `--step-events FILE` | With `run` on a local steps test, write one JSON line to `FILE` when a step starts, passes, fails or is skipped, and start the file again at each run. A line holds `v`, `ts` (epoch milliseconds), `user` (`w<core>-u<number>`), `iteration`, `transaction`, `step` (the step `id`, else its position), `label`, `state`, and for `passed` and `failed` also `elapsedMs`. A failed step adds `message`, for example `Status 200, expected 201`. Messages hold no secret, typed value or response body. Without the option nothing is written. |
 
 ```sh
 miniperf run journey.yaml --cores 4
@@ -296,6 +299,7 @@ Select a preset with either dash count. For example, `-install-tools` and `--ins
 | Alias | Setting |
 | --- | --- |
 | `-install-tools` | Check selected prerequisites and exit before starting workload or shell services. Tool downloads and plugin installers can run. |
+| `-install-tools LIST --tools-dir DIR` | Install the engines in `LIST` (`k6,jmeter@5.5,locust`) from pinned files into `DIR`. Each engine lands in `DIR/<engine>/<version>`, and `DIR/tools.json` lists every file with its checksum. Without `--tools-dir`, `LIST` is read as a config file as before. |
 | `-local` | Choose local provisioning. |
 | `-cloud` | Choose the workload cloud provisioner. The separate `miniperf cloud` subcommands manage MaxoPerf exchange and launch. |
 | `-locations` | Ask the cloud provisioner to list eligible locations. |

@@ -49,6 +49,23 @@ For **every documentation change**, including examples, generated references, he
 
 Complete each target row in the pull request. Link to success and failure evidence and the relevant documentation for affected features. Cite existing proof for unchanged behavior. Explain why unrelated edits have no effect. A missing implementation is a gap and cannot be marked out of scope to pass review. Block omissions and unsupported claims.
 
+## The install matrix
+
+Every executor installs itself with everything it needs (runtimes such as Java, packages, browsers and the driver that matches each browser) on Linux, macOS and Windows. [`test/install-matrix.test.mjs`](test/install-matrix.test.mjs) proves it on a machine that has only Node.js. The rows come from the executor list in `src/builtin-modules.ts`, so an executor without a row fails the build.
+
+Each row installs the packed package, hides Java, Python, .NET, browsers and drivers (a PATH of a few system tools and an environment built from a short list), starts with an empty cache, runs one real test against a local server, checks that what it needs is in the MiniPerf cache, then runs the same test again with downloads off and every proxy dead. A browser row also checks that the page was loaded by that browser and that browser and driver have the same major version.
+
+To add or change an executor:
+
+1. Add its sample to [`samples.mjs`](test/install-matrix/samples.mjs): the smallest real test that needs everything the executor installs.
+2. Add it to `executors` in [`rows.mjs`](test/install-matrix/rows.mjs) with the paths whose change must run its rows (`sources`), the folders it must have in the MiniPerf cache and, for a browser, the browsers it opens.
+3. A pair that the tool really cannot support (no build for the system) is an entry in `unsupported` with its reason and the message the run must print. An executor that starts nothing of its own goes in `nothingToInstall` with the reason. Size or effort is no reason.
+4. Run your rows from a clean machine: `MINIPERF_INSTALL_ROWS=NAME:SYSTEM MINIPERF_INSTALL_PACKAGES=DIR node --test test/install-matrix.test.mjs`, where DIR holds the tarballs of the package and of `packages/sdk` (`npm pack --pack-destination DIR` in each).
+
+A pull request runs the rows whose sources changed, plus the cheap row (`vegeta`) of each system. `main`, release tags, the nightly run and a `[ci full-tests]` run use every row.
+
+Edge rows install Edge too: Linux x64 unpacks the official `.deb` and macOS expands the official `.pkg` into the MiniPerf cache without root, and MiniPerf installs the msedgedriver of the same version. Windows ships Edge; a hosted Windows runner has it. An Edge that is already installed is used as it is. Linux arm64 has no Edge build and its Edge rows are in `unsupported`.
+
 ## MiniPerf and MaxoPerf test ownership
 
 **Decide by the behavior under test.** Every supported MiniPerf capability needs proof in MiniPerf, including features MaxoPerf does not expose. Every place MaxoPerf uses or exposes MiniPerf needs separate proof in MaxoPerf. This includes implicit uses in services and runners. Shared features need both proofs. Reuse fixtures and expected outcomes across repositories.

@@ -364,7 +364,7 @@
       "Reuse and tools": "guide.flows guide.pinned-flows guide.page-map guide.project-tools guide.mcp-resources guide.request-hooks",
       "Browser tests": "guide.record-browser guide.selectors guide.browser-sessions guide.playwright guide.selenium",
       "AI steps": "guide.choose-provider guide.local-agents guide.free-runtime guide.check-model guide.compile-review guide.frozen-replay guide.switch-modes guide.http-decisions guide.ai-tools guide.draft-instructions docs-judge-assertions",
-      "Load tests": "guide.performance guide.pace-users guide.coordinate-workers",
+      "Load tests": "guide.performance guide.pace-users guide.request-lists guide.coordinate-workers",
       "Load engines": "guide.controls guide.k6 guide.jmeter guide.gatling guide.locust guide.native-api guide.portable-export docs-jmeter-csv docs-url-shorthand docs-pytest docs-mocha docs-postman docs-siege-apachebench docs-dotnet-load docs-testng-source docs-vegeta docs-services-proxy-recorder",
       "Monitoring": "guide.monitoring guide.monitor-criteria docs-monitoring-sources guide.cloud-monitoring docs-influxdb-reporter",
       "Results and CI": "docs-ci docs-result-diagnosis guide.import-results guide.merge-results docs-phantom-phout",

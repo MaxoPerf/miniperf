@@ -4,7 +4,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {chromium,type Browser} from 'playwright-core';
 import type {BrowserVerifier} from './api-native-control.js';
 import {isolatedControlPage} from './browser-control-playwright.js';
-import {capture,pageContent,RuntimeFailure,sameTargets} from './runtime.js';
+import {capture,pageFacts,RuntimeFailure,sameTargets} from './runtime.js';
 
 type Options={
   origin:string;signal:AbortSignal;secrets:readonly string[];browser?:'chrome'|'chromium';executablePath?:string;
@@ -99,12 +99,19 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
       await page.setViewportSize({width:800,height:600});
     }
     async function target(){
-      const {targetInfos}=await cdp.send('Target.getTargets');
-      const pages=targetInfos.filter(t=>t.type==='page');
-      const [page,extra]=context.pages();
-      if(unexpected||!targetId||pages.length!==1||pages[0].targetId!==targetId||!page||extra||
-        page.isClosed()||!reviewed(page.url())||pages[0].url!==page.url())throw changed();
-      return page;
+      // On a busy machine this connection hears of the page or of its address a moment after Chrome does.
+      // Wait for both to say the same. Another page or another address is refused at once.
+      for(const end=Date.now()+2000;;await new Promise(done=>setTimeout(done,20))){
+        const {targetInfos}=await cdp.send('Target.getTargets');
+        const pages=targetInfos.filter(t=>t.type==='page');
+        const [page,extra]=context.pages();
+        if(unexpected||!targetId||pages.length!==1||pages[0].targetId!==targetId||extra||page?.isClosed())throw changed();
+        if(page&&pages[0].url===page.url()){
+          if(!reviewed(page.url()))throw changed();
+          return page;
+        }
+        if(Date.now()>end)throw changed();
+      }
     }
     const hidden=secrets.map(value=>value.replace(/\s+/g,' ')).filter(value=>value.trim()).sort((a,b)=>b.length-a.length);
     let previous:Observation|undefined;
@@ -152,8 +159,7 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
           if((await target()).url()!==url||epoch!==navigation)throw changed();
           previous={id,url,world,before,navigation:epoch};
           const {viewport,elements}=before.metadata;
-          const handle=await world.page.evaluateHandle(pageContent);
-          const content=await handle.evaluate(value=>value).finally(()=>handle.dispose());
+          const content=await pageFacts(world.page);
           // Page text can hold a secret. Take it out here, and say that the text is no longer complete.
           let whole=content.complete;
           const clean=(text:string)=>hidden.reduce((left,value)=>{
@@ -162,8 +168,9 @@ export async function startK6Evidence({origin,signal,secrets,browser='chrome',ex
           },text);
           const predicateText=clean(content.text).slice(0,65536);
           const predicateElements=content.elements.map(({role,name})=>({role,name:clean(name).slice(0,128)}));
+          const predicateNodes=content.nodes.map(node=>({...node,name:clean(node.name).slice(0,128),...node.text!==undefined&&{text:clean(node.text)},...node.value!==undefined&&{value:clean(node.value)}}));
           return {schemaVersion:2,observationId:id,mode:'decide',viewport,elements,
-            predicateComplete:whole,predicateText,predicateElements,pngBase64:before.png.toString('base64'),...(labels&&{labels})};
+            predicateComplete:whole,predicateText,predicateElements,predicateNodes,predicateUrl:clean(content.url).slice(0,2000),predicateTitle:clean(content.title).slice(0,400),pngBase64:before.png.toString('base64'),...(labels&&{labels})};
         }catch(error){await world.dispose().catch(()=>{});throw error;}
       }),
       confirm:(id,active)=>bounded(active,async stop=>{

@@ -6,6 +6,8 @@ type Fields=Record<string,unknown>;
 type Access={read:string[];write:string[];reset:string[]};
 const actions=['scriptEval','storeEval','assertEval'];
 
+/** Whether a step runs a script in the page, with or without the variables it names. */
+export const runsScript=(step:Fields)=>['scriptEval','storeEval','assertEval'].some(kind=>step.action===kind||Object.hasOwn(step,kind));
 export function scriptAccess(step:Fields):Access|undefined {
   const action=typeof step.action==='string'?step.action:actions.find(key=>Object.hasOwn(step,key));
   if(!action||!actions.includes(action))return;

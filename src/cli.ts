@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './installers/playwright-platform.js';
 import {existsSync, readFileSync, statSync} from 'node:fs';
 import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';

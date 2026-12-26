@@ -1,0 +1,306 @@
+// tier: integration
+// What a provider that looks at the page may and may not do in one line: a repeated action, a hint, a picked element, a hidden control of a branch.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {createServer} from 'node:http';
+import {launchBrowser} from '../dist/journey/browser.js';
+import {pageView} from '../dist/journey/page-look.js';
+import {compileLines} from '../dist/compiler/server.js';
+
+async function world(t,html){
+  const hits=[];
+  const server=createServer((request,response)=>{hits.push(request.url);response.setHeader('content-type','text/html');response.end(html);}).listen(0,'127.0.0.1');
+  await new Promise(done=>server.once('listening',done));
+  const control=new AbortController();
+  const browser=await launchBrowser('chromium',{},control.signal);
+  t.after(async()=>{await browser.close();server.closeAllConnections?.();server.close();});
+  const base='http://127.0.0.1:'+server.address().port;
+  await browser.page.goto(base+'/');
+  return {base,hits,page:browser.page,signal:control.signal};
+}
+const line=(lineId,text,more={})=>({lineId,text,...more});
+const refOf=(elements,pattern)=>{
+  const row=elements.find(item=>pattern.test(item));
+  assert.ok(row,'no element '+pattern+' in\n'+elements.join('\n'));
+  return Number(/^\[(\d+)\]/.exec(row)[1]);
+};
+/** A provider that looks at the page and answers each round from the next reply. A reply sees the whole input of the round. */
+function scripted(replies,log=[]){
+  const queue=[...replies];
+  return {replies:2,log,compile:async(...args)=>{
+    log.push(args);
+    const next=queue.shift();
+    if(!next)throw Error('no reply left for '+String(args[0]).split('\n').at(-1));
+    return typeof next==='function'?next(args[2]):next;
+  }};
+}
+const compile=(w,lines,provider,extra={})=>compileLines({lines,page:w.page,runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},signal:w.signal,onEvent(){},provider,...extra});
+const add='<title>Shop</title><button id="add" onclick="fetch(\'/hit\')">Add</button>';
+const click=pattern=>input=>({click:{ref:refOf(input.view.elements,pattern)}});
+const end={done:true,left:[]};
+
+test('a second identical action of a line is not done and not saved, unless the line asks for it',{timeout:90_000},async t=>{
+  // The page does not change after the click, and the provider clicks again.
+  const w=await world(t,add);
+  const again=await compile(w,[line('a','Put it in the basket')],scripted([input=>[click(/button "Add"/)(input),{continue:true}],input=>[click(/button "Add"/)(input),end]]));
+  assert.equal(again.lines[0].status,'compiled',again.lines[0].error);
+  assert.equal(again.lines[0].steps.length,1);
+  assert.equal(w.hits.filter(url=>url==='/hit').length,1,'the page got one click');
+
+  // Twice in one answer.
+  const same=await compile(w,[line('a','Put it in the basket')],scripted([input=>[click(/button "Add"/)(input),click(/button "Add"/)(input),end]]));
+  assert.equal(same.lines[0].steps.length,1);
+  assert.equal(w.hits.filter(url=>url==='/hit').length,2);
+
+  // Only a provider that goes on with it again is refused, loudly.
+  const insist=await compile(w,[line('a','Put it in the basket')],scripted([input=>[click(/button "Add"/)(input),{continue:true}],input=>[click(/button "Add"/)(input),{continue:true}],input=>[click(/button "Add"/)(input),{continue:true}]]));
+    assert.equal(insist.lines[0].status,'failed');
+  assert.match(insist.lines[0].error,/done already, and the line does not ask for it twice/);
+  assert.equal(w.hits.filter(url=>url==='/hit').length,3,'one more click, and none for the repeats');
+
+  // The line says it: twice, double, two times, again, 3 times.
+  for(const [text,times] of [['Put it in the basket twice',2],['Put it in the basket two times',2],['Put it in the basket again',2],['Put it in the basket 3 times',3]]){
+    const before=w.hits.length;
+    const asked=await compile(w,[line('a',text)],scripted([input=>[...Array(times).fill(click(/button "Add"/)(input)),end]]));
+    assert.equal(asked.lines[0].steps.length,times,text);
+    assert.equal(w.hits.length-before,times,text);
+  }
+});
+
+test('the same action on another element is no repeat, and a repeated check is not either',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button id="a" onclick="fetch(\'/a\')">One</button><button id="b" onclick="fetch(\'/b\')">Two</button><p>Done</p>');
+  const out=await compile(w,[line('a','Click One then click Two')],scripted([input=>[click(/button "One"/)(input),click(/button "Two"/)(input),end]]));
+  assert.equal(out.lines[0].steps.length,2,out.lines[0].error);
+  assert.deepEqual(w.hits.filter(url=>url!=='/'),['/a','/b']);
+});
+
+test('the provider may say that the target changes from run to run, and the hint reaches the caller',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Login</title><button id="go" onclick="fetch(\'/hit\')">Sign in</button>');
+  const hint={instruction:'Click the sign in button',why:'the label changes'};
+  const out=await compile(w,[line('a','Press the button that signs me in, whatever it is called today')],scripted([input=>[{varies:hint},click(/button "Sign in"/)(input),end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.deepEqual(out.lines[0].runtimeHint,hint);
+  assert.equal(out.lines[0].steps.length,1);
+  // No hint, no field. A hint with a credential in it is dropped.
+  const none=await compile(w,[line('a','Use the sign in control')],scripted([input=>[click(/button "Sign in"/)(input),end]]));
+  assert.equal(none.lines[0].runtimeHint,undefined);
+  const secret=await compile(w,[line('a','Use the sign in control')],scripted([input=>[{varies:{instruction:'Sign in with the token sk-abcdefghijklmnopqrstuvwxyz123456',why:'x'}},click(/button "Sign in"/)(input),end]]));
+  assert.equal(secret.lines[0].runtimeHint,undefined);
+});
+
+test('a hidden control that a branch names is listed for the branch, and never for a line outside it',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Home</title><h1>Welcome</h1><div id="promo" hidden><button id="x" onclick="fetch(\'/closed\')">Close promo popup</button></div><a id="gone" style="display:none" href="/old">Old offer</a><button id="show">Show</button>');
+  const plain=await pageView(w.page,[],24*1024);
+  assert.ok(!plain.view.elements.some(item=>/Close promo popup/.test(item)),'a view lists what is shown');
+  const off=await pageView(w.page,[],24*1024,true);
+  assert.ok(off.view.elements.some(item=>/^\[\d+\] button "Close promo popup" hidden$/.test(item)),off.view.elements.join('\n'));
+  assert.ok(off.view.elements.some(item=>/^\[\d+\] link "Old offer" hidden$/.test(item)));
+  assert.ok(!off.view.elements.some(item=>/button "Show" hidden/.test(item)),'a shown control is not marked');
+  await plain.dispose();await off.dispose();
+
+  // The branch compiles from the page without acting on it. Outside a branch the line has no such control to act on.
+  const log=[];
+  const provider=Object.assign(scripted([click(/button "Close promo popup" hidden/)].map(pick=>input=>[pick(input),end]),log),{compilePredicate:async()=>({kind:'compiled',predicate:{version:2,domain:'browser',cases:[{test:{kind:'element',role:'button',name:'Close promo popup',is:'visible'},value:true}]}})});
+  const branch=await compile(w,[line('a','If the promo popup is shown:'),line('b','Click Close promo popup',{depth:1})],provider);
+  assert.equal(branch.lines[1].status,'compiled',branch.lines.map(item=>item.error).join());
+  assert.equal(branch.lines[1].notRun,true);
+  assert.deepEqual(branch.lines[1].steps,[{click:{css:'#x'}}]);
+  assert.ok(!w.hits.includes('/closed'),'the branch did not run');
+  const outside=await compile(w,[line('a','Click Close promo popup')],scripted([input=>{
+    assert.ok(!input.view.elements.some(item=>/Close promo popup/.test(item)),'a line outside a branch sees what is shown');
+    return {cannot:{reason:'the page does not show it',instead:'open it first'}};
+  }]));
+  assert.equal(outside.lines[0].status,'failed');
+  assert.ok(!w.hits.includes('/closed'));
+});
+
+test('a picked element is the target of every action of the line on an element',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Form</title><input id="a" aria-label="First"><input id="b" aria-label="Second"><select id="s" aria-label="Size"><option>S</option><option>M</option></select>'+
+    '<input id="c" type="checkbox" aria-label="Agree"><button id="h" onmouseover="fetch(\'/hover\')">Info</button>');
+  const pin=id=>[{by:'id',value:id}];
+  const run=async(text,id,reply)=>{
+    const seen=[];
+    const out=await compile(w,[line('a',text,{pin:pin(id)})],scripted([input=>{seen.push(input.pinned,input.view.elements.find(item=>item.startsWith('['+input.pinned+']')));return [reply,end];}]));
+    return {out,seen};
+  };
+  // The provider names another element in its answer: the picked one is used.
+  const type=await run('Type Ada into the field','b',{type:{ref:1,value:'Ada'}});
+  assert.equal(type.out.lines[0].status,'compiled',type.out.lines[0].error);
+  assert.deepEqual(type.out.lines[0].steps,[{type:{css:'#b',value:'Ada'}}]);
+  assert.match(type.seen[1],/\(picked by the user\)/);
+  const select=await run('Choose M in the list','s',{select:{ref:1,option:'M'}});
+  assert.deepEqual(select.out.lines[0].steps,[{select:{css:'#s',option:'M'}}],select.out.lines[0].error);
+  const check=await run('Tick the agree box','c',{click:{ref:1}});
+  assert.deepEqual(check.out.lines[0].steps.map(step=>Object.keys(step)[0]),['click'],check.out.lines[0].error);
+  assert.match(JSON.stringify(check.out.lines[0].steps),/#c/);
+  const hover=await run('Hover over the info button','h',{hover:{ref:1}});
+  assert.match(JSON.stringify(hover.out.lines[0].steps),/#h/,hover.out.lines[0].error);
+  // A pick that is not on the page now stops the line.
+  const gone=await compile(w,[line('a','Type Ada into the field',{pin:pin('missing')})],scripted([]));
+  assert.equal(gone.lines[0].status,'failed');
+  assert.match(gone.lines[0].error,/not on the page now/);
+});
+
+test('"Sign in as jane" without a password types the name and clicks, and names nothing as left',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Login</title><label>User <input id="user"></label><button id="go" onclick="fetch(\'/in\')">Sign in</button>');
+  const out=await compile(w,[line('a','Sign in as jane')],scripted([input=>[{type:{ref:refOf(input.view.elements,/"User"/),value:'jane'}},click(/button "Sign in"/)(input),end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.deepEqual(out.lines[0].steps,[{type:{css:'#user',value:'jane'}},{click:{css:'#go'}}]);
+  // A part of the line that is left is not compiled away.
+  const left=await compile(w,[line('a','Sign in as jane')],scripted([input=>[click(/button "Sign in"/)(input),{done:true,left:['type the name jane']}]]));
+  assert.equal(left.lines[0].status,'failed');
+  assert.match(left.lines[0].error,/type the name jane/);
+});
+
+test('the guidance of a line is a source of the values it types, and no other value is',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Search</title><label>Query <input id="q"></label>');
+  const field=input=>refOf(input.view.elements,/"Query"/);
+  const guided=await compile(w,[line('a','Fill the query box',{guidance:['Use the word telescope']})],scripted([input=>[{type:{ref:field(input),value:'telescope'}},end]]));
+  assert.equal(guided.lines[0].status,'compiled',guided.lines[0].error);
+  assert.deepEqual(guided.lines[0].steps,[{type:{css:'#q',value:'telescope'}}]);
+  // A word that neither the line nor its guidance wrote is refused, and the provider is told why.
+  const told=[];
+  const invented=await compile(w,[line('a','Fill the query box',{guidance:['Use the word telescope']})],scripted([input=>[{type:{ref:field(input),value:'microscope'}},end],
+    input=>{told.push(input.note);return [{type:{ref:field(input),value:'telescope'}},end];}]));
+  assert.equal(invented.lines[0].status,'compiled',invented.lines[0].error);
+  assert.match(told[0],/Write the text to type in the line/);
+  assert.deepEqual(invented.lines[0].steps,[{type:{css:'#q',value:'telescope'}}]);
+});
+
+test('an answer that types a value of an earlier line is told why it is refused',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Orders</title><label>Filter <input id="f"></label>');
+  const told=[];
+  const out=await compile(w,[line('a','Press Enter in the filter box')],scripted([input=>[{type:{ref:refOf(input.view.elements,/"Filter"/),value:'${FIRST}'}},end],
+    input=>{told.push(input.note);return [{press:{ref:refOf(input.view.elements,/"Filter"/),key:'Enter'}},end];}]));
+  assert.match(told[0],/does not name \$\{FIRST\}/);
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.deepEqual(out.lines[0].steps,[{press:{css:'#f',key:'Enter'}}]);
+});
+
+test('a refusal of a line has no file and line number in front, and its reason ends with a full stop before the advice',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><h1>Welcome</h1>');
+  for(const reason of ['no such button','The page has no such button.']){
+    const out=await compile(w,[line('a','Open the hidden door')],scripted([[{cannot:{reason,instead:'Name a button on the page'}}]]));
+    assert.equal(out.lines[0].status,'failed');
+    assert.doesNotMatch(out.lines[0].error,/lines\.yaml:\d+/);
+    assert.match(out.lines[0].error,/cannot be done\. Answer of the AI: (?:no such button|The page has no such button)\. Instead: Name a button on the page/);
+  }
+});
+
+test('page code of the provider stops the call, or runs and goes on when the caller says so',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button><p id="done">Done</p>');
+  const code="for (const b of document.querySelectorAll('button')) b.dataset.checked = 'yes';";
+  const replies=()=>[()=>[{script:{code}},end],input=>[{assertText:{css:'#done',expected:'Done'}},end]];
+  const lines=[line('a','For every button on the page, set its data-checked attribute to yes'),line('b','Check that the page shows Done')];
+  const marked=()=>w.page.evaluate("document.querySelectorAll('[data-checked=\"yes\"]').length");
+  const held=await compile(w,lines,scripted(replies()));
+  assert.deepEqual(held.lines.map(row=>[row.lineId,row.status,row.needsReview]),[['a','compiled',true]]);
+  assert.equal(await marked(),0);
+  const run=await compile(w,lines,scripted(replies()),{scripts:'run'});
+  assert.deepEqual(run.lines.map(row=>[row.lineId,row.status,row.needsReview]),[['a','compiled',true],['b','compiled',undefined]]);
+  assert.equal(run.lines[0].steps[0].scriptEval.code,code);
+  assert.equal(await marked(),2);
+  const bad=await compile(w,lines,scripted([()=>[{script:{code:"document.querySelector('button')['cl'+'ick']()"}},end],()=>[{script:{code:"document.querySelector('button')['cl'+'ick']()"}},end]]),{scripts:'run'});
+  assert.notEqual(bad.lines[0].status,'compiled');
+});
+
+test('a corrected page script takes the place of one that was false, a weaker one does not',{timeout:90_000},async t=>{
+  const table=last=>'<title>Orders</title><table><tbody><tr><td>ORD-1</td><td>Shipped</td><td><a href="#1">View</a></td></tr><tr><td>ORD-2</td><td>Open</td><td>'+last+'</td></tr></tbody></table>';
+  const rows="[...document.querySelectorAll('tr')]",view=".some(a => a.textContent.trim() === 'View')";
+  // The texts of the cells run together, so the word border after the number is not there.
+  const broken="(() => { const rows = "+rows+".filter(r => /ORD-\\d+\\b/.test(r.textContent)); return rows.length > 0 && rows.every(r => [...r.querySelectorAll('a')]"+view+"); })()";
+  const right="(() => { const rows = "+rows+"; return rows.length > 0 && rows.every(r => [...r.querySelectorAll('a')]"+view+"); })()";
+  const check=expression=>()=>[{line:'check'},{scriptCheck:{expression}},end];
+  const lines=[line('a','For each order in the table, check that its row contains a View link')];
+  const ok=await compile(await world(t,table('<a href="#2">View</a>')),lines,scripted([check(broken),check(right)]),{scripts:'run'});
+  assert.equal(ok.lines[0].status,'compiled',ok.lines[0].error);
+  assert.equal(ok.lines[0].steps.length,1);
+  const w=await world(t,table('none'));
+  for(const weaker of [rows+".some(r => [...r.querySelectorAll('a')]"+view+")",rows+".every(r => r.textContent.length > 0)"]){
+    const out=await compile(w,lines,scripted([check(right),check(weaker)]),{scripts:'run'});
+    assert.equal(out.lines[0].status,'failed',weaker);
+  }
+});
+
+test('page code that broke is done again by corrected page code',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button>');
+  const code=css=>"document.querySelectorAll('"+css+"')[1].dataset.checked = 'yes';";
+  const out=await compile(w,[line('a','Set the data-checked attribute of the second button to yes')],scripted([()=>[{script:{code:code('a.none')}},end],()=>[{script:{code:code('button')}},end]]),{scripts:'run'});
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.equal(await w.page.evaluate("document.querySelectorAll('[data-checked=\"yes\"]').length"),1);
+});
+
+test('a computed check of the provider is page code too: held by default, run when the caller says so',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button>');
+  const expression="[...document.querySelectorAll('button')].every(b => b.textContent.trim().length === 3 && !(document.title += '!').endsWith('??'))";
+  const replies=()=>[()=>[{scriptCheck:{expression}},end]];
+  const lines=[line('a','Check that every button has a name of three letters')];
+  const held=await compile(w,lines,scripted(replies()));
+  assert.deepEqual(held.lines.map(row=>[row.status,row.needsReview]),[['compiled',true]]);
+  assert.equal(await w.page.title(),'Shop');
+  const run=await compile(w,lines,scripted(replies()),{scripts:'run'});
+  assert.deepEqual(run.lines.map(row=>[row.status,row.needsReview]),[['compiled',true]]);
+  assert.equal(await w.page.title(),'Shop!!');
+  const wrong=await compile(w,lines,scripted([()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end],()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end]]),{scripts:'run'});
+  assert.notEqual(wrong.lines[0].status,'compiled');
+});
+
+test('a field of a branch that does not run is found, nothing is typed, and the answer has to be whole',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Login</title><h1>Welcome</h1><button id="in" onclick="fetch(\'/in\')">Sign in</button><div hidden><label>Coupon number <input id="coupon"></label></div>');
+  const log=[],otp=input=>({type:{ref:refOf(input.view.elements,/"Coupon number" hidden/),value:'123456'}});
+  const provider=Object.assign(scripted([input=>[otp(input),{continue:true}],input=>{assert.match(input.note,/branch that does not run/);return [otp(input),end];}],log),
+    {compilePredicate:async()=>({kind:'compiled',predicate:{version:2,domain:'browser',cases:[{test:{kind:'element',role:'textbox',name:'Coupon number',is:'visible'},value:true}]}})});
+  const out=await compile(w,[line('a','If the coupon number field is shown:'),line('b','Type 123456 into the coupon number field',{depth:1})],provider);
+  assert.equal(out.lines[0].error,undefined);
+  assert.deepEqual([out.lines[1].status,out.lines[1].notRun,out.lines[1].steps,out.lines[1].error],['compiled',true,[{type:{css:'#coupon',value:'123456'}}],undefined]);
+  assert.equal(await w.page.locator('#coupon').inputValue(),'');
+  assert.ok(!w.hits.includes('/in'));
+});
+
+test('a wait for something that left the page keeps the selector it had, and a guess that never matched is refused',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><h1>Shop</h1><div id="load" class="spin">Loading your orders</div>');
+  const out=await compile(w,[line('a','Wait for the loading note to disappear')],scripted([async input=>{
+    const ref=refOf(input.view.elements,/Loading your orders/);
+    await w.page.evaluate(()=>document.querySelector('#load').remove());
+    return [{wait:{ref,condition:'hidden'}},end];
+  }]));
+  assert.equal(out.lines[0].error,undefined);
+  assert.deepEqual([out.lines[0].steps[0].wait.css,out.lines[0].steps[0].wait.condition],['#load','notvisible']);
+  const notes=[];
+  const guess=input=>{notes.push(input.note);return [{wait:{css:'.xyzzy',condition:'hidden'}},end];};
+  const bad=await compile(w,[line('a','Wait for the loading note to disappear')],scripted([guess,guess,guess,guess,guess]));
+  assert.equal(bad.lines[0].status,'failed');
+  assert.match(notes[1],/nothing matches \.xyzzy now, so this proves nothing/);
+});
+
+test('a line that waits for something to come up is not done by a wait for something else to go away',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><div id="spin">Loading</div><p id="r" style="display:none">Search results</p>');
+  const notes=[];
+  const out=await compile(w,[line('a','Wait until the search results appear')],scripted([
+    input=>[{wait:{ref:refOf(input.view.elements,/Loading/),condition:'hidden'}},end],
+    async input=>{notes.push(input.note);await w.page.evaluate(()=>{document.querySelector('#spin').remove();document.querySelector('#r').style.display='';});return [{wait:{css:'p:has-text("Search results")',condition:'visible'}},end];}]));
+  assert.equal(out.lines[0].error,undefined);
+  assert.equal(out.lines[0].steps[0].wait.condition,'visible');
+  assert.match(notes[0],/waits for something to come up/);
+});
+
+test('a wait for a css that the page never had is looked at once more, and then left to the run',{timeout:120_000},async t=>{
+  const w=await world(t,'<title>Shop</title><h1>Shop</h1><script>setTimeout(()=>{const p=document.createElement("p");p.id="m";p.textContent="Settings saved";document.body.append(p)},900)</script>');
+  const guess={wait:{css:'.settings-saved',condition:'visible',timeout:'2s'}};
+  const found=await compile(w,[line('a','Wait up to 2s for the settings saved message to show')],scripted([()=>[guess,end],input=>[{wait:{ref:refOf(input.view.elements,/Settings saved/),condition:'visible',timeout:'2s'}},end]]));
+  assert.deepEqual([found.lines[0].error,found.lines[0].steps[0]?.wait.css],[undefined,'#m']);
+  const kept=await compile(w,[line('a','Wait up to 2s for the settings saved message to show')],scripted([()=>[guess,end],()=>[guess,end]]));
+  assert.deepEqual([kept.lines[0].error,kept.lines[0].steps[0]?.wait.css],[undefined,'.settings-saved']);
+});
+
+test('a scroll to an element that has only its words runs on the page, by ref and by a selector with words',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Guide</title><h1>Guide</h1><div style="height:3000px"></div><h2>Reviews</h2><p>Nice</p><div style="height:3000px"></div><a href="#end">Conclusion</a>');
+  const seen=text=>w.page.evaluate(words=>{const box=[...document.querySelectorAll('a,h2')].find(el=>el.textContent===words).getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;},text);
+  let out=await compile(w,[line('a','Scroll to the Conclusion link')],scripted([input=>[{scroll:{ref:refOf(input.view.elements,/"Conclusion"/)}},end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.match(out.lines[0].steps[0].scriptEval.code,/=== "Conclusion"/);
+  assert.ok(await seen('Conclusion'));
+  out=await compile(w,[line('b','Scroll to the Reviews heading')],scripted([[{scroll:{css:'h2:has-text("reviews")'}},end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.ok(await seen('Reviews'));
+});

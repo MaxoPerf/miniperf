@@ -8,6 +8,7 @@ import type {SampleObservation} from '../results.js';
 import {checkProject} from './engine.js';
 import {pluginRefs} from './engine-parts.js';
 import type {KeyedFailure} from './failures.js';
+import type {FailurePreview} from './http-evidence.js';
 import type {JourneyOutcome} from './outcomes.js';
 import {journeyActor} from './pacing.js';
 import {countSteps,type Project} from './project.js';
@@ -20,7 +21,7 @@ export interface CoreStart {
   partition:{index:number;count:number};
   runId:string;
   options:{secrets?:Record<string,string>;env?:Record<string,string>;profile?:string;tunnel?:Record<string,string>;
-    trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
+    planExecutor?:boolean;platformRun?:boolean;capture?:boolean;stepEvents?:string;trustTools?:boolean;maxResponseBytes?:number;drainGraceMs?:number;pluginTimeoutMs?:number;pluginDir?:string};
   /** The `fail` rules, for a step that may fail without ending its user. */
   tolerated?:readonly {tier:string;label?:string}[];
   /** The plugins the caller named. The journey's own are in the bundle. */
@@ -31,7 +32,9 @@ export interface CoreStart {
 export type ToParent=
   |{type:'ready';controls:NativeControlRegistration['capabilities'][]}
   /** Every sample not yet sent is at or after `throughMs`. */
-  |{type:'samples';batch:number;rows:SampleObservation[];outcomes:JourneyOutcome[];throughMs:number;pools:Pool[]}
+  |{type:'samples';batch:number;rows:SampleObservation[];outcomes:JourneyOutcome[];throughMs:number;pools:Pool[];
+    /** Failed exchanges, already reduced to what the store keeps. A batch with them counts for back pressure. */
+    exchanges?:{sample:SampleObservation;preview:FailurePreview}[]}
   |{type:'users';active:number;failed:number}
   |{type:'control';id:number;execution:number;receipt:{status:string;reason?:string;observed?:Record<string,unknown>};pool:Pool}
   /** A part could not be created. Sent instead of `ready`, before traffic. Already masked. */
@@ -51,7 +54,7 @@ export type ToWorker=
   |{type:'cancel';id:number}
   |{type:'abort'}|{type:'drain'};
 
-type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean;capture?:boolean};
+type Context={cores:Cores;managed?:boolean;pluginHooks?:boolean;debug?:boolean};
 
 /** What keeps a run on one core: what the journey uses, and what to remove. */
 function blocker(bundle:Project,context:Context):[string,string]|undefined {
@@ -74,10 +77,8 @@ function blocker(bundle:Project,context:Context):[string,string]|undefined {
   if(checked.permissions.includes('tools'))return found('tools');
   if(Object.hasOwn((project.variables??{}) as object,'shared'))return found('shared variables');
   if(checked.sharedSteps.size)return found('shared steps');
-  if(plans.some(plan=>plan.pacing.initialConcurrency!==undefined))return found('initialConcurrency','initialConcurrency');
   if(plans.some(plan=>plan.pacing.rampWorkers!==undefined))return found('rampWorkers','rampWorkers');
   if(context.debug)return found('debugging','debugging');
-  if(context.capture&&checked.journeyEvidenceEligible)return found('failed-exchange capture');
 }
 
 /** How many threads run the users. An explicit number that cannot be used fails, `auto` explains itself. */
@@ -110,7 +111,16 @@ export interface CoreThread {
   on(event:'exit',listener:(code:number)=>void):unknown;
   terminate():Promise<unknown>;
 }
+/** The users of one thread among the first `target` users of an execution that has a pool. The engine owns the slot s of
+ *  an execution, counted from `offset`, in thread (offset+s) mod count, and fills a pool in the order of s mod concurrency, then s. */
+export function shareOf(plan:Pick<Project['plans'][number],'concurrency'|'browsers'>,offset:number,count:number,index:number,target:number):number {
+  const size=plan.concurrency*plan.browsers.length;
+  const order=Array.from({length:size},(_,slot)=>slot).sort((a,b)=>a%plan.concurrency-b%plan.concurrency||a-b);
+  return order.slice(0,target).filter(slot=>(offset+slot)%count===index).length;
+}
 export interface CoreRun {
+  /** The runner that the platform assigned. The control socket serves only this one. */
+  runnerId?:string;
   bundle:CoreStart['bundle'];
   count:number;
   settings:CoreStart['options'];
@@ -132,6 +142,8 @@ export interface CoreHost {
   record:(event:JourneyOutcome)=>Promise<unknown>;
   /** Hands a saved sample to the journey outputs. Waits while they are behind. */
   output?:(sample:SampleObservation)=>Promise<unknown>;
+  /** The one store of failed exchanges, when the run captures. */
+  exchange?:(sample:SampleObservation,preview:FailurePreview)=>void;
 }
 
 // Threads take the Node.js options of this process. Profiling, inspector and inline script options are for this process only,
@@ -180,24 +192,38 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
   function snapshot(execution:number){
     const pools=threads.map(state=>state.pools[execution]).filter(Boolean);
     const live=threads.filter(state=>!state.gone&&!state.pools[execution]?.finished).map(state=>state.pools[execution]).filter(Boolean);
-    const sum=(key:'admitted'|'waiting'|'users')=>pools.reduce((n,pool)=>n+pool[key],0);
+    const sum=(key:string)=>pools.reduce((n,pool)=>n+Number(pool[key]),0);
     // What a scheduler adds comes from the thread with the lowest index.
     const {finished:_,...own}=pools[0]??{} as Partial<Pool>;
-    return {...own,paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
+    // A pool counts its users per thread. The numbers of a run are the totals.
+    const totals=typeof own.target==='number'?{target:sum('target'),active:sum('active'),draining:sum('draining'),
+      'vus-max':sum('vus-max'),complete:pools.every(pool=>pool.complete)}:{};
+    return {...own,...totals,paused:!!live.length&&live.every(pool=>pool.paused),stopped:!!live.length&&live.every(pool=>pool.stopped),
       admitted:sum('admitted'),waiting:sum('waiting'),users:sum('users')};
   }
   function register(execution:number){
     const plan=plans[execution];
     registered.add(execution);
-    controls!.registerNative(journeyActor(plan,execution),{runnerId:'local',scenarioId:plan.scenarioId??plan.name},{
+    controls!.registerNative(journeyActor(plan,execution),{runnerId:run.runnerId??'local',scenarioId:plan.scenarioId??plan.name},{
       capabilities:threads[0].ready![execution],
       snapshot:()=>snapshot(execution),
       async apply(command,request){
+        // A new number of users is split over the threads, each of which holds its own share of the slots.
+        const shares=new Map<State,NativeControlCommand>();
+        if(command.kind==='concurrency'){
+          const total=command.target,now:Record<string,unknown>=snapshot(execution);
+          const size=plan.concurrency*plan.browsers.length;
+          if(typeof total!=='number'||!Number.isSafeInteger(total)||total<0||total>size)
+            return {status:'rejected',reason:'Target exceeds the reserved journey slots',observed:now};
+          if(now.paused&&total>Number(now.target))return {status:'rejected',reason:'Resume the journey before growing',observed:now};
+          const offset=plans.slice(0,execution).reduce((n,item)=>n+item.concurrency*item.browsers.length,0);
+          for(const state of running())shares.set(state,{...command,target:shareOf(plan,offset,count,threads.indexOf(state),total)});
+        }
         const replies=(await Promise.all(running().map(state=>new Promise<(ToParent&{type:'control'})|undefined>(resolve=>{
           const id=++commands;
           const cancel=()=>state.thread.postMessage({type:'cancel',id});
           state.replies.set(id,reply=>{state.replies.delete(id);request.removeEventListener('abort',cancel);resolve(reply);});
-          state.thread.postMessage({type:'control',id,execution,command});
+          state.thread.postMessage({type:'control',id,execution,command:shares.get(state)??command});
           request.addEventListener('abort',cancel,{once:true});
         })))).filter(reply=>reply!==undefined);
         const observed={...replies[0]?.receipt.observed,...snapshot(execution)};
@@ -252,10 +278,11 @@ export async function runOnCores(run:CoreRun,host:CoreHost,
         run.sample?.(row);
       }
       for(const outcome of message.outcomes)saved.push(host.record(outcome));
+      for(const item of message.exchanges??[])host.exchange?.(item.sample,item.preview);
       state.pools=message.pools;
       state.throughMs=message.throughMs;
       const done=Promise.all(saved).then(()=>{
-        if(message.rows.length&&!state.gone)state.thread.postMessage({type:'ack',batch:message.batch});
+        if((message.rows.length||message.exchanges)&&!state.gone)state.thread.postMessage({type:'ack',batch:message.batch});
       },error=>{writeError??=error;abort();}).finally(()=>pending.delete(done));
       pending.add(done);
     }else if(message.type==='users'){

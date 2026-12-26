@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import {ensureClassic} from '../../installers/runtimes.js';
 import { requestLeaves } from '../load/transaction-requests.js';
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { Readable } from 'node:stream';
@@ -56,7 +57,7 @@ class ApacheBench implements LifecycleInstance {
     if(req.multiple)await context.emit({kind:'diagnostic',severity:'warning',timestamp:Date.now(),executor:'ab',message:'ab uses only the first request'});
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>k!=='path' && k!=='result-format'))throw new Error('Unsupported ab module option');
     if(settings['result-format']!==undefined && settings['result-format']!=='exchange-v1')throw new Error('Unsupported ab result-format');
-    const binary=settings.path??process.env.MINIPERF_AB_PATH??'ab';if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
+    const binary=settings.path??process.env.MINIPERF_AB_PATH??(await ensureClassic('ab',{signal:context.signal})).binary;if(typeof binary!=='string'||!binary)throw new Error('Invalid ab executable path');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');const iterations=positive(this.config.iterations,1,'iterations');
     this.concurrency=concurrency;
     const hold=this.config['hold-for']===undefined ? undefined : Math.ceil(durationMs(this.config['hold-for'])/1000);

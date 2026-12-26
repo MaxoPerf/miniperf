@@ -17,8 +17,8 @@ export function authScheme(text:string){
 export const keyFormat=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})/i;
 // Userinfo, query and fragment of absolute, network-path and relative URLs. A bare #id is a selector.
 const credentialUrl=/:\/\/(?:[^\s/]*@|\S*[?#])|(?:^|[\s"'(=])(?:\/\/[^\s/]*@|[\w.~-]*\/[^\s"']*#\S)|[?#][\w.%\[\]-]+=/;
-// A sensitive term inside any key, followed by a value. "secretary" is a word, not a key.
-const assignment=/(?:(?:password|passwd|passcode|passphrase|pwd|credential|secret(?!ar)|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id)[\w-]*|(?<![a-z0-9])(?:sid|otp|pin)(?:[_-][\w-]*)?)(?:["']?\s*[:=]|\s+is\s)[\s"']*[^\s"'\u0001]/i;
+// A sensitive term inside any key, followed by a value. "secretary" is a word, not a key, and "cookies is shown" says how a thing looks.
+const assignment=/(?:(?:password|passwd|passcode|passphrase|pwd|credential|secret(?!ar)|token|authorization|(?:api|private|access)[-_ ]?key|cookie|session[-_ ]?id)[\w-]*|(?<![a-z0-9])(?:sid|otp|pin)(?:[_-][\w-]*)?)(?:["']?\s*[:=]|\s+is\s(?!(?:(?:not|now|still|always|no longer)\s+)*(?:shown|visible|invisible|hidden|there|gone|displayed|present|absent|missing|listed|removed)(?![\w-])))[\s"']*[^\s"'\u0001]/i;
 
 // Typed values and flow arguments are data, so the instruction grammar does not apply to them.
 export function literalCredential(value:string){

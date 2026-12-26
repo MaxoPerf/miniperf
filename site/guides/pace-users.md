@@ -78,6 +78,14 @@ The example starts two users, reserves four and shares eight iteration starts pe
 
 Set `initialConcurrency` between one and `concurrency` on an execution with `duration` or `holdFor`. Omit `iterations`. Both counts apply per browser, so two starting users and four reserved users on each of two browsers start four sessions with room for eight. The control panel takes the total across browsers on the selected runner. Without `initialConcurrency`, the full configured concurrency starts as before and the journey offers pause, resume and stop.
 
+#### Users on several cores and during a ramp
+
+`initialConcurrency` set equal to `concurrency` makes a run whose users can be changed and whose load is that of the same run without it: every user starts as before, on any number of `--cores`, and nothing changes until a command comes. Use it when a platform or a person may change the users while the run goes.
+
+- **Several cores.** Pause, resume, stop and users reach every thread. A new number of users is the total for the execution. MiniPerf splits it over the threads in the order that it fills the pool at the start, so the totals in the receipt (`target`, `active`, `draining`, `vus-max`) are those of the whole run. A thread that has no user after a decrease stays, so a later increase reaches it, also after a decrease to zero. The receipt is `applied` only when every thread applied its share. A number above `concurrency` times the browsers is refused, never clipped. While the run is paused, a number above the present one is refused in every thread.
+- **A command during the ramp.** The ramp stays as written. A command changes the number of users that may exist, and the ramp still decides when each of them starts: a user that a decrease took away before its turn does not start, and one that an increase gives back, or adds, waits for its own place on the ramp, so the load never runs ahead of the ramp. Users that still wait for their place count as present, so the receipt of an increase is `applied` at once and `active` rises as the ramp reaches them. After the ramp the number is the one that you set.
+- **Control socket.** On a platform run the control actors belong to the runner of the assignment, on any number of cores.
+
 Watch the target, active count and draining count separately. A slow request can stay active after the command times out. After 30 seconds MiniPerf [cancels the retired user's work](#drain-grace). Refresh the observations before adjusting again. Surviving users retain their cookies, browser context, per-user variables and data. A replacement starts with a new user ID and a fresh session. It also takes its own `unique-per-user` record, so size the data set for replacements as well as for the reserved users. Without a free record the replacement fails and the resize receipt is `partial`. A user that fails stops alone, as in a journey without `initialConcurrency`: the others keep running, the failed slot stays empty, the active count and receipts show the loss, and the run fails when it ends. A later resize fills its target from reserved slots that have not failed. It never restarts a failed user, and its receipt is `partial` when too few healthy slots remain. The run ends early only when no user is left running. The [SDK control guide](#resize-a-journey-from-the-sdk) covers receipts and worker limits.
 
 ## Run on several cores
@@ -133,8 +141,10 @@ Totals, user ids and dataset rows are the same on any number of cores, and the a
 - `judge` steps and any AI step, assertion or condition, also a compiled one
 - hooks in the journey or from a plugin
 - `tools`, `mcp`, shared variables and shared steps
-- `initialConcurrency` and `rampWorkers`
-- debugging, breakpoints and failed-exchange capture
+- `rampWorkers`
+- debugging and breakpoints
+
+Failed-exchange capture works on several cores: each thread keeps the first and the last few exchanges of every error and the one process that writes merges them into the same file.
 
 A scheduler plugin also keeps `auto` on one core, because a scheduler that ignores its `partition` would multiply the load. Check the scheduler, then pass a number. Managed runs keep one core and refuse `--cores` above 1. Native executors such as JMeter, k6, Gatling, Locust and Selenium manage their own threads, and `--cores` is a known gap for all of them and for Playwright.
 

@@ -157,7 +157,6 @@ test('structured drafts retain original identities, explicit guidance and review
     { scenarioId: 'other' },
     { depth: 3 },
     { text: 'If true: Click #x' },
-    { pin: source[1].pin },
     { reset: true },
     { edited: true },
   ]) {
@@ -166,6 +165,8 @@ test('structured drafts retain original identities, explicit guidance and review
       (e) => /line 3/.test(e.message) && !e.message.includes('PRIVATE'),
     );
   }
+  // The element a user picked works for any action on an element, not only an explicit Click.
+  assert.doesNotThrow(() => importAIEditorLines([...source.slice(0, 2), { ...source[2], pin: source[1].pin }]));
 });
 
 test('structured alternate branch provenance points to its owning If', () => {

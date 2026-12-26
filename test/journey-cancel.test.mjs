@@ -57,7 +57,7 @@ export async function mark(args,ctx){await appendFile(args.file,args.text+' '+ct
   const marked=async()=>(await readFile(marks,'utf8').catch(()=>'')).split('\n').filter(Boolean);
   const outcomes=async()=>(await readFile(join(directory,'journey-outcomes.jsonl'),'utf8')).trim().split('\n').map(JSON.parse)
     .map(row=>[row.userId,row.sampleKind,row.position,row.outcome]);
-  return {hits,run,send,marked,outcomes,stop};
+  return {hits,run,send,marked,outcomes,stop,directory};
 }
 
 const cart=(method,extra={})=>(url,marks)=>({
@@ -119,6 +119,28 @@ for(const [name,trigger] of [
     assert.ok(rows.some(r=>r[0]===user&&r[2]==='1'&&r[3]==='uncertain'),JSON.stringify(rows));
     assert.ok(rows.some(r=>r[0]===user&&r[2]==='2'&&r[3]==='skipped'),JSON.stringify(rows));
   }
+});
+
+const savedRows=async directory=>(await readFile(join(directory,'maxoperf-kpis.ldjson'),'utf8')).trim().split('\n').map(line=>JSON.parse(line));
+for(const method of ['GET','POST'])test('a '+method+' that the stop of the run cuts off gives no failed row',{timeout:15000},async t=>{
+  const {hits,run,stop,directory}=await fixture(t,cart(method));
+  await until(()=>hits.length===2);
+  for(const hit of hits.slice(0,2))hit.res.end('ok');
+  await until(()=>hits.length===4);
+  stop.abort();
+  await assert.rejects(run);
+  const rows=await savedRows(directory);
+  assert.ok(rows.some(row=>row.succ>0),'the finished requests count');
+  assert.deepEqual(rows.filter(row=>row.fail>0),[]);
+});
+
+test('a request without an answer for longer than the drain grace is a failure when the run stops',{timeout:15000},async t=>{
+  const {hits,run,stop,directory}=await fixture(t,cart('GET'),{drainGraceMs:200});
+  await until(()=>hits.length===2);
+  await new Promise(done=>setTimeout(done,400));
+  stop.abort();
+  await assert.rejects(run);
+  assert.ok((await savedRows(directory)).some(row=>row.fail>0));
 });
 
 test('an invalid drain grace fails before traffic',{timeout:5000},async t=>{

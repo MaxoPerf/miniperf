@@ -128,7 +128,7 @@ live('no request holds a password, a secret, a field value or anything off the a
     <h1>Profile</h1><p>Key secret-value-7</p><input type="password" aria-label="Password" value="pass-word-zz">
     <input aria-label="Name" value="field-value-zz"><input type="hidden" name="csrf" value="hidden-zz">
     <a href="/next?token=query-token-zz#frag-zz">Next</a><div data-token="data-zz">Box</div><textarea aria-label="Note">area-zz</textarea>`;
-  const s=await setup(t,{html,steps:()=>[{ai:'Verify the title says Profile'}],vars:{},replies:[
+  const s=await setup(t,{html,steps:()=>[{ai:'Confirm that the heading on the page says Profile'}],vars:{},replies:[
     {look:'dom'},{look:'screenshot'},{look:'screenshot',full:true},
     data=>steps({assertText:{ref:ref(data,/heading "Profile"/),expected:'Profile'}}),
   ]});
@@ -230,7 +230,7 @@ live('done without left, a part left out, a question and a refusal never pass',a
     [{steps:[{done:true,left:['archive it']}]},/not done: archive it\. Answer of the AI/],
     [{ask:{question:'Which note?',choices:['Milk','Bread']}},/can mean Milk or Bread\. Say which one\. Answer of the AI: Which note\?/],
     [{cannot:{reason:'no archive button\u0007 secret-value-7 '+'x'.repeat(400),instead:'Delete it'}},
-      /cannot be done\. Answer of the AI: no archive button \[redacted\] x{200,} Instead: Delete it/],
+      /cannot be done\. Answer of the AI: no archive button \[redacted\] x{200,}\. Instead: Delete it/],
     [{look:{get:'/notes'}},/invalid_response/],
   ]){
     const s=await setup(t,{html:'<!doctype html><button id="go">Go</button>',steps:()=>[{ai:'Archive the note'}],repeat:true,replies:[reply]});
@@ -279,7 +279,7 @@ live('without an open page the page question comes first, also for cannot',async
 
 live('with sharing off or for an HTTP step a refusal is shown at once, and a part left out fails',async t=>{
   const off=await setup(t,{html:'',steps:()=>[{ai:'Run it with 50 users'}],replies:[{cannot:{reason:'that is the load',instead:'--users 50'}}]});
-  await assert.rejects(off.compile({sharePage:false}),/Answer of the AI: that is the load Instead: --users 50/);
+  await assert.rejects(off.compile({sharePage:false}),/Answer of the AI: that is the load\. Instead: --users 50/);
   const http=await setup(t,{html:'',executor:'http',steps:url=>[{ai:'Open the list at '+url+'/notes please'}],replies:[
     {ask:{question:'Which list?',choices:['open','done']}}]});
   await assert.rejects(http.compile(),/can mean open or done/);
@@ -545,7 +545,7 @@ live('a list that keeps several options gets all of them in one choice',async t=
 live('a field value, a hint and words inside a longer text are checked without AI on replay',async t=>{
   let html=diet;
   const say=words=>({wait:{css:'#intro:has-text("'+words+'")',condition:'visible'}});
-  const s=await setup(t,{html:()=>html,steps:()=>[{ai:'Check that the name is Mira Holt'},{ai:'Check that the page says at most 120 guests'},
+  const s=await setup(t,{html:()=>html,steps:()=>[{ai:'Check that the name is Mira Holt'},{ai:'Check that this page says at most 120 guests'},
     {ai:'When I hover the info sign, then I see Show this number'}],replies:[
     steps({assertValue:{css:'#pin',expected:'Mira Holt'}}),steps({assertValue:{css:'#name',expected:'Mira Holt'}}),
     steps(say('guests')),steps(say('at most 120 guests')),

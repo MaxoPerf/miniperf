@@ -17,16 +17,28 @@ const cli = resolve('dist/cli.js');
 const wheelhouse = process.env.MINIPERF_LOAD_PYTHON_ARCHIVES;
 const python = process.env.MINIPERF_LOAD_PYTHON_INTERPRETER;
 
-test('load distributions match the Python CI hash pins on both Linux architectures', async () => {
+const systems = [['linux','x64'],['linux','arm64'],['darwin','x64'],['darwin','arm64'],['win32','x64']];
+const key = (platform, arch) => platform === 'linux' ? arch : platform+'-'+arch;
+const wheelTag = {linux:/manylinux/, darwin:/macosx_\d+_\d+_(x86_64|arm64|universal2)/, win32:/win_amd64/};
+
+test('every load distribution has a hashed file for each system, and the Linux files match the Python CI hash pins', async () => {
   const pins = new Map((await Promise.all(['load-python.txt','load-python-build.txt'].map(name =>
     readFile(new URL('../scripts/ci/'+name, import.meta.url), 'utf8')))).join('\n').split('\n')
     .filter(line => line && !line.startsWith('#')).map(line => [line.split('==')[0], [...line.matchAll(/sha256:([a-f0-9]{64})/g)].map(match=>match[1])]));
-  assert.deepEqual(new Set(Object.keys(lock.packages)), new Set(Object.values(lock.engines).flatMap(engine=>engine.packages)));
+  const listed = engine => [...engine.packages, ...(engine.win32 ?? [])];
+  assert.deepEqual(new Set(Object.keys(lock.packages)), new Set(Object.values(lock.engines).flatMap(listed)));
   for (const [name, artifacts] of Object.entries(lock.packages)) {
-    assert.deepEqual(new Set(Object.values(artifacts).map(file=>file.sha256)), new Set(pins.get(name)), name);
-    for (const arch of ['x64','arm64']) {
-      const file = artifacts.any ?? artifacts[arch];
-      assert.equal(new URL(file.url).hostname, 'files.pythonhosted.org', name);
+    const linux = Object.entries(artifacts).filter(([system]) => system === 'any' || system === 'x64' || system === 'arm64');
+    if (pins.has(name)) assert.deepEqual(new Set(linux.map(([, file]) => file.sha256)), new Set(pins.get(name)), name);
+    for (const [platform, arch] of systems) {
+      // colorama and pywin32 are only installed on Windows.
+      if (!lock.engines.locust.win32.includes(name) || platform === 'win32') {
+        const file = artifacts.any ?? artifacts[key(platform, arch)];
+        assert.ok(file, `${name} has no file for ${platform}-${arch}`);
+        assert.equal(new URL(file.url).hostname, 'files.pythonhosted.org', name);
+        assert.match(file.sha256, /^[0-9a-f]{64}$/, name);
+        if (!artifacts.any) assert.match(basename(file.url), wheelTag[platform], `${name} ${platform}-${arch}`);
+      }
     }
   }
 });
@@ -97,7 +109,7 @@ async def work(session):
 
 test('absent Molotov and an invalid explicit Locust path fail before acquiring packages', async t => {
   const f = await project(t);
-  await assert.rejects(f.run('molotov',{},'absent'), /molotov executable is required/);
+  await assert.rejects(f.run('molotov',{'auto-install':false},'absent'), /molotov executable is required/);
   await assert.rejects(f.run('locust',{path:join(f.dir,'missing binary')},'explicit'), /Could not verify the locust executable/);
   await assert.rejects(f.run('locust',{version:'0.0.1'},'version'), /No managed distribution for locust 0.0.1/);
   assert.deepEqual(f.hits, []);
@@ -115,11 +127,12 @@ for (const name of ['locust','molotov']) {
       try { res.end(await readFile(join(wheelhouse,filename))); } catch { res.writeHead(404); res.end(); }
     });
     const cache = join(f.dir,'cache with spaces');
-    const settings = {version:lock.engines[name].version, mirror, 'cache-dir':cache, ...(name === 'molotov' && {'auto-install':true})};
+    const settings = {version:lock.engines[name].version, mirror, 'cache-dir':cache};
     const offline = {...settings, 'downloads-disabled':true};
     await assert.rejects(f.run(name,offline,'cold-offline'), /missing or corrupt in offline cache/);
     assert.deepEqual(seen, []);
-    const expected = lock.engines[name].packages.map(pkg => lock.packages[pkg].any ?? lock.packages[pkg][process.arch]);
+    const expected = [...lock.engines[name].packages, ...(process.platform === 'win32' ? lock.engines[name].win32 ?? [] : [])]
+      .map(pkg => lock.packages[pkg].any ?? lock.packages[pkg][key(process.platform, process.arch)]);
     await f.run(name,settings,'cold');
     assert.deepEqual(seen, expected.map(file => basename(file.url)));
     await f.run(name,offline,'warm');

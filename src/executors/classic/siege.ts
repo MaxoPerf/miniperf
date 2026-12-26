@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {ensureClassic} from '../../installers/runtimes.js';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {closeSync,openSync} from 'node:fs';
 import {mkdir,mkdtemp,readFile,stat,writeFile} from 'node:fs/promises';
@@ -43,7 +44,7 @@ class Siege implements LifecycleInstance {
     if(settings.cmdline!==undefined&&(typeof settings.cmdline!=='string'||/[\0\r\n]/.test(settings.cmdline)))throw new Error('Invalid siege cmdline');
     const extraArgs=settings.cmdline?settings.cmdline.split(' '):[];
     const project=typeof this.config.projectDir==='string'?this.config.projectDir:process.cwd();
-    const binary=settings.path??process.env.MINIPERF_SIEGE_PATH??'siege';if(typeof binary!=='string'||!binary)throw new Error('Invalid siege executable');this.binary=binary;
+    const binary=settings.path??process.env.MINIPERF_SIEGE_PATH??(await ensureClassic('siege',{signal:context.signal})).binary;if(typeof binary!=='string'||!binary)throw new Error('Invalid siege executable');this.binary=binary;
     const concurrency=positive(this.config.concurrency,1,'concurrency');
     const hold=this.config['hold-for'];
     if(hold==='')throw new Error('Invalid siege hold-for');
@@ -81,7 +82,8 @@ class Siege implements LifecycleInstance {
     const headers=mapping(scenario.headers,'headers');for(const [k,v] of Object.entries(headers))if(!/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(k)||typeof v!=='string'||/[\r\n]/.test(v))throw new Error('Invalid siege header');
     const delay=scenario['think-time']===undefined?0:durationMs(scenario['think-time']);
     this.args=['--concurrent',String(concurrency),...limit,...(delay>0?['--delay',String(delay/1000)]:['--benchmark']),'--file',file,...Object.entries(headers).flatMap(([k,v])=>['--header',`${k}: ${v}`]),...extraArgs];
-    this.env={...process.env,SIEGERC:rc,TZ:'UTC'};
+    // Siege keeps its cookie jar in ~/.siege. A settings file of the user may name $(HOME), so the home changes only without one.
+    this.env={...process.env,SIEGERC:rc,TZ:'UTC',...(this.config['rc-file']===undefined&&{HOME:this.dir})};
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:'Siege output does not contain failed-exchange bodies'});
   }
   async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:this.env,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}

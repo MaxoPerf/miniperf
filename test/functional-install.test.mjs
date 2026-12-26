@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { pathExecutable } from '../dist/native-tools.js';
-import { resolveFunctionalTool } from '../dist/prerequisites/functional.js';
+import { functionalCommand, resolveFunctionalTool, resolvePytestPackages } from '../dist/prerequisites/functional.js';
 
 const exec = promisify(execFile);
 
@@ -43,6 +43,51 @@ test('a failed locked install reports the npm error code and the offline options
   await chmod(join(dir, 'npm'), 0o700);
   process.env.PATH = dir;
   await assert.rejects(resolveFunctionalTool('mocha', {'cache-dir':join(dir, 'cache')}, dir), /with npm \(ECONNREFUSED\).*MINIPERF_DISABLE_DOWNLOADS=1/);
+});
+
+test('managed pytest and Robot start as python -m with their locked wheels, and again from the cache offline', {timeout:120_000}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-managed-python-'));
+  const original = process.env.PATH;
+  const configured = process.env.MINIPERF_PYTEST_PATH;
+  delete process.env.MINIPERF_PYTEST_PATH;
+  t.after(() => { process.env.PATH = original; if (configured) process.env.MINIPERF_PYTEST_PATH = configured; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
+  const python = await pathExecutable(process.platform === 'win32' ? 'python' : 'python3', original);
+  assert.ok(python, 'these tests need a Python 3 on PATH');
+  // A PATH with only this Python: no pytest or robot of the system can be found, so the wheels are used.
+  let path = join(dir, 'bin');
+  if (process.platform === 'win32') path = join(python, '..');
+  else { await mkdir(path); await symlink(python, join(path, 'python3')); }
+  process.env.PATH = path;
+  assert.equal(await pathExecutable('pytest', path) ?? await pathExecutable('robot', path), undefined, 'no system pytest or Robot on the test PATH');
+  const cache = join(dir, 'cache');
+  for (const name of ['pytest', 'robot']) {
+    const work = join(dir, 'work-' + name);
+    await mkdir(work);
+    const tool = await resolveFunctionalTool(name, {'cache-dir':cache}, work, t.signal);
+    assert.equal(tool.source, 'managed');
+    await assert.rejects(stat(tool.path), {code:'ENOENT'}, 'there is no script with a shebang line to start');
+    const invocation = functionalCommand(name, tool.path, ['--version']);
+    assert.deepEqual([invocation.file, ...invocation.args.slice(0, 2)], [await pathExecutable(process.platform === 'win32' ? 'python' : 'python3', path), '-m', name]);
+    const run = await exec(invocation.file, invocation.args, {env:invocation.env}).catch(error => error);
+    assert.match(run.stdout, name === 'pytest' ? /^pytest 8\.3\.4/ : /^Robot Framework 7\.2\.2/);
+    // The same install from a cache with downloads off.
+    const offline = await resolveFunctionalTool(name, {'cache-dir':cache, 'downloads-disabled':true}, work, t.signal);
+    assert.equal(offline.version, tool.version);
+  }
+  await assert.rejects(resolveFunctionalTool('pytest', {'cache-dir':join(dir, 'empty'), 'downloads-disabled':true}, dir, t.signal), /missing or corrupt in offline cache/);
+});
+
+test('Selenium and Apiritif keep a configured or PATH pytest, and without one stop clearly while downloads are off', {skip:process.platform === 'win32' && 'uses a shell script as pytest'}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'miniperf-pytest-packages-'));
+  const original = {PATH:process.env.PATH, off:process.env.MINIPERF_DISABLE_DOWNLOADS, configured:process.env.MINIPERF_PYTEST_PATH};
+  delete process.env.MINIPERF_PYTEST_PATH;
+  t.after(() => { process.env.PATH = original.PATH; if (original.configured) process.env.MINIPERF_PYTEST_PATH = original.configured; if (original.off === undefined) delete process.env.MINIPERF_DISABLE_DOWNLOADS; else process.env.MINIPERF_DISABLE_DOWNLOADS = original.off; return rm(dir, {recursive:true, force:true, maxRetries:10}); });
+  process.env.PATH = dir;
+  assert.deepEqual(await resolvePytestPackages('selenium', {path:'/opt/pytest'}, dir), {path:'/opt/pytest', source:'configured'});
+  process.env.MINIPERF_DISABLE_DOWNLOADS = '1';
+  await assert.rejects(resolvePytestPackages('apiritif', {'cache-dir':join(dir, 'cache')}, dir), /MiniPerf could not set up its own CPython.*Downloads are disabled/s);
+  await writeFile(join(dir, 'pytest'), '#!/bin/sh\n', {mode:0o700});
+  assert.deepEqual(await resolvePytestPackages('apiritif', {}, dir), {path:'pytest', source:'path'});
 });
 
 test('packed CLI acquires locked functional tools and verifies each offline cache', {

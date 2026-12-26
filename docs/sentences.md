@@ -81,11 +81,26 @@ A day without a year takes the year that the page shows. A full date is the safe
 
 Name the file as it lies in your project folder, with its ending. A name with spaces needs quotes, as in `Upload "my photo.png"`. Compile and run need `--trust-tools`, because the page gets the file. The AI gets only its name.
 
+## Scrolling, windows and the page as a whole
+
+- `Scroll to the bottom of the page`, `Scroll down 2 pages`, `Scroll up 500 pixels`, `Scroll the order table to the end`
+- `Go back`, `Go forward`, `Refresh the page`, `Take a screenshot`
+- `Open a new window with https://help.example.com`, `Switch to the second window`, `Close the window`, `Resize the window to 1280 by 720`, `Maximize the window`
+- `Double-click the file`, `Right-click the row`, `Press and hold the Record button`, `Move the pointer away from the menu`, `Submit the form`
+- `Remember the order number as ORDER`, `Remember the page title as TITLE`, `Print the order number`, `Reset the variables ORDER and TITLE`
+- `Check that the page title is Acme Shop`, `Check that the page does not contain "Out of stock"`, `Check that the address contains /checkout`, `Check that there are 3 items in the list`
+
+A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review. A check that names a variable, such as `Check that the address contains ${SLUG}`, reads the variable when it runs: the value is never written into the script. Say `${secret.NAME}` or a data column in a variable first. A script that the AI wrote still does. At run time these steps need `--trust-tools`, like every script step.
+
+Windows are numbered from 1. A click that opens a window or another site is recorded as it is; the next line starts on the page that the browser shows then, so write `Switch to the second window` when the next line belongs to the new window.
+
 ## Dialogs and frames
 
 - `Cancel the booking and confirm`
 - `Try to clear the board but say no when it asks`
 - `Pay with card 4242424242424242 and code 123`
+
+A sentence that uses a stored secret as a reference, such as `Type the password using the secret ${secret.LOGIN_PASSWORD}`, compiles. A password, token or key that you write out never goes to the AI and is refused. An address with a query or a fragment, such as `Go to https://shop.example.com/search?q=shoes`, compiles; one that carries a token is refused. An address without a scheme, such as `shop.example.com/login`, means https. A line that starts with `Use` calls a flow only when a flow of that name is given: `Use ORDER as the discount code` is a sentence.
 
 A sentence can answer a question that the browser itself asks. It can also fill a form inside a frame when the frame comes from the same site.
 
@@ -149,6 +164,32 @@ shop.yaml:8 "Add the mug to the cart" can mean Stoneware Mug or Enamel Mug. Say 
 
 Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 
+## Conditions of If
+
+An `If` line asks one question about the page, and the lines under it run when the answer is yes. A question with one clear reading becomes a fixed rule at compile time, without a model, and the test then checks it again on every run:
+
+```yaml
+- ai: |
+    Go to https://shop.example/cart
+    If the Accept all cookies button is visible:
+      Click Accept all cookies
+    Otherwise:
+      Click Checkout
+```
+
+The rule can look at:
+
+- an element, by role and name: visible, present (also hidden), enabled or checked, and the negation of each (`the Pay now button is disabled`);
+- the text of an element or of the whole page (`the page contains "Out of stock"`);
+- what a field holds (`the Email field holds ada@example.com`);
+- the address or the title (`the URL contains /checkout`, `the title starts with Shop`);
+- how many elements of a kind there are (`there are more than 3 links`);
+- a variable compared with a text or a number, written as an expression (`If ${total} > 5:`). A variable in plain words ("the total is more than 5") has no fixed reading and fails with the message above.
+
+Wording, spelling, negation and the language of the question do not matter when the meaning is clear. The compiler reads the page that the test is on, so a name must be a control the page shows, or one that a line under the `If` writes. The lines under the `If` compile even when the question is false now, as long as the page shows what they name.
+
+When no fixed rule can say what you mean, the line fails and says so, unless the test may decide at run time. Then write what to look at, for example `the page contains "text"`, `the URL contains /path`, or `the Pay now button is enabled`.
+
 ## What cannot be done
 
 `Add the coffee grinder to the cart` fails when the shop has no grinder. The message gives the reason and often says what to write instead.
@@ -157,6 +198,17 @@ Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 
 Other limits:
 
+- `Repeat until ...`, `While ...`, `Keep clicking ... until ...` and `For each row in a file` are not supported; the message names the construct. Write a number of times (`Repeat 3 times:`, at most 20) or wait for the state with one line, such as `Wait until the cart is empty`.
+
 - A drawing on a canvas has no elements that a sentence can name.
 - A sentence cannot repeat an HTTP request until the answer changes.
 - One line cannot send a request and let AI judge the answer. Write two lines.
+
+## Frames, waits, picked elements and guidance
+
+- **Frames.** "Switch to the payment-frame frame" (by name), "Switch to frame 0" (by index), "Switch to the chat support frame" (by the words of the frame) and "Switch back to the page" compile to a `switchFrame` step.
+- **Waits.** "Wait for ..." and "Wait until ..." order a wait and claim nothing: the line ends with the wait the sentence names, also when the state is reached already.
+- **A picked element.** When a user picks the element of a line, every action on an element uses it, not only "Click".
+- **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
+- **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.
+- **State, not credential.** "cookies is shown", "the banner is hidden" tell a state. "password is hunter2" stays a credential and is refused.

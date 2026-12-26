@@ -21,6 +21,8 @@ export async function checkCommand(argv:string[]):Promise<number>{
   const source=readFileSync(file,'utf8');
   const workload=await workloadCheck(source,file,!!values.json);
   if(workload!==undefined)return workload;
+  const list=await requestListCheck(source,file,!!values.json);
+  if(list!==undefined)return list;
   const diagnosed=diagnoseProject(source,file);
   const place=(item:(typeof diagnosed)[number]):{line:number;column:number;message:string;file?:string}=>
     item.at??{line:item.range.start.line+1,column:item.range.start.character+1,message:item.message};
@@ -63,15 +65,36 @@ async function workloadCheck(source:string,file:string,json:boolean):Promise<num
     found=lintConfig(await loadConfig([file])).problems.map(item=>({...locate(doc,lines,item.path),
       message:item.identifier+' '+item.path.join('.')+': '+item.message,severity:item.severity.toLowerCase()}));
   }catch(error){found=[{line:1,column:1,message:(error as Error).message,severity:'error'}];}
+  return reportWorkload(file,found,json,'a workload file. Checked with the workload lint.');
+}
+
+type Finding={line:number;column:number;message:string;severity:string};
+async function reportWorkload(file:string,found:Finding[],json:boolean,what:string){
   // The linter's own exit code is set only on request, so the findings decide.
   const valid=!found.some(item=>item.severity==='error');
   if(json)console.log(JSON.stringify((await import('../schemas/index.js')).published('editor-check',
     {schemaVersion:found.length?'1.1.0':'1.0.0',file,valid,diagnostics:found})));
   else{
-    console.log((valid?'OK ':'')+file+' is a workload file. Checked with the workload lint.');
+    console.log((valid?'OK ':'')+file+' is '+what);
     for(const item of found)console.log(file+':'+item.line+':'+item.column+' '+item.message);
   }
   return valid?0:1;
+}
+
+/** A request list that runs on the MiniPerf engine has no journey schema either: the converted steps are checked. Undefined for any other file. */
+async function requestListCheck(source:string,file:string,json:boolean):Promise<number|undefined>{
+  const {selectsMiniPerf}=await import('../journey/dispatch.js');
+  const {parse}=await import('yaml');
+  let root:unknown;
+  try{root=parse(source,{maxAliasCount:50,logLevel:'error'});}catch{return;}
+  if(!selectsMiniPerf(root))return;
+  const found:Finding[]=[];
+  try{
+    const {projectSource}=await import('../journey/request-list.js');
+    const {parseProject}=await import('../journey/project.js');
+    parseProject(projectSource(file),file);
+  }catch(error){found.push({line:1,column:1,message:(error as Error).message,severity:'error'});}
+  return reportWorkload(file,found,json,'a list of requests for the MiniPerf engine. Checked as steps.');
 }
 
 export async function watchCommand(argv:string[]):Promise<number>{

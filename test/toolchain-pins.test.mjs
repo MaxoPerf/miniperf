@@ -7,8 +7,23 @@ import {execFileSync} from 'node:child_process';
 const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
 const pins=JSON.parse(read('docs/toolchain-pins.json'));
 
-test('pin file names exactly the four API engines and the declared xk6 extensions',()=>{
-  assert.deepEqual(Object.keys(pins).sort(),['gatling','jmeter','k6','locust','xk6Extensions']);
+test('pin file names the API engines, the engines that --install-tools installs and the declared xk6 extensions',()=>{
+  assert.deepEqual(Object.keys(pins).sort(),['ab','apiritif','chrome','chromedriver','cpython','dotnet','edge','firefox','gatling','gatling-3.9.5','geckodriver','grinder','java','java8','jmeter','jmeter-5.5','junit','k6','locust','maven','mocha','molotov','msedgedriver','playwright','pytest','robot','selenium','siege','testng','tsung','vegeta','xk6Extensions']);
+});
+
+// Every installer pin is listed here; a second version of an engine has the version in its key.
+test('installer table versions equal the pin file',async()=>{
+  const {enginePins}=await import('../dist/installers/table.js');
+  const {classicVersions}=await import('../dist/installers/pins-classic.js');
+  const seen=new Set();
+  for(const [engine,variants] of Object.entries(enginePins))for(const [index,make] of variants.entries()){
+    // ab, Siege and Tsung have a pin only on a system with a published build; their versions are in pins-classic.
+    const version=engine in classicVersions?classicVersions[engine]:make().version;
+    const key=[engine,`${engine}-${version}`].find(k=>k in pins&&pins[k]===version);
+    assert.ok(key,`${engine} ${version} is not in docs/toolchain-pins.json`);
+    seen.add(key);
+  }
+  for(const key of Object.keys(pins))if(key!=='xk6Extensions'&&!seen.has(key)&&!['jmeter','gatling'].includes(key))assert.fail(`${key} is pinned but not installed`);
 });
 
 // MiniPerf runs stock k6. A built-in module under k6/x/ or an xk6 build step

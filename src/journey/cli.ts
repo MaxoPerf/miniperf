@@ -1,4 +1,5 @@
 import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
+import {describeTest} from './predicate.js';
 import {parse as parseYaml} from 'yaml';
 import {isDeepStrictEqual} from 'node:util';
 import {expandNativeApi} from './api-native-flows.js';
@@ -90,7 +91,7 @@ const help = `miniperf plan|compile|run [project.yaml]
                         shows, as text and if needed as a screenshot, and may read GET addresses for HTTP steps.
                         Passwords and field values are left out (--share-page is accepted)
   --progress            Stream compilation decisions, runtime receipts or journey outcomes on stderr
-  Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run on one worker. With a fail rule, a user goes on after a failed step
+  Journey budgets       Set reporting with passfail criteria such as "p95 of Get order > 500ms" or "fail > 1%", checked at the end of the run, or while it goes on with a time window or stop, on one worker. With a fail rule, a user goes on after a failed step
   HTTP ramps            Set rampWorkers with rampUp for independent starts on each worker
   Live users            Set initialConcurrency and a timed duration, then enter a target under c
   Interactive run       c controls · t next target · p pause · r resume · s stop · y confirm
@@ -135,6 +136,8 @@ const help = `miniperf plan|compile|run [project.yaml]
   --trust-tools         Allow the project's tools, hooks and plugins to execute
   --plugin NAME|FILE    Run with an engine plugin, besides the plugins of the project (repeatable)
   --cores N|auto        Run the users of a local HTTP journey on N worker threads, 1 to 64 (default: auto)
+  --platform-run        A platform started this run: allow its secrets, config values, tunnels, error bodies and runtime broker without a review (not with --frozen)
+  --step-events FILE    Write one JSON line when a step starts, passes, fails or is skipped, for a live view
   --break STEP          Pause a local run before a step number or id (repeatable, one user)
   --allow-monitor KIND  Allow command, ssh, credential-bound or plugin monitors
   --output DIR          Save run samples or write a new native export directory
@@ -238,8 +241,7 @@ function readable(action:Record<string,unknown>){
   return kind+' '+JSON.stringify(value);
 }
 function checkText({test,value}:NonNullable<CompiledLine['predicate']>['cases'][number]){
-  const text=test.kind==='json'?test.path+' equals '+JSON.stringify(test.equals):test.kind==='status'?'status equals '+test.equals:
-    test.kind==='text'?'text contains '+JSON.stringify(test.contains):test.role+' "'+test.name+'" is visible';
+  const text=describeTest(test);
   return value===true?text:text+' means '+value;
 }
 /** What each new line will do, for review before it runs. */
@@ -268,9 +270,11 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   const secretFd=process.env.MAXOPERF_SECRET_FD;
   delete process.env.MAXOPERF_SECRET_FD;
   if(secretFd!==undefined&&secretFd!=='3')throw Error('Invalid managed secret descriptor');
+  // A run that a platform started. It is read before the bindings, because their limits differ.
+  const platformRun=args.slice(0,args.indexOf('--')>>>0).includes('--platform-run');
   const resourceGrant=takeResourceGrant();
-  const tunnelOrigins=takeTunnelOrigins();
-  const publicEnv=takePublicEnv();
+  const tunnelOrigins=takeTunnelOrigins(platformRun);
+  const publicEnv=takePublicEnv(platformRun);
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   if(args.slice(0,args.indexOf('--')>>>0).some(arg=>arg==='-o'||/^-o[\w-]+\./.test(arg)))
     throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
@@ -283,7 +287,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     'judge-provider':str,'judge-model':str,'judge-endpoint':str,'judge-api-key-env':str,
     'runtime-provider':str,'runtime-model':str,'runtime-endpoint':str,'runtime-api-key-env':str,
     stream:flag,'compile-stream':flag,'runtime-stream':flag,provider:str,endpoint:str,model:str,'api-key-env':str,'allow-generated':flag,'trust-tools':flag,'break':{type:'string',multiple:true},output:str,
-    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str
+    users:str,duration:str,'allow-monitor':{...str,multiple:true},tunnel:{...str,multiple:true},expose:{...str,multiple:true},'tunnel-token':{...str,multiple:true},'browser-endpoint':str,'browser-cdp':str,deterministic:flag,baseline:str,'update-baseline':flag,secret:{...str,multiple:true},env:{...str,multiple:true},plugin:{...str,multiple:true},cores:str,'step-events':str,'platform-run':flag
   }});
   if(v['strict-replay']&&command!=='run')throw Error('--strict-replay requires journey run --frozen');
   if(v['check-free']&&(command!=='plan'||assignmentFromEnv()||
@@ -311,6 +315,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(v['allow-monitor']&&(command!=='run'||v.executor!==undefined)) throw Error('Use --allow-monitor with a journey run');
   if(v.plugin&&(command!=='run'||v.executor!==undefined)) throw Error('Use --plugin with a journey run');
   if(v.cores!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --cores with a journey run');
+  if(v['step-events']!==undefined&&(command!=='run'||v.executor!==undefined)) throw Error('Use --step-events with a journey run');
   if((v.deterministic||v.baseline!==undefined||v['update-baseline'])&&(command!=='run'||v.executor!==undefined||!v.deterministic))
     throw Error('Use --deterministic with a journey run, and --baseline or --update-baseline only with --deterministic');
   if(v.help&&!secretFd&&!tunnelOrigins&&!resourceGrant){console.log(help);return 0;}
@@ -331,8 +336,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     (v.json?console.error:console.log)(quickNotice(urls,flags??{},saved));
     file=resolve(saved);
   }else if(flags&&!missing)requireOneRow(file,v.scenario);
-  if(secretFd&&broker)throw Error('Managed secret bindings cannot be used with a runtime broker');
-  if(assignment?.captureErrorBodies||resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&(v.tunnel||v['tunnel-token']))){
+  if(v['platform-run']&&(command!=='run'||!assignment||v.frozen||v.executor!==undefined||resourceGrant))
+    throw Error('Use --platform-run with run, for a run that a platform started with a complete assignment (MAXOPERF_RUN_ID, MAXOPERF_RUNNER_ID, MAXOPERF_SCENARIO_MANIFEST), without --frozen, --executor or a resource grant');
+  if(secretFd&&broker&&!platformRun)throw Error('Managed secret bindings cannot be used with a runtime broker');
+  if(platformRun){
+    // No review is bound to this run. The bindings and the broker are used as they came, and nothing of a resource grant is unlocked.
+    assignment!.platformRun=true;
+    if(broker)assignment!.broker=broker;
+  }else if(assignment?.captureErrorBodies||resourceGrant||assignment?.shared||publicEnv||broker||secretFd||tunnelOrigins||(assignment&&(v.tunnel||v['tunnel-token']))){
     // Public bindings and broker grants are reviewed together. Permit output
     // and worker controls, never a local override of the reviewed inputs.
     const allowed=['frozen','json','plain','progress','output','worker-partition'];
@@ -866,7 +877,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     }
     // A run that may ask about the page asks that first and for secrets after it.
     const asksPage=command==='run'&&terminal&&openLines.length>0&&!v['allow-generated']&&!secretFd;
-    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal):v.preview?{}:asksPage?undefined:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
+    const settings={...selection,browserEndpoint,tunnels:tunnelOrigins??(v.tunnel||v.expose||v['tunnel-token']?cliTunnels(v.tunnel,v.expose,v['tunnel-token']):undefined),signal,trustTools:v['trust-tools'],judge:resolveJudgeSettings({provider:v['judge-provider'],model:v['judge-model'],endpoint:v['judge-endpoint'],apiKeyEnv:v['judge-api-key-env']}),secrets:secretFd?await readManagedSecrets(signal,platformRun):v.preview?{}:asksPage?undefined:(command==='run'||v.live)&&!assignment?await resolveSecrets(file,v.secret):bindings(v.secret),
       secretSource:asksPage||command==='compile'&&!v.live&&!assignment&&!secretFd&&!v.preview&&(browserPass||terminal)?()=>resolveSecrets(file,v.secret):undefined,
       env:v.preview?{}:publicEnv??bindings(v.env),
       frozen:v.frozen,strictReplay:v['strict-replay'],provider:configure(shared),compileProvider:configure(compiler),runtimeProvider:free?undefined:configure(runtime),
@@ -1041,7 +1052,11 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let ipc:Awaited<ReturnType<typeof serveControlIpc>>|undefined,failure:string|undefined;
       try {
         if(controls&&ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
+        // The engine appends. Every run starts the file again.
+        const stepEvents=v['step-events']===undefined?undefined:resolve(v['step-events']);
+        if(stepEvents)writeFileSync(stepEvents,'',{mode:0o600});
         const report=await runJourney(file,{...settings,...sharing,
+          ...(stepEvents&&{stepEvents}),
           confirmLive,liveQuestions,
           // A managed worker keeps one core and its output unchanged.
           cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin}),confirmActions,

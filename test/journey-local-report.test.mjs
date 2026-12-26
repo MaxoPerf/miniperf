@@ -356,8 +356,11 @@ test('native loader metric aliases, partition readings and rollups must agree be
     await writeFile(kpi,lines([{...rows[0],...change},...rows.slice(1)]));
     await assert.rejects(externalReport(directory));
   }
-  const journey=await saved(t,[{sampleKind:'transaction',bytes:142}],'journey');
-  await assert.rejects(externalReport(journey.directory));
+  // A steps test reports users, bytes and connect time on every tier, and latency on requests only.
+  const journey=await saved(t,[{sampleKind:'transaction',bytes:142,connectMs:2,concurrency:1,partitionId:'p0'}],'journey');
+  assert.equal((await externalReport(journey.directory)).transaction.count,1);
+  const latency=await saved(t,[{sampleKind:'transaction',latencyMs:4}],'journey');
+  await assert.rejects(externalReport(latency.directory));
 });
 
 test('request-only exception does not allow orphan steps or incomplete mixed populations',async t=>{

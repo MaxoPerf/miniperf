@@ -9,7 +9,7 @@ import {outcome, missing} from './fixtures/journey-corpus.mjs';
 
 const corpus=parse(readFileSync('test/fixtures/journey-corpus.yaml','utf8'));
 // Cases the hosted compiler answers with only `go` and `pauseFor`, whose wording the plain answers do not cover.
-const needsProvider=['NAV-003','NAV-005','NAV-010','NAV-011','NAV-012','PCT-010','I18N-002','I18N-005'];
+const needsProvider=['NAV-003','NAV-005','NAV-009','NAV-010','NAV-011','NAV-012','PCT-010','I18N-002','I18N-005'];
 // MiniPerf never adds a scheme, so a provider cannot complete these either.
 const bareDomain=['NAV-003'];
 
@@ -33,7 +33,8 @@ test('every case replays with its recorded classification and provider request',
     assert.deepEqual(missing(item,result),item.unsupported??[]);
     for(const {step,prompt,sequence} of calls){
       const script=step.ai.action?.[0]==='scriptEval';
-      assert.deepEqual(sequence,script?['scriptEval']:undefined);
+      // A line that reads into a named variable asks for one read.
+      assert.deepEqual(sequence,script?['scriptEval']:step.save?['storeText']:undefined);
       // The provider sees the authored guidance and instruction, plus the script constraint for a block.
       assert.equal(prompt,[...(script?['Return exactly this action sequence in order: scriptEval']:[]),
         ...(step.directives??[]),step.ai.instruction].join('\n'));

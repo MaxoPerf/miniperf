@@ -19,7 +19,7 @@ Completed TestNG methods produce their native method names, timings and outcomes
 
 ## Compile a Java suite for one run
 
-Use a JDK with `java`, `javac` and `jar` from the same installation. Put TestNG 7.10.2 and its dependencies on `CLASSPATH`. Save this class as `src/demo/BookTest.java`.
+Use a JDK with `java`, `javac` and `jar` from the same installation. Put TestNG 7.10.2 and its dependencies on `CLASSPATH`, or put nothing there and MiniPerf installs TestNG 7.10.2 with its libraries into its cache. Save this class as `src/demo/BookTest.java`.
 
 ```java
 package demo;

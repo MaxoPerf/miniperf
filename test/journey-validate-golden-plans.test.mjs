@@ -26,7 +26,8 @@ function normalized(read){
     .replaceAll(root,'.')
     // The lists of supported keys grow with the language.
     .replaceAll('reporting, plugins, outputs, baseURL','reporting')
-    .replaceAll('driver, browser, scheduler','driver, browser').replaceAll('runtimeAi, transport, requestHooks','runtimeAi')
+    .replaceAll('driver, browser, scheduler','driver, browser').replaceAll('initialConcurrency, onFailure','initialConcurrency')
+    .replaceAll('initial-concurrency, on-failure','initial-concurrency').replaceAll('runtimeAi, transport, requestHooks','runtimeAi')
     // Refusals gained a link to the page that explains them.
     .replace(/ See https:\/\/miniperf\.io\/library\/docs-[\w-]+\.html/g,'')
     // An unknown key now stops a run.
