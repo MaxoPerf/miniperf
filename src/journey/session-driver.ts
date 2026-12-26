@@ -25,6 +25,7 @@ type Settings={
   tunnel?:Record<string,string>;profile?:string;env?:Record<string,string>;secrets?:Record<string,string>;
   mask?:readonly string[];origins?:readonly string[];data?:Readonly<Record<string,string>>;holdScripts?:boolean;
   onMark?:(value:string)=>void;variables?:Readonly<Record<string,string>>;
+  onScope?:(scope:Readonly<Record<string,unknown>>)=>void;
   /** The steps of the project are the caller's own saved steps: they add no origin. */
   owned?:boolean;
 };
@@ -93,6 +94,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
     for(const item of vars.marksIn(value).filter(item=>!sensitive.includes(item))){sensitive.push(item);options.onMark?.(item);}
   }
   for(const [name,value] of Object.entries(options.variables??{}))assign(scope,name,value);
+  options.onScope?.(scope);
   for(const [name,value] of Object.entries(options.data??{})){
     const [set,column]=name.split('.');
     ((scope.data as Fields)[set] as Fields)[column]=value;

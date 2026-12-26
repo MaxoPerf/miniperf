@@ -93,6 +93,36 @@ test('a name counts as its own only where the script declares it, and no text of
   ])passes(code);
 });
 
+test('a method of the page is only called, never read as a value, handed on, stored or taken apart',()=>{
+  const a="const a = document.body; ";
+  for(const code of [
+    "['href'].forEach(a.setAttribute, a)", "new Set(['href']).forEach(a.setAttribute, a)", "['href'].map(a.getAttribute, a)", "Array.from(['href'], a.setAttribute, a)",
+    "['href'].forEach(a.removeAttribute, a)", "['x'].map(a.querySelector, a)", "['x'].forEach(a?.getAttribute, a)", "['x'].forEach(a?.['setAttribute'], a)",
+    "['x'].map(a['getAttribute'], a)", "['href'].forEach(true ? a.setAttribute : 0, a)", "['href'].forEach((0, a.setAttribute), a)",
+    "['href'].forEach(a.setAttribute && a.setAttribute, a)", "const f = a.setAttribute; f('href', 'x')", "let f; f = a.setAttribute",
+    "const fs = [a.setAttribute]; fs[0]('href', 'x')", "[...[a.setAttribute]]", "const [f] = [a.setAttribute]", "const [f = a.setAttribute] = []",
+    "function g(f = a.setAttribute) {}", "const {setAttribute} = a; ['href'].forEach(setAttribute, a)", "const {getAttribute: g} = a; ['href'].map(g, a)",
+    "for (const {setAttribute} of [a]) {}", "const q = document.querySelector; q('a')", "['x'].map(document.getElementById, document)",
+    "['x'].map(a.classList.add, a.classList)", "['x'].map(window.getComputedStyle)", "['x'].map(getComputedStyle)", "return a.setAttribute", "typeof a.click",
+    "!a.click", "a.click.length", "a.setAttribute.call(a, 'href', 'x')", "a.setAttribute.apply(a, ['href', 'x'])", "['href'].forEach(a.setAttribute.bind(a))",
+    "const x = a.click || 0", "(a.setAttribute || a.getAttribute)('href', 'x')", "const g = (a.setAttribute, a.setAttribute)",
+    "const {querySelector} = document; querySelector('a')", "[a.click][0]()", "a.classList.add.call(a.classList, 'x')", "a.getAttribute?.call(a, 'href')",
+    "[document.getElementById][0].call(document, 'a')", "({x: a.click})", "new Set([a.click])", "String(a.click)",
+  ])refused(a+code);
+});
+
+test('callbacks and plain conversions still pass as arguments',()=>{
+  for(const code of [
+    "['1', '2'].map(Number)", "['1'].map(String)", "[0, 1].filter(Boolean)", "['1.5'].map(parseFloat)", "[1].some(isNaN)",
+    "[...document.querySelectorAll('a')].forEach(el => el.setAttribute('data-x', 'y'))",
+    "document.querySelectorAll('a').forEach(function (el) { el.click(); })",
+    "Array.from(document.querySelectorAll('a'), el => el.textContent)",
+    "Array.from(document.querySelectorAll('a')).map(el => el.getAttribute('data-x'))",
+    "document.querySelector('a')?.click()", "document.querySelector('a')?.classList.add('x')",
+    "const {textContent, value} = document.querySelector('a'); textContent + value",
+  ])passes(code);
+});
+
 test('reading, scrolling, clicking, events and hovering pass',()=>{
   for(const code of [
     "document.querySelector('button').click()",

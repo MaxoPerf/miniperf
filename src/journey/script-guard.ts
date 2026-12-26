@@ -22,6 +22,12 @@ const members=words(`length item at children childNodes childElementCount parent
   toString toFixed map filter reduce every some find findIndex findLast forEach flat flatMap sort reverse push pop keys values entries
   display visibility opacity color backgroundColor fontWeight textDecoration offsetParent checkVisibility alt naturalWidth naturalHeight complete validity valid checkValidity ariaLabel has size
   getTime getFullYear getMonth getDate getDay getHours getMinutes getSeconds toISOString`);
+// The members of that list that are methods. A method is only called: read as a value, it could be called later with a name that the script built.
+const methods=words(`item at querySelector querySelectorAll getElementById getElementsByClassName getElementsByTagName getElementsByName closest matches contains
+  getAttribute hasAttribute setAttribute removeAttribute scrollIntoView scrollTo scrollBy scroll click focus blur dispatchEvent getBoundingClientRect getComputedStyle getPropertyValue
+  add remove toggle includes indexOf lastIndexOf startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase slice substring split join replace replaceAll match test padStart padEnd repeat concat charAt localeCompare normalize
+  toString toFixed map filter reduce every some find findIndex findLast forEach flat flatMap sort reverse push pop keys values entries checkVisibility checkValidity has
+  getTime getFullYear getMonth getDate getDay getHours getMinutes getSeconds toISOString`);
 // The few members that a global object offers.
 const onGlobal:Record<string,Set<string>>={
   document:words('querySelector querySelectorAll getElementById getElementsByClassName getElementsByTagName getElementsByName body documentElement forms title activeElement readyState scrollingElement'),
@@ -33,6 +39,8 @@ const onGlobal:Record<string,Set<string>>={
 };
 const globalCalls=words('parseFloat parseInt isNaN isFinite String Number Boolean getComputedStyle');
 const globalValues=words('undefined NaN Infinity');
+// Plain conversions may be handed on, as in .map(Number).
+const globalFunctions=words('String Number Boolean parseFloat parseInt isNaN isFinite');
 const newable=words('Event MouseEvent KeyboardEvent InputEvent FocusEvent PointerEvent WheelEvent Date RegExp Set');
 // What may be set: the value of a field and the scroll position. Never an address, and never the text of an element: a <style> or <script> runs its text.
 const assignable=words('value checked selectedIndex selected scrollTop scrollLeft title indeterminate');
@@ -101,7 +109,7 @@ export function scriptRefusal(text:string):string|undefined{
   const styled=(node:Node)=>node.type.endsWith('MemberExpression')&&!node.computed&&node.property.type==='Identifier'&&['style','dataset'].includes(node.property.name);
 
   // A member of a global object, or of a value. Computed names pass only as a number or a listed word.
-  const member=(node:Node):void=>{
+  const member=(node:Node,called=false):void=>{
     const object=node.object as Node;
     const key=node.property as Node;
     let name:string|undefined;
@@ -111,6 +119,7 @@ export function scriptRefusal(text:string):string|undefined{
       else refuse('a computed name (use .item(i), .at(i) or for...of)');
     }else if(key.type==='Identifier')name=key.name;
     else refuse('a private name');
+    if(!called&&methods.has(name!))refuse('"'+name+'" as a value (call it directly)');
     if(object.type==='Identifier'&&Object.hasOwn(onGlobal,object.name)&&!locals.has(object.name)){
       if(!onGlobal[object.name].has(name!))refuse('"'+object.name+'.'+name+'"');
     }else{
@@ -131,7 +140,7 @@ export function scriptRefusal(text:string):string|undefined{
         for(const property of node.properties as Node[]){
           if(property.type==='RestElement'){pattern(property);continue;}
           const name=property.computed?undefined:nameOf(property.key);
-          if(name===undefined||!members.has(name))refuse('a computed or unlisted name in a pattern');
+          if(name===undefined||!members.has(name)||methods.has(name))refuse('a computed name, an unlisted name or a method in a pattern');
           pattern(property.value);
         }
         return;
@@ -143,7 +152,7 @@ export function scriptRefusal(text:string):string|undefined{
     if(callee.type==='Identifier'){
       if(!locals.has(callee.name)&&!globalCalls.has(callee.name))refuse('"'+callee.name+'"');
     }else if(callee.type.endsWith('MemberExpression')){
-      expression(callee);
+      member(callee,true);
       const name=callee.computed?(callee.property.type==='StringLiteral'?callee.property.value:undefined):callee.property.name;
       if(name&&/^(?:get|has|remove|set)Attribute$/.test(name)){
         const first=node.arguments[0] as Node|undefined;
@@ -184,7 +193,7 @@ export function scriptRefusal(text:string):string|undefined{
         if(node.value.includes('${'))refuse('a name in ${...} form');
         return;
       case 'Identifier':
-        if(locals.has(node.name)||globalValues.has(node.name))return;
+        if(locals.has(node.name)||globalValues.has(node.name)||globalFunctions.has(node.name))return;
         refuse('"'+node.name+'"');
         return;
       case 'MemberExpression':case 'OptionalMemberExpression':member(node);return;

@@ -8,6 +8,7 @@ import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {compileLines} from '../dist/compiler/server.js';
+import {playwrightPageSession} from '../dist/journey/page-session.js';
 
 // A shop on a local port. Its pages hold what the saved steps below act on.
 const pages={
@@ -32,16 +33,16 @@ async function shop(t,{javaScriptEnabled=true}={}){
   await new Promise(done=>server.once('listening',done));
   const base='http://127.0.0.1:'+server.address().port;
   const control=new AbortController();
-  let page,close;
+  let page,close,execute;
   if(javaScriptEnabled){
     const browser=await launchBrowser('chromium',{},control.signal);
-    page=browser.page;close=()=>browser.close();
+    page=browser.page;close=()=>browser.close();execute=step=>browser.execute(step);
   }else{
     const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
     page=await (await browser.newContext({javaScriptEnabled:false})).newPage();close=()=>browser.close();
   }
   t.after(async()=>{await close();server.closeAllConnections?.();server.close();});
-  return {base,page,signal:control.signal};
+  return {base,page,execute,signal:control.signal};
 }
 const line=(lineId,text,more={})=>({lineId,text,...more});
 // A scripted provider: it answers by the words of the sentence, and writes down every call.
@@ -300,6 +301,34 @@ test('compile on run: a value that an earlier line stored is known when a later 
   const out=await compile(w,lines,{base:saved,onRun:true,provider:provider(w.base,[[/^Type @t/,()=>[{type:{css:'#user',value:'${t}'}},{done:true}]]])});
   assert.deepEqual(shown(out),['a:reused','s:reused','b:compiled'],errors(out).join());
   assert.equal(await w.page.inputValue('#user'),'Welcome');
+});
+
+// Every call crosses JSON, as it would over a network.
+const json=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
+test('compile on run over messages: a value that an earlier line stored is known when a later saved line is compiled again',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const session=playwrightPageSession(w.page,w.execute);
+  const page={snapshot:async o=>json(await session.snapshot(json(o))),execute:async(s,o)=>json(await session.execute(json(s),json(o))),
+    count:async l=>json(await session.count(json(l))),findText:async text=>json(await session.findText(text))};
+  const lines=[line('a','Go to '+w.base+'/'),line('s','Remember the heading as @t'),line('b','Type @t into the user field')];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'s',steps:[{storeText:{css:'h1'},save:'t'}]},{lineId:'b',steps:[{type:{css:'#nope',value:'${t}'}}]}];
+  const out=await compile(w,lines,{page,origins:[w.base],base:saved,onRun:true,provider:provider(w.base,[[/^Type @t/,()=>[{type:{css:'#user',value:'${t}'}},{done:true}]]])});
+  assert.deepEqual(shown(out),['a:reused','s:reused','b:compiled'],errors(out).join());
+  assert.equal(await w.page.inputValue('#user'),'Welcome');
+});
+
+test('compile on run: one budget of tokens covers every pass of the retry',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x'}}]}];
+  // Each call costs 10 tokens, and tokens() counts all passes, as the contract says.
+  const ai=provider(w.base),ask=ai.compile;
+  let used=0;
+  ai.tokens=()=>used;
+  ai.compile=async(...args)=>{used+=10;return ask(...args);};
+  const out=await compile(w,lines,{base:saved,onRun:true,budget:{tokens:10},provider:ai});
+  assert.equal(used,10,'a second call would be over the budget');
+  assert.equal(out.lines.find(l=>l.lineId==='c').reason,'budget');
 });
 
 test('a masked config or virtual service value is never written to a file, and the compile still uses it',{timeout:120_000},async t=>{
