@@ -51,14 +51,16 @@ export function controlEffects(row:Fields,baseURL?:unknown){
 export function describeOwners(plan:Project['plans'][number],local:Map<string,Fields[]>,pins?:Map<object,Fields[]>,baseURL?:unknown){
   const owners:Owner[]=[];
   const sources=new Map(plan.resolution.map(row=>[row.path,row]));
-  function visit(steps:unknown[],base:string,prior?:string){
+  // Every origin the page can have before a step. Returns those it can have after the last one.
+  function visit(steps:unknown[],base:string,prior:ReadonlySet<string>=new Set()):ReadonlySet<string>{
     for(const [index,value] of steps.entries()){
       const path=base+'['+index+']';
       const row=fields(value,path);
       const control=controlNode(row,path);
       const source=sources.get(path);
       const current=target(row,baseURL);
-      if(current)prior=current;
+      if(current)prior=new Set([current]);
+      let reviewed:Owner|undefined;
       if(row.ai!==undefined||control){
         const owner=plan.name+'.'+path;
         if(!control&&!source)throw Error('Missing execution mode for '+owner);
@@ -79,8 +81,11 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
           const instruction=control?controlInstruction(control):runtimeInstruction(ai!);
           if(!instruction.trim()||instruction.length>2000||literalCredential(instruction)||instruction.includes('${'))
             throw Error('Live review requires static public instructions');
-          const origin=request?new URL(request.request.url).origin:control&&plan.executor==='http'?(()=>{const refresh=plan.controls?.find(node=>node.path===path)?.refresh;const evidence=plan.evidenceOrigins?.get(path);return refresh?new URL(refresh.url).origin:evidence===prior?evidence:undefined;})():prior;
-          if(origin)origins.add(origin);
+          const refresh=control&&plan.controls?.find(node=>node.path===path)?.refresh;
+          const evidence=plan.evidenceOrigins?.get(path);
+          const read=request?[new URL(request.request.url).origin]:!control||plan.executor!=='http'?prior:
+            refresh?[new URL(refresh.url).origin]:evidence&&prior.has(evidence)?[evidence]:[];
+          for(const origin of read)origins.add(origin);
           operation={kind:'live',modes:[action==='read'?'assert':action==='type'?'act':action],instruction};
           privateOperation=[operation,request?.request,ai?.runtimeOperation,ai?.runtimeArguments];
           if(request)effects.push(effect({request:request.request}));
@@ -93,7 +98,7 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
             if(checked){
               for(const step of checked){
                 const summary=effect(step,baseURL);
-                if(summary.origin){origins.add(summary.origin);prior=summary.origin;}
+                if(summary.origin){origins.add(summary.origin);prior=new Set([summary.origin]);}
                 effects.push(summary);
               }
               privateOperation=checked;
@@ -101,19 +106,34 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
             }
           }
           if(operation)mode.resolved='compiled';
-          if(prior)origins.add(prior);
+          for(const origin of prior)origins.add(origin);
         }
         if(control){
           effects.push(...controlEffects(row,baseURL).map(item=>item.summary));
         }
         if(pins&&!operation)throw Error('Missing reviewed operation for '+owner);
         const operationDigest=operation?digest([privateOperation??operation,control?row:undefined]):null;
-        owners.push({owner,mode,operation,operationDigest,effects,origins:[...origins].sort()});
+        reviewed={owner,mode,operation,operationDigest,effects,origins:[...origins].sort()};
+        owners.push(reviewed);
       }
       const slots=childSlots(row);
-      for(const slot of slots)visit(slot.steps,path+'.'+slot.key,prior);
-      if(slots.length)prior=undefined;
+      if(!slots.length)continue;
+      const keys=slots.map(slot=>slot.key);
+      const walk=(start:ReadonlySet<string>)=>new Set(slots.flatMap(slot=>[...visit(slot.steps,path+'.'+slot.key,start)]));
+      const mark=owners.length;
+      let after=walk(prior);
+      if(row.while!==undefined||row.repeat!==undefined||row['for-each']!==undefined){
+        // A later pass starts where the pass before it ended.
+        const again=new Set([...prior,...after]);
+        if(again.size>prior.size){owners.length=mark;after=walk(again);}
+        // The question of a loop is asked again after its body.
+        if(reviewed?.operation?.kind==='live'&&plan.executor!=='http')
+          reviewed.origins=[...new Set([...(row.while!==undefined?prior:[]),...after])].sort();
+      }
+      const always=row.transaction!==undefined||row.repeat!==undefined||keys.includes('else')||row.switch!==undefined&&keys.includes('otherwise');
+      prior=always?after:new Set([...prior,...after]);
     }
+    return prior;
   }
   visit(plan.steps,'steps');
   return owners;
