@@ -89,7 +89,8 @@ export async function reader(){
       const tests=predicate(record).cases.map(({test})=>test),one={...record,labels:undefined,on:[record.on[at]]};
       for(const test of tests){
         const [answer]=await this.answers({version:1,domain:domain(record),cases:[{test,value:true}]},one);
-        if(test.kind==='json'||test.kind==='status'?typeof answer!=='boolean':answer!==true)return false;
+        // false says that true is the other value. A state that is not there now could be written in any way.
+        if(record.labels&&test.kind==='json'||typeof test.equals==='boolean'?typeof answer!=='boolean':answer!==true)return false;
       }
       return true;
     },
@@ -198,19 +199,22 @@ async function main(argv){
     const jobs=Number(v.jobs??2);
     if(!Number.isInteger(jobs)||jobs<1||jobs>4)throw Error('--jobs is 1 to 4');
     await mkdir(out,{recursive:true});
-    const {createProvider}=await dist('provider.js'),{ruleHolds}=await dist('predicate.js');
+    const {createProvider}=await dist('provider.js'),{ruleHolds}=await dist('predicate.js'),{httpSample}=await dist('api-runtime.js');
     let count=0;
     await pool(left,jobs,async({record,text,lang})=>{
-      const signal=AbortSignal.timeout(120000),row={id:record.id,type:record.type,mode:record.mode,domain:domain(record),lang,...(record.held&&{held:true}),ask:text};
+      const signal=AbortSignal.timeout(240000),row={id:record.id,type:record.type,mode:record.mode,domain:domain(record),lang,...(record.held&&{held:true}),ask:text};
       try{
         const provider=createProvider({provider:v.provider,model:v.model,endpoint:v.endpoint,signal});
         // The compiler sees one visit. Which one follows from the wording, so yes and no both come up.
         const at=v.blind?undefined:[...text].reduce((sum,c)=>sum+c.codePointAt(0),0)%record.on.length;
         if(at!==undefined)row.sample=at;
+        // Masked as in a compilation. What cannot be masked is not sent.
+        const seen=at===undefined?undefined:await read.sample(record.on[at]);
+        const shown=seen&&domain(record)==='http'?httpSample(seen,[])?.shown:seen;
         const request={domain:row.domain,question:text,guidance:record.guidance??[],...(record.labels&&{labels:record.labels}),mode:'auto',signal,
-          ...(at!==undefined&&{sample:await read.sample(record.on[at])})};
+          ...(shown&&{sample:shown})};
         row.reply=await provider.compilePredicate(request);
-        if(row.reply.kind==='compiled'&&!ruleHolds(row.reply.predicate,request,row.reply.now))
+        if(row.reply.kind==='compiled'&&!ruleHolds(row.reply.predicate,request,row.reply.now,shown&&seen))
           row.reply={kind:'needs-runtime',type:'unclear',dropped:row.reply.predicate.cases.map(c=>c.test)};
         Object.assign(row,await judge(record,row.reply,read,row.sample));
       }catch(error){Object.assign(row,{result:['refused','invalid_response'].includes(error.code)?'refused':'error',reason:String(error.message).slice(0,300)});}

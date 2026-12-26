@@ -195,11 +195,11 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
 }
 
 // What a compiled condition reads: the visible text and the named elements of the whole page.
-// It stays on this machine. Never add it to what a model gets.
-export function pageContent() {
+// It stays on this machine. Never add it to what a model gets, except with `hidden`: the marked parts are then left out.
+export function pageContent(hidden:string|void) {
   const roles:Record<string,string>={A:'link',BUTTON:'button',IMG:'img',LI:'listitem',ARTICLE:'article',MAIN:'region',
     INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox',H1:'heading',H2:'heading',H3:'heading',H4:'heading',H5:'heading',H6:'heading'};
-  const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]');
+  const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]')&&!(typeof hidden==='string'&&el.closest(hidden));
   const texts=[document.body?.innerText??''],elements:{role:string;name:string}[]=[];
   // Text in a frame belongs to another document. Without it, "not found" is no answer.
   let complete=true;
@@ -219,7 +219,11 @@ export function pageContent() {
       :el.getAttribute('alt')||el.innerText);
     elements.push({role,name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,128)});
   }
-  const text=texts.join('\n').replace(/\s+/g,' ');
+  let text=texts.join('\n').replace(/\s+/g,' ');
+  if(typeof hidden==='string')for(const root of roots)for(const el of root.querySelectorAll<HTMLElement>(hidden)){
+    const secret=(el.innerText??'').replace(/\s+/g,' ').trim();
+    if(secret)text=text.replaceAll(secret,'[redacted]');
+  }
   return {text:text.slice(0,65536),elements:elements.slice(0,10000),complete:complete&&text.length<=65536&&elements.length<=10000};
 }
 

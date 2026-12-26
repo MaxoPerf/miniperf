@@ -34,6 +34,7 @@ import {parseTunnelOrigins,validateTunnels,withTunnels,type TunnelBindings} from
 import {admitFreeRuntime,freeOrigin,type FreeRuntimeOptions} from './free-runtime.js';
 import {bindAssignment,bindManifest,type Assignment} from './managed.js';
 import {liveDriver,LiveUnsupported} from './live-compile.js';
+import {httpSample} from './api-runtime.js';
 import {createTools} from './tools.js';
 import {compilationInputs,writtenAddresses,coordinationDigest} from './dependencies.js';
 import {basename,dirname,join,relative,resolve} from 'node:path';
@@ -375,7 +376,7 @@ export async function openJourneyLines(path:string,options:{signal:AbortSignal;s
   return openInTargets(bundle,targets,batch,options);
 }
 
-async function prepare(bundle:Project,options:CompileSettings & {suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
+async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?:boolean;suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
   {targets,batch,explicit}=compilationSession(bundle)) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
   const compiler=options.compileProvider??options.provider;
@@ -414,6 +415,9 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     signal.throwIfAborted();
     const written=writtenAddresses(bundle.project,plan,options.env),origins=written?.origins??[];
     const source=readFileSync(bundle.file,'utf8');
+    const look=(method:'GET'|'HEAD',path:string,step:unknown)=>readForProvider(origins,method,path,
+      [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
+      [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal);
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
       evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
@@ -423,7 +427,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
       askClicks:!!options.onQuestion,kept,onLine:line=>lines.push(line),
-      needsPage:pass||precheck?undefined:()=>{},
+      needsPage:pass||precheck?undefined:()=>{},blindQuestions:options.blindQuestions,
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,
       vision:(compiler as {supportsVision?:boolean}|undefined)?.supportsVision!==false,hide:sensitive,
@@ -439,9 +443,9 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
           await readSecrets();
           return true;
         },
-        get:(method,path,step)=>readForProvider(origins,method,path,
-          [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
-          [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal)}:undefined,
+        get:look,
+        // The read carries no credentials, so a refusal is not what the run will see.
+        view:async(url,step)=>{const seen=await look('GET',url,step);return seen.status<400?httpSample(seen,sensitive):undefined;}}:undefined,
       compilePredicate:preview?undefined:compiler?.compilePredicate?.bind(compiler),includeOwner:options.compileProvider?.includeOwner,providerId,
       authorizeRuntimeControl:options.authorizeRuntimeControl,
       toolAccess:tools?names=>tools.aiAccess(names,{phase:'compile',scenario:plan.name},sensitive):undefined,
@@ -514,6 +518,11 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
   } finally {await Promise.all([...Array.from(drivers.values(),live=>live.close()),tools?.close()]);}
   if(pageLines.length){
     const rows=gateRows(bundle,pageLines);
+    // A question can do without the page. It then stays live unless its words name the rule.
+    if(!options.confirmPage&&pageLines.every(line=>line.question)){
+      options.onWarning?.(rows.map(row=>row.file+(row.line?':'+row.line:'')).join(', ')+': compiled without seeing the page. Add --allow-generated to let the AI look at it.');
+      return prepare(bundle,{...options,blindQuestions:true,kept},compilationSession(bundle,explicit));
+    }
     if(options.confirmPage&&options.sharePage!==false){
       // A missing browser stops here, before the question.
       for(const name of new Set(pageLines.map(line=>line.scenario)))await driver(targets.get(name)!.plans[0]).close();
@@ -819,7 +828,9 @@ export async function compileJourney(path:string,options:CompileSettings) {
   const session=compilationSession(bundle,true);
   const authorizeRuntimeControl:CompileOptions['authorizeRuntimeControl']=(request,action)=>
     options.live?!!options.evaluateRuntime&&canEvaluateControl(options.runtimeProvider??options.provider,request.domain)&&
-      (options.authorizeRuntimeControl?.(request,action)??true):options.authorizeRuntimeControl?.(request,action)??false;
+      (options.authorizeRuntimeControl?.(request,action)??true):
+      // Compiling only writes a live question down. The run asks before the first answer.
+      options.authorizeRuntimeControl?.(request,action)??action!=='assert';
   const compile=(extra:{tunnel?:Record<string,string>;signal?:AbortSignal;suggestions?:PageSuggestion[]})=>{
     const work=()=>prepare(bundle,{...options,...extra,authorizeRuntimeControl},session);
     return pluginHooks?pluginHooks.around('Compile',extra.signal??options.signal,work):work();

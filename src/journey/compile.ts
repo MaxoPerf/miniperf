@@ -4,7 +4,8 @@ import {sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
 import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
-import {localHttpAssertion,localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
+import type {PredicateReply} from './provider.js';
+import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
 import {authScheme,keyFormat,literalCredential,secretMarker} from './public-literal.js';
@@ -53,10 +54,14 @@ export type MiniPerfTranslation = {kind:'actions';prompt:string}|{kind:'predicat
 /** One English line as this compilation resolved it. */
 export type CompiledLine=OpenLine&{result:'reused'|'compiled'|'healed';reason?:'new'|'changed'|'dependency';dependency?:string;
   provider:string;actions?:Entry['actions'];predicate?:Predicate;
+  /** Why the AI answers this question during the run. */
+  live?:LiveType;
   /** Positions of actions that were used to find the target. */
   explored?:number[];
   /** A write method the sentence does not name. A terminal always asks before it runs. */
   unnamed?:boolean};
+/** What a question is asked about: `shown` is the masked copy for the provider, `seen` is only read here. */
+export type QuestionView={seen:PredicateSample&{complete?:boolean};shown:PredicateSample};
 export interface CompileOptions {
   onLine?:(line:CompiledLine)=>void;
   /** Asks the user what an unclear sentence means. */
@@ -64,11 +69,15 @@ export interface CompileOptions {
   /** "file:line" of a step, for messages. */
   locate?:(path:string)=>string|undefined;
   /** GET and HEAD reads for an HTTP sentence that names no URL. */
-  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
+  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>;
+    /** A GET as a question sees it. */
+    view:(url:string,step:unknown)=>Promise<QuestionView|undefined>};
   /** The origins that the project writes, and the written requests before a step with the values they save. */
   written?:{origins:string[];home?:string;earlier:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
+  /** Questions are compiled without a look at their page or response. */
+  blindQuestions?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
   needsPage?:(line:OpenLine)=>void;
   /** Provider replies of an earlier pass of this command, so a line is asked for once. */
@@ -107,7 +116,7 @@ export interface CompileOptions {
   changed?: boolean;
   authorizeRuntimeControl?: (request:PredicateRequest,action?:'assert')=>boolean|Promise<boolean>;
   includeOwner?: boolean;
-  compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
+  compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<PredicateReply>;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[],owner?:{scenario:string;path:string}) => Promise<unknown[]>;
   projectTools?: unknown;
   /** 2: the provider may look, ask and say no, and must name what it left out. */
@@ -1284,9 +1293,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
-    candidate?:ReviewedRule,action?:'assert'){
+    candidate?:ReviewedRule,action?:'assert',view?:QuestionView){
     const {mode}=request;
-    let binding:PreparedControl,provenance='native';
+    let binding:PreparedControl,provenance='native',live:LiveType|undefined;
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
@@ -1311,14 +1320,22 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         provenance=options.providerId??'provider';
         if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
         const compiler=options.compilePredicate;
-        const output=await infer(()=>options.includeOwner?compiler(request,{scenario:name,path}):compiler(request),signal,where);
+        const asked=view?{...request,sample:view.shown}:request;
+        let output=await infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
         signal.throwIfAborted();
         session.checkSource();
-        if(output?.kind==='needs-runtime'&&Object.keys(output).length===1){
+        const has=(...keys:string[])=>Object.keys(output).every(key=>keys.includes(key));
+        // AI chose a rule for this question. It has to answer what is there now, or to repeat what the user wrote.
+        if(mode==='auto'&&!action&&output?.kind==='compiled'&&has('kind','predicate','now')){
+          const predicate=validatePredicate(output.predicate,request);
+          if(!(view?ruleHolds(predicate,request,output.now,view.seen):ruleNamed(predicate,request)))output={kind:'needs-runtime',type:'unclear'};
+        }
+        if(output?.kind==='needs-runtime'&&has('kind','type')){
+          live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
           if(mode!=='auto'||await options.authorizeRuntimeControl?.(request,action)!==true)
             throw Error(where+': predicate requires an explicitly authorized runtime resolution');
           binding={mode:'runtime'};
-        }else if(output?.kind==='compiled'&&Object.keys(output).length===2)
+        }else if(output?.kind==='compiled'&&has('kind','predicate','now')&&output.predicate)
           binding={mode:'compiled',predicate:validatePredicate(output.predicate,request)};
         else throw Error(where+': invalid compiler predicate response');
       }
@@ -1326,7 +1343,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if(provenance!=='native'&&binding.mode==='compiled')options.onProviderActions?.(id,provenance);
     signal.throwIfAborted();
     session.checkSource();
-    return {binding,provenance};
+    return {binding,provenance,live};
+  }
+
+  /** The response a question is about: its refresh, or the GET written before it. */
+  async function viewResponse(step:Record<string,unknown>):Promise<QuestionView|undefined>{
+    const refresh=isMap(step.waitFor)?step.waitFor.refresh:step.refresh;
+    const {method='GET',url}=(isMap(refresh)?refresh:options.written?.earlier(step).at(-1)??{}) as {method?:string;url?:string};
+    if(method!=='GET'||!url||url.includes('${')||!await options.httpLook?.allowed())return;
+    try{return await options.httpLook!.view(url,step);}
+    catch{signal.throwIfAborted();return;}
   }
 
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
@@ -1351,7 +1377,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         append(authoredControlHeader(step,children));
         if(control){
           hasAi=true;
-          const mode=control.mode??options.mode??'runtime';
+          const mode=control.mode??options.mode??'runtime',domain=options.api?'http' as const:'browser' as const;
           if(options.preparation&&mode!=='runtime'){
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
@@ -1361,7 +1387,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           }
           const position=chain.length;
           let record:ControlEntry|undefined;
+          // Compiled at its visit, before the lines in front of it. Its record waits for their hashes.
+          let early:{binding:PreparedControl;provenance:string}|undefined;
+          const identify=()=>hash([prefix,pathId,control,mode,domain]);
+          const seal=({binding,provenance}:NonNullable<typeof early>)=>{
+            const output={id:control.id,path:pathId,sourceHash:identify(),provider:provenance,...binding};
+            return record={...output,outputHash:controlDigest(output)};
+          };
           chain.push(()=>{
+            if(!record&&early)seal(early);
             if(!record)return false;
             controls.push(record);
             // Legacy runtime questions had no generated output in the source prefix.
@@ -1372,13 +1406,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
           const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
           const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
-          const prepareControl=async()=>{
-            if(record)return;
+          // AI chooses between a rule and a live answer. It chooses better with the page or response in view.
+          const chooses=mode==='auto'&&!local&&!options.blindQuestions&&options.sharePage!==false;
+          const prepareControl=async(visit=false)=>{
+            if(record||early)return;
             advance();
-            if(cursor!==position&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before control in compilation prefix');
+            const ahead=cursor!==position;
+            if(ahead&&!(options.precheck&&carriable())&&!(visit&&mode==='auto'))throw Error(where+': unresolved action before control in compilation prefix');
             session.checkSource();
-            const domain=options.api?'http':'browser';
-            const identity=hash([prefix,pathId,control,mode,domain]);
+            const identity=ahead?undefined:identify();
             const semantics=hash([domain,control.kind,control.question,control.guidance??[],control.labels??[],control.maxAttempts,control.timeoutMs,control.intervalMs]);
             const seed=seeds?.[seedIndex++];
             if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!==mode&&mode!=='auto'&&mode!=='compile-on-run'))
@@ -1391,13 +1427,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(previousRule)inactiveControls.push(previousRule);
             }
             const selected=options.step!==undefined&&target?.path===pathId;
-            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
+            const reusable=!ahead&&!!cached&&cached.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
             let candidate=seed?.entry??(reusable?cached:undefined);
             if(candidate&&candidate===cached)spareControls.delete(cached!);
             if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
               candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
-            let provenance='native';
+            let provenance='native',live:LiveType|undefined;
             if(mode==='runtime'){
               binding={mode:'runtime'};
               if(candidate?.mode==='runtime')provenance=candidate.provider;
@@ -1405,27 +1441,43 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             else {
               const request:PredicateRequest={domain,question:control.question,
                 guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
-              ({binding,provenance}=await resolveRule(request,control.id,pathId,where,selected,candidate));
+              let view:QuestionView|undefined;
+              if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
+                if(visit)view=await options.live!.sample();
+                else if(options.api)view=await viewResponse(step);
+                else if(!options.live&&options.needsPage){
+                  options.needsPage({scenario:name,path:pathId,instruction:control.question});
+                  pageLines.push({scenario:name,path:pathId,instruction:control.question,question:true});
+                  return;
+                }
+              }
+              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view));
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
-            const output={id:control.id,path:pathId,sourceHash:identity,provider:provenance,...binding};
-            record={...output,outputHash:controlDigest(output)};
-            if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(record)});
+            if(ahead)early={binding,provenance};
+            else{
+              const sealed=seal({binding,provenance});
+              if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(sealed)});
+            }
             if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
               ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
-              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})});
             advance();
           };
+          // Without an entry in the lock it waits for its visit.
+          const waits=()=>chooses&&!!options.live&&!options.precheck&&!(cursor===position&&target?.path!==pathId&&
+            [oldControls,oldAlternatives].some(entries=>entries.get(pathId)?.sourceHash===identify()));
+          if(chooses&&!options.api)unresolved.push({where,done:()=>!!record,consent:()=>{}});
           jobs.set(pathId,prepareControl);
           if(options.live||options.precheck){
             known.push(async()=>mode==='runtime'&&options.precheck?true:
               probe({scenario:name,path:pathId,instruction:control.question},async()=>{
                 advance();
-                if(cursor===position||options.precheck&&carriable())await prepareControl();
+                if(!waits()&&(cursor===position||options.precheck&&carriable()))await prepareControl();
                 return record!==undefined;
               }));
-            if(options.live&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
+            if(options.live&&(mode==='auto'&&!chooses||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
             });
           }

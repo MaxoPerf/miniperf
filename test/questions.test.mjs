@@ -8,17 +8,18 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {stringify} from 'yaml';
 import {validate} from '../scripts/questions.mjs';
+import {evaluatePredicate} from '../dist/journey/predicate.js';
 
 const script=resolve('scripts/questions.mjs'),chrome=process.env.MINIPERF_TEST_CHROME;
 const call=(args,env={})=>new Promise(done=>execFile(process.execPath,[script,...args],{env:{...process.env,...env},timeout:100000},
   (error,stdout,stderr)=>done({code:error?.code??0,stdout,stderr})));
 
-const confirmed={area:'a',id:'confirmed',type:'fact',mode:'compiled',ask:['Confirmed?','is it confirmed','has it gone through','broken reply'],
+const confirmed={area:'a',id:'confirmed',type:'fact',mode:'compiled',ask:['Confirmed?','is it confirmed','has it gone well','broken reply'],
   rule:{kind:'json',path:'$.status',equals:'confirmed'},
   on:[{json:{status:'confirmed'},answer:true},{json:{status:'not confirmed'},answer:false}]};
 const rude={area:'a',id:'rude',type:'judgement',mode:'runtime',ask:['Rude?','is it rude','does it sound rude','Unfriendly?'],
-  on:[{text:'Never again, you fools',answer:true},{text:'Thank you',answer:false}]};
-const stock={area:'a',id:'stock',type:'fact',mode:'compiled',labels:['in','out'],ask:['In or out?','which one','stock state','in stock or out'],
+  on:[{text:'Thank you',answer:false},{text:'Never again, you fools',answer:true}]};
+const stock={area:'a',id:'stock',type:'fact',mode:'compiled',labels:['in','out'],ask:['Is there a Buy button or the text Sold out?','which one','stock state','in stock or out'],
   rule:{in:{kind:'element',role:'button',name:'Buy'},out:{kind:'text',contains:'Sold out'}},
   on:[{html:'<button>Buy</button>',answer:'in'},{html:'<p>Sold out</p>',answer:'out'}]};
 
@@ -54,17 +55,18 @@ test('each result is reached and judged again without a provider',{skip:!chrome,
   const rule=(domain,...cases)=>({version:1,domain,cases:cases.map(([test,value])=>({test,value}))});
   const good=rule('http',[confirmed.rule,true]),labels=rule('browser',...stock.labels.map(label=>[stock.rule[label],label]));
   // Anything else gets null, so it is answered live.
-  const replies={'Confirmed?':good,'is it confirmed':rule('http',[{kind:'text',contains:'confirmed'},true]),
-    'Rude?':rule('http',[{kind:'text',contains:'fools'},true]),'In or out?':labels,'which one':labels};
+  const replies={'Confirmed?':good,'is it confirmed':rule('http',[{kind:'json',path:'$.status',equals:'pending'},true]),
+    'Rude?':rule('http',[{kind:'text',contains:'fools'},true]),[stock.ask[0]]:labels,'which one':labels};
+  const read=(predicate,sample)=>{try{return evaluatePredicate(predicate,{domain:predicate.domain,observationId:'s',fresh:true,complete:true,redacted:false,...sample},'s');}catch{return null;}};
   let calls=0;
   const server=createServer((req,res)=>{
     let body='';
     req.on('data',d=>body+=d);
     req.on('end',()=>{
       calls++;
-      const {question}=JSON.parse(JSON.parse(body).messages[1].content);
+      const {question,sample,rule}=JSON.parse(JSON.parse(body).messages[1].content),predicate=replies[question]??null;
       res.setHeader('content-type','application/json');
-      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:question==='broken reply'?'{"rule":1}':JSON.stringify({predicate:replies[question]??null})}}]}));
+      res.end(JSON.stringify({choices:[{finish_reason:'stop',message:{content:question==='broken reply'?'{"rule":1}':JSON.stringify(rule?{trusted:true}:{predicate,now:predicate&&read(predicate,sample),type:predicate?null:'unclear'})}}]}));
     });
   });
   await new Promise(done=>server.listen(0,'127.0.0.1',done));
@@ -79,14 +81,14 @@ test('each result is reached and judged again without a provider',{skip:!chrome,
   assert.equal(sent.code,0,sent.stderr);
   const file=join(out,'results.jsonl'),rows=(await readFile(file,'utf8')).trim().split('\n').map(line=>JSON.parse(line));
   assert.deepEqual(Object.fromEntries(rows.map(row=>[row.ask,row.result])),{
-    'Confirmed?':'right','is it confirmed':'wrong rule','has it gone through':'too live','broken reply':'refused',
-    'Rude?':'wrong rule','is it rude':'right','does it sound rude':'right','Unfriendly?':'right',
-    'In or out?':'right','which one':'right','stock state':'too live','in stock or out':'too live'});
+    [stock.ask[0]]:'right','Confirmed?':'right', 'is it confirmed':'wrong rule', 'has it gone well':'too live', 'broken reply':'refused',
+    'Rude?':'wrong rule', 'is it rude':'right', 'does it sound rude':'right', 'Unfriendly?':'right',
+    'which one':'not shown', 'stock state':'not shown', 'in stock or out':'not shown'});
   const used=calls;
   const again=await call([...run,'--send'],env);
   assert.match(again.stdout,/0 provider calls, 12 already done/);
   const summary=await call(['summary',out]);
-  assert.match(summary.stdout,/right 50\.0%, wrong rule 16\.7%, too live 37\.5% and not shown 0\.0% of the facts/);
+  assert.match(summary.stdout,/right 41\.7%, wrong rule 16\.7%, too live 12\.5% and not shown 37\.5% of the facts/);
   const judged=await call(['judge',file,'--dir',dir]);
   assert.equal(judged.code,0,judged.stderr);
   assert.match(judged.stdout,/12 stored replies, 0 changed/);

@@ -18,7 +18,7 @@ export const predicateSchema=z.strictObject({
   cases:z.array(z.strictObject({test,value:z.union([z.boolean(),z.string().max(64)])})).min(1).max(100),
 });
 export type Predicate=z.infer<typeof predicateSchema>;
-/** What the question is asked about, as it is while compiling. Masked by the caller. */
+/** The response or page of a question as it is while compiling, masked for the provider. */
 export type PredicateSample={status?:number;body:string;elements?:readonly {role:string;name:string}[]};
 export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal;sample?:PredicateSample};
 /** Why a question is answered live. A fixed list, so nothing from a page reaches a lock or a log. */
@@ -92,15 +92,32 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
 
 const quoted=(text:string)=>[...text.matchAll(/"([^"]+)"|“([^”]+)”|„([^“”]+)[“”]|«([^»]+)»|「([^」]+)」|`([^`]+)`|(?<!\p{L})'([^']+)'(?!\p{L})/gu)].map(found=>found.slice(1).find(Boolean)!.trim());
 
+/** Did the user write these exact words? In quotes, as a label, or as a name with a capital letter: the Pay now button. One word of plain text is not enough. */
+function wrote(test:{kind:'text';contains:string}|{kind:'element';name:string},{question,guidance,labels}:PredicateRequest){
+  const written=[question,...guidance],words=(test.kind==='text'?test.contains:test.name).trim();
+  return labels?.includes(words)||written.flatMap(quoted).includes(words)||/\p{Lu}/u.test(words)&&(test.kind==='element'||/\s/.test(words))&&written.some(text=>text.includes(words));
+}
+
+/** Does the rule only hold what the user wrote: the field and value, the status or the exact words? Then nothing about it is a guess. */
+export function ruleNamed(rule:Predicate,request:PredicateRequest):boolean {
+  const written=[request.question,...request.guidance,...request.labels??[]].join('\n'),low=written.toLowerCase();
+  return rule.cases.every(({test})=>test.kind==='status'?new RegExp('(?<!\\d)'+test.equals+'(?!\\d)').test(written):
+    test.kind==='json'?test.path.split(/[.[\]]+/).every(part=>!part||part==='$'||/^\d+$/.test(part)||low.includes(part.toLowerCase()))&&
+      (typeof test.equals==='boolean'||low.includes(String(test.equals).toLowerCase())):
+    wrote(test,request));
+}
+
 /**
  * May a rule be kept? It has to answer the content it was made from as the model read it.
  * What is not there proves nothing: a wrong wording is not there either. Then the user has to have quoted it.
+ * `seen` is the content before masking. It is read here and never sent.
  */
-export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|string):boolean {
-  const {sample,domain,labels}=request;
-  if(!sample)return true;
-  const written=[request.question,...request.guidance],quotes=[...written.flatMap(quoted),...labels??[]];
-  const evaluate=(cases:Predicate['cases'])=>evaluatePredicate({...rule,cases},{domain,observationId:'sample',fresh:true,complete:true,redacted:false,...sample},'sample');
+export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|string,seen:PredicateSample&{complete?:boolean}|undefined=request.sample):boolean {
+  const {domain,labels}=request;
+  if(!seen)return true;
+  const {complete=true,...sample}=seen;
+  const written=[request.question,...request.guidance];
+  const evaluate=(cases:Predicate['cases'])=>evaluatePredicate({...rule,cases},{domain,observationId:'sample',fresh:true,complete,redacted:false,...sample},'sample');
   let fields=false;
   if(domain==='http')try{const body=parseStrictJson(sample.body);fields=!!body&&typeof body==='object';}catch{}
   try {
@@ -114,9 +131,11 @@ export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|s
         if(typeof test.equals==='number')return test.equals===0&&Number.isInteger(value)||written.some(text=>text.includes(String(test.equals)));
         return typeof test.equals==='boolean'||short(test.equals)&&short(value);
       }
-      const words=test.kind==='text'?test.contains:test.name;
+      if(wrote(test,request))return true;
+      // A whole sentence is written anew. Only the user can say that it stays.
+      if(test.kind==='text'&&test.contains.trim().split(/\s+/).length>4)return false;
       // JSON has fields. A search through its text also finds the word in a message or a name.
-      return quotes.includes(words.trim())||!fields&&evaluate([{test,value:true}])===true;
+      return !fields&&evaluate([{test,value:true}])===true;
     });
   } catch {return false;}
 }

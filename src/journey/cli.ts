@@ -251,7 +251,7 @@ function describeLines(rows:(CompiledLine&GateRow)[]){
 function explainLines(rows:(CompiledLine&GateRow)[]){
   return rows.map(row=>'  '+(row.line??'?')+'  '+safe(row.text).padEnd(28)+' '+(row.result==='compiled'&&row.reason!=='new'?
     'compiled ('+(row.reason==='dependency'?'dependency changed: '+row.dependency:'this or an earlier step changed')+')':
-    row.result==='compiled'?'compiled (new)':row.result)).join('\n');
+    row.result==='compiled'?'compiled (new)':row.result)+(row.live?' · live: '+row.live:'')).join('\n');
 }
 /** No is false. Ctrl+C and end of input are no answer: undefined. */
 async function yes(question:string){
@@ -946,8 +946,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let compiledLines:CompiledLine[]=[];
       const {steps,scenarios,suggestions,linked}=await compileJourney(file,{
         ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},
-        // Like run: a check of a response that no fixed rule can express is decided by the AI during the run.
-        authorizeRuntimeControl:(_,action)=>action==='assert'&&
+        // Like run: what no fixed rule can answer is decided by the AI during the run. Compiling only writes that down; the run asks.
+        authorizeRuntimeControl:(_,action)=>action!=='assert'||
           typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
