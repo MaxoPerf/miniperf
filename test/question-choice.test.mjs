@@ -155,6 +155,9 @@ const hiding=[
   ['a slot in a marked part','<x-card><button>Jane Doe</button></x-card><h1>Order</h1><script>document.querySelector("x-card").attachShadow({mode:"open"}).innerHTML="<div data-runtime-ai-redact><slot></slot></div>"</script>',/Order/],
   ['a marked label','<span data-runtime-ai-redact aria-label="Jane Doe">JD</span><button aria-label="Profile Jane Doe">p</button>',/Profile \[redacted\]/],
   ['overlapping parts','<b data-runtime-ai-redact>Order Jane</b><b data-runtime-ai-redact>Jane Doe</b><button aria-label="Call Order Jane Doe">c</button>',/Call \[redacted\]"/],
+  ['a Greek capital sigma at the end','<b data-runtime-ai-redact>JANE DOEΣ</b><button aria-label="Call Jane Doeς">c</button>',/Call \[redacted\]/],
+  ['a chosen option','<select><option>Choose</option><option selected>Jane Doe</option></select><button aria-label="Delete Jane Doe">d</button>',/Delete \[redacted\]/],
+  ['one line of a marked block','<div data-runtime-ai-redact><p>Jane Doe</p><p>12 Elm Street</p></div><button aria-label="Call Jane Doe">c</button>',/Call \[redacted\]/],
   ['a short part next to a word','<b data-runtime-ai-redact>Doe</b><button>Pay</button>',/"\[redacted\]Pay"/]];
 test('marked text and field values reach no name or text of the sample',{skip:!process.env.MINIPERF_TEST_CHROME},async t=>{
   const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
@@ -188,8 +191,10 @@ test('a page that may not be sent is left out and the question is compiled alone
   const provider=createJourneyProvider({provider:'local',model:'m',endpoint:'http://127.0.0.1:'+server.address().port+'/v1',signal:AbortSignal.timeout(5000)});
   for(const body of ['Sign in Password: Forgot password?','я'.repeat(40000)])
     assert.equal((await provider.compilePredicate({...ask('Is there a sign in form?'),domain:'browser',sample:{body,elements:[]}})).kind,'needs-runtime');
-  assert.equal(asked.length,2);
-  assert.doesNotMatch(asked.join(),/Forgot|яя/);
+  // The page alone would fit, but not together with this guidance.
+  assert.equal((await provider.compilePredicate({...ask('Is there a sign in form?'),domain:'browser',guidance:Array(6).fill('g'.repeat(2000)),sample:{body:'z'.repeat(50000),elements:[]}})).kind,'needs-runtime');
+  assert.equal(asked.length,3);
+  assert.doesNotMatch(asked.join(),/Forgot|яя|zz/);
 });
 
 test('a hosted review lets AI choose for a question without a mode and names an old one as live',async t=>{

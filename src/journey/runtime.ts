@@ -207,13 +207,27 @@ export function pageContent(hidden:string|void) {
   };
   const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]')&&!left(el);
   // Compared without spaces, invisible characters and case, because a name can differ from the text on the screen in all three.
-  const gap=/[\s\p{Cc}\p{Cf}]/u,secrets=new Set<string>();
+  const secrets=new Set<string>();
+  // Unit by unit: a whole word is lowered differently, such as one that ends in a Greek sigma.
+  const plainOf=(text:string)=>{
+    let plain='';
+    const at:number[]=[];
+    for(let i=0;i<text.length;i++)if(!/[\s\p{Cc}\p{Cf}]/u.test(text[i]))
+      for(const unit of text[i].toLowerCase().replace('ς','σ')){plain+=unit;at.push(i);}
+    return {plain,at};
+  };
   const secret=(text:string|null|undefined,least=1)=>{
-    const plain=(text??'').replace(/[\s\p{Cc}\p{Cf}]/gu,'').toLowerCase();
+    const {plain}=plainOf(text??'');
     if(plain.length>=least)secrets.add(plain);
   };
   const keep=(el:HTMLElement)=>{
     secret(el.innerText);secret(el.textContent);
+    // One line of a marked block can stand alone elsewhere.
+    if(el.matches('[data-runtime-ai-redact],[contenteditable]')){
+      const parts=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      while(parts.nextNode())secret(parts.currentNode.nodeValue,3);
+    }
+    if(el.matches('select'))for(const option of (el as HTMLSelectElement).selectedOptions)secret(option.text,3);
     // The value of a short field, such as a quantity, would hide half of the page.
     if(el.matches('textarea,input:not([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=hidden i])'))
       secret((el as HTMLInputElement).value,3);
@@ -244,9 +258,8 @@ export function pageContent(hidden:string|void) {
   }
   // A marked part can stand inside a visible element, so its text also leaves the names around it.
   const masked=(text:string)=>{
-    let plain='';
-    const at:number[]=[],cuts:[number,number][]=[];
-    if(secrets.size)for(let i=0;i<text.length;i++)if(!gap.test(text[i]))for(const unit of text[i].toLowerCase()){plain+=unit;at.push(i);}
+    if(!secrets.size)return text;
+    const {plain,at}=plainOf(text),cuts:[number,number][]=[];
     // Also inside longer words: the text of the screen has no space between two inline elements.
     for(const part of secrets)for(let i=plain.indexOf(part);i>=0;i=plain.indexOf(part,i+1))cuts.push([at[i],at[i+part.length-1]+1]);
     let out='',end=0;

@@ -866,10 +866,11 @@ export function createProvider(settings:JourneyProviderOptions) {
     },
     async compilePredicate(request:PredicateRequest):Promise<PredicateReply> {
       try {validatePredicateRequest(request); request.signal.throwIfAborted();} catch {throw new InferenceFailure('invalid_request');}
-      let data:string;
+      let data:string|undefined;
+      const task={domain:request.domain,question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels})};
       // A page that cannot be sent, such as one with a password in its text, is left out. The question is then compiled alone.
-      if(request.sample)try {aiJson({sample:request.sample},providerSecrets(),56000);} catch {request={...request,sample:undefined};}
-      try {data=aiJson({domain:request.domain,question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels}),...(request.sample&&{sample:request.sample})},providerSecrets(),65536);}
+      if(request.sample)try {data=aiJson({...task,sample:request.sample},providerSecrets(),56000);} catch {request={...request,sample:undefined};}
+      try {data??=aiJson(task,providerSecrets(),65536);}
       catch {throw new InferenceFailure('invalid_request');}
       if(request.sample) {
         const answer=request.labels?z.enum(request.labels as [string,...string[]]):z.boolean();
@@ -890,8 +891,10 @@ export function createProvider(settings:JourneyProviderOptions) {
         if(ruleNamed(predicate,request))return {kind:'compiled',predicate,now:now.data};
         // A rule that is wrong on another visit is wrong without a sign. So it is looked at once more, as an opponent would.
         const trusted=z.strictObject({trusted:z.boolean()});
-        const second=trusted.safeParse(await infer(trustPrompt,aiJson({question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels}),
-          sample:request.sample,rule:predicate.cases,now:now.data},providerSecrets(),65536),undefined,request.signal,undefined,{key:'trusted',schema:trusted,careful:true}));
+        const {domain:_,...asked}=task;
+        let check:string;
+        try {check=aiJson({...asked,sample:request.sample,rule:predicate.cases,now:now.data},providerSecrets(),65536);} catch {return live(undefined);}
+        const second=trusted.safeParse(await infer(trustPrompt,check,undefined,request.signal,undefined,{key:'trusted',schema:trusted,careful:true}));
         return second.success&&second.data.trusted?{kind:'compiled',predicate,now:now.data}:live(undefined);
       }
       const schema=z.strictObject({predicate:z.union([predicateSchema,z.null()])});
