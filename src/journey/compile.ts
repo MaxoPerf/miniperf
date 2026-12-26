@@ -1484,7 +1484,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               probe({scenario:name,path:pathId,instruction:control.question},async()=>{
                 advance();
                 if(!waits()&&(cursor===position||options.precheck&&carriable()))await prepareControl();
-                return record!==undefined;
+                return (record??early)!==undefined;
               }));
             if(options.live&&(mode==='auto'&&!chooses||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');

@@ -109,19 +109,24 @@ Optional: `labels: [paid, open]` (answers are then labels), `guidance: [hint]`, 
 ```sh
 node scripts/questions.mjs check [AREA]            # validate and count
 node scripts/questions.mjs prove [AREA|--only ID]  # each rule gives every answer, no AI
-node scripts/questions.mjs run [AREA|--only ID] [--sample N] [--held] --provider NAME [--model M] --send --out DIR
+node scripts/questions.mjs run [AREA|--only ID] [--sample N] [--seed S] [--jobs N] [--held] [--blind] --provider NAME [--model M] --send --out DIR
 node scripts/questions.mjs summary DIR
 node scripts/questions.mjs judge FILE              # judge stored replies again, no AI
 ```
 
-`run` asks the provider once for each wording and tries a returned rule on every entry of `on`. Without `--send` it only prints the number of calls. A second `run` into the same folder does the rest.
+`run` compiles each wording as `miniperf compile` does. The AI sees one entry of `on`, masked, as if it were the response or page of that moment. A rule must give the right answer there. If it holds more than the user wrote, the AI looks at it a second time and says whether it also fits other visits. The rule is then tried on every entry of `on`. `--blind` leaves out the entry, as for a question that is compiled without its page. `--seed` picks another sample, `--jobs` asks in parallel. Without `--send` it only prints the number of calls. A second `run` into the same folder does the rest.
 
 | Result | When |
 | --- | --- |
 | right | the expected choice, and a rule gives every answer |
 | too live | a fact that a rule can answer is left to the AI |
-| wrong rule | a rule misses an answer or stops, or a rule was made where none can answer |
+| not shown | the same, but the entry the AI saw did not hold the words or value of the rule, so a live answer was the careful choice |
+| wrong rule | a rule misses an answer or stops, or a rule was made where none can answer. This is the costly one: the run gives a wrong answer without a sign |
 | refused | the reply was not valid |
 | error | provider trouble, `run` repeats it |
 
-Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while changing the prompt. `test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
+Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while changing the prompt. Once they were read, move them to the open questions and write new ones, as `mixed-*.yaml` was.
+
+Measured on 2026-12-26 with 200 wordings of unseen questions: Claude 1 wrong rule (0.5%) and no fact too live, Codex 2 wrong rules (1.0%) and 8.2% of the facts too live. On 200 wordings of the open questions Codex made 5 wrong rules (2.5%).
+
+ `test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
