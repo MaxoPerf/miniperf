@@ -148,7 +148,7 @@ test('reading, scrolling, clicking, events and hovering pass',()=>{
 
 test('the dataset and the style of an element are read by any plain name, also one that is the name of a method',()=>{
   for(const code of ["return document.body.dataset.sort==='price';","return document.querySelector('#a').dataset.filter;","return document.body.style.filter==='none';"])passes(code);
-  for(const code of ["document.body.style.color='red';","document.body.dataset.sort='price';","return document.body.style.getPropertyValue('color')==='red';"])passes(code);
+  for(const code of ["document.body.style.color='red';","document.body.dataset.sort='price';","document.body.dataset.tab='images';","return document.body.dataset.nameAttribute;","document.body.style.zIndex=-1;","document.body.style.transform='translate(10px, -5px)';","document.body.style.backgroundColor='#ff0000';","return document.body.style.getPropertyValue('color')==='red';"])passes(code);
 });
 
 test('a form that has a field named "style" or "dataset" gives no way around the rules',()=>{
@@ -164,6 +164,7 @@ test('a form that has a field named "style" or "dataset" gives no way around the
       at+".formAction='https:other.example';",
       at+".formAction=' javascript:x()';",
       at+".formAction='java\\tscript:x()';",
+      ...['src','srcset','srcdoc','href','action','formAction','data','poster','ping','code','background'].flatMap(name=>['//other.example','\\\\\\\\other.example','https:other.example','/x','url(x)'].map(value=>at+'.'+name+"='"+value+"';")).filter(code=>!(field==='dataset'&&code.includes('url('))),
       "return "+at+".ownerDocument;",
       "return "+at+".constructor;",
     ])refused(code);

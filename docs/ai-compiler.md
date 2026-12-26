@@ -20,7 +20,7 @@ Secrets keep their own rule: a secret is typed only on a page of an origin that 
 ## Page code that the AI wrote
 
 When no action fits a line, the AI may answer with a short page script. MiniPerf reads the script as code and lets only known-safe parts pass:
-reading the page, scrolling, clicking an element, sending an event, and setting the value, checked state, scroll position, text, `dataset` or plain `style` of an element.
+reading the page, scrolling, clicking an element, sending an event, and setting the value, checked state, scroll position, `dataset` or a common `style` of an element, with plain text only.
 Everything else is refused, such as the network, cookies, storage, navigation, building elements or HTML, any address (`src`, `href`, `action`, `url(...)`),
 names built at run time, a method of the page that is not called right away (for example `list.forEach(el.setAttribute, el)` or `const f = el.click`), `Object`, `eval`, timers, a `${...}` reference or anything that looks like a secret. The refusal goes back to the AI in one sentence. What is left comes back with `needsReview: true`.
 

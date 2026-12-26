@@ -48,12 +48,12 @@ const objectKeys=words('top left behavior block inline bubbles cancelable compos
 // The attributes that may be set, read or removed by name. Never one that holds an address or code.
 const plainAttribute=/^(?:data-[\w-]+|aria-[\w-]+|class|title|value|checked|selected|disabled|hidden|open|tabindex|name|id|type|role|placeholder)$/;
 const addressAttribute=/^(?:data-?|src|href|action|formaction|srcset|srcdoc|poster|ping|background|xlink:href|on.*|style)$/i;
-// A style takes a plain value: a literal that holds no address.
-const plainStyle=/^[^\\@:]*$/;
-// A form gives its field named "style" or "dataset" in place of its own style or dataset. These names belong to an element only.
-const elementOnly=/Attribute|HTML|^(?:ownerDocument|constructor|__proto__)$/;
-// A data attribute takes a literal too, without an address: some pages load the address that they find in one.
-const plainData=(node:Node|undefined)=>node!==undefined&&(['NumericLiteral','BooleanLiteral'].includes(node.type)||(node.type==='StringLiteral'&&!/[\/\x00-\x1f]|^ *[a-z][\w+.-]*:/i.test(node.value)));
+// A form gives its field named "style" or "dataset" in place of its own style or dataset, so what is set there may land on an
+// element. Only these styles are set, and a style or a data attribute takes only a literal of plain characters: never an address.
+const styles=words('color backgroundColor display visibility opacity zIndex position top right bottom left width height minWidth minHeight maxWidth maxHeight margin marginTop marginRight marginBottom marginLeft padding paddingTop paddingRight paddingBottom paddingLeft border borderColor borderWidth borderStyle outline overflow overflowX overflowY transform transition animation pointerEvents userSelect cursor fontSize fontWeight fontStyle fontFamily lineHeight textAlign textDecoration textTransform whiteSpace scrollBehavior float clear flex flexDirection order gap boxSizing');
+const plainLiteral=(node:Node|undefined):boolean=>node!==undefined&&(['NumericLiteral','BooleanLiteral'].includes(node.type)||(node.type==='UnaryExpression'&&node.operator==='-'&&node.argument.type==='NumericLiteral')||(node.type==='StringLiteral'&&/^[\w .,%()#+-]*$/.test(node.value)));
+// What only an element has. Never read through a style or a dataset, because it may be a field of the form.
+const elementOnly=/^(?:(?:get|set|has|remove|toggle)Attribute|(?:inner|outer|get|set)HTML|insertAdjacent|(?:ownerDocument|constructor|__proto__)$)/;
 const addressCss=/url|image|src|expression|var\(|attr\(|env\(|element\(|@/i;
 
 function nameOf(node:Node):string|undefined{
@@ -160,7 +160,7 @@ export function scriptRefusal(text:string):string|undefined{
         const first=node.arguments[0] as Node|undefined;
         const attribute=first?.type==='StringLiteral'?first.value:undefined;
         if(attribute===undefined||addressAttribute.test(attribute)||(/^(?:set|remove)/.test(name)&&!plainAttribute.test(attribute)))refuse('this attribute');
-        if(name==='setAttribute'&&/^data-/i.test(attribute!)&&!plainData(node.arguments[1]))refuse('a data attribute that is not a plain literal');
+        if(name==='setAttribute'&&/^data-/i.test(attribute!)&&!plainLiteral(node.arguments[1]))refuse('a data attribute that is not a plain literal');
       }
     }else if(callee.type==='ArrowFunctionExpression'||callee.type==='FunctionExpression')expression(callee);
     else refuse('this call');
@@ -175,9 +175,9 @@ export function scriptRefusal(text:string):string|undefined{
       if(name===undefined)refuse('a computed name');
       if(styled(target.object)){
         // x.style.color = 'red', x.dataset.state = 'on'. Not cssText, and neither holds an address or page text.
-        if(name==='cssText'||name==='setProperty'||elementOnly.test(name!))refuse('"'+name+'"');
-        if(target.object.property.name==='style'&&!(['StringLiteral','NumericLiteral'].includes(node.right.type)&&plainStyle.test(String(node.right.value))&&!addressCss.test(String(node.right.value))))refuse('a style that is not a plain literal');
-        if(target.object.property.name==='dataset'&&!plainData(node.right))refuse('a data attribute that is not a plain literal');
+        const style=target.object.property.name==='style';
+        if(style?!styles.has(name!):elementOnly.test(name!))refuse('"'+target.object.property.name+'.'+name+'"');
+        if(!plainLiteral(node.right)||(style&&addressCss.test(String(node.right.value))))refuse('a style or a data attribute that is not a plain literal');
         expression(target.object);
       }else{
         if(name!=='0'&&!assignable.has(name!))refuse('"'+name+'" as a name to set');
