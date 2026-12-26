@@ -23,8 +23,23 @@ add_runtime() {
   cp /usr/bin/msys-2.0.dll "$1/bin/"
   echo "bin/msys-2.0.dll is the MSYS2 runtime $(uname -r) (LGPL-3.0-or-later with a linking exception). Source: https://github.com/msys2/msys2-runtime" > "$1/NOTICE-msys2-runtime"
 }
+# add_licence ROOT FILE NAME: a licence text of something that the program links or ships goes to ROOT/licenses/NAME.
+add_licence() {
+  mkdir -p "$1/licenses"; cp "$2" "$1/licenses/$3"
+}
+# The licence texts that an archive must hold, by tool. OpenSSL is linked into all three, APR into ab, Erlang/OTP is shipped with Tsung.
+licences_needed() {
+  case $1 in
+    ab) echo openssl-LICENSE.txt apr-LICENSE apr-NOTICE apr-util-LICENSE apr-util-NOTICE ;;
+    siege) echo openssl-LICENSE.txt ;;
+    tsung) echo openssl-LICENSE.txt erlang-otp-LICENSE.txt ;;
+  esac
+}
 # pack TOOL VERSION ROOT: the archive holds ROOT's files at its top, named as the pin table expects.
 pack() {
+  for licence in $(licences_needed "$1"); do
+    [ -s "$3/licenses/$licence" ] || { echo "$1: the archive must hold licenses/$licence" >&2; exit 1; }
+  done
   [ -z "$(find "$3" -type l)" ] || { echo "$1: the archive must hold no links" >&2; exit 1; }
   tar -czf "$out/$1-$2-$os-$arch.tar.gz" -C "$3" .
   (cd "$out" && { sha256sum "$1-$2-$os-$arch.tar.gz" 2>/dev/null || shasum -a 256 "$1-$2-$os-$arch.tar.gz"; })

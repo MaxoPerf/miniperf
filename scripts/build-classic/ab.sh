@@ -17,5 +17,9 @@ ${CC:-cc} -O2 ${CPPFLAGS:-} -DHAVE_OPENSSL -I"$work" -I"$httpd/include" -I"$work
   -lm -lpthread -ldl -o "$root/bin/ab$exe"
 add_runtime "$root"
 cp "$httpd/LICENSE" "$root/LICENSE"; cp "$httpd/NOTICE" "$root/NOTICE"
+add_licence "$root" "$work/openssl-3.0.19/LICENSE.txt" openssl-LICENSE.txt
+for part in apr-1.7.6:apr apr-util-1.6.3:apr-util; do
+  add_licence "$root" "$work/${part%%:*}/LICENSE" "${part##*:}-LICENSE"; add_licence "$root" "$work/${part%%:*}/NOTICE" "${part##*:}-NOTICE"
+done
 "$root/bin/ab" -V | head -1
 pack ab 2.4.66 "$root"

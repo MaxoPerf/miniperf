@@ -1,12 +1,9 @@
-import { execFile } from 'node:child_process';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
-import { pathExecutable } from '../native-tools.js';
+import { systemProgram } from './system-program.js';
 import { PrerequisiteError } from '../tools.js';
 import { installEngine } from './index.js';
 import { runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 
-const exec = promisify(execFile);
 
 export interface PythonOptions {
   /** Program names to look for on PATH, in order. */
@@ -29,9 +26,8 @@ export interface PythonOptions {
 export async function pythonProgram(opts: PythonOptions): Promise<string> {
   const path = opts.env.PATH ?? opts.env.Path ?? '';
   for (const name of opts.names) {
-    const found = await pathExecutable(name, path);
-    // Without the command line developer tools, macOS's /usr/bin/python3 opens an install dialog when it starts. Never start it then.
-    if (found === '/usr/bin/python3' && process.platform === 'darwin' && !await exec('xcode-select', ['-p']).then(() => true, () => false)) continue;
+    // A placeholder (macOS without the developer tools, the Microsoft Store alias) is never started.
+    const found = await systemProgram(name, path);
     if (found && await opts.accept(found)) return found;
   }
   const toolsDir = join(opts.cacheDir, 'runtimes');

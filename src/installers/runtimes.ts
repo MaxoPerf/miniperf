@@ -7,6 +7,7 @@ import { readdir } from 'node:fs/promises';
 import { basename, delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { systemProgram } from './system-program.js';
 import { PrerequisiteError } from '../tools.js';
 import { browserPin, driverTool, type BrowserTool } from './browsers.js';
 import { classicInstalled, classicPin, classicProgram } from './classic.js';
@@ -29,7 +30,7 @@ export async function ensureRuntime(name: RuntimeName, opts: { need?: readonly s
   const env = opts.env ?? process.env, platform = opts.platform ?? process.platform;
   const pathKey = Object.keys(env).find(key => key.toUpperCase() === 'PATH') ?? 'PATH';
   const need = opts.need ?? programs[name];
-  const found = await Promise.all(need.map(program => pathExecutable(program, env[pathKey] ?? '', platform)));
+  const found = await Promise.all(need.map(program => systemProgram(program, env[pathKey] ?? '', { platform })));
   if (found.every(Boolean)) return undefined;
   const dir = toolsDir(env);
   // With downloads off, a copy that is already in the cache still starts; a missing one stops and names the program.
@@ -229,7 +230,7 @@ export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env
 /** The `java` program for Grinder, which needs exactly Java 8: one on PATH if it is Java 8, otherwise the pinned copy from the cache. */
 export async function ensureJava8(opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal; proxy?: string } = {}): Promise<string> {
   const env = opts.env ?? process.env;
-  const system = await pathExecutable('java', Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '');
+  const system = await systemProgram('java', Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '');
   // `java -version` writes to stderr, as `1.8.0_xxx` for Java 8 and `17.0.1` for newer ones.
   if (system && /version "1\.8\./.test((await exec(system, ['-version'], { timeout: 30_000 }).then(r => r.stderr, error => String((error as { stderr?: string }).stderr ?? '')))))
     return system;
@@ -244,7 +245,7 @@ export async function managedMaven(env: NodeJS.ProcessEnv, project: string, sign
   const path = Object.entries(env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '';
   if (await pathExecutable('mvn', path)) return undefined;
   const home = await ensureEngine('maven', { env, signal });
-  const java = env.JAVA_HOME ? join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable('java', path);
+  const java = env.JAVA_HOME ? join(env.JAVA_HOME, 'bin', process.platform === 'win32' ? 'java.exe' : 'java') : await systemProgram('java', path);
   if (!java) throw new PrerequisiteError('Maven needs Java, and no Java was found');
   return { binary: java, repository: join(dirname(dirname(home)), 'maven-repository'), args: ['-classpath', join(home, 'boot', 'plexus-classworlds-2.8.0.jar'), `-Dclassworlds.conf=${join(home, 'bin', 'm2.conf')}`,
     `-Dmaven.home=${home}`, `-Dmaven.multiModuleProjectDirectory=${project}`, 'org.codehaus.plexus.classworlds.launcher.Launcher'] };

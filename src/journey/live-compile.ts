@@ -63,6 +63,8 @@ type Settings={
   onMark?:(value:string)=>void;
   /** Variables that the caller sets before the first step, such as the ones that earlier scripts forwarded. */
   variables?:Readonly<Record<string,string>>;
+  /** Called once with the variables of the compile, which later steps change. The caller reads them when the compile ends. */
+  onScope?:(scope:Readonly<Record<string,unknown>>)=>void;
   /** Origins the page may visit beside those the steps name. */
   origins?:readonly string[];
   /** First-row values of data columns, by `set.column`, for `${data.set.column}`. */
@@ -212,6 +214,7 @@ export function liveDriver(bundle:Project,options:Settings){
   const scope=vars.user(1,plan.scenario)(1);
   const resolve=(v:unknown)=>interpolate(v,scope);
   for(const [name,value] of Object.entries(options.variables??{}))assign(scope,name,value);
+  options.onScope?.(scope);
   // Keep marked values out of page observations, evidence and error text.
   function mark(value:unknown,explicit=true){
     vars.mark(value,explicit);

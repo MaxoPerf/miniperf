@@ -4,6 +4,7 @@ import { cp, mkdir, mkdtemp, open, readdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { systemProgram } from './system-program.js';
 import { extractArchive, PrerequisiteError } from '../tools.js';
 import { runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import type { ArchivePin } from './table.js';
@@ -111,7 +112,7 @@ export async function untar(archive: string, stage: string, what: string, signal
   const run = (file: string, args: string[]) => exec(file, args, { signal, timeout: 600_000 })
     .catch(error => { throw new PrerequisiteError(`${file} could not unpack ${what}: ${String((error as { stderr?: string }).stderr ?? error).slice(-300)}`, { cause: error }); });
   if (!archive.endsWith('.xz') || await pathExecutable('xz', process.env.PATH ?? '')) return void await run('tar', ['-xf', archive, '-C', stage]);
-  let python = await pathExecutable('python3', process.env.PATH ?? '');
+  let python = await systemProgram('python3', process.env.PATH ?? '');
   if (!python || !await exec(python, ['-I', '-c', 'import lzma, tarfile']).then(() => true, () => false)) {
     if (downloadsDisabled(process.env)) throw new PrerequisiteError(`${what} comes as a .tar.xz, and neither xz nor a Python with lzma is on PATH. Install xz-utils, or unset MINIPERF_DISABLE_DOWNLOADS so that MiniPerf can use its own Python`);
     // This runs inside the install of a browser, which holds the lock of the tools folder: the Python of the machine's cache is used if it

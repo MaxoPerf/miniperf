@@ -9,7 +9,7 @@ CFLAGS="-O2 -std=gnu17 -Wno-int-conversion" CPPFLAGS="-I$work/ssl/include" LDFLA
 make -j"$jobs" >/dev/null
 root="$work/root"; mkdir -p "$root/bin"
 grep -q "define HAVE_SSL 1" include/config.h || { echo "siege was configured without SSL" >&2; exit 1; }
-cp "src/siege$exe" "$root/bin/"; cp COPYING "$root/LICENSE"; add_runtime "$root"
+cp "src/siege$exe" "$root/bin/"; cp COPYING "$root/LICENSE"; add_licence "$root" "$work/openssl-3.0.19/LICENSE.txt" openssl-LICENSE.txt; add_runtime "$root"
 "$root/bin/siege" --version 2>&1 | head -1
 pack siege 4.1.6 "$root"
 # GPL: the exact source and the build scripts are published beside the program.

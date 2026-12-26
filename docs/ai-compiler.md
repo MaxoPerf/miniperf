@@ -19,8 +19,10 @@ Secrets keep their own rule: a secret is typed only on a page of an origin that 
 
 ## Page code that the AI wrote
 
-When no action fits a line, the AI may answer with a short page script. MiniPerf refuses one that uses the network, cookies, storage, navigation, `eval`,
-a name built at run time, a `${...}` reference or anything that looks like a secret. What is left comes back with `needsReview: true`.
+When no action fits a line, the AI may answer with a short page script. MiniPerf reads the script as code and lets only known-safe parts pass:
+reading the page, scrolling, clicking an element, sending an event, and setting the value, checked state, scroll position, text, `dataset` or plain `style` of an element.
+Everything else is refused, such as the network, cookies, storage, navigation, building elements or HTML, any address (`src`, `href`, `action`, `url(...)`),
+names built at run time, `Object`, `eval`, timers, a `${...}` reference or anything that looks like a secret. The refusal goes back to the AI in one sentence. What is left comes back with `needsReview: true`.
 
 By default it is not run and `compileLines` ends at that line. Pass `scripts: 'run'` to run it in the page like any other step and go on with the next lines:
 

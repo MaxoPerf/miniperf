@@ -5,7 +5,8 @@ import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { devNull } from 'node:os';
-import { downloadsDisabled, pathExecutable } from '../native-tools.js';
+import { downloadsDisabled } from '../native-tools.js';
+import { systemProgram } from './system-program.js';
 import { runtimePin, runtimeProgram, runtimeVersions } from './pins-runtimes.js';
 import { cachedPackageFile, extractArchive, lock, PrerequisiteError } from '../tools.js';
 import { npmInvocation } from '../prerequisites/npm.js';
@@ -111,7 +112,7 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
   const search = process.env.PATH ?? '';
   const windows = process.platform === 'win32';
   // The system CPython 3.11 wins. Without one, MiniPerf installs its own into the tools folder.
-  const system = opts.python ?? await pathExecutable('python3.11', search) ?? await pathExecutable(windows ? 'python' : 'python3', search);
+  const system = opts.python ?? await systemProgram('python3.11', search) ?? await systemProgram(windows ? 'python' : 'python3', search);
   const versionOf = async (python?: string) => python ? (await exec(python, ['-I', '-c', 'import sys;print("%d.%d" % sys.version_info[:2])']).catch(() => ({stdout: ''}))).stdout.trim() : '';
   let python = system;
   if (await versionOf(python) !== (pin.python ?? '3.11')) {

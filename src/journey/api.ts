@@ -136,6 +136,8 @@ type CompileSettings=Settings & {
   onMark?:(value:string)=>void;
   /** Variables set before the first step of a live compile, such as the ones earlier scripts forwarded. */
   variables?:Readonly<Record<string,string>>;
+  /** Called once with the variables of a live compile, which later steps change. The caller reads them when the compile ends. */
+  onScope?:(scope:Readonly<Record<string,unknown>>)=>void;
   /** Called at most once: when a browser driver is first needed, or in runJourney before anything runs if `secrets` is unset. Its result is redacted like other secrets. */
   secretSource?:()=>Promise<Record<string,string>>;evaluateRuntime?:boolean;runtimeProvider?:Partial<Evaluator>&Pick<RuntimeProvider,'decideControl'>;freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;pluginHooks?:PluginHookRunner;

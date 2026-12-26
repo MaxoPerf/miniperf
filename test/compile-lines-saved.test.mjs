@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createServer} from 'node:http';
-import {mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {chromium} from 'playwright-core';
@@ -278,4 +278,50 @@ test('compile on run: a base entry with keep is never tried again from its sente
   const plain=await run(false);
   assert.equal(plain.lines.find(l=>l.lineId==='b').status,'compiled','without keep the line is tried from its sentence');
   assert.deepEqual(log.slice(0,1),['Hit Sign in']);
+});
+
+test('compile on run: one budget of calls covers every pass of the retry',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const log=[];
+  const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x'}}]}];
+  const out=await compile(w,lines,{base:saved,onRun:true,budget:{calls:1},provider:provider(w.base,[],log)});
+  assert.equal(log.length,1,'only one call was made in all passes: '+log.join());
+  assert.equal(out.lines.find(l=>l.lineId==='b').status,'compiled');
+  const second=out.lines.find(l=>l.lineId==='c');
+  assert.equal(second.status,'failed');
+  assert.equal(second.reason,'budget');
+});
+
+test('compile on run: a value that an earlier line stored is known when a later saved line is compiled again',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const lines=[line('a','Go to '+w.base+'/'),line('s','Remember the heading as @t'),line('b','Type @t into the user field')];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'s',steps:[{storeText:{css:'h1'},save:'t'}]},{lineId:'b',steps:[{type:{css:'#nope',value:'${t}'}}]}];
+  const out=await compile(w,lines,{base:saved,onRun:true,provider:provider(w.base,[[/^Type @t/,()=>[{type:{css:'#user',value:'${t}'}},{done:true}]]])});
+  assert.deepEqual(shown(out),['a:reused','s:reused','b:compiled'],errors(out).join());
+  assert.equal(await w.page.inputValue('#user'),'Welcome');
+});
+
+test('a masked config or virtual service value is never written to a file, and the compile still uses it',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const root=await mkdtemp(join(tmpdir(),'masked-root-'));
+  const saved=process.env.TMPDIR;
+  process.env.TMPDIR=root;
+  t.after(async()=>{process.env.TMPDIR=saved;await rm(root,{recursive:true,force:true});});
+  const found=[];
+  const watching=provider(w.base,[[/^Type /,text=>[{type:{css:'#user',value:/\$\{[\w.]+\}/.exec(text)[0]}},{done:true}]]]);
+  const reply=watching.compile;
+  watching.compile=async(...args)=>{
+    for(const name of await readdir(root,{recursive:true,withFileTypes:true}))
+      if(name.isFile())found.push(await readFile(join(name.parentPath,name.name),'utf8'));
+    return reply(...args);
+  };
+  const references=[{kind:'config',name:'CODE',value:'config-hidden-4711',masked:true},{kind:'vs',name:'SVC',value:'vs-hidden-4712',masked:true}];
+  for(const [reference,value] of [['${config.CODE}','config-hidden-4711'],['${vs.SVC}','vs-hidden-4712']]){
+    const out=await compile(w,[line('a','Go to '+w.base+'/'),line('b','Type '+reference+' into the user field')],{references,provider:watching});
+    assert.deepEqual(out.lines.map(row=>row.status),['compiled','compiled'],out.lines.map(row=>row.error).join());
+    assert.equal(await w.page.inputValue('#user'),value,'the compile used the value');
+  }
+  assert.ok(found.length>0);
+  for(const value of ['config-hidden-4711','vs-hidden-4712'])assert.ok(!found.some(text=>text.includes(value)),'no file holds '+value);
 });

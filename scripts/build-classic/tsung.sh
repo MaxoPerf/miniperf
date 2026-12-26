@@ -17,6 +17,9 @@ sed -i.bak -e 's#^INSTALL_DIR=.*#BASE=$(CDPATH= cd -- "$(dirname -- "$0")/.." \&
   -e 's#^ERL=.*#ERL=$BASE/erlang/bin/erl#' "$root/bin/tsung"
 find "$root" -name '*.bak' -delete
 cp "$work/tsung-1.8.0/COPYING" "$root/LICENSE"
+add_licence "$root" "$work/openssl-3.0.19/LICENSE.txt" openssl-LICENSE.txt
+add_licence "$root" "$work/otp_src_27.3.4/LICENSE.txt" erlang-otp-LICENSE.txt
+[ ! -f "$work/otp_src_27.3.4/NOTICE" ] || add_licence "$root" "$work/otp_src_27.3.4/NOTICE" erlang-otp-NOTICE
 "$root/bin/tsung" -v 2>&1 | head -2
 pack tsung 1.8.0 "$root"
 mkdir -p "$work/source"; cp "$src/v1.8.0.tar.gz" "$work/source/tsung-1.8.0.tar.gz"; cp "$here"/*.sh "$here"/fetch.mjs "$here"/sources.json "$work/source/"

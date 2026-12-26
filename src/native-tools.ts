@@ -3,6 +3,7 @@ import { access, readFile, realpath, stat } from 'node:fs/promises';
 import { devNull, homedir } from 'node:os';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { gte, valid } from 'semver';
+import { systemProgram } from './installers/system-program.js';
 import { runtimePin } from './installers/pins-runtimes.js';
 import { installTool, PrerequisiteError, probeToolVersion } from './tools.js';
 
@@ -154,7 +155,7 @@ export async function resolveNativeTool(name:NativeToolName,options:NativeToolOp
   const configured=options.configuredPath ?? (name==='java' ? undefined : env[`MINIPERF_${name.toUpperCase()}_PATH`]);
   if (configured !== undefined && (!configured || !isAbsolute(configured))) throw new PrerequisiteError(`Configured ${name} path must be absolute`);
   const existing = configured ?? (name==='java' && env.JAVA_HOME
-    ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await pathExecutable(name,pathEnv));
+    ? join(env.JAVA_HOME,'bin',process.platform === 'win32' ? 'java.exe' : 'java') : await (name==='java' ? systemProgram : pathExecutable)(name,pathEnv));
   if (existing) {
     try {
       let path = existing;

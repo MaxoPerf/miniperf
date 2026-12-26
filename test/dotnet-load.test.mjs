@@ -7,7 +7,7 @@ import { createServer } from 'node:http';
 import { EventEmitter, once } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { dotnetSchedule } from '../dist/executors/functional/dotnet-schedule.js';
-import { copyFile,mkdtemp,mkdir,readFile,readdir,rm,writeFile } from 'node:fs/promises';
+import { copyFile,mkdtemp,mkdir,readFile,readdir,rm,stat,writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 import { promisify } from 'node:util';
@@ -157,6 +157,28 @@ test('a bare Linux image gets the certificates of Node for .NET, and a machine o
     assert.match(await readFile(env.SSL_CERT_FILE,'utf8'),/^-----BEGIN CERTIFICATE-----/);
     assert.equal(dotnetEnvironment({XDG_CACHE_HOME:cache},cache).SSL_CERT_FILE,undefined);
     assert.equal(dotnetEnvironment({XDG_CACHE_HOME:cache,SSL_CERT_DIR:'/mine'},join(cache,'no-such-folder')).SSL_CERT_FILE,undefined);
+  } finally { await rm(cache,{recursive:true,force:true}); }
+});
+
+test('the certificate file is written once, whole, and a folder that cannot be written does not stop the run',async()=>{
+  const {dotnetEnvironment}=await import('../dist/executors/functional/dotnet-load.js');
+  if(process.platform!=='linux') return;
+  const cache=await mkdtemp(join(tmpdir(),'dotnet-certs-'));
+  try {
+    const missing=join(cache,'no-such-folder'), file=join(cache,'miniperf','node-ca.pem');
+    dotnetEnvironment({XDG_CACHE_HOME:cache},missing);
+    const first=await stat(file);
+    await new Promise(done=>setTimeout(done,20));
+    dotnetEnvironment({XDG_CACHE_HOME:cache},missing);
+    const second=await stat(file);
+    assert.equal(second.ino,first.ino,'an equal file is left alone');
+    assert.equal(second.mtimeMs,first.mtimeMs);
+    assert.deepEqual(await readdir(join(cache,'miniperf')),['node-ca.pem'],'no temporary file stays');
+    const blocked=join(cache,'blocked');
+    await writeFile(blocked,'a file, not a folder');
+    const env=dotnetEnvironment({XDG_CACHE_HOME:blocked},missing);
+    assert.equal(env.SSL_CERT_FILE,undefined);
+    assert.equal(env.CopyRetryCount,'100');
   } finally { await rm(cache,{recursive:true,force:true}); }
 });
 

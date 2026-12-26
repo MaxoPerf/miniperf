@@ -328,8 +328,9 @@ function project(input:CompileLinesInput,places:Place[]){
       continue;
     }
     if(ref.value===undefined)continue;
-    if(ref.kind==='config')config[ref.name]=ref.value;
-    else if(ref.kind==='vs')config['vs_'+ref.name]=ref.value;
+    // A masked value stays in memory: the file names it as an env value, and the compile gets it there.
+    if(ref.kind==='config')config[ref.name]=ref.masked?'${env.'+hidden(ref)+'}':ref.value;
+    else if(ref.kind==='vs')config['vs_'+ref.name]=ref.masked?'${env.'+hidden(ref)+'}':ref.value;
     else if(ref.kind==='tunnel')tunnel[ref.name]=ref.value;
   }
   const guidance=[input.directive,...input.notes??[]].filter((text):text is string=>!!text?.trim());
@@ -337,6 +338,7 @@ function project(input:CompileLinesInput,places:Place[]){
     scenarios:doc.scenarios,execution:[{scenario:SCENARIO,iterations:1}]},tunnel};
 }
 
+const hidden=(ref:{kind:string;name:string})=>'MASKED_'+ref.kind+'_'+ref.name.replace(/\W/g,'_');
 /** `${vs.NAME}` is written to the project as a config value, and given back as it was written. */
 const toConfig=(text:string)=>text.replace(/\$\{vs\.([A-Za-z_][\w-]*)\}/g,'${config.vs_$1}');
 const viaConfig=(rows:Row[])=>JSON.parse(toConfig(JSON.stringify(rows))) as Row[];
@@ -361,7 +363,8 @@ const hasControl=(steps:unknown[]):boolean=>steps.some(row=>{
  * The lines of a branch or loop body that does not run come back with `notRun: true`.
  */
 export async function compileLines(input:CompileLinesInput):Promise<CompileLinesOutput>{
-  const first=await compileOnce(input);
+  const stored:Record<string,{value:string;masked:boolean}>={};
+  const first=await compileOnce(input,stored);
   if(!input.onRun)return first;
   // Compile on run: a saved step that failed on the page is tried once more from its sentence. The lines before it are not run again.
   let result=first,base=input.base??[];
@@ -375,15 +378,19 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
     tried.add(failed.lineId);
     const before=result.lines.slice(0,at),done=new Set(before.map(line=>line.lineId));
     base=[...base.filter(row=>row.lineId!==failed.lineId&&!done.has(row.lineId)),...before.map(line=>({lineId:line.lineId,steps:line.steps}))];
-    const again=await compileOnce({...input,base,applied:[...new Set([...input.applied??[],...done])],
-      onEvent:event=>{if(!done.has(event.lineId))input.onEvent(event);}});
+    // The lines before the failed one are not run again, so what they stored goes back in as variables. One budget of calls covers all passes.
+    const again=await compileOnce({...input,base,
+      ...(input.budget?.calls!==undefined?{budget:{...input.budget,calls:Math.max(0,input.budget.calls-result.usage.calls)}}:{}),
+      references:[...input.references.filter(ref=>ref.kind!=='variable'||!(ref.name in stored)),...Object.entries(stored).map(([name,row])=>({kind:'variable' as const,name,...row}))],
+      applied:[...new Set([...input.applied??[],...done])],
+      onEvent:event=>{if(!done.has(event.lineId))input.onEvent(event);}},stored);
     result={lines:[...before,...again.lines.filter(line=>!done.has(line.lineId))],
       usage:{calls:result.usage.calls+again.usage.calls,...(again.usage.tokens!==undefined||result.usage.tokens!==undefined?{tokens:again.usage.tokens??result.usage.tokens}:{})},
       engineVersion:version};
   }
 }
 
-async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
+async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:string;masked:boolean}>):Promise<CompileLinesOutput>{
   check(input);
   if(input.budget?.tokens!==undefined&&typeof input.provider.tokens!=='function')
     throw Error('budget.tokens needs a provider that reports its tokens');
@@ -469,7 +476,8 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
 
   const secrets=Object.fromEntries(input.secrets.map(secret=>[secret.name,secret.value]));
   const data=Object.fromEntries(input.references.filter(ref=>ref.kind==='data').map(ref=>[ref.name,ref.value!]));
-  const env=Object.fromEntries(input.references.filter(ref=>ref.kind==='env').map(ref=>[ref.name,ref.value!]));
+  const env=Object.fromEntries([...input.references.filter(ref=>ref.kind==='env').map(ref=>[ref.name,ref.value!]),
+    ...input.references.filter(ref=>ref.masked&&ref.value!==undefined&&(ref.kind==='config'||ref.kind==='vs')).map(ref=>[hidden(ref),ref.value!])] as [string,string][]);
   const variables=Object.fromEntries(input.references.filter(ref=>ref.kind==='variable').map(ref=>[ref.name,ref.value!]));
   // The private values grow while the compile runs: whatever a step reads from a cookie, storage or a script joins them.
   const mask=[...input.secrets.map(secret=>secret.value),...input.references.filter(ref=>ref.kind==='secret'&&ref.value).map(ref=>ref.value!),...Object.values(data),
@@ -477,7 +485,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
   const clean=(text:unknown)=>redactor(mask)(String(text??''));
 
   const dir=await mkdtemp(join(tmpdir(),'miniperf-lines-'));
-  let calls=0,spent=false,providerFailed:string|undefined;
+  let calls=0,spent=false,providerFailed:string|undefined,scopeOf:Readonly<Record<string,unknown>>|undefined;
   try{
     const known=new Set([...input.secrets.map(secret=>secret.name),...input.references.filter(ref=>ref.kind==='secret').map(ref=>ref.name)]);
     // A column written alone, `${email}`, is the column of the one data set that has it.
@@ -676,6 +684,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
       const settings:Parameters<typeof compileJourney>[1]={
         signal,live:true,trustTools:true,...(input.runtime.allowed?{}:{runtime:false}),allowGenerated:true,sharePage:true,holdScripts:input.scripts!=='run',owned:true,liveControls:true,mask,
         onMark:value=>{if(!mask.includes(value))mask.push(value);},
+        onScope:found=>{scopeOf=found;},
         ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
         browsers:[remote?'chromium':browserOf(page)],origins,...(pins.size?{pinOf:(path:string)=>{const id=lineAt(path);return id===undefined?undefined:pins.get(ownerOf(id)??id);}}:{}),
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
@@ -775,6 +784,11 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
     }
     return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
   }finally{
+    // What the lines stored stays known for a second pass, which does not run them again.
+    if(stored&&scopeOf)for(const line of input.lines)for(const name of writes(line,input.base?.filter(row=>row.lineId===line.lineId).flatMap(row=>row.steps as Row[]))){
+      const value=scopeOf[name];
+      if(typeof value==='string')stored[name]={value,masked:mask.includes(value)};
+    }
     await rm(dir,{recursive:true,force:true});
   }
 }
