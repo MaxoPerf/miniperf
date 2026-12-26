@@ -35,7 +35,6 @@
 - id: content-help-download-button
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is there a button to download the PDF guide?
     - can i download the guide as pdf from here
@@ -82,7 +81,6 @@
   type: fact
   mode: compiled
   labels: [full, paywalled]
-  held: true
   ask:
     - Can I read the whole article or is it behind the paywall?
     - full article or paywall
@@ -118,7 +116,6 @@
 - id: content-rating-above-four
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the average rating higher than 4 stars?
     - rating above 4?
@@ -160,7 +157,6 @@
 - id: content-review-negative
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Is the customer unhappy in this review?
     - does the reviewer sound disappointed

@@ -862,12 +862,17 @@ export function createProvider(settings:JourneyProviderOptions) {
       if(request.sample) {
         const answer=request.labels?z.enum(request.labels as [string,...string[]]):z.boolean();
         const schema=z.strictObject({predicate:z.union([predicateSchema,z.null()]),now:z.union([answer,z.null()]),type:z.union([z.enum(liveTypes),z.null()])});
-        const reply=schema.safeParse(await infer(choicePrompt,data,undefined,request.signal,undefined,{key:'predicate',schema}));
-        if(!reply.success)throw invalid();
-        const {predicate,now,type}=reply.data;
-        if(predicate===null) {if(request.mode!=='auto')throw new InferenceFailure('refused');return {kind:'needs-runtime',type:type??'unclear'};}
-        try {return {kind:'compiled',predicate:validatePredicate(predicate,request),...(now!==null&&{now})};}
-        catch {throw invalid();}
+        const raw=await infer(choicePrompt,data,undefined,request.signal,undefined,{key:'predicate',schema}) as Record<string,unknown>|null;
+        if(!raw||typeof raw!=='object'||!Object.hasOwn(raw,'predicate'))throw invalid();
+        const live=(type:unknown):PredicateReply=>{
+          if(request.mode!=='auto')throw new InferenceFailure('refused');
+          return {kind:'needs-runtime',type:liveTypes.find(item=>item===type)??'unclear'};
+        };
+        if(raw.predicate===null)return live(raw.type);
+        // A rule that cannot be used, or comes without its own answer for the sample, is not repaired. The question stays live.
+        const now=answer.safeParse(raw.now);
+        try {if(now.success)return {kind:'compiled',predicate:validatePredicate(raw.predicate,request),now:now.data};} catch {}
+        return live(undefined);
       }
       const schema=z.strictObject({predicate:z.union([predicateSchema,z.null()])});
       const prompt=`Translate the supplied question and guidance into a reusable read-only predicate over current evidence, never an answer. Return JSON only with exactly one top-level key: {"predicate":null} if uncertain or unable to express the request safely. Otherwise the complete reply is:

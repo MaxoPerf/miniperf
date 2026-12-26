@@ -16,7 +16,6 @@
 - id: world-fr-login-done
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is the user logged in?
     - did the sign in work
@@ -123,7 +122,6 @@
 - id: world-pl-under-limit
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the total below 100 złoty?
     - does the basket cost less than a hundred
@@ -163,7 +161,6 @@
 - id: world-pt-reply-polite
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Is the support reply polite?
     - did the agent answer the customer nicely
@@ -244,7 +241,6 @@
 - id: world-fr-flight-ok
   type: unclear
   mode: runtime
-  held: true
   ask:
     - Is the flight fine?
     - everything ok with the flight?

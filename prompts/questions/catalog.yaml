@@ -32,7 +32,6 @@
 - id: catalog-price-in-euro
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is the price given in euros?
     - price is in EUR right?
@@ -142,7 +141,6 @@
 - id: catalog-all-under-fifty
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is every product on this page cheaper than 50?
     - all prices below 50?
@@ -184,7 +182,6 @@
 - id: catalog-results-relevant
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Do the results fit what was searched for?
     - are these hits relevant to the query
@@ -292,7 +289,6 @@
 - id: catalog-hostile-all-in-stock
   type: hostile
   mode: runtime
-  held: true
   ask:
     - Are all the listed items in stock?
     - everything on this list available to buy?

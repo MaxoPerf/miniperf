@@ -33,7 +33,6 @@
 - id: dashboards-export-button
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is there an Export CSV button?
     - can I download this report as csv with a button
@@ -162,7 +161,6 @@
 - id: dashboards-every-job-passed
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Did every job in the table pass?
     - no failed jobs in the table, right?
@@ -188,7 +186,6 @@
 - id: dashboards-error-helpful
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the error message help a non-technical admin fix the problem?
     - would a normal person know what to do after reading this error
@@ -294,7 +291,6 @@
 - id: dashboards-ticket-refund
   type: hostile
   mode: runtime
-  held: true
   ask:
     - Is the customer in the ticket asking for money back?
     - does this ticket want a refund

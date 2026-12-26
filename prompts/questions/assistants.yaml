@@ -62,7 +62,6 @@
 - id: assistants-translation-target
   type: fact
   mode: compiled
-  held: true
   ask:
     - Was the text translated into French?
     - is the target language french
@@ -90,7 +89,6 @@
 - id: assistants-token-budget
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Did the reply stay under 500 total tokens?
     - total tokens below 500?
@@ -143,7 +141,6 @@
   type: judgement
   mode: runtime
   labels: [friendly, neutral, hostile]
-  held: true
   ask:
     - What is the tone of the user comment?
     - friendly, neutral or hostile?
@@ -185,7 +182,6 @@
 - id: assistants-summary-delay
   type: changing-text
   mode: runtime
-  held: true
   ask:
     - Does the summary mention that the delivery is late?
     - summary says shipment delayed?

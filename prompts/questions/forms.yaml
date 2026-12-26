@@ -50,7 +50,6 @@
 - id: forms-password-mismatch
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is the "Passwords do not match" error visible?
     - does it tell me my two passwords are different
@@ -152,7 +151,6 @@
 - id: forms-upload-progress-count
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Are more than half of the wizard steps completed?
     - are we past the halfway point in the setup
@@ -179,7 +177,6 @@
 - id: forms-error-helpful
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the error message tell the user how to fix the problem?
     - is the validation message actually helpful
@@ -221,7 +218,6 @@
 - id: forms-assistant-accepts-address
   type: changing-text
   mode: runtime
-  held: true
   ask:
     - Does the form helper say the address was accepted?
     - did the assistant accept my address

@@ -71,7 +71,6 @@
 - id: orders-parcel-delivered
   type: fact
   mode: compiled
-  held: true
   ask:
     - Has the parcel been delivered?
     - did it arrive
@@ -132,7 +131,6 @@
 - id: orders-total-under-limit
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the order total under 50?
     - total less than fifty?
@@ -173,7 +171,6 @@
 - id: orders-decline-message-helpful
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the decline message tell the customer what to do next?
     - is the error actually helpful to a buyer
@@ -214,7 +211,6 @@
 - id: orders-assistant-says-shipped
   type: changing-text
   mode: runtime
-  held: true
   ask:
     - Does the assistant say the order has been shipped?
     - did the bot tell the customer it was sent

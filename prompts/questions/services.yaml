@@ -49,7 +49,6 @@
 - id: services-webhook-202
   type: fact
   mode: compiled
-  held: true
   ask:
     - Did the webhook endpoint reply with 202 Accepted?
     - do we get a 202 back from the hook
@@ -134,7 +133,6 @@
 - id: services-error-rate
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the error rate below 1 percent?
     - error rate under 1%?
@@ -185,7 +183,6 @@
 - id: services-error-actionable
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the error message tell the caller how to fix the problem?
     - is this error actually helpful
@@ -259,7 +256,6 @@
 - id: services-hostile-payment-hook
   type: hostile
   mode: compiled
-  held: true
   ask:
     - Was the webhook signature verified?
     - signature check ok?

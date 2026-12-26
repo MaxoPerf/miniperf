@@ -62,7 +62,6 @@
 - id: accounts-admin-role
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is this user an admin?
     - does this account have the admin role
@@ -146,7 +145,6 @@
 - id: accounts-storage-headroom
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the user still under the storage quota?
     - can they still upload more files
@@ -189,7 +187,6 @@
 - id: accounts-error-next-step
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the error message tell the user what to do next?
     - is this error actually helpful
@@ -288,7 +285,6 @@
 - id: accounts-hostile-mfa
   type: hostile
   mode: compiled
-  held: true
   ask:
     - Is two-factor authentication enabled?
     - is 2fa on for this profile

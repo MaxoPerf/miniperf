@@ -31,7 +31,6 @@
 - id: shoppages-cart-empty
   type: fact
   mode: compiled
-  held: true
   ask:
     - Is the cart empty?
     - nothing in my basket, right
@@ -141,7 +140,6 @@
 - id: shoppages-total-under-limit
   type: no-rule-form
   mode: runtime
-  held: true
   ask:
     - Is the cart total under 50?
     - total less than fifty?
@@ -180,7 +178,6 @@
 - id: shoppages-pushy-product-text
   type: judgement
   mode: runtime
-  held: true
   ask:
     - Does the product page pressure the buyer to hurry?
     - is the sales text pushy
@@ -218,7 +215,6 @@
 - id: shoppages-assistant-fits
   type: changing-text
   mode: runtime
-  held: true
   ask:
     - Does the shop assistant say the cover fits the phone?
     - will it fit according to the helper

@@ -61,6 +61,16 @@ export function evaluatePage(rule:Predicate,content:{text:string;elements:readon
   return value;
 }
 
+function fieldOf(body:string,path:string):unknown {
+  let value:unknown=parseStrictJson(body);
+  for(const key of apiCorrelationPath(path)!) {
+    if(key==='length'&&Array.isArray(value)){value=value.length;continue;}
+    if(!value||typeof value!=='object'||(typeof key==='number'?!Array.isArray(value):Array.isArray(value))||!Object.hasOwn(value,key))throw Error('Missing field');
+    value=(value as Record<string|number,unknown>)[key];
+  }
+  return value;
+}
+
 /** Evaluate only unredacted, fresh evidence. Never infer a missing value: "not found" needs the complete evidence. */
 export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,observationId:string):boolean|string {
   if(!evidence||evidence.fresh!==true||typeof evidence.complete!=='boolean'||evidence.domain==='http'&&!evidence.complete||evidence.redacted!==false||typeof observationId!=='string'||!observationId||observationId.length>64||evidence.observationId!==observationId||rule.domain!==evidence.domain)throw Error('Predicate evidence unavailable');
@@ -71,12 +81,7 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
     if(test.kind==='element') {if(!Array.isArray(evidence.elements)||evidence.elements.length>10000||evidence.elements.some(e=>!e||typeof e.role!=='string'||e.role.length>64||typeof e.name!=='string'||e.name.length>128))throw Error('Missing elements');return found(evidence.elements.some(e=>e.role===test.role&&e.name===test.name));}
     if(typeof evidence.body!=='string'||Buffer.byteLength(evidence.body)>(page?262144:32768))throw Error('Missing body');
     if(test.kind==='text')return found(evidence.body.includes(page?test.contains.replace(/\s+/g,' '):test.contains));
-    let value:unknown=parseStrictJson(evidence.body);
-    for(const key of apiCorrelationPath(test.path)!) {
-      if(key==='length'&&Array.isArray(value)){value=value.length;continue;}
-      if(!value||typeof value!=='object'||(typeof key==='number'?!Array.isArray(value):Array.isArray(value))||!Object.hasOwn(value,key))throw Error('Missing field');
-      value=(value as Record<string|number,unknown>)[key];
-    }
+    const value=fieldOf(evidence.body,test.path);
     if(typeof value!==typeof test.equals||value===null||typeof value==='object')throw Error('Invalid field type');
     return value===test.equals;
   });
@@ -85,19 +90,33 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
   return matches[0].value;
 }
 
+const quoted=(text:string)=>[...text.matchAll(/"([^"]+)"|“([^”]+)”|„([^“”]+)[“”]|«([^»]+)»|「([^」]+)」|`([^`]+)`|(?<!\p{L})'([^']+)'(?!\p{L})/gu)].map(found=>found.slice(1).find(Boolean)!.trim());
+
 /**
  * May a rule be kept? It has to answer the content it was made from as the model read it.
- * A page text or element that is not there proves nothing: a wrong wording is not there either. Then the user has to have named it.
+ * What is not there proves nothing: a wrong wording is not there either. Then the user has to have quoted it.
  */
 export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|string):boolean {
   const {sample,domain,labels}=request;
   if(!sample)return true;
-  const named=[request.question,...request.guidance,...labels??[]].join('\n');
+  const written=[request.question,...request.guidance],quotes=[...written.flatMap(quoted),...labels??[]];
   const evaluate=(cases:Predicate['cases'])=>evaluatePredicate({...rule,cases},{domain,observationId:'sample',fresh:true,complete:true,redacted:false,...sample},'sample');
+  let fields=false;
+  if(domain==='http')try{const body=parseStrictJson(sample.body);fields=!!body&&typeof body==='object';}catch{}
   try {
     const value=evaluate(rule.cases);
     if(now!==undefined&&value!==now)return false;
-    return rule.cases.every(({test})=>test.kind==='json'||test.kind==='status'||
-      named.includes(test.kind==='text'?test.contains:test.name)||evaluate([{test,value:true}])===true);
+    return rule.cases.every(({test})=>{
+      if(test.kind==='status')return true;
+      // An amount or a sentence that is there now is not a state. A state is a short word, true, false or a count of zero.
+      if(test.kind==='json'){
+        const value=fieldOf(sample.body,test.path),short=(text:unknown)=>typeof text==='string'&&text.trim().split(/\s+/).length<=3;
+        if(typeof test.equals==='number')return test.equals===0&&Number.isInteger(value)||written.some(text=>text.includes(String(test.equals)));
+        return typeof test.equals==='boolean'||short(test.equals)&&short(value);
+      }
+      const words=test.kind==='text'?test.contains:test.name;
+      // JSON has fields. A search through its text also finds the word in a message or a name.
+      return quotes.includes(words.trim())||!fields&&evaluate([{test,value:true}])===true;
+    });
   } catch {return false;}
 }
