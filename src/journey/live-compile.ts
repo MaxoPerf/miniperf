@@ -581,7 +581,7 @@ export function liveDriver(bundle:Project,options:Settings){
     await release();
   }
   // What the compile provider may see of the open page. Local input values are hidden like secrets.
-  let seen:Seen|undefined;
+  let seen:Seen|undefined,seenHidden=false;
   const local:string[]=[];
   const secrets=()=>[...new Set([...sensitive,...vars.sensitive,...local])].filter(value=>value.length>=3||!!options.mask?.includes(value));
   async function opened(){
@@ -600,8 +600,8 @@ export function liveDriver(bundle:Project,options:Settings){
    * The view of the page, and below it the frames that the page itself cannot read (another origin, at any depth), each read from inside.
    * Their numbers continue after the ones of the page, so one [n] names one element.
    */
-  async function viewWithFrames(page:Page,hide:string[],maxBytes:number):Promise<Seen>{
-    const main=await pageView(page,hide,maxBytes);
+  async function viewWithFrames(page:Page,hide:string[],maxBytes:number,off=false):Promise<Seen>{
+    const main=await pageView(page,hide,maxBytes,off);
     const parts:{from:number;seen:Seen}[]=[];
     const lines:string[]=[],number=(line:string)=>Number(/^\[(\d+)\]/.exec(line)?.[1]??0);
     const mainTop=Math.max(0,...main.view.elements.map(number));
@@ -613,7 +613,7 @@ export function liveDriver(bundle:Project,options:Settings){
       await owner?.dispose().catch(()=>{});
       if(!sealed||!frameAllowed(frame))continue;
       if(room<1024){cut=true;continue;}
-      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room);
+      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room,off);
       const found=inside.view.elements.map(line=>line.replace(/^\[(\d+)\] /,(_,n)=>'['+(Number(n)+top)+'] (in a frame) '));
       lines.push(...found);
       room-=Buffer.byteLength(JSON.stringify(found));
@@ -632,11 +632,12 @@ export function liveDriver(bundle:Project,options:Settings){
   }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
-    async view(maxBytes:number){
+    async view(maxBytes:number,hidden?:boolean){
       await forget();
+      seenHidden=hidden===true;
       await seen?.dispose().catch(()=>{});
       // A page may still move on after a click, and the next one can be read.
-      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes);break;}
+      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes,seenHidden);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
@@ -738,6 +739,8 @@ export function liveDriver(bundle:Project,options:Settings){
       if(ref!==undefined){
         const item=await seen?.element(Number(ref));
         if(!item)throw Error('['+String(ref)+'] is not in the current view');
+        // Only a branch that does not run now may name what is hidden now.
+        if(item.hidden&&!seenHidden)throw Error('['+String(ref)+'] is hidden now, so no step acts on it here');
         const owner=await item.handle.ownerFrame();
         if(owner&&owner!==(page as Page).mainFrame()){
           // The frames from the page down to the one of the element, each named inside the one around it.

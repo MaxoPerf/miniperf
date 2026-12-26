@@ -1,4 +1,5 @@
 import {isPromptQuestion} from './prompt-source.js';
+import {readTextCheck} from './line-steps.js';
 
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
@@ -68,7 +69,15 @@ const stillThere=words(String.raw`(?:not|n['’]t) (?:be |been )?(?:hidden|gone|
 /** Whether the sentence speaks of something that is no longer there. */
 export const saysGone=(sentence:string)=>gone.test(sentence)||negated.test(sentence)||/(?<!\p{L})(?:wait|until|warte|bis|attends|jusqu|espera|hasta|aspetta|finch)/iu.test(sentence);
 const either=(sentence:string,yes:RegExp,no:RegExp)=>negated.test(sentence)?no.test(sentence):yes.test(sentence);
+// Being shown and being there. A wait for a visible element fails when the element is not visible; a wait for a present one does not.
+const shownWords=words(String.raw`visible|shown|displayed|showing|appears?|in view|on screen|sichtbar|angezeigt|visible|affiché|visibile|visível`);
+const thereWords=words(String.raw`present|exists?|there|on the page|in the page|in the DOM|found|listed|vorhanden|présent|presente`);
+const otherState=(sentence:string)=>[disabled,enabled,checked,unchecked].some(state=>state.test(sentence))||cannot.test(sentence);
+const textOpWords={startsWith:words(String.raw`starts?|begins?|beginning`),endsWith:words(String.raw`ends?|ending`),
+  matches:words(String.raw`match\p{L}*|pattern|regex|regular expression|looks? like`)};
 const claimed={
+  visible:(s:string)=>shownWords.test(s)&&!negated.test(s)&&!gone.test(s)&&!otherState(s),
+  present:(s:string)=>thereWords.test(s)&&!shownWords.test(s)&&!negated.test(s)&&!gone.test(s)&&!otherState(s),
   disabled:(s:string)=>cannot.test(s)||either(s,disabled,enabled),
   enabled:(s:string)=>!cannot.test(s)&&either(s,enabled,disabled),
   checked:(s:string)=>either(s,checked,unchecked),
@@ -76,6 +85,8 @@ const claimed={
   hidden:(s:string)=>gone.test(s)&&!stillThere.test(s),
 };
 type State=keyof typeof claimed;
+/** Whether the sentence is about being shown, there, enabled, disabled or gone. */
+const statesOnly=(sentence:string)=>[claimed.visible,claimed.present,claimed.disabled,claimed.enabled,claimed.hidden].some(says=>says(sentence));
 
 // A state is written as CSS with the existing wait conditions, so every reader of a lock replays it.
 const suffix={
@@ -93,7 +104,7 @@ export function stateWait(condition:unknown,css:string){
   return {css:(css.includes(',')?':is('+css+')':css)+suffix[condition as keyof typeof suffix],condition:'present'};
 }
 
-function stateOf(css:string,condition:string):State|undefined {
+function stateOf(css:string,condition:string,any=false):State|undefined {
   if(condition==='notvisible'||condition==='notpresent')return 'hidden';
   if(condition!=='present'&&condition!=='visible')return;
   // A comma outside brackets would let another element answer for the one with the state.
@@ -106,6 +117,7 @@ function stateOf(css:string,condition:string):State|undefined {
   if(/:not\(:checked\)$|\[aria-checked=["']?false["']?\]$/.test(css))return 'unchecked';
   if(/(?::disabled|\[disabled\]|\[aria-disabled=["']?true["']?\])$/.test(css))return 'disabled';
   if(/(?::checked|\[aria-checked=["']?true["']?\])$/.test(css))return 'checked';
+  return any?condition==='visible'?'visible':'present':undefined;
 }
 
 const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
@@ -179,11 +191,14 @@ const waited=(wait:Waited)=>typeof wait?.message==='string'?{css:':text("'+wait.
 /** Whether an action is a check of its own: it fails when the claim of the sentence is false. */
 export function proves(action:object,sentence:string){
   if('assertText' in action||'assertValue' in action)return true;
+  const own=readTextCheck(action);
+  if(own)return textOpWords[own.how].test(sentence)&&!negated.test(sentence)&&sentence.includes(own.text);
   const wait=waited((action as {wait?:Waited}).wait);
   if(typeof wait?.css!=='string'||typeof wait.condition!=='string')return false;
-  const state=stateOf(wait.css,wait.condition),words=plain(wordsOf(wait.css)??'');
+  const state=stateOf(wait.css,wait.condition,true),words=plain(wordsOf(wait.css)??'');
   if(!quotedClaims(sentence).every(text=>words.includes(text)))return false;
-  return !!state&&claimed[state](sentence)||saysWords(wait.css,wait.condition,sentence);
+  // A visible element is there, a present one need not be shown.
+  return !!state&&(claimed[state](sentence)||state==='visible'&&claimed.present(sentence))||saysWords(wait.css,wait.condition,sentence);
 }
 
 // Words for a kind of element. They name none.
@@ -191,13 +206,22 @@ const generic=new Set(('button buttons link links field fields box checkbox radi
   'knopf schaltfläche feld kästchen schalter bouton lien champ case botón enlace campo casilla pulsante bottone casella').split(' '));
 /** The words of an element: its name and those in its selector. */
 const knownWords=(name:string,css:unknown)=>new Set(content(name+' '+String(css??'').replace(/:(?:is|not)\((?:[^()]|\([^()]*\))*\)$/,' ').replace(/[^\p{L}\p{N}.,:]+/gu,' ').replace(/([a-z])([A-Z])/g,'$1 $2')));
+const heldWords=new Set(['selected','chosen','picked','entered','typed','filled','set','value']);
 const copula=/(?<![\p{L}\p{N}])(?:is|are|be|was|were|became|becomes?|turned|turns|went|stays?|remains?|says?|shows?|reads?|equals?|contains?|displays?|holds?|lists?|includes?|counts?|totals?|has|have|costs?|ist|sind|steht|zeigt|hat|kostet|est|sont|affiche|es|está|son|muestra|è|sono|mostra)(?![\p{L}\p{N}])|=/giu;
 /** The same for an action that a provider chose while it looked at the page. `name` is the name of the element it chose. */
 export function provesLine(action:object,sentence:string,name=''){
   if(!proves(action,sentence))return false;
   const {assertText,assertValue}=action as Record<string,{expected?:unknown;css?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);
   const expected=assertText?.expected??assertValue?.expected,line=plain(sentence);
+  const textOwn=readTextCheck(action);
+  if(textOwn){
+    // The element has to be the one that the sentence speaks of: all the words before "starts with" are in its name or its selector.
+    const known=knownWords(name,textOwn.css);
+    return content(line.slice(0,line.search(textOpWords[textOwn.how]))).filter(word=>!generic.has(word)).every(word=>known.has(word));
+  }
   if(expected!==undefined){
+    // Text that is on the page proves nothing about being shown, enabled or there: only a wait fails then. Words that the line writes are the exception.
+    if(statesOnly(sentence)&&!line.includes(plain(String(expected))))return false;
     // The expected text may itself say "not found". Around it, a "not" turns the claim over.
     const text=plain(String(expected)),rest=line.split(text).join(' ');
     if(negated.test(rest)||gone.test(rest))return false;
@@ -211,7 +235,8 @@ export function provesLine(action:object,sentence:string,name=''){
     // "Unpaid in the paid list" says nothing about an element that reads "paid".
     const before=place?content(claimText.slice(0,place.index)):[];
     if(before.length&&place![0].includes(text)&&!before.some(word=>said.has(word)))return false;
-    const after=content(place&&!place[0].includes(text)?claimText.slice(0,place.index):claimText);
+    // What a field holds is what was selected, entered or typed in it.
+    const after=content(place&&!place[0].includes(text)?claimText.slice(0,place.index):claimText).filter(word=>!assertValue||!heldWords.has(word));
     const claimed=/^\W*(?:is|are|was|were)\s/.test(line)&&verbs.length===1?after.slice(-1):after;
     // The element may say "3" and be called "items". At least one word has to be in what it says.
     const known=knownWords(name,assertText?.css??assertValue?.css);
@@ -242,9 +267,12 @@ export function claimsOf(sentence:string){
   copula.lastIndex=0;
   return [...claims,sentence.slice(start)].map(text=>text.replace(/^[,;.\s]+/,''));
 }
+/** "Remember what is typed in the receipt email field as EMAIL": a line that keeps a value in a variable claims nothing. */
+const storesOnly=(sentence:string)=>/^\W*(?:please\s+)?(?:remember|store|save|keep|note|capture|record|memori[sz]e|read|extract|copy|grab)(?!\p{L})/iu.test(sentence)&&
+  /(?<!\p{L})(?:as|into|in|to|under)\s+[`"']?(?:@|\$\{)?[A-Za-z_]\w*\}?[`"']?\s*[.!]?\s*$/iu.test(sentence)&&!claimsSomething(sentence);
 /** Whether the checks of a line prove each of its claims. */
 export const provesClaims=(checks:readonly {action:object;name:string}[],sentence:string)=>
-  claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
+  storesOnly(sentence)||claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
 
 // Words of a claim that only say that the result of the line is there.
 const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));
@@ -274,6 +302,8 @@ export function showsEntered(action:object,sentence:string,entered:readonly stri
 export const claimPart=(sentence:string)=>sentence.slice(Math.min(...[claim,shows,result].map(form=>form.exec(sentence)?.index??Infinity).filter(Number.isFinite),sentence.length)||0)||sentence;
 /** Whether a check says more than that some element is there, for a line that also acts. Its text has to stand in the claim, as whole words. */
 export const tells=(action:object,sentence:string)=>{
+  const own=readTextCheck(action);
+  if(own)return textOpWords[own.how].test(sentence)&&sentence.includes(own.text);
   const {assertText,assertValue}=action as Record<string,{expected?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);
   const text=assertText?.expected??assertValue?.expected??wordsOf(wait?.css);
   if(text===undefined)return typeof wait?.css==='string'&&!!stateOf(wait.css,String(wait.condition));

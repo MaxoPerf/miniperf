@@ -230,7 +230,7 @@ live('done without left, a part left out, a question and a refusal never pass',a
     [{steps:[{done:true,left:['archive it']}]},/not done: archive it\. Answer of the AI/],
     [{ask:{question:'Which note?',choices:['Milk','Bread']}},/can mean Milk or Bread\. Say which one\. Answer of the AI: Which note\?/],
     [{cannot:{reason:'no archive button\u0007 secret-value-7 '+'x'.repeat(400),instead:'Delete it'}},
-      /cannot be done\. Answer of the AI: no archive button \[redacted\] x{200,} Instead: Delete it/],
+      /cannot be done\. Answer of the AI: no archive button \[redacted\] x{200,}\. Instead: Delete it/],
     [{look:{get:'/notes'}},/invalid_response/],
   ]){
     const s=await setup(t,{html:'<!doctype html><button id="go">Go</button>',steps:()=>[{ai:'Archive the note'}],repeat:true,replies:[reply]});
@@ -279,7 +279,7 @@ live('without an open page the page question comes first, also for cannot',async
 
 live('with sharing off or for an HTTP step a refusal is shown at once, and a part left out fails',async t=>{
   const off=await setup(t,{html:'',steps:()=>[{ai:'Run it with 50 users'}],replies:[{cannot:{reason:'that is the load',instead:'--users 50'}}]});
-  await assert.rejects(off.compile({sharePage:false}),/Answer of the AI: that is the load Instead: --users 50/);
+  await assert.rejects(off.compile({sharePage:false}),/Answer of the AI: that is the load\. Instead: --users 50/);
   const http=await setup(t,{html:'',executor:'http',steps:url=>[{ai:'Open the list at '+url+'/notes please'}],replies:[
     {ask:{question:'Which list?',choices:['open','done']}}]});
   await assert.rejects(http.compile(),/can mean open or done/);

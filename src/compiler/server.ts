@@ -663,7 +663,8 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
     };
     const wording=(text:string)=>{
       const out=clean(text).replace(/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/g,(whole,path)=>{const id=lineAt(path);return id===undefined?whole:'line '+ownerOf(id);});
-      return out.replace(/\bjourneys?\b/gi,'test').replace(/in the project folder/g,'among the files of this compile');
+      // The file of the compile is internal: a line is named by its text or its id.
+      return out.replace(/\blines\.yaml:\d+(?::\s*|(?=\s))/g,'').replace(/\bjourneys?\b/gi,'test').replace(/in the project folder/g,'among the files of this compile');
     };
     const ended=(lineId:string,result:LineResult)=>{flush(lineId);begin(lineId);emit(mark(result));advance();};
     try{

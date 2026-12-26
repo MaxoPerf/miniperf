@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
 import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
+import {ownStep} from '../dist/journey/line-steps.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {assertSafePrompt} from '../dist/journey/compile.js';
 
@@ -190,4 +191,54 @@ test('"cookies is shown" is a state of the page, and a value after a credential 
     assert.doesNotThrow(()=>assertSafePrompt(text,'x'),text);
   for(const text of ['password is hunter2','token is abc123','cookie is a1b2c3','password is shown1','cookie is hidden1'])
     assert.throws(()=>assertSafePrompt(text,'x'),text);
+});
+
+test('a wait for a visible element proves a claim of being shown, and no weaker step does',()=>{
+  const wait=(css,condition='visible')=>({wait:{css,condition}}),line='Verify the Sign in button is visible';
+  assert.equal(provesClaims([{action:wait('#signin'),name:'Sign in'}],line),true);
+  assert.equal(provesClaims([{action:wait('#signin','present'),name:'Sign in'}],line),false,'a present element may be hidden');
+  assert.equal(provesLine({hover:{css:'#signin'}},line,'Sign in'),false);
+  assert.equal(provesLine(wait('#cart'),line,'Cart'),false,'a wait for another element');
+  assert.equal(provesLine({assertText:{css:'#cart',expected:'Cart (2)'}},line,'Cart'),false,'the text of another element');
+  assert.equal(provesLine({assertValue:{css:'#cart',expected:'2'}},line,'Cart'),false,'the value of another element');
+  // Visible is there, there is not visible. A claim of one state is not proven by the wait for another.
+  assert.equal(provesClaims([{action:wait('#signin'),name:'Sign in'}],'Check that the Sign in button is not visible'),false);
+  assert.equal(provesClaims([{action:wait('#signin'),name:'Sign in'}],'Check that the Sign in button is enabled'),false);
+  assert.equal(provesClaims([{action:wait('#signin'),name:'Sign in'}],'Verify the Sign in button is visible and enabled'),false);
+  // Other sentences of the same kind.
+  assert.equal(provesClaims([{action:wait('#cart-link'),name:'Cart'}],'Verify the Cart link is displayed'),true);
+  assert.equal(provesClaims([{action:wait('h1'),name:'Welcome back'}],'Check that the Welcome back heading is shown'),true);
+  assert.equal(provesClaims([{action:wait('h1','present'),name:'Welcome back'}],'Check that the Welcome back heading is shown'),false);
+});
+
+test('a value of a field is claimed by what is selected in it, and only by that field',()=>{
+  const value=(css,expected)=>({assertValue:{css,expected}}),line='Verify the Size dropdown has 42 selected';
+  assert.equal(provesLine(value('#size','42'),line,'Size'),true);
+  assert.equal(provesLine(value('#size','43'),line,'Size'),false);
+  assert.equal(provesLine(value('#size','42'),'Check that the Country list has Spain chosen','Size'),false);
+  assert.equal(provesLine(value('#country','ES'),'Check that the Country list has ES chosen','Country'),true);
+  assert.equal(provesLine(value('#qty','3'),'Verify the Quantity field has 3 entered','Quantity'),true);
+});
+
+test('a line that keeps a value in a variable claims nothing, and a line that also checks does',()=>{
+  for(const line of ['Remember what is typed in the receipt email field as EMAIL','Read the order number into @id','Store the page title as TITLE','Save the total to TOTAL.'])
+    assert.equal(provesClaims([],line),true,line);
+  for(const line of ['Remember the total as TOTAL and verify it is 10','Verify the receipt email field is visible','Check that the total is 10'])
+    assert.equal(provesClaims([],line),false,line);
+});
+
+test('a check of the text of one element is proven by its own words and the element of the line',async()=>{
+  const target=css=>async()=>({hover:{css}}),line='Verify the order number starts with ORD-';
+  const starts=await ownStep({checkText:{ref:1,startsWith:'ORD-'}},line,target('#order-number'));
+  assert.equal(proves(starts,line),true);
+  assert.equal(proves(starts,'Verify the order number ends with ORD-'),false,'another way to compare');
+  assert.equal(proves(starts,'Verify the order number does not start with ORD-'),false);
+  assert.equal(provesClaims([{action:starts,name:''}],line),true);
+  const other=await ownStep({checkText:{ref:1,startsWith:'ORD-'}},line,target('#total'));
+  assert.equal(provesClaims([{action:other,name:'Total'}],line),false,'the check is on another element');
+  const ends=await ownStep({checkText:{ref:1,endsWith:'-X'}},'Check that the reference ends with -X',target('#reference'));
+  assert.equal(provesClaims([{action:ends,name:''}],'Check that the reference ends with -X'),true);
+  const pattern=await ownStep({checkText:{ref:1,matches:'^ORD-\\d{5}$'}},'Check that the order number matches the pattern ^ORD-\\d{5}$',target('#order-number'));
+  assert.equal(provesClaims([{action:pattern,name:''}],'Check that the order number matches the pattern ^ORD-\\d{5}$'),true);
+  assert.equal(tells(starts,'Click Save and verify the order number starts with ORD-'),true);
 });

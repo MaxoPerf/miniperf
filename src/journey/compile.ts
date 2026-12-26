@@ -24,8 +24,8 @@ import type {SelectionAnswer} from './questions.js';
 import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
-import {ownStep,ownScript,ownActing,localStep,writtenAddress} from './line-steps.js';
-import {waitsFor,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
+import {foundByWords,waitsFor,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -649,7 +649,22 @@ const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p
 // Only a line that asks for it empties a field.
 const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|reset|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
 
-function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean): Entry['actions'] {
+/** The page code that a model wrote as a last resort. It is text of a model: it never runs in the compile and the caller reviews it. */
+const unsafeScript=new RegExp(String.raw`\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|Worker|sendBeacon|importScripts|import|eval|Function|require|setTimeout|setInterval|postMessage|constructor)\b|`+
+  String.raw`\b(?:localStorage|sessionStorage|indexedDB|caches|location|history|navigator|opener|parent|top|vars)\b|\b(?:window|globalThis|self|document)\s*\[|\bopen\s*\(|\.(?:src|srcset|action|formAction|submit)\b`);
+const secretWords=/cookie|secret|passw|token|apikey|credential/i;
+function modelScript(raw:Fields,checking:boolean):Entry['actions'][number]{
+  const [kind,body]=Object.entries(raw)[0];
+  const text=isMap(body)?kind==='script'?body.code:body.expression:undefined;
+  if(!isMap(body)||Object.keys(body).length!==1||typeof text!=='string'||!text.trim()||text.length>2000)
+    throw Error(kind==='script'?'script is {"code":"page code"}':'scriptCheck is {"expression":"a read-only expression"}');
+  if(kind==='script'&&checking)throw Error('a check line may only assert or wait');
+  const found=unsafeScript.exec(text)?.[0]??secretWords.exec(text)?.[0];
+  if(found!==undefined)throw Error('a script may not use "'+found+'": no network calls, cookies, storage, navigation, eval, Function, import or secrets');
+  if(secretReference.test(text)||literalCredential(text))throw Error('a script never holds a secret');
+  return (kind==='script'?{scriptEval:{vars:{},code:text}}:{assertEval:{expression:text}}) as Entry['actions'][number];
+}
+function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean,modelled?:ReadonlySet<string>): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
   if (!parsed.success) throw invalid();
@@ -666,7 +681,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     }
     // Pacing is only ever what the instruction asked for.
     if('pauseFor' in step&&(!/\b(wait|pause|sleep)\b/i.test(instruction)||!stated(step.pauseFor)))throw invalid();
-    if(('scriptEval' in step||'assertEval' in step||'storeEval' in step)&&!ownScript(step))throw invalid();
+    if(('scriptEval' in step||'assertEval' in step||'storeEval' in step)&&!ownScript(step)&&!modelled?.has(String('scriptEval' in step?step.scriptEval.code:'assertEval' in step?step.assertEval.expression:'')))throw invalid();
     if ('go' in step) {
       // A path is joined to baseURL when it runs, like the go of an authored step. An address without a scheme is https.
       const path=/^\/(?!\/)/.test(step.go)?'http://localhost'+step.go:step.go;
@@ -684,7 +699,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
     }).filter(field=>typeof field==='string');
     for (const field of fields) {
       for (const ref of field.match(/\$\{[^}]*\}/g) ?? []) {
-        if (!instruction.includes(ref)&&!namesVariable(instruction,ref)) throw invalid();
+        if (!instruction.includes(ref)&&!namesVariable(instruction,ref)) throw Error(invalid().message+'. The line does not name '+ref+'. Do only what this line says, and no more of an earlier line');
       }
     }
     if ('type' in step) {
@@ -712,6 +727,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
 /** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
 const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
 
+/** A line that asks for an action more than once. */
+const asksAgain=/(?<!\p{L})(?:twice|double|again|repeatedly|(?:two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|\d+)\s+times|\d+x|doppelt|zweimal|nochmal|erneut|deux fois|encore|de nuevo|otra vez|dos veces|ancora|due volte|duas vezes|de novo)(?!\p{L})/iu;
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
 const closing=/^[.,;:!?]+(?:$|[\s"'`”’»」』)\]}>])/;
@@ -735,7 +752,9 @@ const expects=(action:object)=>{
 };
 const acting:string[]=['click','type','select','press','go','drag','upload',...ownActing];
 /** A check of the page as a whole that line-steps wrote: the text it names is written in the line. */
-const ownCheck=(action:object)=>'assertTitle' in action||'assertPageContains' in action||'assertEval' in action&&ownScript(action);
+const ownCheck=(action:object)=>'assertTitle' in action||'assertPageContains' in action||'assertEval' in action&&ownScript(action)&&!readTextCheck(action);
+/** A check of one element: it has to name the element that the line speaks of. */
+const elementCheck=(action:object)=>'wait' in action||expects(action)!==undefined||readTextCheck(action)!==undefined;
 
 type Fields=Record<string,unknown>;
 type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
@@ -794,7 +813,7 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
   const expected=actions.flatMap(action=>expects(action) as string??[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>'wait' in action&&proves(action,sentence))&&!actions.some(ownCheck);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>('wait' in action||readTextCheck(action)!==undefined)&&proves(action,sentence))&&!actions.some(ownCheck);
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
     if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
@@ -1924,7 +1943,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const name=/^click (?:the )?(.+?)(?: (?:button|link))?$/i.exec(instruction)?.[1].replace(/^"(.+)"$/,'$1').toLowerCase();
             const rows=name?(await options.live.looks.view(16384,true).catch(()=>undefined))?.elements.flatMap(row=>{
               const found=/^\[\d+\] (?:\(in a frame\) )?(button|link) "(.*?)" hidden(?: |$)/.exec(row);
-              return found&&found[2].toLowerCase()===name?[{role:found[1] as 'button'|'link',name:found[2]}]:[];
+              const own=found?.[2].toLowerCase().match(/[\p{L}\p{N}]+/gu)??[],wanted=new Set(name!.match(/[\p{L}\p{N}]+/gu));
+              // The name of the control is what the line says or a part of it: "Close" for "Close promo popup".
+              return found&&own.length&&own.every(word=>wanted.has(word))?[{role:found[1] as 'button'|'link',name:/^click (?:the )?(.+)$/i.exec(instruction)![1].replace(/^"(.+)"$/,'$1')}]:[];
             }):[];
             if(rows?.length===1){output=[{click:{role:rows[0].role,name:rows[0].name}}];provenance='live';}
           }
@@ -1963,7 +1984,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
             // Every browser line compiled with a page, for a provider that looks at it.
-            const looking=options.replies===2&&!allow&&!script&&!readOp&&!lookups.length&&!names.length&&
+            const looking=options.replies===2&&!allow&&!script&&!lookups.length&&!names.length&&
               options.sharePage!==false&&options.allowGenerated?pass:undefined;
             const browser=looking??(allow||script||readOp||ai.action==='type'||lookups.length?undefined:pass);
             if(browser)consent(false);
@@ -2045,7 +2066,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
               if(!isMap(cannot))throw invalid();
               throw Error((at??where)+': this step cannot be done. Answer of the AI: '+clean(cannot.reason)+
-                (cannot.instead?' Instead: '+clean(cannot.instead):''));
+                (cannot.instead?(/[.!?…]$/.test(clean(cannot.reason))?'':'.')+' Instead: '+clean(cannot.instead):''));
             };
             if(looking){
               const done:Entry['actions'][number][]=[];
@@ -2083,6 +2104,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
+              // Page code that a model wrote: not run here, reviewed by the caller. And actions of the line that an answer asked for twice.
+              const modelled=new Set<string>();
+              let repeated=0;
               // Actions that ran before another one of the same answer failed. The page may not show that they did.
               let began=0,ran:object[]=[];
               const failed=(error:unknown,miss?:Omit<Miss,'text'>,hint?:string)=>{
@@ -2185,7 +2209,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
                 // AI judges the whole line at the end, so waits and checks beside that add nothing.
                 if(!more&&options.runtime!==false&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
-                let broken=false;
+                let broken=false,skipped=0;
                 began=done.length;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
                 if(!more&&options.runtime!==false&&deferredAssertion.safeParse(fresh).success&&done.every(action=>'wait' in action)){
@@ -2211,6 +2235,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   if(done.length>=maxCompiledActions)throw Error(where+': the line needs more than '+maxCompiledActions+' actions');
                   let action:Entry['actions'][number],missed=false;
+                  if('script' in raw||'scriptCheck' in raw){
+                    try{action=modelScript(raw,checking);}catch(error){failed(error);broken=true;break;}
+                    const code=String('scriptEval' in action?action.scriptEval.code:(action as {assertEval:{expression:string}}).assertEval.expression);
+                    modelled.add(code);
+                    names.set(action,'');
+                    done.push(action);
+                    continue;
+                  }
                   if('shown' in raw){
                     // The message was on the page and is gone, so it is not looked for again. A run waits for it right after the action.
                     let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
@@ -2219,7 +2251,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>saysMessage(row,text))){
                       failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
                     }
-                    action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true).at(-1)!;
+                    action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true,modelled).at(-1)!;
                     done.splice(at,0,action);
                     names.set(action,text);
                     continue;
@@ -2244,7 +2276,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(checking&&acting.some(kind=>kind in found))throw Error('a check line may only assert or wait');
                     missed=false;
                     const [bound]=bindLocalInputs([found],form,input);
-                    action=validate([...done,bound],dated(),where,form,input,true).at(-1)!;
+                    action=validate([...done,bound],dated(),where,form,input,true,modelled).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(told)alerts.add(action);
@@ -2256,6 +2288,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))){
+                    skipped++;
+                    continue;
+                  }
                   if(ran.some(earlier=>isDeepStrictEqual(earlier,action))){
                     ran=[];
                     failed(Error('this action was already done, see "done". Go on with what is missing. Give it again only when the line asks for it twice'));broken=true;break;
@@ -2285,8 +2322,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   }
                   catch(error){
                     // Reading sends nothing, and the browser says when it gave up before sending.
-                    if(expects(action)===undefined&&!('wait' in action)&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
-                    failed(error,{raw,ran:action});broken=true;break;
+                    if(expects(action)===undefined&&!('wait' in action)&&readTextCheck(action)===undefined&&(error as {safeMessage?:boolean}).safeMessage!==true)throw error;
+                    // The line orders a wait for what an earlier line brings: the page may not show it in this compile, and the run waits for it.
+                    if(waiting&&'wait' in action&&['visible','present'].includes(String((action.wait as {condition?:string}).condition??'visible'))&&((error as {safeMessage?:boolean}).safeMessage===true||/^Browser wait: (?:failed|timed out)/.test(String((error as Error)?.message)))&&foundByWords(String((action.wait as {css?:string}).css),instruction))
+                      options.onWarning?.((options.locate?.(pathId)??where)+': the page does not show this yet, so it was not verified here. The run waits for it');
+                    else{failed(error,{raw,ran:action});broken=true;break;}
                   }
                   unmet=unmet.filter(miss=>!replaces(raw,action,miss));
                   // An answer that no question took must not wait for a later, different one.
@@ -2321,6 +2361,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(frame)done.push({switchFrame:'default'});
                   executed=true;
                 }
+                // Everything of this answer was done already: say so once, then the line goes on without it or fails.
+                if(skipped&&!broken&&more&&done.length===began){
+                  if(++repeated>1)throw Error((options.locate?.(pathId)??where)+': the answer goes on with an action that was done already, and the line does not ask for it twice');
+                  note='That action was done already, see "done": the line asks for it once. When nothing else is left, answer {"steps":[{"done":true,"left":[]}]}';
+                  broken=true;
+                }
                 if(broken){
                   answers=[];
                   if(++round>20)throw Error(where+': the line is not finished after 20 answers');
@@ -2335,8 +2381,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(!judged)done.length=explored.length=0;
                     continue;
                   }
-                  if(!waiting&&last&&!('runtime' in last)&&(checking||expects(last)!==undefined&&done.every(action=>'wait' in action||expects(action)!==undefined)||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&
-                    !(done.some(ownCheck)&&!done.some(action=>'wait' in action||expects(action)!==undefined))&&!provesClaims(done.filter(action=>'wait' in action||expects(action)!==undefined).map(action=>({action,name:names.get(action)??''})),instruction)){
+                  if(!waiting&&last&&!('runtime' in last)&&!modelled.size&&(checking||(expects(last)!==undefined||readTextCheck(last)!==undefined)&&done.every(elementCheck)||doubt&&!done.some(action=>acting.some(kind=>kind in action)))&&
+                    !(done.some(ownCheck)&&!done.some(elementCheck))&&!provesClaims(done.filter(elementCheck).map(action=>({action,name:names.get(action)??''})),instruction)){
                     failed(invalid(),undefined,'the last step does not prove the claim, it also passes when the claim is false. End with an assertText or assertValue, '+
                       'a wait for a state that the line names, or a wait for :has-text("words of the line"). '+(options.runtime===false?'When no fixed check proves it, answer {"cannot":"why"}':'When the page says it in other words or in another language than the line, answer only [{"runtime":"assert"}]'));
                     if(!judged)done.length=explored.length=0;
@@ -2349,7 +2395,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       'When it means to tick and that is done, answer {"steps":[{"done":true,"left":[]}]}';
                     continue;
                   }
-                  if(!waiting&&!checking&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||ownCheck(action)||tells(action,instruction)||
+                  if(!waiting&&!checking&&!modelled.size&&actsAndClaims(instruction)&&!done.some(action=>'runtime' in action||alerts.has(action)||ownCheck(action)||tells(action,instruction)||
                     showsEntered(action,instruction,done.flatMap(row=>[(row as {type?:{value?:string}}).type?.value??[],(row as {select?:{option:string|string[]}}).select?.option??[]].flat()).filter(Boolean),first,datedDays,names.get(action)))){
                     failed(invalid(),undefined,'the line also asks for a check, and no step checks it. The steps so far were done. Now only add an assertText with words of the line, or a wait for what shows the result. A number that stands inside a longer text, as in "Cart (1)", is a wait for the css a:has-text("(1)")');
                     continue;
@@ -2362,7 +2408,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(late.length)throw Error((options.locate?.(pathId)??where)+': the page asked "'+late[0]+'" some time after this step and MiniPerf answered no. Write - dialog: accept or - dialog: dismiss before it');
               await looking.forget?.();
               if(!done.length)throw empty();
-              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input);
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input,undefined,modelled);
               checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);
@@ -2410,7 +2456,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const page=await withPage?.evidence();
               // A browser line can still be compiled with its page, unless that is turned off.
               const pageLater=!allow&&!options.api&&options.sharePage!==false;
-              const ending=options.replies===2&&!script&&!readOp&&!names.length&&!lookups.length&&!page;
+              const ending=options.replies===2&&!script&&!names.length&&!lookups.length&&!page;
               const looked:string[]=[],answers:unknown[]=[];
               // The first answers first: the API description is read before the rest.
               const seen=()=>answers.reduce<unknown[]>((list,item)=>JSON.stringify([...list,item,look]).length<48000?[...list,item]:list,[]);
@@ -2505,7 +2551,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             throw Error(where+': modified live compilation lock');
         }
         if(generated) options.onProviderActions?.(id,compiled.provider);
-        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,id,instruction,provider:compiled.provider,actions:compiled.actions,
+        // A read keeps its value in the variable that the line names: the caller gets the step with it.
+        const kept=readOp&&typeof step.save==='string'?compiled.actions.map(action=>readOp in action&&!('save' in action)?{...action,save:step.save}:action) as Entry['actions']:compiled.actions;
+        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,id,instruction,provider:compiled.provider,actions:kept,
           ...(explored.length&&{explored}),...(compiled.answer&&{answer:compiled.answer}),...(hint&&{runtimeHint:hint}),
           ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
           ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});

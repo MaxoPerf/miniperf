@@ -52,7 +52,7 @@ type Within=ReturnType<typeof ancestorTest>;
 
 // Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;dom:boolean;within:Within}){
+export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
@@ -95,7 +95,7 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
     !children(el).some(node=>holds(node.nodeType===1?textOf(node as Element):node.textContent??''));
   const elements:Element[]=[];
   const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}}[]=[];
-  function describe(el:Element,frame:boolean,usable:boolean){
+  function describe(el:Element,frame:boolean,usable:boolean,unseen_=false){
     const tag=el.tagName.toLowerCase(),type=(el.getAttribute('type')??'').toLowerCase();
     // A label of a hidden control stands for it, such as a drawn checkbox or switch.
     const control=tag==='label'?(el as HTMLLabelElement).control:null;
@@ -116,7 +116,10 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
     if(isFrame)name||=norm(el.getAttribute('title')||el.getAttribute('name')||el.id);
     name||=norm(el.getAttribute('alt')||[...el.querySelectorAll('img[alt]')].find(img=>!unseen(img))?.getAttribute('alt')||el.getAttribute('title')||
       el.getAttribute('placeholder')||el.getAttribute('name'));
+    // A control that is not shown is listed only with a name, and says so.
+    if(unseen_&&!name)return;
     const state:string[]=[];
+    if(unseen_)state.push('hidden');
     // A frame is told apart by its id and its name, which a line may write.
     if(isFrame)for(const attribute of ['id','name'])if(el.getAttribute(attribute))state.push(attribute+' '+el.getAttribute(attribute));
     const checked=subject.getAttribute('aria-checked');
@@ -133,7 +136,7 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
     const box=el.getBoundingClientRect();
     elements.push(el);
     rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:elements.length,frame,
-      shown:box.bottom>0&&box.top<innerHeight,usable}});
+      shown:!unseen_&&box.bottom>0&&box.top<innerHeight,usable}});
   }
   function walk(el:Element,frame:boolean,inside:boolean){
     if(within(el,dropped))return;
@@ -144,6 +147,8 @@ export function readPage({secrets,css,dom,within}:{secrets:string[];css?:string;
       style.cursor==='pointer'&&!inside&&tag!=='LABEL'&&!el.querySelector(usableCss+',label');
     const own=[...el.childNodes,...el.shadowRoot?.childNodes??[]].some(node=>node.nodeType===3&&norm(node.textContent));
     if(usable&&shown(el))describe(el,frame,true);
+    // A branch that does not run now may name a button or link that is hidden now: it may be shown when the branch runs.
+    else if(off&&usable&&!shown(el)&&el.matches('a[href],button,[role=button],[role=link]'))describe(el,frame,false,true);
     // A frame is listed by its name and its id, so that a line can switch to it. What it holds is read as before.
     else if((tag==='IFRAME'||tag==='FRAME')&&shown(el))describe(el,frame,false);
     else if(!inside&&own&&tag!=='OPTION'&&!control&&!el.matches(sealed)&&shown(el))describe(el,frame,false);
@@ -206,7 +211,7 @@ export interface PageView {url:string;title:string;elements:string[];truncated?:
 export interface Seen {
   view:PageView;
   /** The element behind a [n] of this view, its role and name as the browser read them. */
-  element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string}|undefined>;
+  element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string;hidden?:true}|undefined>;
   dispose():Promise<void>;
 }
 
@@ -275,9 +280,9 @@ export async function goneTexts(page:Page,secrets:readonly string[]){
   return texts.map(text=>clean(text));
 }
 
-export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes):Promise<Seen>{
+export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false):Promise<Seen>{
   const within=await page.evaluateHandle(ancestorTest);
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within});
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off});
   const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
   const clean=redactor(secrets);
   const lines=rows.map(row=>line(row as Row,clean));
@@ -298,8 +303,8 @@ export async function pageView(page:Page,secrets:readonly string[],maxBytes=view
       const at=rows.findIndex(row=>row.ref===ref);
       if(at<0||!ref||!kept.has(at))return;
       const found=await handle.evaluateHandle(({elements},index)=>elements[index],ref-1);
-      const {role,name,context}=rows[at];
-      return {handle:found.asElement() as ElementHandle,role,name,context};
+      const {role,name,context,state}=rows[at];
+      return {handle:found.asElement() as ElementHandle,role,name,context,...(state.includes('hidden')&&{hidden:true as const})};
     },
     dispose:()=>handle.dispose()
   };
@@ -395,6 +400,11 @@ export async function targetSelector(page:Page|Frame,target:{handle:ElementHandl
     for(const name of ['name','aria-label','placeholder','for','title','href']){
       const value=el.getAttribute(name);
       if(value&&value.length<=80&&!(name==='href'&&/[?#]/.test(value)))(name==='name'?first:later).push(tag+'['+name+'='+quote(value)+']');
+    }
+    // A test id is made to be stable: it is kept before the text, which changes with the data.
+    for(const name of ['data-testid','data-test-id','data-test','data-qa','data-cy']){
+      const value=el.getAttribute(name);
+      if(value&&value.length<=80)later.push(tag+'['+name+'='+quote(value)+']');
     }
     const own=textOf(el);
     const self=own&&own.length<=60?tag+':text-is('+quote(own)+')':tag;

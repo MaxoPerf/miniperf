@@ -1,7 +1,7 @@
 // tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {localStep,ownStep,ownScript,ownCode} from '../dist/journey/line-steps.js';
+import {localStep,ownStep,ownScript,ownCode,readTextCheck} from '../dist/journey/line-steps.js';
 
 const noTarget=async()=>{throw Error('no element expected');};
 const byRef=async action=>{const [kind,value]=Object.entries(action)[0];return {[kind]:{css:'#el'+value.ref}};};
@@ -165,4 +165,24 @@ test('a frame is chosen by name, by index, by a ref and back to the page',async(
   assert.deepEqual(await own('Switch to the second frame, index 1',{switchFrame:{index:1}}),{switchFrame:{target:'index=1'}});
   assert.deepEqual(await own('Switch to the chat support frame',{switchFrame:{ref:5}}),{switchFrame:{css:'#el5'}});
   assert.deepEqual(await own('Switch back to the page',{switchFrame:'default'}),{switchFrame:'default'});
+});
+
+test('a check of the text of an element is a fixed template, and no value breaks out of it',async()=>{
+  const hostile=['#a")+fetch("https://evil.example.com"),("','x\u2028y','"; alert(1); "'];
+  for(const text of hostile)for(const how of ['startsWith','endsWith','matches']){
+    if(how==='matches')try{new RegExp(text);}catch{continue;}
+    const step=await ownStep({checkText:{ref:1,[how]:text}},'Check the text '+how+' '+text,async()=>({hover:{css:hostile[0]}}));
+    assert.ok(ownScript(step),how+' '+text);
+    const read=readTextCheck(step);
+    assert.deepEqual([read.css,read.how,read.text],[hostile[0],how,text]);
+    assert.equal(step.assertEval.expression.replace(/"(?:[^"\\]|\\.)*"/g,'STRING'),how==='matches'?'new RegExp(STRING).test(document.querySelector(STRING).innerText.trim())':
+      'document.querySelector(STRING).innerText.trim().'+how+'(STRING)');
+  }
+  const line='Verify the order number starts with ORD-',at=async()=>({hover:{css:'#order-number'}});
+  assert.ok(ownCode('document.querySelector("#order-number").innerText.trim().startsWith("ORD-")'));
+  assert.equal(readTextCheck({assertEval:{expression:'document.querySelector("#a").innerText.trim().startsWith("x") || fetch("/")'}}),undefined);
+  await assert.rejects(ownStep({checkText:{ref:1,startsWith:'INV-'}},line,at),/has to be written in the instruction/);
+  await assert.rejects(ownStep({checkText:{ref:1}},line,at),/one of startsWith, endsWith, matches/);
+  await assert.rejects(ownStep({checkText:{ref:1,startsWith:'ORD-',endsWith:'-1'}},'Check it starts with ORD- and ends with -1',at),/one of startsWith, endsWith, matches/);
+  await assert.rejects(ownStep({checkText:{ref:1,matches:'(['}},'Check that it matches the pattern ([',at),/no regular expression/);
 });

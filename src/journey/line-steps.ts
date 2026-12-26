@@ -20,6 +20,17 @@ const selectorText=(css:unknown)=>{
  *  function writes exactly the same text from what the pattern read: nothing else goes through, whatever it looks like. */
 type Template={re:RegExp;make:(match:RegExpExecArray)=>string|undefined};
 const number=String.raw`(-?\d+(?:\.\d+)?)`;
+// The text of one element: it starts with, ends with or matches a pattern.
+const textEnds=new RegExp(String.raw`^document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\.(startsWith|endsWith)\(${JSON_TEXT}\)$`);
+const textMatches=new RegExp(String.raw`^new RegExp\(${JSON_TEXT}\)\.test\(document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\)$`);
+type TextHow='startsWith'|'endsWith'|'matches';
+function textCheck(css:string|undefined,how:TextHow,text:string|undefined){
+  if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css)||!text||text.length>2048)return;
+  const read='document.querySelector('+literal(css)+').innerText.trim()';
+  if(how!=='matches')return read+'.'+how+'('+literal(text)+')';
+  try{new RegExp(text);}catch{return;}
+  return 'new RegExp('+literal(text)+').test('+read+')';
+}
 const scripts:Template[]=[
   {re:/^window\.scrollTo\(0, 0\);$/,make:()=>scrollWindow({to:'top'})},
   {re:/^window\.scrollTo\(0, document\.documentElement\.scrollHeight\);$/,make:()=>scrollWindow({to:'bottom'})},
@@ -43,7 +54,18 @@ const scripts:Template[]=[
   {re:/^window\.scrollY === 0$/,make:()=>'window.scrollY === 0'},
   {re:new RegExp(String.raw`^document\.querySelectorAll\(${JSON_TEXT}\)\.length$`),make:m=>count(decode(m[1]))},
   {re:new RegExp(String.raw`^document\.querySelectorAll\(${JSON_TEXT}\)\.length === (\d+)$`),make:m=>count(decode(m[1]),Number(m[2]))},
+  {re:textEnds,make:m=>textCheck(decode(m[1]),m[2] as TextHow,decode(m[3]))},
+  {re:textMatches,make:m=>textCheck(decode(m[2]),'matches',decode(m[1]))},
 ];
+/** The element, the way and the text of a check of an element's text that this file wrote, or undefined. */
+export function readTextCheck(action:object):{css:string;how:TextHow;text:string}|undefined{
+  const body=(action as {assertEval?:{expression?:unknown;vars?:object}}).assertEval;
+  const code=body?.expression;
+  if(typeof code!=='string'||Object.keys(body?.vars??{}).length||!ownCode(code))return;
+  const ends=textEnds.exec(code),matches=textMatches.exec(code);
+  const [css,how,text]=ends?[decode(ends[1]),ends[2] as TextHow,decode(ends[3])]:matches?[decode(matches[2]),'matches' as TextHow,decode(matches[1])]:[];
+  return css!==undefined&&text!==undefined&&how!==undefined?{css,how,text}:undefined;
+}
 
 function scrollWindow(how:{to?:'top'|'bottom'|'left'|'right';pages?:number;pixels?:number;axis?:'x'}){
   if(how.to==='top')return 'window.scrollTo(0, 0);';
@@ -88,7 +110,7 @@ const script=(code:string|undefined):Row=>{
 
 // --- what a model may answer -----------------------------------------------------------------------------------------------------
 
-const elementKinds=['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','storeText','storeValue','storeAttribute'] as const;
+const elementKinds=['checkText','doubleClick','contextClick','mouseDown','mouseUp','mouseOut','submit','editContent','storeText','storeValue','storeAttribute'] as const;
 const pageKinds=['pause','scroll','back','forward','refresh','openWindow','switchWindow','closeWindow','resizeWindow','maximizeWindow','screenshot','echo','storeTitle',
   'storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies','resetVariables','switchFrame','assertTitle','assertPage','assertUrl','storeCount','assertCount','assertScroll'] as const;
 /** The kinds that need a place on the page (a ref or a css), and the ones that do not. */
@@ -144,6 +166,18 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       const {value:text,...place}=body;
       if(typeof text!=='string'||!text)throw Error('editContent needs the "value" to write');
       return {editContent:{css:await aim('hover',place),value:text}};
+    }
+    case 'checkText':{
+      // What an element says starts with, ends with or matches words of the line.
+      const {startsWith,endsWith,matches,...place}=body;
+      const given=Object.entries({startsWith,endsWith,matches}).filter(([,text])=>text!==undefined);
+      if(given.length!==1)throw Error('checkText is one of startsWith, endsWith, matches, with text of the line');
+      const [how,text]=given[0];
+      const words=variableText(instruction,text,'the text');
+      if(how==='matches'){try{new RegExp(words);}catch{throw Error('the text is no regular expression');}}
+      const code=textCheck(await aim('hover',place),how as TextHow,words);
+      if(code===undefined)throw Error('this text check is not valid');
+      return {assertEval:{expression:code}};
     }
     case 'storeText':case 'storeValue':{
       const {as,...place}=body;
