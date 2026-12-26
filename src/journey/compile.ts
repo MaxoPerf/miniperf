@@ -2325,7 +2325,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       try{await looking.execute({...metadata,...action},pathId,true,true,true);executed=true;}
                       catch(error){
                         failed(error,{raw,ran:action},'assertEval' in action?'the page check gave false on this page: '+clean(action.assertEval.expression).slice(0,600)+'. Look at the elements it reads ({"look":"dom","css":"..."}). '+
-                          'When it reads others than the line names, such as a header row or a hidden copy, correct that. Never make it weaker so that it passes: when the page does not do what the line says, answer cannot':undefined);
+                          'When it reads others than the line names, such as a header row or a hidden copy, or searches joined text (textContent puts no space between two cells), correct that. Never make it weaker so that it passes: when the page does not do what the line says, answer cannot':undefined);
                         broken=true;break;
                       }
                     }
