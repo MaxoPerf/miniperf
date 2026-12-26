@@ -210,3 +210,29 @@ test('the value of a variable is read by a check, never written into its script'
   assert.throws(()=>localStep('Check the URL contains ${data.row}'),/store it in a variable first/);
   assert.throws(()=>localStep('Check the URL contains ${env}'),/store it in a variable first/);
 });
+
+test('scrolling to an element that only its words name is code that the page itself can run',async()=>{
+  const code=async(css,more={})=>{
+    const step=await ownStep({scroll:{css,...more}},'Scroll to it',async()=>({hover:{css}}));
+    assert.ok(ownScript(step),css);
+    return step.scriptEval.code;
+  };
+  const words='Array.from(document.querySelectorAll("a")).find((el) => el.textContent.replace(/\\s+/g, " ").trim()';
+  assert.equal(await code('a:text-is("Conclusion")'),words+' === "Conclusion").scrollIntoView({block: "center"});');
+  assert.equal(await code("a:has-text('The  End')"),words+'.toLowerCase().includes("the end")).scrollIntoView({block: "center"});');
+  assert.equal(await code('a:text-is("Say \\"hi\\"")'),words+' === "Say \\"hi\\"").scrollIntoView({block: "center"});');
+  assert.equal(await code('a:text-is("Log")',{to:'bottom'}),'{const el = '+words+' === "Log"); el.scrollTop = el.scrollHeight;}');
+  assert.match(await code('main > :text-is("Log")'),/^Array\.from\(document\.querySelectorAll\("main > \*"\)\)/);
+  assert.equal(await code('[title=":visible >> x"]'),'document.querySelector("[title=\\":visible >> x\\"]").scrollIntoView({block: "center"});');
+  // The words cannot end their string.
+  assert.doesNotMatch((await code('a:text-is("x\\") || '+grab+'(1) || (\\"")')).replace(/"(?:[^"\\]|\\.)*"/g,'S'),new RegExp(grab));
+  for(const css of ['h2:visible','text=Reviews','.a >> nth=1','div:has-text("Pro") a:text-is("Buy")','a, b:text-is("x")',':nth-match(a, 2)'])
+    await assert.rejects(code(css),/plain css selector/,css);
+});
+
+test('a text check and a count refuse a selector that the page cannot read',async()=>{
+  const css='h1:text-is("Order 42")';
+  await assert.rejects(ownStep({checkText:{ref:1,startsWith:'Order'}},'Check that the heading starts with Order',async()=>({hover:{css}})),/plain css selector/);
+  await assert.rejects(ownStep({assertCount:{css:'li:has-text("Sold")',expected:3}},'Check there are 3 Sold rows',async()=>({})),/plain css selector/);
+  assert.ok(ownScript(await ownStep({checkText:{css:'h1',startsWith:'Order'}},'Check that the heading starts with Order',async()=>({hover:{css:'h1'}}))));
+});

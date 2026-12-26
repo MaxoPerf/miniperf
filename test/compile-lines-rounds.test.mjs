@@ -292,3 +292,15 @@ test('a wait for a css that the page never had is looked at once more, and then 
   const kept=await compile(w,[line('a','Wait up to 2s for the settings saved message to show')],scripted([()=>[guess,end],()=>[guess,end]]));
   assert.deepEqual([kept.lines[0].error,kept.lines[0].steps[0]?.wait.css],[undefined,'.settings-saved']);
 });
+
+test('a scroll to an element that has only its words runs on the page, by ref and by a selector with words',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Guide</title><h1>Guide</h1><div style="height:3000px"></div><h2>Reviews</h2><p>Nice</p><div style="height:3000px"></div><a href="#end">Conclusion</a>');
+  const seen=text=>w.page.evaluate(words=>{const box=[...document.querySelectorAll('a,h2')].find(el=>el.textContent===words).getBoundingClientRect();return box.top>=0&&box.bottom<=innerHeight;},text);
+  let out=await compile(w,[line('a','Scroll to the Conclusion link')],scripted([input=>[{scroll:{ref:refOf(input.view.elements,/"Conclusion"/)}},end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.match(out.lines[0].steps[0].scriptEval.code,/=== "Conclusion"/);
+  assert.ok(await seen('Conclusion'));
+  out=await compile(w,[line('b','Scroll to the Reviews heading')],scripted([[{scroll:{css:'h2:has-text("reviews")'}},end]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.ok(await seen('Reviews'));
+});

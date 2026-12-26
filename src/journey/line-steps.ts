@@ -23,6 +23,25 @@ const selectorText=(css:unknown)=>{
 
 /** Every script that this file can write, as a pattern for its code and the function that writes it back. A code is ours only when the
  *  function writes exactly the same text from what the pattern read: nothing else goes through, whatever it looks like. */
+// The page knows only plain CSS. A selector of the engine that ends in the words of an element, such as h2:text-is("Reviews"), is written as a
+// search by those words; any other selector that only the engine reads is refused, so that the model names the element in another way.
+const engineOnly=/:(?:text|text-is|text-matches|has-text|visible|nth-match|near|left-of|right-of|above|below)(?![\w-])|>>|^\s*(?:text|xpath|css|role|id|internal:[\w-]+)=/i;
+const unquoted=(css:string)=>css.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g,'""');
+const plainCss=(css:string)=>{
+  if(engineOnly.test(unquoted(css)))throw Error('this needs a plain css selector, such as "h1", "#total" or ".cart .total", without :has-text, :text, :visible or >>');
+  return css;
+};
+const byWords=/^(.*?):(text-is|has-text)\(\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')\s*\)$/;
+const withWords=(css:string,exact:boolean,words:string)=>'Array.from(document.querySelectorAll('+literal(css)+')).find((el) => el.textContent.replace(/\\s+/g, " ").trim()'+
+  (exact?' === '+literal(words):'.toLowerCase().includes('+literal(words)+')')+')';
+function element(css:string){
+  const [,base,how,double,single]=byWords.exec(css)??[];
+  if(how===undefined||unquoted(base).includes(','))return 'document.querySelector('+literal(plainCss(css))+')';
+  const words=(double??single).replace(/\\(.)/g,'$1').replace(/\s+/g,' ').trim();
+  return withWords(plainCss(/(?:^|[\s>+~])$/.test(base)?base+'*':base),how==='text-is',how==='text-is'?words:words.toLowerCase());
+}
+const ELEMENT=String.raw`(?:document\.querySelector\(${JSON_TEXT}\)|Array\.from\(document\.querySelectorAll\(${JSON_TEXT}\)\)\.find\(\(el\) => el\.textContent\.replace\(/\\s\+/g, " "\)\.trim\(\)(?: === ${JSON_TEXT}|\.toLowerCase\(\)\.includes\(${JSON_TEXT}\))\))`;
+const written=(m:RegExpExecArray)=>m[1]!==undefined?element(decode(m[1])!):withWords(plainCss(decode(m[2])!),m[3]!==undefined,decode(m[3]??m[4])!);
 type Template={re:RegExp;make:(match:RegExpExecArray)=>string|undefined};
 const number=String.raw`(-?\d+(?:\.\d+)?)`;
 // The text of one element: it starts with, ends with or matches a pattern.
@@ -31,7 +50,7 @@ const textMatches=new RegExp(String.raw`^new RegExp\(${TEXT_CODE}\)\.test\(docum
 type TextHow='startsWith'|'endsWith'|'matches';
 function textCheck(css:string|undefined,how:TextHow,text:string|undefined){
   if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]|\$\{/.test(css)||!text||text.length>2048)return;
-  const read='document.querySelector('+literal(css)+').innerText.trim()';
+  const read='document.querySelector('+literal(plainCss(css))+').innerText.trim()';
   if(how!=='matches')return read+'.'+how+'('+textCode(text)+')';
   try{new RegExp(text);}catch{return;}
   return 'new RegExp('+textCode(text)+').test('+read+')';
@@ -45,9 +64,8 @@ const scripts:Template[]=[
   {re:new RegExp(String.raw`^window\.scrollBy\(window\.innerWidth \* ${number}, 0\);$`),make:m=>scrollWindow({pages:Number(m[1]),axis:'x'})},
   {re:new RegExp(String.raw`^window\.scrollBy\(0, ${number}\);$`),make:m=>scrollWindow({pixels:Number(m[1])})},
   {re:new RegExp(String.raw`^window\.scrollBy\(${number}, 0\);$`),make:m=>scrollWindow({pixels:Number(m[1]),axis:'x'})},
-  {re:new RegExp(String.raw`^document\.querySelector\(${JSON_TEXT}\)\.scrollIntoView\(\{block: "center"\}\);$`),make:m=>scrollElement(decode(m[1]))},
-  {re:new RegExp(String.raw`^\{const el = document\.querySelector\(${JSON_TEXT}\); el\.scrollTop = (0|el\.scrollHeight);\}$`),
-    make:m=>scrollElement(decode(m[1]),m[2]==='0'?'top':'bottom')},
+  {re:new RegExp('^'+ELEMENT+String.raw`\.scrollIntoView\(\{block: "center"\}\);$`),make:m=>scrollTo(written(m))},
+  {re:new RegExp(String.raw`^\{const el = `+ELEMENT+String.raw`; el\.scrollTop = (0|el\.scrollHeight);\}$`),make:m=>scrollTo(written(m),m[5]==='0'?'top':'bottom')},
   {re:/^history\.back\(\);$/,make:()=>'history.back();'},
   {re:/^history\.forward\(\);$/,make:()=>'history.forward();'},
   {re:/^location\.reload\(\);$/,make:()=>'location.reload();'},
@@ -83,9 +101,9 @@ function scrollWindow(how:{to?:'top'|'bottom'|'left'|'right';pages?:number;pixel
 }
 function scrollElement(css:string|undefined,to?:'top'|'bottom'){
   if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]|\$\{/.test(css))return;
-  if(!to)return 'document.querySelector('+literal(css)+').scrollIntoView({block: "center"});';
-  return '{const el = document.querySelector('+literal(css)+'); el.scrollTop = '+(to==='top'?'0':'el.scrollHeight')+';}';
+  return scrollTo(element(css),to);
 }
+const scrollTo=(found:string,to?:'top'|'bottom')=>to?'{const el = '+found+'; el.scrollTop = '+(to==='top'?'0':'el.scrollHeight')+';}':found+'.scrollIntoView({block: "center"});';
 /** The code of a text: a string, or, when the text holds ${NAME}, the reads of those variables joined to its strings. */
 function textCode(text:string){
   const strings=[''],names:string[]=[];
@@ -118,7 +136,7 @@ function address(how:{includes?:string;startsWith?:string;equals?:string;matches
 }
 function count(css:string|undefined,expected?:number){
   if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css))return;
-  const read='document.querySelectorAll('+textCode(css)+').length';
+  const read='document.querySelectorAll('+textCode(plainCss(css))+').length';
   return expected===undefined?read:Number.isSafeInteger(expected)&&expected>=0?read+' === '+expected:undefined;
 }
 /** Whether a code is exactly one that this file writes. */
