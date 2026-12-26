@@ -21,7 +21,7 @@ Failure recovery: `docs/errors.md`.
 | `cloud` | `site/guides/cloud-monitoring.md` | `test/journey-cloud.test.mjs` | push binds the reviewed head sequence even when the previous content returns |
 | `compile` | `agent-skill/SKILL.md` | `test/journey-freeze-cli.test.mjs` | project freeze previews the locked input and writes only the reviewed frozen copy |
 | `connect` | `docs/connect.md` | `test/connect.test.mjs` | a journey runs through connect with scoped credentials and fails closed without them |
-| `doctor` | `agent-skill/SKILL.md` | `test/journey-doctor.test.mjs` | doctor catches nested browser, provider and credential requirements before traffic |
+| `doctor` | `agent-skill/SKILL.md` | `test/journey-doctor.test.mjs` | doctor says how the engines get onto the machine |
 | `flow` | `agent-skill/SKILL.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
 | `import` | `docs/native-reports.md` | `test/import-version-capture.test.mjs` | miniperf import records results, exports a portable report and re-imports it with equal outcomes |
 | `init` | `docs/journeys.md` | `test/journey-cli.test.mjs` | init generates an executable browser or API starter without replacing a file |

@@ -1,12 +1,17 @@
 // Steps that a line compiles to besides the ones of the page look: pointer kinds, scrolling, windows, variables, output and checks of the
 // page as a whole. A model only names a parameter. The scripts below are written here, from fixed templates, with every value escaped,
 // so a script that this file wrote is no text of a model and needs no review (`ownScript` tells them apart from any other script).
+import {reservedVariable} from './variables.js';
 type Fields=Record<string,unknown>;
 type Row=Fields;
 
 const literal=(text:string)=>JSON.stringify(text).replace(/\u2028/g,'\\u2028').replace(/\u2029/g,'\\u2029');
 const WORD=/^[A-Za-z_]\w{0,63}$/;
 const JSON_TEXT='("(?:[^"\\\\]|\\\\.)*")';
+// Text that holds ${NAME} is code that reads vars.NAME (a value is never written into a script): "a" + vars.NAME + "b".
+const TEXT_CODE=String.raw`("(?:[^"\\]|\\.)*"(?: \+ vars\.[A-Za-z_]\w* \+ "(?:[^"\\]|\\.)*")*)`;
+const TOKENS=/"(?:[^"\\]|\\.)*"|vars\.([A-Za-z_]\w*)/g;
+const REF=/\$\$\{|\$\{([^{}]*)\}/g;
 const decode=(text:string)=>{try{const value=JSON.parse(text);return typeof value==='string'?value:undefined;}catch{return undefined;}};
 const amount=(value:unknown)=>typeof value==='number'&&Number.isFinite(value)&&Math.abs(value)<=100000&&value!==0?value:undefined;
 const selectorText=(css:unknown)=>{
@@ -21,15 +26,15 @@ const selectorText=(css:unknown)=>{
 type Template={re:RegExp;make:(match:RegExpExecArray)=>string|undefined};
 const number=String.raw`(-?\d+(?:\.\d+)?)`;
 // The text of one element: it starts with, ends with or matches a pattern.
-const textEnds=new RegExp(String.raw`^document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\.(startsWith|endsWith)\(${JSON_TEXT}\)$`);
-const textMatches=new RegExp(String.raw`^new RegExp\(${JSON_TEXT}\)\.test\(document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\)$`);
+const textEnds=new RegExp(String.raw`^document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\.(startsWith|endsWith)\(${TEXT_CODE}\)$`);
+const textMatches=new RegExp(String.raw`^new RegExp\(${TEXT_CODE}\)\.test\(document\.querySelector\(${JSON_TEXT}\)\.innerText\.trim\(\)\)$`);
 type TextHow='startsWith'|'endsWith'|'matches';
 function textCheck(css:string|undefined,how:TextHow,text:string|undefined){
-  if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css)||!text||text.length>2048)return;
+  if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]|\$\{/.test(css)||!text||text.length>2048)return;
   const read='document.querySelector('+literal(css)+').innerText.trim()';
-  if(how!=='matches')return read+'.'+how+'('+literal(text)+')';
+  if(how!=='matches')return read+'.'+how+'('+textCode(text)+')';
   try{new RegExp(text);}catch{return;}
-  return 'new RegExp('+literal(text)+').test('+read+')';
+  return 'new RegExp('+textCode(text)+').test('+read+')';
 }
 const scripts:Template[]=[
   {re:/^window\.scrollTo\(0, 0\);$/,make:()=>scrollWindow({to:'top'})},
@@ -47,23 +52,23 @@ const scripts:Template[]=[
   {re:/^history\.forward\(\);$/,make:()=>'history.forward();'},
   {re:/^location\.reload\(\);$/,make:()=>'location.reload();'},
   // What the address has to say, and how many elements there are.
-  {re:new RegExp(String.raw`^location\.href\.(includes|startsWith)\(${JSON_TEXT}\)$`),make:m=>address({[m[1]]:decode(m[2])})},
-  {re:new RegExp(String.raw`^location\.href === ${JSON_TEXT}$`),make:m=>address({equals:decode(m[1])})},
-  {re:new RegExp(String.raw`^new RegExp\(${JSON_TEXT}\)\.test\(location\.href\)$`),make:m=>address({matches:decode(m[1])})},
+  {re:new RegExp(String.raw`^location\.href\.(includes|startsWith)\(${TEXT_CODE}\)$`),make:m=>address({[m[1]]:decodeText(m[2])})},
+  {re:new RegExp(String.raw`^location\.href === ${TEXT_CODE}$`),make:m=>address({equals:decodeText(m[1])})},
+  {re:new RegExp(String.raw`^new RegExp\(${TEXT_CODE}\)\.test\(location\.href\)$`),make:m=>address({matches:decodeText(m[1])})},
   {re:/^window\.scrollY > 0$/,make:()=>'window.scrollY > 0'},
   {re:/^window\.scrollY === 0$/,make:()=>'window.scrollY === 0'},
-  {re:new RegExp(String.raw`^document\.querySelectorAll\(${JSON_TEXT}\)\.length$`),make:m=>count(decode(m[1]))},
-  {re:new RegExp(String.raw`^document\.querySelectorAll\(${JSON_TEXT}\)\.length === (\d+)$`),make:m=>count(decode(m[1]),Number(m[2]))},
-  {re:textEnds,make:m=>textCheck(decode(m[1]),m[2] as TextHow,decode(m[3]))},
-  {re:textMatches,make:m=>textCheck(decode(m[2]),'matches',decode(m[1]))},
+  {re:new RegExp(String.raw`^document\.querySelectorAll\(${TEXT_CODE}\)\.length$`),make:m=>count(decodeText(m[1]))},
+  {re:new RegExp(String.raw`^document\.querySelectorAll\(${TEXT_CODE}\)\.length === (\d+)$`),make:m=>count(decodeText(m[1]),Number(m[2]))},
+  {re:textEnds,make:m=>textCheck(decode(m[1]),m[2] as TextHow,decodeText(m[3]))},
+  {re:textMatches,make:m=>textCheck(decode(m[2]),'matches',decodeText(m[1]))},
 ];
 /** The element, the way and the text of a check of an element's text that this file wrote, or undefined. */
 export function readTextCheck(action:object):{css:string;how:TextHow;text:string}|undefined{
   const body=(action as {assertEval?:{expression?:unknown;vars?:object}}).assertEval;
   const code=body?.expression;
-  if(typeof code!=='string'||Object.keys(body?.vars??{}).length||!ownCode(code))return;
+  if(typeof code!=='string'||!ownScript(action))return;
   const ends=textEnds.exec(code),matches=textMatches.exec(code);
-  const [css,how,text]=ends?[decode(ends[1]),ends[2] as TextHow,decode(ends[3])]:matches?[decode(matches[2]),'matches' as TextHow,decode(matches[1])]:[];
+  const [css,how,text]=ends?[decode(ends[1]),ends[2] as TextHow,decodeText(ends[3])]:matches?[decode(matches[2]),'matches' as TextHow,decodeText(matches[1])]:[];
   return css!==undefined&&text!==undefined&&how!==undefined?{css,how,text}:undefined;
 }
 
@@ -77,31 +82,58 @@ function scrollWindow(how:{to?:'top'|'bottom'|'left'|'right';pages?:number;pixel
   if(pixels!==undefined)return how.axis==='x'?'window.scrollBy('+pixels+', 0);':'window.scrollBy(0, '+pixels+');';
 }
 function scrollElement(css:string|undefined,to?:'top'|'bottom'){
-  if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css))return;
+  if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]|\$\{/.test(css))return;
   if(!to)return 'document.querySelector('+literal(css)+').scrollIntoView({block: "center"});';
   return '{const el = document.querySelector('+literal(css)+'); el.scrollTop = '+(to==='top'?'0':'el.scrollHeight')+';}';
 }
+/** The code of a text: a string, or, when the text holds ${NAME}, the reads of those variables joined to its strings. */
+function textCode(text:string){
+  const strings=[''],names:string[]=[];
+  let last=0;
+  for(const m of text.matchAll(REF)){
+    if(m[1]===undefined)continue;
+    if(!WORD.test(m[1])||reservedVariable(m[1])||['user','shared','scenario','iteration','step','flow'].includes(m[1]))
+      throw Error('a check of the page cannot read ${'+m[1]+'}: store it in a variable first');
+    strings[strings.length-1]+=text.slice(last,m.index);
+    last=m.index+m[0].length;
+    names.push(m[1]);strings.push('');
+  }
+  strings[strings.length-1]+=text.slice(last);
+  // $${ stays in a string: the run turns it into the text ${ when it reads the step.
+  return strings.map((part,i)=>(i?' + vars.'+names[i-1]+' + ':'')+literal(part)).join('');
+}
+function decodeText(code:string){
+  const text=[...code.matchAll(TOKENS)].map(m=>m[1]!==undefined?'${'+m[1]+'}':decode(m[0]));
+  return text.includes(undefined)?undefined:text.join('');
+}
+/** The variables that a script of this file reads. */
+export const readsOf=(code:string)=>[...new Set([...code.matchAll(TOKENS)].flatMap(m=>m[1]?[m[1]]:[]))];
+/** The body of a check or a read of the page: its code and the variables it reads. */
+export const evalBody=(expression:string):{expression:string;vars?:{read:string[]}}=>{const read=readsOf(expression);return read.length?{expression,vars:{read}}:{expression};};
 function address(how:{includes?:string;startsWith?:string;equals?:string;matches?:string}){
   const [kind,text]=Object.entries(how).find(([,value])=>typeof value==='string'&&value.length>0&&value.length<=2048)??[];
   if(kind===undefined||typeof text!=='string')return;
-  if(kind==='matches'){try{new RegExp(text);}catch{return;}return 'new RegExp('+literal(text)+').test(location.href)';}
-  return kind==='equals'?'location.href === '+literal(text):'location.href.'+kind+'('+literal(text)+')';
+  if(kind==='matches'){try{new RegExp(text);}catch{return;}return 'new RegExp('+textCode(text)+').test(location.href)';}
+  return kind==='equals'?'location.href === '+textCode(text):'location.href.'+kind+'('+textCode(text)+')';
 }
 function count(css:string|undefined,expected?:number){
   if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css))return;
-  const read='document.querySelectorAll('+literal(css)+').length';
+  const read='document.querySelectorAll('+textCode(css)+').length';
   return expected===undefined?read:Number.isSafeInteger(expected)&&expected>=0?read+' === '+expected:undefined;
 }
 /** Whether a code is exactly one that this file writes. */
 export function ownCode(code:unknown){
-  return typeof code==='string'&&scripts.some(({re,make})=>{const match=re.exec(code);return !!match&&make(match)===code;});
+  return typeof code==='string'&&scripts.some(({re,make})=>{
+    const match=re.exec(code);
+    try{return !!match&&make(match)===code;}catch{return false;}
+  });
 }
 /** Whether a step is a script that this file wrote. */
 export function ownScript(step:object){
   const {scriptEval,assertEval,storeEval}=step as Record<string,{code?:unknown;expression?:unknown;vars?:object}|undefined>;
   if(scriptEval)return ownCode(scriptEval.code)&&Object.keys(scriptEval.vars??{}).length===0;
   const body=assertEval??storeEval;
-  return !!body&&ownCode(body.expression);
+  return !!body&&ownCode(body.expression)&&Object.keys(body).every(key=>key==='expression'||key==='vars')&&JSON.stringify(body.vars)===JSON.stringify(evalBody(body.expression as string).vars);
 }
 const script=(code:string|undefined):Row=>{
   if(code===undefined)throw Error('this scroll needs a number of pages or pixels, or one of to: top, bottom, left, right');
@@ -177,7 +209,7 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       if(how==='matches'){try{new RegExp(words);}catch{throw Error('the text is no regular expression');}}
       const code=textCheck(await aim('hover',place),how as TextHow,words);
       if(code===undefined)throw Error('this text check is not valid');
-      return {assertEval:{expression:code}};
+      return {assertEval:evalBody(code)};
     }
     case 'storeText':case 'storeValue':{
       const {as,...place}=body;
@@ -281,19 +313,20 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       const words=need(instruction,text,'the text of the address');
       const code=address({[how==='contains'?'includes':how]:words});
       if(code===undefined)throw Error('this address check is not valid');
-      return {assertEval:{expression:code}};
+      return {assertEval:evalBody(code)};
     }
     case 'assertScroll':
       if(value!=='down'&&value!=='top')throw Error('assertScroll is "down" (the page has scrolled) or "top"');
       return {assertEval:{expression:value==='down'?'window.scrollY > 0':'window.scrollY === 0'}};
     case 'storeCount':{
       const code=count(selectorText(body.css));
-      return {storeEval:{expression:code},save:named(instruction,body.as)};
+      if(code===undefined)throw Error('storeCount needs "css"');
+      return {storeEval:evalBody(code),save:named(instruction,body.as)};
     }
     case 'assertCount':{
       const code=count(selectorText(body.css),body.expected as number);
       if(code===undefined)throw Error('assertCount needs "css" and the whole number "expected"');
-      return {assertEval:{expression:code}};
+      return {assertEval:evalBody(code)};
     }
   }
 }
@@ -355,9 +388,11 @@ export function localStep(text:string):Row|undefined{
   if((m=/^(?:please )?resize (?:the )?(?:browser |current )?(?:window|viewport|browser)(?: to)? (\d{3,5}) ?(?:x|×|by) ?(\d{3,5})$/i.exec(line))){
     return {resizeWindow:{width:Number(m[1]),height:Number(m[2])}};
   }
-  if((m=/^(?:please )?(?:echo|print|log) (?:the (?:message|text) )?(.+)$/i.exec(line))){
-    const rest=unquote(m[1]);
+  if((m=/^(?:please )?(echo|print|log) (the (?:message|text) )?(.+)$/i.exec(line))){
+    const rest=unquote(m[3]);
     if(!rest||/\b(?:cookies?|secret|password|token|storage)\b/i.test(rest))return;
+    // "Log in" and "Print receipt" may name a button: only echo, a quoted text, a message or a variable is an order to print.
+    if(!/^echo$/i.test(m[1])&&!m[2]&&rest===m[3].trim()&&!/^@[A-Za-z_]\w*$/.test(rest)&&!/^(?:the )?(?:remembered|stored|saved) /i.test(rest))return;
     const variable=/^(?:the )?(?:remembered |stored |saved )(?:variable |value )?(?:of )?@?([A-Za-z_]\w*)$/i.exec(rest)??/^@([A-Za-z_]\w*)$/.exec(rest);
     return {echoString:{text:variable?'${'+variable[1]+'}':rest}};
   }
@@ -405,7 +440,7 @@ export function localStep(text:string):Row|undefined{
   if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){
     const text=unquote(m[2]),how=/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';
     const code=address({[how]:text});
-    if(code!==undefined)return {assertEval:{expression:code}};
+    if(code!==undefined)return {assertEval:evalBody(code)};
   }
   return undefined;
 }

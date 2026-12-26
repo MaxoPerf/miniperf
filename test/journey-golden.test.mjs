@@ -5,7 +5,7 @@ import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse} from 'yaml';
-import {compileSteps} from '../dist/journey/compile.js';
+import {compileSteps,deterministic} from '../dist/journey/compile.js';
 
 const corpus=parse(readFileSync('test/fixtures/journey-golden.yaml','utf8'));
 
@@ -20,7 +20,9 @@ for(const item of corpus) test(item.id+' '+item.line, async t=>{
   const steps=[{ai:item.line}];
   const actions=result=>result.flatMap(step=>step.steps??[step]).map(({transaction,id,...action})=>action);
   assert.deepEqual(actions(await compileSteps(steps,{...options,provider})),item.expect);
-  assert.equal(calls,1);
+  // A pause that the line spells out is written without a model.
+  const plain=deterministic(item.line);
+  assert.equal(calls,plain?.length===1&&'pauseFor' in plain[0]?0:1);
   // The same revision replays frozen with no provider at all.
   assert.deepEqual(actions(await compileSteps(steps,{...options,frozen:true})),item.expect);
 });

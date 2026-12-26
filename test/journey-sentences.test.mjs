@@ -14,6 +14,7 @@ import {resolveFlows} from '../dist/journey/flows.js';
 import {applyFlowRewrite,previewFlowRewrite} from '../dist/journey/flow-rewrite.js';
 import {expandNativeApi} from '../dist/journey/api-native-flows.js';
 import {validate,minimumVersion} from '../dist/schemas/index.js';
+import {localStep} from '../dist/journey/line-steps.js';
 
 const sentences=['Buy the cheapest book','Use the search box to find a book','If a popup appears, close it',
   'Repeat the search twice','Check that total == 5','Click #submit','GET /orders','Käufe das billigste Buch','reload'];
@@ -153,5 +154,7 @@ test('every sentence compiles with a scripted provider as a step, in then and el
     {cwd:dir,env,timeout:80000},(error,stdout,stderr)=>done([error?.code??0,stdout+stderr])));
   assert.equal(code,0,output);
   assert.match(output,/Compiled 36 steps/);
-  for(const sentence of sentences)assert.ok(asked.includes(sentence),sentence);
+  // A refresh of the page is written without a model; every other sentence went to it.
+  assert.deepEqual(sentences.filter(sentence=>localStep(sentence)),['reload']);
+  for(const sentence of sentences.filter(sentence=>!localStep(sentence)))assert.ok(asked.includes(sentence),sentence);
 });

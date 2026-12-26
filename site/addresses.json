@@ -544,7 +544,7 @@
 "library/docs-schemas.md": [],
 "library/docs-selenium-options.html": ["branches-loops-frames-and-windows", "capture-the-viewport-after-a-fallback-click", "reuse-a-browser-value-in-generated-selenium", "selenium-csv-data-sources", "selenium-flow-markers", "selenium-test-data-publication"],
 "library/docs-selenium-options.md": [],
-"library/docs-sentences.html": ["a-complete-file", "checks", "choose", "click", "dates-and-times", "dialogs-and-frames", "files-and-dragging", "fill-in", "http-requests", "open-a-page", "several-actions", "unclear-sentences", "what-cannot-be-done"],
+"library/docs-sentences.html": ["a-complete-file", "checks", "choose", "click", "conditions-of-if", "dates-and-times", "dialogs-and-frames", "files-and-dragging", "fill-in", "frames-waits-picked-elements-and-guidance", "http-requests", "open-a-page", "scrolling-windows-and-the-page-as-a-whole", "several-actions", "unclear-sentences", "what-cannot-be-done"],
 "library/docs-sentences.md": [],
 "library/docs-services-pip-install.html": [],
 "library/docs-services-pip-install.md": [],

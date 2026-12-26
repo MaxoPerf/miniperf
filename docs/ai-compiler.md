@@ -17,6 +17,21 @@ address that nothing names, as before.
 
 Secrets keep their own rule: a secret is typed only on a page of an origin that a line or the caller names, never because `"*"` is given.
 
+## Page code that the AI wrote
+
+When no action fits a line, the AI may answer with a short page script. MiniPerf refuses one that uses the network, cookies, storage, navigation, `eval`,
+a name built at run time, a `${...}` reference or anything that looks like a secret. What is left comes back with `needsReview: true`.
+
+By default it is not run and `compileLines` ends at that line. Pass `scripts: 'run'` to run it in the page like any other step and go on with the next lines:
+
+```ts
+await compileLines({ ...input, scripts: 'run' });
+```
+
+On a page that answers by messages, such as a browser extension, a script is never run: its line is returned and the lines after it are compiled on the page as it is.
+
+The line still says `needsReview: true`, so you can show the code to the person who owns the test.
+
 ## Lines that wait
 
 A line that begins with "Wait for ..." or "Wait until ..." is an order to wait, not a claim to prove. It ends with the wait that the sentence

@@ -100,7 +100,7 @@ type CompileSettings=Settings & {
   origins?:readonly string[];
   /** First-row values of data columns, by `set.column`. They answer `${data.set.column}` while compiling and are never written down. */
   data?:Readonly<Record<string,string>>;
-  /** A script that the provider wrote is returned with the line and not run. A line the caller passes in `kept` runs. */
+  /** A script that the provider wrote: true returns it with the line and does not run it, false runs it. Left out, the line fails. A line the caller passes in `kept` runs. */
   holdScripts?:boolean;
   /** The element that the user picked for the line at this path, as locators. An action of the line on an element acts on it. */
   pinOf?:(path:string)=>readonly {by:string;value:string}[]|undefined;
@@ -455,7 +455,7 @@ async function prepare(bundle:Project,options:CompileSettings & {suggestions?:Pa
     const written=writtenAddresses(bundle.project,plan,options.env),origins=written?.origins??[];
     const source=readFileSync(bundle.file,'utf8');
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
-      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
+      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,runScripts:options.holdScripts===false,
       evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,...(options.pinOf&&{pinOf:options.pinOf}),
       onRuntimeStep:(step,path,mode)=>{
         const ai=fields(fields(step,'step').ai,'ai');

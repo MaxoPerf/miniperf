@@ -97,6 +97,8 @@ export interface CompileLinesInput{
    * http and https: a sign-in or a payment often lives on another site. A secret is still typed only on a page of an origin that is named.
    */
   origins?:string[];
+  /** What happens to page code that the provider wrote as a last resort: `hold` (default) returns it and stops, `run` runs it and goes on. */
+  scripts?:'hold'|'run';
   directive?:string;notes?:string[];
   runtime:{allowed:boolean;reason?:string};
   provider:CompileProvider;
@@ -352,7 +354,8 @@ const hasControl=(steps:unknown[]):boolean=>steps.some(row=>{
  * carries `answers`. What a restart of the caller loses is the state of the compiler: frames, extra tabs and variables
  * that earlier lines set. Pass `applied` (lines that already ran on the page) and `base` (their steps) to go on from the page as it is.
  * A line of mode `runtime` is not compiled: it is returned as `runtime` with its saved steps if it has any, or as `failed` when `runtime.allowed` is false.
- * Script lines that the provider wrote come back with `needsReview: true`.
+ * Script lines that the provider wrote come back with `needsReview: true` and are not run; the call ends there. With `scripts: 'run'` they run in
+ * the page like any step, the call goes on, and the line still says `needsReview`.
  * `budget.tokens` needs a provider that has `tokens()`.
  * An If or While that the AI decides is decided here, with `compilePredicate` or `decideControl` of the provider, at the page as the lines before it left it.
  * The lines of a branch or loop body that does not run come back with `notRun: true`.
@@ -607,7 +610,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
           continue;
         }
         begin(id);
-        emit(mark({lineId:id,status:saved?'reused':'compiled',steps:saved?structuredClone(saved):fromConfig(step?step:part!.steps)}));
+        emit(mark({lineId:id,status:saved?'reused':'compiled',steps:saved?structuredClone(saved):fromConfig(step?step:part!.steps),...(!saved&&!step&&part!.needsReview?{needsReview:true}:{})}));
       }
     };
     const advance=()=>{const next=order.find(id=>!results.has(id));if(next!==undefined)begin(next);};
@@ -622,7 +625,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
       }
       calls++;
     };
-    const parts=new Map<string,{steps:Row[]}>();
+    const parts=new Map<string,{steps:Row[];needsReview?:boolean}>();
     const lineIds=new Set(scope.map(line=>line.lineId));
     /** The line of the caller that a step belongs to: itself, or the `Use` line whose flow it comes from. */
     const ownerOf=(id?:string)=>id===undefined?undefined:lineIds.has(id)?id:[...lineIds].filter(line=>id.startsWith(line+'.')).sort((a,b)=>b.length-a.length)[0];
@@ -671,7 +674,7 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
       const origins=[...input.origins??[],...sentenceOrigins,...input.references.filter(ref=>ref.kind!=='secret'&&ref.kind!=='data'&&ref.value).flatMap(ref=>urlsIn(ref.value!)),
         ...remote?await sessionOrigin(remote):pageOrigin(page)];
       const settings:Parameters<typeof compileJourney>[1]={
-        signal,live:true,trustTools:true,...(input.runtime.allowed?{}:{runtime:false}),allowGenerated:true,sharePage:true,holdScripts:true,owned:true,liveControls:true,mask,
+        signal,live:true,trustTools:true,...(input.runtime.allowed?{}:{runtime:false}),allowGenerated:true,sharePage:true,holdScripts:input.scripts!=='run',owned:true,liveControls:true,mask,
         onMark:value=>{if(!mask.includes(value))mask.push(value);},
         ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
         browsers:[remote?'chromium':browserOf(page)],origins,...(pins.size?{pinOf:(path:string)=>{const id=lineAt(path);return id===undefined?undefined:pins.get(ownerOf(id)??id);}}:{}),
@@ -716,10 +719,11 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
           if(line.id!==lineId){
             // A line of a flow that a `Use` line called: its steps belong to that line.
             begin(lineId);
-            const part=parts.get(lineId)??{steps:[]};
+            const part:{steps:Row[];needsReview?:boolean}=parts.get(lineId)??{steps:[]};
             part.steps.push(...steps);
             parts.set(lineId,part);
-            if(script){flush(lineId);emit({lineId,status:'compiled',steps:part.steps,needsReview:true});throw new Held();}
+            if(script&&input.scripts!=='run'){flush(lineId);emit({lineId,status:'compiled',steps:part.steps,needsReview:true});throw new Held();}
+            if(script)part.needsReview=true;
             return;
           }
           const guess=line.unnamed;
@@ -727,12 +731,12 @@ async function compileOnce(input:CompileLinesInput):Promise<CompileLinesOutput>{
           if(guess&&input.answers?.[id]!=='yes')
             return ended(lineId,{lineId,status:'question',steps,question:{id,text:'This line changes data and the sentence does not name how. Run it?',
               choices:[{id:'yes',label:'Yes, use these steps'},{id:'no',label:'No'}]}});
-          if(script){
+          if(script&&input.scripts!=='run'){
             // Lines after it would be compiled on a page where the script did not run.
             flush(lineId);begin(lineId);emit({lineId,status:'compiled',steps,needsReview:true});
             throw new Held();
           }
-          ended(lineId,{lineId,status:'compiled',steps,...(line.runtimeHint?{runtimeHint:line.runtimeHint}:{})});
+          ended(lineId,{lineId,status:'compiled',steps,...(script?{needsReview:true}:{}),...(line.runtimeHint?{runtimeHint:line.runtimeHint}:{})});
         },
       };
       const compiled=await compileJourney(file,settings);

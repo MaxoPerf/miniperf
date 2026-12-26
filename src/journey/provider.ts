@@ -4,7 +4,7 @@ import {validControlLabels} from './control.js';
 import {locationKey} from './api-location.js';
 import {parseStrictJson} from './strict-json.js';
 import {actionSequence} from './twin.js';
-import {actions,compiledActions,readActions,visualAssertion,deferredAssertion,requestActions,answeredActions} from './artifacts.js';
+import {actions,currentActions,pauseActions,readActions,visualAssertion,deferredAssertion,requestActions,answeredActions} from './artifacts.js';
 import {pauseAction,maxCompiledActions} from './twin.js';
 import {scriptAction} from './twin.js';
 import type {LiveEvidence} from './live-compile.js';
@@ -813,7 +813,8 @@ export function createProvider(settings:JourneyProviderOptions) {
       // A well-formed empty reply means unresolved. The compiler names the line.
       if(Array.isArray(result)&&!result.length)return marked([]);
       if(visual&&deferredAssertion.safeParse(result).success)return left(output,marked([{runtime:'assert'}]));
-      const steps=compiledActions.safeParse(result);
+      // A reply of the model is never one of the steps that a line writes for itself (a script, a second pause): only the compile writes those.
+      const steps=z.union([currentActions,pauseActions]).safeParse(result);
       if(!steps.success) throw invalid();
       return left(output,marked(checked(steps.data)));
     },

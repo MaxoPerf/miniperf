@@ -92,7 +92,7 @@ live('without a terminal a question, a no and a part left out fail with their wo
   for(const [reply,expected] of [
     [question,/shop\.yaml:\d+ "Delete the note" can mean Milk or Bread\. Say which one\. Answer of the AI: Which note\?/],
     [{cannot:{reason:'The page has no rename button',instead:'Delete a note'}},
-      /shop\.yaml:\d+: this step cannot be done\. Answer of the AI: The page has no rename button Instead: Delete a note/],
+      /shop\.yaml:\d+: this step cannot be done\. Answer of the AI: The page has no rename button\. Instead: Delete a note/],
     [{cannot:{reason:long}},new RegExp('Answer of the AI: x{300}(?!x)')],
     [{steps:[{done:true,left:['rename the note']}]},/not done: rename the note\. Answer of the AI\./],
   ]){

@@ -148,6 +148,8 @@ export interface CompileOptions {
   /** Browser compilation only. */
   sharePage?: boolean;
   allowGenerated?: boolean;
+  /** Page code that a model wrote runs in the look, after `modelScript` let it through. Without it the code is only returned. */
+  runScripts?: boolean;
   evaluateRuntime?: boolean;
   /** Run the prime pass and the consent check only, and return the English lines that are not compiled yet. */
   precheck?: boolean;
@@ -463,10 +465,14 @@ function foreignLiteral(marked:string){
 }
 
 function unsafeInstruction(text:string){
+  if(!unsafeSentences(text))return false;
+  // "cookies is shown" says whether something is on the page. It gives no value, whatever the name before it.
+  const plain=text.replace(/\b(?:is|are) (?:(?:not|now|still|always|no longer) )?(?:shown|visible|invisible|hidden|there|gone|displayed|present|absent|missing|listed|removed)(?![\w-])/gi,'');
+  return plain===text||unsafeSentences(plain);
+}
+function unsafeSentences(text:string){
   // A variable that the line names ("@mycookie") is a reference, never a value.
   text=text.replace(/(?<![\w.+@-])@[A-Za-z_]\w*(?![\w@-]|\.\w)/g,'it');
-  // "cookies is shown" says whether something is on the page. It gives no value, whatever the name before it.
-  text=text.replace(/\b(?:is|are) (?:(?:not|now|still|always|no longer) )?(?:shown|visible|invisible|hidden|there|gone|displayed|present|absent|missing|listed|removed)(?![\w-])/gi,'');
   if(text.includes(secretMarker))return true;
   const referenced=text.replace(new RegExp(secretReference,'g'),secretMarker);
   if(foreignLiteral(referenced))return true;
@@ -649,17 +655,27 @@ const datedDays=(text:string)=>[...text.matchAll(new RegExp(String.raw`(?<![\d\p
 // Only a line that asks for it empties a field.
 const empties=/(?<!\p{L})(?:clear|empt|blank|remov|delet|eras|reset|wip(?:e|ing)|take (?:it |them )?(?:down|off|away|out)|takes? the [\p{L} ]{1,40} (?:down|off|away|out)|get rid|drop|leer|lösch|entfern|vac[ií]|borr|quita|elimin|vide|efface|supprim|enlève|retire|svuot|cancell|rimuov|togli|limp|apag|remov|esvazi|leeg|wis(?!\p{L})|verwijder|usuń|wyczyść)/iu;
 
-/** The page code that a model wrote as a last resort. It is text of a model: it never runs in the compile and the caller reviews it. */
-const unsafeScript=new RegExp(String.raw`\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|Worker|sendBeacon|importScripts|import|eval|Function|require|setTimeout|setInterval|postMessage|constructor)\b|`+
-  String.raw`\b(?:localStorage|sessionStorage|indexedDB|caches|location|history|navigator|opener|parent|top|vars)\b|\b(?:window|globalThis|self|document)\s*\[|\bopen\s*\(|\.(?:src|srcset|action|formAction|submit)\b`);
+/** The page code that a model wrote as a last resort. It is text of a model: it runs in the compile only when the caller says so. */
+const unsafeScript=new RegExp(String.raw`\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|Worker|SharedWorker|RTCPeerConnection|sendBeacon|importScripts|import|eval|Function|require|setTimeout|setInterval|postMessage|constructor|prototype|Reflect|Proxy|getPrototypeOf|getOwnPropertyDescriptors?|getOwnPropertyNames)\b|`+
+  String.raw`\b(?:localStorage|sessionStorage|indexedDB|caches|location|history|navigator|opener|parent|top|frames|vars|this|with|defaultView|ownerDocument|contentWindow|contentDocument|Image|Audio)\b|`+
+  String.raw`\b(?:innerHTML|outerHTML|srcdoc|insertAdjacentHTML|createContextualFragment|createElement|createElementNS|writeln?|setAttributeNS|cssText)\b|`+
+  // The window and the document only as the start of a plain name: never handed on, never read by a computed name.
+  String.raw`\b(?:window|globalThis|self|document)\b(?!\s*\.\s*[A-Za-z])|\bopen\s*\(|\.(?:src|srcset|action|formAction|submit|requestSubmit)\b|\bhref\s*=(?!=)|url\s*\(|`+
+  String.raw`setAttribute\s*\((?!\s*(["'])(?:data-[\w-]+|aria-[\w-]+|class|title|value|checked|selected|disabled|hidden|open|tabindex)\1\s*,)|\\[ux]|\$\{|<\s*script`);
+/** A name that is put together at run time (a['x'+'y']) would pass every list of words, so only a number may stand in brackets. */
+function computedName(text:string){
+  const code=text.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,'0_');
+  return /`/.test(code)||/(?:(?<!\b(?:return|of|in|case|const|let|var|typeof))[ \t\r\n]*(?<=[\w)\]?.][ \t\r\n]*))\[(?!\s*\d+\s*\])/.test(code)||/[{,]\s*\[[^\]]*\]\s*[:(]/.test(code);
+}
 const secretWords=/cookie|secret|passw|token|apikey|credential/i;
-function modelScript(raw:Fields,checking:boolean):Entry['actions'][number]{
+export function modelScript(raw:Fields,checking:boolean):Entry['actions'][number]{
   const [kind,body]=Object.entries(raw)[0];
   const text=isMap(body)?kind==='script'?body.code:body.expression:undefined;
   if(!isMap(body)||Object.keys(body).length!==1||typeof text!=='string'||!text.trim()||text.length>2000)
     throw Error(kind==='script'?'script is {"code":"page code"}':'scriptCheck is {"expression":"a read-only expression"}');
   if(kind==='script'&&checking)throw Error('a check line may only assert or wait');
   const found=unsafeScript.exec(text)?.[0]??secretWords.exec(text)?.[0];
+  if(found===undefined&&computedName(text))throw Error('a script reads by plain names only: use for ... of, .at(i) or .item(i) in place of brackets, and no template text');
   if(found!==undefined)throw Error('a script may not use "'+found+'": no network calls, cookies, storage, navigation, eval, Function, import or secrets');
   if(secretReference.test(text)||literalCredential(text))throw Error('a script never holds a secret');
   return (kind==='script'?{scriptEval:{vars:{},code:text}}:{assertEval:{expression:text}}) as Entry['actions'][number];
@@ -2104,7 +2120,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
               let unmet:Miss[]=[];
-              // Page code that a model wrote: not run here, reviewed by the caller. And actions of the line that an answer asked for twice.
+              // Page code that a model wrote: run only when the caller asked for it, else returned for a review. And actions of the line that an answer asked for twice.
               const modelled=new Set<string>();
               let repeated=0;
               // Actions that ran before another one of the same answer failed. The page may not show that they did.
@@ -2237,6 +2253,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   let action:Entry['actions'][number],missed=false;
                   if('script' in raw||'scriptCheck' in raw){
                     try{action=modelScript(raw,checking);}catch(error){failed(error);broken=true;break;}
+                    if(options.runScripts){
+                      // Run here, so that a check that is not true, or a script that breaks, goes back to the model like any other action.
+                      try{await looking.execute({...metadata,...action},pathId,true,true,true);executed=true;}
+                      catch(error){failed(error,{raw,ran:action});broken=true;break;}
+                    }
                     const code=String('scriptEval' in action?action.scriptEval.code:(action as {assertEval:{expression:string}}).assertEval.expression);
                     modelled.add(code);
                     names.set(action,'');

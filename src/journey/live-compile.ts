@@ -6,7 +6,7 @@ import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAs
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
-import {scriptAccess} from './script-vars.js';
+import {runsScript,scriptAccess} from './script-vars.js';
 import {ownScript,addressesIn} from './line-steps.js';
 import {reviewMaps} from './flows.js';
 import {runtimeNode,checkRuntimeStep,runRuntimeStep,runControlStep,type Evaluator,type LiveReceipt} from './runtime-step.js';
@@ -62,7 +62,7 @@ type Settings={
   origins?:readonly string[];
   /** First-row values of data columns, by `set.column`, for `${data.set.column}`. */
   data?:Readonly<Record<string,string>>;
-  /** A script that the provider wrote is not run: it comes back with its line, and the caller decides. */
+  /** A script that the provider wrote: true returns it with its line and does not run it, false runs it. Left out, a line that needs one fails. */
   holdScripts?:boolean;
   /**
    * The caller owns the page and the steps of the project: they are its own saved steps, so frames, files and screenshots may be among them.
@@ -103,12 +103,7 @@ export function liveDriver(bundle:Project,options:Settings){
   const anywhere=options.origins?.includes('*')===true;
   const namedOrigin=(origin:string)=>origins.has(origin)||anywhere&&/^https?:\/\//.test(origin);
   const farTabs:string[]=[];
-  // A click that the line asked for may lead out of the named origins. The click is kept. Another tab that it opened is closed and the page that
-  // opened it stays the page of the compile; a page that left in its own tab is not known, so the next line fails and says so (unless it is a go).
-  let away:string|undefined,lastClick=0;
-  const expectedAway:string[]=[];
   function checkOrigin(url:string){
-    if(away)throw Error('The click on the line before led to '+away+', which this scenario does not name. Add that address to the origins, or start this line with a go to an address that is named.');
     if(farTabs.length||url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))
       throw Error('Live compilation left the origins this scenario names. Add the destination URL to a go step or instruction.');
   }
@@ -235,7 +230,7 @@ export function liveDriver(bundle:Project,options:Settings){
     const verify=()=>{
       const url=tab.url();
       if(!url||url==='about:blank'||namedOrigin(URL.parse(url)?.origin??''))return;
-      if(Date.now()-lastClick>8000)farTabs.push(url);else expectedAway.push(url);
+      farTabs.push(url);
       tab.close().catch(()=>{});
     };
     tab.on('framenavigated',frame=>{if(frame===tab.mainFrame())verify();});
@@ -250,15 +245,6 @@ export function liveDriver(bundle:Project,options:Settings){
       await Promise.allSettled([...openTabs].map(tab=>tab.close()));
       checkOrigin('about:blank');
     }
-  }
-  /** After a click: whether it left the named origins in a tab of its own, or in the tab of the page. */
-  async function afterClick(){
-    lastClick=Date.now();
-    const active=await session();
-    await active.settle();
-    await Promise.all(tabChecks);
-    const url=active.page.url();
-    if(url&&url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))away=url;
   }
   async function session(){
     if(!browser){
@@ -958,7 +944,7 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       if(kind!=='browser')throw unsupported();
       // The rest of a line that holds a script is not run either: it may depend on what the script does.
-      if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step)&&!ownScript(step))){held.add(path);return;}
+      if(generated&&options.holdScripts&&(held.has(path)||runsScript(step)&&!ownScript(step))){held.add(path);return;}
       const active=await session();
       const {id,label,hooks,headers:_,save,sensitive:marked,directives,instructions,...action}=step;
       await active.setHeaders(layersFor(headers.get(path)!));
@@ -1008,10 +994,8 @@ export function liveDriver(bundle:Project,options:Settings){
               .evaluate((node,original)=>node===original,target,{timeout:1500}).catch(()=>false);
             if(!same) throw Error('Invalid or changed live target. Review the current page.');
             checkDispatch();
-            lastClick=Date.now();
             try {await active.clickObserved(target);}
             finally {await release();}
-            await afterClick();
             if(typeof save==='string') assign(scope,save,undefined);
             return;
           }
@@ -1019,15 +1003,10 @@ export function liveDriver(bundle:Project,options:Settings){
         }else if(pending) await forget();
         checkDispatch();
         const access=scriptAccess(action);
-        if(access&&!ownScript(action)&&(!options.trustTools||generated)) throw unsupported();
+        if((access||generated&&runsScript(action))&&!ownScript(action)&&(!options.trustTools||generated&&options.holdScripts!==false)) throw unsupported();
         const resolved=access?action:fields(resolve(action),'live browser action');
         const files=uploadFiles(action);
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
-        // The window that the click opened is on an origin that is not named, and was closed: the step is kept, and what follows is not known.
-        if('switchWindow' in action&&expectedAway.length&&Number((action.switchWindow as Fields|undefined)?.target)>=active.page.context().pages().length){
-          away=expectedAway.at(-1);
-          return;
-        }
         const result=await active.execute(resolved,scope);
         keep(marked,result);
         // What a step read from a cookie, from storage or with a script may be a token that the page shows. It is hidden from now on.
@@ -1037,18 +1016,10 @@ export function liveDriver(bundle:Project,options:Settings){
         if(typeof save==='string') assign(scope,save,result);
       };
       const checked=guarded||!!options.owned;
-      const leaving='go' in action&&!!away;
-      if(checked&&!leaving)checkOrigin(active.page.url());
-      if(leaving)away=undefined;
-      if('click' in action)lastClick=Date.now();
+      if(checked)checkOrigin(active.page.url());
       await dispatch();
-      if('click' in action)await afterClick();
       await clean(false);
-      if(checked&&!away){
-        await active.settle();await Promise.all(tabChecks);
-        const url=active.page.url();
-        if(expectedAway.length&&url!=='about:blank'&&!namedOrigin(URL.parse(url)?.origin??''))away=url;else checkOrigin(url);
-      }
+      if(checked){await active.settle();await Promise.all(tabChecks);checkOrigin(active.page.url());}
     },
     async finish(){await clean(true);},
     async close(){

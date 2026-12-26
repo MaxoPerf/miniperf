@@ -55,17 +55,16 @@ test('Use NAME as a sentence is no flow call unless a flow of that name is given
   assert.doesNotMatch(String(out.lines[0].error),/flow/i);
 });
 
-test('a click that opens another origin is recorded, and the line after it tells what happened',{timeout:90_000},async t=>{
+test('without origins "*", a click that opens or leads to an address that nothing names stops the compile there',{timeout:90_000},async t=>{
   const w=await world(t,page);
   const click=text=>/^Go to/.test(text)?[{go:w.base+'/'},{done:true}]:/Help centre/.test(text)?[{click:{role:'button',name:'Help centre'}}]:/Partner/.test(text)?[{click:{role:'button',name:'Partner'}}]:[{assertText:{css:'h1',expected:'Welcome'}},{done:true}];
-  const tab=await compile(w,[line('g','Go to '+w.base+'/'),line('a','Click the Help centre link'),line('b','Verify the Welcome heading is shown')],click);
-  assert.deepEqual(shown(tab),['g:compiled','a:compiled','b:compiled'],tab.lines.map(l=>l.error).join());
-  assert.deepEqual(tab.lines[1].steps,[{click:{role:'button',name:'Help centre'}}]);
-  await w.page.goto(w.base+'/');
-  const same=await compile(w,[line('g','Go to '+w.base+'/'),line('a','Click the Partner link'),line('b','Verify the Welcome heading is shown')],click);
-  assert.equal(same.lines[1].status,'compiled',same.lines[1].error);
-  assert.equal(same.lines[2].status,'failed');
-  assert.match(same.lines[2].error,/led to .*not name/);
+  for(const [word,name] of [['Help centre','a tab'],['Partner','the page itself']]){
+    await w.page.goto(w.base+'/');
+    const out=await compile(w,[line('g','Go to '+w.base+'/'),line('a','Click the '+word+' link'),line('b','Verify the Welcome heading is shown')],click);
+    const stopped=out.lines.slice(1).find(l=>l.status==='failed');
+    assert.match(stopped?.error,/left the origins/,name);
+    assert.notEqual(out.lines[2].status,'compiled',name);
+  }
 });
 
 test('with origins "*", a click that leads to another site is followed and the next lines work there',{timeout:90_000},async t=>{

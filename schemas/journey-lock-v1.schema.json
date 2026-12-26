@@ -4920,6 +4920,24 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 8192
+                          },
+                          "vars": {
+                            "type": "object",
+                            "properties": {
+                              "read": {
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "read"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [
@@ -4948,6 +4966,24 @@
                             "type": "string",
                             "minLength": 1,
                             "maxLength": 8192
+                          },
+                          "vars": {
+                            "type": "object",
+                            "properties": {
+                              "read": {
+                                "minItems": 1,
+                                "maxItems": 32,
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                }
+                              }
+                            },
+                            "required": [
+                              "read"
+                            ],
+                            "additionalProperties": false
                           }
                         },
                         "required": [

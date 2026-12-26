@@ -73,6 +73,7 @@ const currentActions=z.array(z.union([...action.options,...pointerActions])).min
 // Lock 1.5.0 keeps its union above, so a reader of it refuses a lock that holds one.
 const css1=z.strictObject({css:text});
 const variable=z.string().regex(/^[A-Za-z_]\w{0,63}$/);
+const evalVars=z.strictObject({read:z.array(variable).min(1).max(32)}).optional();
 const windowNumber=z.string().regex(/^[0-9]{1,2}$/);
 const lineActions=[
   z.strictObject({doubleClick:css1}),z.strictObject({contextClick:css1}),z.strictObject({mouseDown:css1}),z.strictObject({mouseUp:css1}),z.strictObject({mouseOut:css1}),z.strictObject({submit:css1}),
@@ -97,8 +98,8 @@ const lineActions=[
   z.strictObject({setCookie:z.strictObject({cookie:text,value:text})}),
   z.strictObject({clearCookies:z.literal(true)}),
   z.strictObject({resetVariables:z.array(variable).min(1).max(32)}),
-  z.strictObject({storeEval:z.strictObject({expression:text}),save:variable}),
-  z.strictObject({assertEval:z.strictObject({expression:text})}),
+  z.strictObject({storeEval:z.strictObject({expression:text,vars:evalVars}),save:variable}),
+  z.strictObject({assertEval:z.strictObject({expression:text,vars:evalVars})}),
   z.strictObject({assertTitle:z.strictObject({expected:z.string().max(8192)})}),
   z.strictObject({assertPageContains:z.strictObject({text,match:z.enum(['contains','regex']).optional(),ignoreCase:z.boolean().optional(),negate:z.boolean().optional()})}),
 ] as const;

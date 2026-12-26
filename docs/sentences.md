@@ -90,7 +90,7 @@ Name the file as it lies in your project folder, with its ending. A name with sp
 - `Remember the order number as ORDER`, `Remember the page title as TITLE`, `Print the order number`, `Reset the variables ORDER and TITLE`
 - `Check that the page title is Acme Shop`, `Check that the page does not contain "Out of stock"`, `Check that the address contains /checkout`, `Check that there are 3 items in the list`
 
-A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review. A script that the AI wrote still does. At run time these steps need `--trust-tools`, like every script step.
+A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review. A check that names a variable, such as `Check that the address contains ${SLUG}`, reads the variable when it runs: the value is never written into the script. Say `${secret.NAME}` or a data column in a variable first. A script that the AI wrote still does. At run time these steps need `--trust-tools`, like every script step.
 
 Windows are numbered from 1. A click that opens a window or another site is recorded as it is; the next line starts on the page that the browser shows then, so write `Switch to the second window` when the next line belongs to the new window.
 

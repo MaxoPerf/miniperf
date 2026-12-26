@@ -186,3 +186,35 @@ test('a refusal of a line has no file and line number in front, and its reason e
     assert.match(out.lines[0].error,/cannot be done\. Answer of the AI: (?:no such button|The page has no such button)\. Instead: Name a button on the page/);
   }
 });
+
+test('page code of the provider stops the call, or runs and goes on when the caller says so',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button><p id="done">Done</p>');
+  const code="for (const b of document.querySelectorAll('button')) b.dataset.checked = 'yes';";
+  const replies=()=>[()=>[{script:{code}},end],input=>[{assertText:{css:'#done',expected:'Done'}},end]];
+  const lines=[line('a','For every button on the page, set its data-checked attribute to yes'),line('b','Check that the page shows Done')];
+  const marked=()=>w.page.evaluate("document.querySelectorAll('[data-checked=\"yes\"]').length");
+  const held=await compile(w,lines,scripted(replies()));
+  assert.deepEqual(held.lines.map(row=>[row.lineId,row.status,row.needsReview]),[['a','compiled',true]]);
+  assert.equal(await marked(),0);
+  const run=await compile(w,lines,scripted(replies()),{scripts:'run'});
+  assert.deepEqual(run.lines.map(row=>[row.lineId,row.status,row.needsReview]),[['a','compiled',true],['b','compiled',undefined]]);
+  assert.equal(run.lines[0].steps[0].scriptEval.code,code);
+  assert.equal(await marked(),2);
+  const bad=await compile(w,lines,scripted([()=>[{script:{code:"document.querySelector('button')['cl'+'ick']()"}},end],()=>[{script:{code:"document.querySelector('button')['cl'+'ick']()"}},end]]),{scripts:'run'});
+  assert.notEqual(bad.lines[0].status,'compiled');
+});
+
+test('a computed check of the provider is page code too: held by default, run when the caller says so',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button>');
+  const expression="[...document.querySelectorAll('button')].every(b => b.textContent.trim().length === 3 && !(document.title += '!').endsWith('??'))";
+  const replies=()=>[()=>[{scriptCheck:{expression}},end]];
+  const lines=[line('a','Check that every button has a name of three letters')];
+  const held=await compile(w,lines,scripted(replies()));
+  assert.deepEqual(held.lines.map(row=>[row.status,row.needsReview]),[['compiled',true]]);
+  assert.equal(await w.page.title(),'Shop');
+  const run=await compile(w,lines,scripted(replies()),{scripts:'run'});
+  assert.deepEqual(run.lines.map(row=>[row.status,row.needsReview]),[['compiled',true]]);
+  assert.equal(await w.page.title(),'Shop!!');
+  const wrong=await compile(w,lines,scripted([()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end],()=>[{scriptCheck:{expression:"document.querySelectorAll('button').length === 3"}},end]]),{scripts:'run'});
+  assert.notEqual(wrong.lines[0].status,'compiled');
+});

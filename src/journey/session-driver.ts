@@ -14,7 +14,7 @@ import type {FramePath,Locator,PageSession,PageSnapshot,SnapshotElement} from '.
 import {redactor,redactUrl,secretSegment} from './page-look.js';
 import {browserConfiguration,checkStepAction,fields,list,type Fields,type Project} from './project.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
-import {scriptAccess} from './script-vars.js';
+import {runsScript,scriptAccess} from './script-vars.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 import {projectBaseURL,withBaseURL} from './yaml-keys.js';
 import {secretField,secretFits} from './secret-field.js';
@@ -125,6 +125,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
   const roleTargets=(snap:{elements:SnapshotElement[]})=>snap.elements.filter(item=>!item.frame&&item.visible&&(item.role==='button'||item.role==='link')&&nameOf(item));
 
   let seen:{snap:PageSnapshot;rows:SnapshotElement[];hidden:boolean}|undefined;
+  let watched=false;
   let pending:LiveEvidence|undefined;
   let choice:{target:{role:'button'|'link';name:string};id:string;url:string}|undefined;
   let selectedPaths:ReadonlySet<string>|undefined;
@@ -379,8 +380,8 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       }
       if(kind==='resetVariables'){resetVariables(scope,step.resetVariables);return;}
       if(kind!=='browser')throw unsupported();
-      // A script that the provider wrote is never run over messages. The rest of its line is not run either.
-      if(generated&&options.holdScripts&&(held.has(path)||scriptAccess(step))){held.add(path);return;}
+      // A script is never run over messages, whatever the caller says of scripts. The rest of its line is not run either.
+      if(generated&&options.holdScripts!==undefined&&(held.has(path)||runsScript(step))){held.add(path);return;}
       const {id,label,hooks,headers:_,save,sensitive:marked,directives,instructions,...action}=step;
       if(!generated){
         for(const named of [action.go,action.openWindow])if(typeof named==='string'){
@@ -394,6 +395,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
         }
       }
       const checked=guarded||!!options.owned;
+      watched||=checked;
       if(checked)checkOrigin((await session.snapshot()).url);
       let resolved:Fields;
       if(choice){
@@ -429,7 +431,8 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       if(typeof save==='string')assign(scope,save,result);
       if(checked)checkOrigin((await session.snapshot()).url);
     },
-    async finish(){},
+    // A page that leaves after the last step is found before the lock is written, as on a page of this process.
+    async finish(){if(watched){await delay(1500,undefined,{signal:options.signal});checkOrigin((await session.snapshot()).url);}},
     async close(){},
   };
 }

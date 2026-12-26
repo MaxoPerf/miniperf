@@ -65,7 +65,7 @@
 - { id: FLW-024, lines: [ "If the cookie banner is visible:", "  Click Accept all cookies", "Otherwise:", "  Repeat 2 times:", "    Scroll down one page" ], hosted: [ block, needs_page, block, block, native ], actions: [ if, click, scriptEval ], steps: [ { if: { ai: the cookie banner is visible }, then: [ provider ], else: [ { repeat: 2, steps: [ { native: [ { scriptEval: { vars: {}, code: "window.scrollBy(0, window.innerHeight * 1);" } } ] } ] } ] } ], unsupported: [ scriptEval ] }
 - { id: FLW-025, lines: [ "For each order in the table, check that its row contains a View link" ], hosted: [ needs_page ], actions: [ assertEval ], steps: [ provider ] }
 - { id: FLW-026, lines: [ Keep clicking Next page until there are no more pages ], hosted: [ unresolvable ], actions: [], rejected: Keeping on until or while a state holds (a while or repeat until loop) is not supported. }
-- { id: FLW-027, lines: [ "If Accept all cookies is shown:", "  Click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], rejected: expected static public control text within 2000 characters including guidance }
+- { id: FLW-027, lines: [ "If Accept all cookies is shown:", "  Click Accept all cookies" ], hosted: [ block, needs_page ], actions: [ if, click ], steps: [ { if: { ai: 'Accept all cookies is shown' }, then: [ provider ] } ] }
 - { id: FLW-028, lines: [ "If the promo popup is shown:", "  Click Close promo popup" ], hosted: [ block, needs_page ], actions: [ if, click ], steps: [ { if: { ai: 'the promo popup is shown' }, then: [ provider ] } ] }
 - { id: INP-001, lines: [ Type sam@example.com into the username field ], hosted: [ needs_page ], actions: [ type ], steps: [ provider ] }
 - { id: INP-002, lines: [ Enter the username demo_user ], hosted: [ needs_page ], actions: [ type ], steps: [ provider ] }
@@ -222,7 +222,7 @@
 - { id: VAR-018, lines: [ Remember the order query parameter as @id ], hosted: [ native ], actions: [ storeUrl ], steps: [ { native: [ { storeUrl: { queryParam: order }, save: id } ] } ] }
 - { id: VAR-019, lines: [ Remember localStorage token as @t ], hosted: [ native ], actions: [ storeStorage ], rejected: use a secret reference for sensitive instructions }
 - { id: VAR-020, lines: [ Set cookie session_id to @mycookie ], hosted: [ native ], actions: [ setCookie ], rejected: use a secret reference for sensitive instructions }
-- { id: VAR-021, lines: [ Reset all variables ], hosted: [ native ], actions: [ resetVariables ], steps: [ provider ] }
+- { id: VAR-021, lines: [ Reset all variables ], hosted: [ native ], actions: [ resetVariables ], steps: [ { refused: 'there is no variable to reset yet. Declare one, or save one in an earlier line' } ] }
 - { id: VAR-022, lines: [ Reset @a and @b ], hosted: [ native ], actions: [ resetVariables ], steps: [ { native: [ { resetVariables: [ a, b ] } ] } ] }
 - { id: VAR-023, lines: [ Enter @mycookie in the box ], hosted: [ needs_page ], actions: [ type ], steps: [ provider ] }
 - { id: VAR-024, lines: [ Read the order number into @id ], hosted: [ needs_page ], actions: [ storeText ], steps: [ storeText ] }

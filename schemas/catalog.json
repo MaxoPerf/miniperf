@@ -270752,6 +270752,24 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 8192
+                              },
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "minItems": 1,
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "read"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -270780,6 +270798,24 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 8192
+                              },
+                              "vars": {
+                                "type": "object",
+                                "properties": {
+                                  "read": {
+                                    "minItems": 1,
+                                    "maxItems": 32,
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string",
+                                      "pattern": "^[A-Za-z_]\\w{0,63}$"
+                                    }
+                                  }
+                                },
+                                "required": [
+                                  "read"
+                                ],
+                                "additionalProperties": false
                               }
                             },
                             "required": [
@@ -271214,7 +271250,7 @@
       "$id": "urn:miniperf:journey-lock:1.6.0",
       "title": "MiniPerf compilation lock"
     },
-    "digest": "sha256:41307ef134ef16f1b3db18fca8a623279017a4969d7dd56e5b4e4dd86e28726f",
+    "digest": "sha256:50e8372ca3bd442d12ed2fea93c5202ab16dd1c3f880b66c34ad8e28a32b5c99",
     "changes": "Lock the other pointer steps (double click, right click, press, release and leave), submit, editing an editable area, a pause or a page script of a fixed template inside a line, windows, a value kept in a variable, output, and checks of the title, the text of the page and the address."
   },
   {
