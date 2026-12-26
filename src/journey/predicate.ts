@@ -18,7 +18,12 @@ export const predicateSchema=z.strictObject({
   cases:z.array(z.strictObject({test,value:z.union([z.boolean(),z.string().max(64)])})).min(1).max(100),
 });
 export type Predicate=z.infer<typeof predicateSchema>;
-export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal};
+/** What the question is asked about, as it is while compiling. Masked by the caller. */
+export type PredicateSample={status?:number;body:string;elements?:readonly {role:string;name:string}[]};
+export type PredicateRequest={domain:'http'|'browser';question:string;guidance:readonly string[];labels?:readonly string[];mode:'auto'|'compiled'|'compile-on-run';signal:AbortSignal;sample?:PredicateSample};
+/** Why a question is answered live. A fixed list, so nothing from a page reaches a lock or a log. */
+export const liveTypes=['no-rule-form','judgement','changing-text','unclear'] as const;
+export type LiveType=typeof liveTypes[number];
 export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[]};
 
 export function validatePredicateRequest(request:PredicateRequest):void {
@@ -78,4 +83,21 @@ export function evaluatePredicate(rule:Predicate,evidence:PredicateEvidence,obse
   if(parsed.cases.length===1&&parsed.cases[0].value===true)return matches.length===1;
   if(matches.length!==1)throw Error('Ambiguous classification');
   return matches[0].value;
+}
+
+/**
+ * May a rule be kept? It has to answer the content it was made from as the model read it.
+ * A page text or element that is not there proves nothing: a wrong wording is not there either. Then the user has to have named it.
+ */
+export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|string):boolean {
+  const {sample,domain,labels}=request;
+  if(!sample)return true;
+  const named=[request.question,...request.guidance,...labels??[]].join('\n');
+  const evaluate=(cases:Predicate['cases'])=>evaluatePredicate({...rule,cases},{domain,observationId:'sample',fresh:true,complete:true,redacted:false,...sample},'sample');
+  try {
+    const value=evaluate(rule.cases);
+    if(now!==undefined&&value!==now)return false;
+    return rule.cases.every(({test})=>test.kind==='json'||test.kind==='status'||
+      named.includes(test.kind==='text'?test.contains:test.name)||evaluate([{test,value:true}])===true);
+  } catch {return false;}
 }

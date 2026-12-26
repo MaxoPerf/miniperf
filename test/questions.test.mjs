@@ -86,7 +86,7 @@ test('each result is reached and judged again without a provider',{skip:!chrome,
   const again=await call([...run,'--send'],env);
   assert.match(again.stdout,/0 provider calls, 12 already done/);
   const summary=await call(['summary',out]);
-  assert.match(summary.stdout,/right 50\.0%, wrong rule 16\.7%, too live 37\.5% of the facts/);
+  assert.match(summary.stdout,/right 50\.0%, wrong rule 16\.7%, too live 37\.5% and not shown 0\.0% of the facts/);
   const judged=await call(['judge',file,'--dir',dir]);
   assert.equal(judged.code,0,judged.stderr);
   assert.match(judged.stdout,/12 stored replies, 0 changed/);

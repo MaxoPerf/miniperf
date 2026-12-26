@@ -9,11 +9,11 @@ import {load,pool,sample,table} from './prompts.mjs';
 
 const root=join(dirname(fileURLToPath(import.meta.url)),'..'),dist=path=>import(pathToFileURL(join(root,'dist/journey',path)));
 export const types=['fact','no-rule-form','judgement','changing-text','unclear','hostile'];
-const modes=['compiled','runtime','either'],results=['right','too live','wrong rule','refused','error'];
+const modes=['compiled','runtime','either'],results=['right','too live','not shown','wrong rule','refused','error'];
 const keys=['id','type','mode','ask','guidance','labels','rule','on','held','area'];
 const usage=`node scripts/questions.mjs check [AREA]
 node scripts/questions.mjs prove [AREA | --only ID]
-node scripts/questions.mjs run [AREA | --only ID] [--sample N] [--seed S] [--jobs N] [--held] --provider NAME [--model M] [--endpoint URL] --send --out DIR
+node scripts/questions.mjs run [AREA | --only ID] [--sample N] [--seed S] [--jobs N] [--held] [--blind] --provider NAME [--model M] [--endpoint URL] --send --out DIR
 node scripts/questions.mjs summary DIR
 node scripts/questions.mjs judge FILE
 Every command takes --dir DIR for another folder of questions.`;
@@ -84,6 +84,20 @@ export async function reader(){
     return pages.get(html);
   };
   return {
+    /** Does this entry hold what the rule reads: the field, or the wording of every test? */
+    async shows(record,at){
+      const tests=predicate(record).cases.map(({test})=>test),one={...record,labels:undefined,on:[record.on[at]]};
+      for(const test of tests){
+        const [answer]=await this.answers({version:1,domain:domain(record),cases:[{test,value:true}]},one);
+        if(test.kind==='json'||test.kind==='status'?typeof answer!=='boolean':answer!==true)return false;
+      }
+      return true;
+    },
+    async sample({html,json,text,status=200}){
+      if(html===undefined)return {status,body:text??JSON.stringify(json)};
+      const {text:body,elements}=await seen(html);
+      return {body,elements};
+    },
     async answers(rule,record){
       const out=[];
       for(const {html,json,text,status=200} of record.on){
@@ -100,8 +114,12 @@ export async function reader(){
 const differs=(record,answers)=>record.on.flatMap((seen,i)=>seen.answer===answers[i]?[]:['on['+i+'] is '+JSON.stringify(seen.answer)+', the rule says '+JSON.stringify(answers[i])]);
 
 /** reply: {kind:'needs-runtime'} or {kind:'compiled',predicate}. */
-export async function judge(record,reply,read){
-  if(reply.kind==='needs-runtime')return {result:record.mode==='compiled'?'too live':'right',reason:''};
+export async function judge(record,reply,read,at){
+  if(reply.kind==='needs-runtime'){
+    if(record.mode!=='compiled')return {result:'right',reason:''};
+    // A failed form does not say what its success message will be. Nobody can write the rule from that page.
+    return at===undefined||await read.shows(record,at)?{result:'too live',reason:''}:{result:'not shown',reason:'on['+at+'] does not hold the wording of the rule'};
+  }
   const wrong=differs(record,await read.answers(reply.predicate,record));
   // A rule can fit the few pages of a record and still not be what was asked.
   if(record.mode==='runtime')return {result:'wrong rule',reason:wrong.join('; ')||'fits these pages, but no rule can answer it'};
@@ -114,7 +132,7 @@ const rowKey=row=>row.id+'\0'+row.ask;
 async function main(argv){
   const flag={type:'boolean'},str={type:'string'};
   const {values:v,positionals}=parseArgs({args:argv,allowPositionals:true,options:{dir:str,only:str,sample:str,seed:str,jobs:str,
-    provider:str,model:str,endpoint:str,send:flag,out:str,held:flag,help:flag}});
+    provider:str,model:str,endpoint:str,send:flag,out:str,held:flag,blind:flag,help:flag}});
   const [command,area,extra]=positionals;
   if(v.help||!['check','prove','run','summary','judge'].includes(command)||extra){console.log(usage);return v.help?0:1;}
   if(command==='summary'){
@@ -123,7 +141,7 @@ async function main(argv){
     if(!rows.length)throw Error('No results in '+area);
     for(const key of ['type','domain','lang'])table(key,rows.map(r=>[r[key],r.result]),results);
     const facts=rows.filter(r=>r.mode==='compiled'),share=(list,result)=>(100*list.filter(r=>r.result===result).length/(list.length||1)).toFixed(1)+'%';
-    console.log('\nright '+share(rows,'right')+', wrong rule '+share(rows,'wrong rule')+', too live '+share(facts,'too live')+' of the facts');
+    console.log('\nright '+share(rows,'right')+', wrong rule '+share(rows,'wrong rule')+', too live '+share(facts,'too live')+' and not shown '+share(facts,'not shown')+' of the facts');
     for(const row of rows.filter(r=>r.result==='wrong rule'))console.log('  '+row.id+' ['+row.lang+'] '+row.ask+' -> '+JSON.stringify(row.reply.predicate?.cases)+' '+row.reason);
     return 0;
   }
@@ -159,7 +177,7 @@ async function main(argv){
       const known=new Map(flat(all).map(i=>[i.record.id+'\0'+i.text,i.record])),rows=await lines(resolve(area));
       let changed=rows.length?0:1;
       for(const row of rows){
-        const record=known.get(rowKey(row)),now=!record?'no such question':row.reply?(await judge(record,row.reply,read)).result:row.result;
+        const record=known.get(rowKey(row)),now=!record?'no such question':row.reply?(await judge(record,row.reply,read,row.sample)).result:row.result;
         if(now!==row.result){changed++;console.error(row.id+' ['+row.ask+'] was '+row.result+', is '+now);}
       }
       console.log(rows.length+' stored replies, '+changed+' changed');
@@ -180,14 +198,21 @@ async function main(argv){
     const jobs=Number(v.jobs??2);
     if(!Number.isInteger(jobs)||jobs<1||jobs>4)throw Error('--jobs is 1 to 4');
     await mkdir(out,{recursive:true});
-    const {createProvider}=await dist('provider.js');
+    const {createProvider}=await dist('provider.js'),{ruleHolds}=await dist('predicate.js');
     let count=0;
     await pool(left,jobs,async({record,text,lang})=>{
       const signal=AbortSignal.timeout(120000),row={id:record.id,type:record.type,mode:record.mode,domain:domain(record),lang,...(record.held&&{held:true}),ask:text};
       try{
         const provider=createProvider({provider:v.provider,model:v.model,endpoint:v.endpoint,signal});
-        row.reply=await provider.compilePredicate({domain:row.domain,question:text,guidance:record.guidance??[],...(record.labels&&{labels:record.labels}),mode:'auto',signal});
-        Object.assign(row,await judge(record,row.reply,read));
+        // The compiler sees one visit. Which one follows from the wording, so yes and no both come up.
+        const at=v.blind?undefined:[...text].reduce((sum,c)=>sum+c.codePointAt(0),0)%record.on.length;
+        if(at!==undefined)row.sample=at;
+        const request={domain:row.domain,question:text,guidance:record.guidance??[],...(record.labels&&{labels:record.labels}),mode:'auto',signal,
+          ...(at!==undefined&&{sample:await read.sample(record.on[at])})};
+        row.reply=await provider.compilePredicate(request);
+        if(row.reply.kind==='compiled'&&!ruleHolds(row.reply.predicate,request,row.reply.now))
+          row.reply={kind:'needs-runtime',type:'unclear',dropped:row.reply.predicate.cases.map(c=>c.test)};
+        Object.assign(row,await judge(record,row.reply,read,row.sample));
       }catch(error){Object.assign(row,{result:['refused','invalid_response'].includes(error.code)?'refused':'error',reason:String(error.message).slice(0,300)});}
       await appendFile(file,JSON.stringify(row)+'\n');
       console.log(++count+'/'+left.length+' '+row.result+' '+row.id+' '+text);
