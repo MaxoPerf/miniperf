@@ -119,12 +119,13 @@ export function scriptRefusal(text:string):string|undefined{
       else refuse('a computed name (use .item(i), .at(i) or for...of)');
     }else if(key.type==='Identifier')name=key.name;
     else refuse('a private name');
-    if(!called&&methods.has(name!))refuse('"'+name+'" as a value (call it directly)');
+    // The style and the dataset of an element take any plain name, except the whole text of a style.
+    const plain=styled(object)&&name!=='cssText'&&name!=='setProperty'&&name!=='0';
+    // An object can carry an element under the name "style", so the methods of attributes stay refused there.
+    if(!called&&methods.has(name!)&&(!plain||/Attribute$/.test(name!)))refuse('"'+name+'" as a value (call it directly)');
     if(object.type==='Identifier'&&Object.hasOwn(onGlobal,object.name)&&!locals.has(object.name)){
       if(!onGlobal[object.name].has(name!))refuse('"'+object.name+'.'+name+'"');
     }else{
-      // The style and the dataset of an element take any plain name, except the whole text of a style.
-      const plain=styled(object)&&name!=='cssText'&&name!=='setProperty'&&name!=='0';
       if(!plain&&name!=='0'&&!members.has(name!))refuse('"'+name+'"');
       expression(object);
     }

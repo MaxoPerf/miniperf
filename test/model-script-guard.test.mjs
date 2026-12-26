@@ -145,3 +145,9 @@ test('reading, scrolling, clicking, events and hovering pass',()=>{
     "const rows = document.querySelectorAll('tr'); rows[0].scrollIntoView({block: 'center'});",
   ])passes(code);
 });
+
+test('the dataset and the style of an element are read by any plain name, also one that is the name of a method',()=>{
+  for(const code of ["return document.body.dataset.sort==='price';","return document.querySelector('#a').dataset.filter;","return document.body.style.filter==='none';"])passes(code);
+  // An object of the script can carry an element under the name "style".
+  refused("const a=document.querySelector('a');const o={style:a};['href'].forEach(o.style.setAttribute,a);a.click();");
+});
