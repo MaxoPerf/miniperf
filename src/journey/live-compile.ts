@@ -44,6 +44,8 @@ export type LiveEvidence={url:string;targets:Target[];
 /** A step the browser pass cannot run. Without --live, compile falls back to offline. */
 export class LiveUnsupported extends Error {}
 type Settings={
+  /** Questions that stay live as in older versions. Showing the page to the compiler is no consent for their answers. */
+  legacy?:ReadonlySet<string>;
   forced?:boolean;evaluateRuntime?:boolean;evaluator?:Partial<Evaluator> & {decideControl?:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>};freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
   suggestions?:PageSuggestion[];
@@ -258,7 +260,7 @@ export function liveDriver(bundle:Project,options:Settings){
         try{await dispatch(key,step);}finally{controlEvidence=undefined;}
         if(!preparedControl(step)?.predicate){
           // The consent to share the page with the compiler covers its answers while compiling.
-          const shared=controlMode(control.mode,plan.resolution.find(row=>row.path===key)?.mode as ControlMode|undefined)==='auto'&&options.allowGenerated&&options.sharePage!==false;
+          const shared=!options.legacy?.has(plan.name+'.'+key)&&controlMode(control.mode,plan.resolution.find(row=>row.path===key)?.mode as ControlMode|undefined)==='auto'&&options.allowGenerated&&options.sharePage!==false;
           // Without a provider that can answer, the pass ends here. Later questions are compiled without the page.
           if(shared&&!options.forced&&(!options.evaluator?.decideControl||plan.executor!=='http'&&options.evaluator.supportsVision===false))throw halt;
           if(!options.evaluateRuntime&&!shared)throw Error('Live compilation requires --evaluate-runtime for AI controls');

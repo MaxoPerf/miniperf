@@ -347,9 +347,13 @@ async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,
   const url=URL.parse(path,origins[0]);
   if(!url||!origins.includes(url.origin)||url.username||url.password)throw Error('Only these origins may be read: '+origins.join(', '));
   const sent:Record<string,string>={};
-  for(const set of headers)for(const [name,value] of Object.entries(set&&typeof set==='object'?set:{}))
+  for(const set of headers)for(const [key,value] of Object.entries(set&&typeof set==='object'?set:{})){
+    // A later header replaces an earlier one, whatever its case.
+    const name=key.toLowerCase();
+    delete sent[name];
     if(typeof value==='string'&&!privateHeader.test(name)&&!value.includes('${')&&redactEvidenceText(value)===value&&
         !hidden.some(secret=>secret&&value.includes(secret)))sent[name]=value;
+  }
   const response=await fetch(url,{method,headers:sent,redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(10000)])});
   const chunks:Uint8Array[]=[];
   let size=0;
@@ -398,10 +402,10 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
     if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
   }
   // One driver per scenario. Auto uses the first browser of a scenario.
-  const drivers=new Map<string,ReturnType<typeof liveDriver>>();
+  const drivers=new Map<string,ReturnType<typeof liveDriver>>(),legacy=new Set<string>();
   const driver=(plan:Project['plans'][number])=>liveDriver(
     {...bundle,plans:[forced?plan:{...plan,browsers:plan.browsers.slice(0,1)}]},
-    {...options,secrets,forced,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
+    {...options,secrets,forced,legacy,checkSource:batch.checkSource,evaluator:options.runtimeProvider??options.provider,
       looking:(compiler as {replies?:2}|undefined)?.replies===2});
   const tools=options.trustTools&&compiler&&!preview&&!frozen?createTools(bundle.project,bundle.root,signal,options.tunnel):undefined;
   let secrets=options.secrets;
@@ -423,6 +427,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
       ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,
       evaluateRuntime:options.evaluateRuntime,onWarning:options.onWarning,resolution:plan.resolution,precheck,
+      onLegacy:path=>legacy.add(plan.name+'.'+path),
       onRuntimeStep:(step,path,mode)=>{
         const ai=fields(fields(step,'step').ai,'ai');
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;

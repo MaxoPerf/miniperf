@@ -7,6 +7,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
 import {compileJourney,createJourneyProvider,runJourney} from '@maxoperf/miniperf';
+import {chromium} from 'playwright-core';
+import {pageContent} from '../dist/journey/runtime.js';
 import {lockPath} from '../dist/journey/compile.js';
 import {planJourneyOwners,planJourneyPreparation} from '../dist/journey/api.js';
 import {ruleHolds,ruleNamed} from '../dist/journey/predicate.js';
@@ -137,6 +139,34 @@ for(const [name,mode] of [['without a mode',{}],['with mode: auto',{mode:'auto'}
     assert.ok(f.seen.includes('GET /next'));
     assert.deepEqual((await f.controls()).map(row=>row.mode),['runtime']);
   });
+
+test('sharing the page with the compiler is no consent for a question of an older lock',async t=>{
+  const f=await project(t,'http',()=>({body:'{"status":"confirmed"}'}),origin=>[{request:{url:origin+'/orders/7'}},{id:'choice',if:{ai:'Did it go through?'},then:[]}]);
+  await compileJourney(f.file,{signal:t.signal});
+  let decided=0;
+  await assert.rejects(compileJourney(f.file,{signal:t.signal,allowGenerated:true,live:true,provider:agent(f.asked,()=>decided++).provider}),/--evaluate-runtime/);
+  assert.equal(decided,0);
+});
+
+const hiding=[
+  ['another case on the screen','<button aria-label="Open Jane Doe account"><span data-runtime-ai-redact style="text-transform:uppercase">Jane Doe</span></button><img alt="Avatar of Jane Doe" width=9 height=9 src="data:,">',/Open \[redacted\] account.*Avatar of \[redacted\]/],
+  ['invisible characters','<button><span data-runtime-ai-redact>jane&#8203;doe&shy;@shop.example</span></button>',/"\[redacted\]"/],
+  ['field values','<input value="Jane Doe"><textarea>Jane, call Doe</textarea><button aria-label="Remove Jane Doe">x</button><a href="#" aria-label="Edit Jane, call Doe">e</a>',/Remove \[redacted\].*Edit \[redacted\]/],
+  ['a slot in a marked part','<x-card><button>Jane Doe</button></x-card><h1>Order</h1><script>document.querySelector("x-card").attachShadow({mode:"open"}).innerHTML="<div data-runtime-ai-redact><slot></slot></div>"</script>',/Order/],
+  ['a marked label','<span data-runtime-ai-redact aria-label="Jane Doe">JD</span><button aria-label="Profile Jane Doe">p</button>',/Profile \[redacted\]/],
+  ['overlapping parts','<b data-runtime-ai-redact>Order Jane</b><b data-runtime-ai-redact>Jane Doe</b><button aria-label="Call Order Jane Doe">c</button>',/Call \[redacted\]"/],
+  ['a short part next to a word','<b data-runtime-ai-redact>Doe</b><button>Pay</button>',/"\[redacted\]Pay"/]];
+test('marked text and field values reach no name or text of the sample',{skip:!process.env.MINIPERF_TEST_CHROME},async t=>{
+  const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME});
+  t.after(()=>browser.close());
+  const page=await browser.newPage();
+  for(const [name,html,kept] of hiding){
+    await page.setContent(html);
+    const sent=JSON.stringify(await page.evaluate(pageContent,'input,textarea,select,[contenteditable],[data-runtime-ai-redact]'));
+    assert.doesNotMatch(sent,/jane|doe/i,name);
+    assert.match(sent,kept,name);
+  }
+});
 
 test('a response is shown only for the request right before the question, with its headers',async t=>{
   const f=await project(t,'http',request=>({body:JSON.stringify({tenant:request.headers['x-tenant']??'none'})}),origin=>[

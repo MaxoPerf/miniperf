@@ -1334,7 +1334,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(mode==='auto'&&!action&&output?.kind==='compiled'&&has('kind','predicate','now')){
           const predicate=validatePredicate(output.predicate,request);
           // Without its own answer for the sample the compiler did not see it.
-          if(output.now===undefined&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
+          if((!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
         }
         if(output?.kind==='needs-runtime'&&has('kind','type')){
           live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
