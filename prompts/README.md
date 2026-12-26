@@ -127,6 +127,14 @@ node scripts/questions.mjs judge FILE              # judge stored replies again,
 
 Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while changing the prompt. Once they were read, move them to the open questions and write new ones, as `mixed-*.yaml` was.
 
-Measured on 2026-12-26 with 200 wordings of unseen questions: Claude 1 wrong rule (0.5%) and no fact too live, Codex 2 wrong rules (1.0%) and 8.2% of the facts too live. On 200 wordings of the open questions Codex made 5 wrong rules (2.5%).
+Measured on 2026-12-26 with 200 wordings of the held questions, 110 of them with a fixed rule as the right answer:
 
- `test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
+| | Claude Code | Codex |
+| --- | --- | --- |
+| wrong rule | 1 of 200 (0.5%) | 2 of 200 (1.0%) |
+| too live | 0 of 110 | 9 of 110 (8.2%) |
+| not shown | 29 of 110 (26%) | 22 of 110 (20%) |
+
+On 200 wordings of the open questions Codex made 5 wrong rules (2.5%). `not shown` was split from `too live` after the first results were read, so compare the sum of both with other measurements.
+
+`test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
