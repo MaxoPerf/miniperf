@@ -162,7 +162,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     for(const plan of plans){
       if(expected.has(plan.name))continue;
       const {pins,resolved}=await reviewedActions(plan.steps,{
-        ...compilationInputs(bundle,plan),file,signal,scenario:plan.name,projectTools:project.tools,api:plan.executor==='http'
+        ...compilationInputs(bundle,plan),file,signal,scenario:plan.name,projectTools:project.tools,api:plan.executor==='http',journey:plan.executor==='journey'
       });
       if(plan.controls?.some(node=>node.destination&&/^flow\._\d+\./.test(node.destination)))
         scopedCopies.push(freezeScopedCalls(bundle,plan,pins));
@@ -229,7 +229,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
         const reviewed=reviewedTrees.get(plan.name);
         if(!reviewed)throw Error('Missing reviewed scenario. Keep the original project.');
         await compileReviewedSnapshot(plan.steps,{...compilationInputs(rewritten,plan),file,signal,
-          scenario:plan.name,projectTools:rewritten.project.tools,api:plan.executor==='http'},reviewed);
+          scenario:plan.name,projectTools:rewritten.project.tools,api:plan.executor==='http',journey:plan.executor==='journey'},reviewed);
       }
     }else await compileJourney(file,{signal,lenient:true});
     const inspection=await inspectFrozenPlan(file,signal);
@@ -238,7 +238,7 @@ async function snapshot(input:string,write?:{output:string;revision:string}){
     const rebuilt=readProject(file);
     for(const plan of rebuilt.plans){
       const replay=await compileSteps(plan.steps,{...compilationInputs(rebuilt,plan),file,signal,
-        frozen:true,scenario:plan.name,projectTools:rebuilt.project.tools,api:plan.executor==='http'});
+        frozen:true,scenario:plan.name,projectTools:rebuilt.project.tools,api:plan.executor==='http',journey:plan.executor==='journey'});
       if(!isDeepStrictEqual(comparable(replay),expected.get(plan.name)) ||
          !isDeepStrictEqual(controlBindings(replay),expectedBindings.get(plan.name)))
         throw Error('Frozen execution differs from the reviewed actions. Keep the original project.');

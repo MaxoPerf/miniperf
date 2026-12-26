@@ -2,11 +2,11 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
-import {childSlots,controlMode,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
+import {childSlots,controlMode,controlNode,replyStep,type ReplyStep,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
-import {buildEvidence,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
-import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
+import {buildEvidence,markedSample,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
+import {choosable,liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
@@ -151,6 +151,8 @@ export interface CompileOptions {
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
   api?:boolean;
+  /** A browser journey, whose questions after a request, WebSocket, gRPC or plugin step read that reply. */
+  journey?:boolean;
   onRuntimeStep?:(step:object,path:string,mode:string)=>void;
   live?:LiveDriver;
   onProgress?:(event:CompileProgress)=>void;
@@ -1169,12 +1171,20 @@ export function reviewedPlanEntries(bundle:Project,plan:Project['plans'][number]
   if(previous.sourceHash===scenarioHash(base,plan.steps,stepInputs))return previous.steps;
 }
 
+/**
+ * Which rules a question can have, from the kind of the step before it and the executor. Nothing a visit saw takes part, so a frozen run and an uploaded lock agree.
+ * A step list of a browser journey that has no reply before the question keeps the page rules, as an HTTP plan keeps the HTTP rules.
+ */
+function ruleSite(options:{api?:boolean;journey?:boolean},before:ReplyStep|undefined):{domain:'http'|'browser';protocol?:'websocket'|'grpc'} {
+  const protocol=(options.api||options.journey)&&(before==='websocket'||before==='grpc')?before:undefined;
+  return {domain:options.api||options.journey&&before?'http':'browser',...protocol&&{protocol}};
+}
+
 // Projection uses the same authored/output prefix as compilation. Never expose a
 // projected rule to execution or to a new snapshot as a verified binding.
 function projectReviewedControls(plan:Project['plans'][number],previous:Lock['scenarios'][string],
   inputs:ReturnType<typeof compilationInputs>){
   if(!previous.controls?.length)return;
-  const domain=plan.executor==='http'?'http':'browser';
   const actions=new Map(previous.steps.map(item=>[item.id,item]));
   const controls=new Map(previous.controls.map(item=>[item.path,item]));
   let prefix=sourceBase(plan.name,undefined,inputs.dependencies,inputs.dependencyHashes);
@@ -1202,8 +1212,9 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
       if(control&&(control.mode?control.mode!=='runtime':controls.has(path))){
         const mode=controlMode(control.mode) as 'auto'|'compiled'|'compile-on-run',{question,labels,guidance=[]}=control;
         const item=controls.get(path);
+        const {domain,protocol}=ruleSite({api:plan.executor==='http',journey:plan.executor==='journey'},replyStep(steps,index));
         if(!item||item.id!==control.id||item.sourceHash!==hash([prefix,path,control,mode,domain]))return false;
-        const request={mode,question,labels,guidance,domain,signal:new AbortController().signal} as const;
+        const request={mode,question,labels,guidance,domain,...protocol&&{protocol},signal:new AbortController().signal} as const;
         if(item.mode==='runtime'){
           if(mode!=='auto')return false;
           projectControl(row,{mode:'runtime'});
@@ -1280,10 +1291,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 
 // Materialize reviewed lock entries for a separate authoring snapshot only.
 // Never pass this path through runtime options, including untyped SDK input.
-export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'written'>){
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'journey'|'written'>){
   const pins=new Map<object,Record<string,unknown>[]>();
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:true,stampPolicy:true},undefined,pins);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -1310,8 +1321,8 @@ export async function compileReviewedSnapshot(steps:unknown[],options:Parameters
     }
   }
   collect(reviewed);
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
-  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:false,explicit:true},undefined,undefined,seeds);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written}=options;
+  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written,frozen:false,explicit:true},undefined,undefined,seeds);
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
@@ -1460,7 +1471,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(mode==='auto'&&!action&&!read&&!options.liveControls&&output?.kind==='compiled'&&has('kind','predicate','now')){
           const predicate=validatePredicate(output.predicate,request);
           // Without its own answer for the sample the compiler did not see it.
-          if(predicate.version!==1||(!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
+          if(!choosable(predicate,asked)||(!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
         }
         if(output?.kind==='needs-runtime'&&has('kind','type')){
           live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
@@ -1530,9 +1541,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck&&!options.preparation);
           if(legacy)options.onLegacy?.(pathId);
           const mode=legacy?'runtime':controlMode(control.mode,options.mode as ControlMode|undefined);
-          const domain=options.api?'http' as const:'browser' as const;
+          const before=replyStep(list,index),{domain,protocol}=ruleSite(options,before);
           if(options.preparation&&mode!=='runtime'){
-            const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
+            const request:PredicateRequest={domain,...protocol&&{protocol},question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
             assertSafePrompt([...request.guidance,request.question].join('\n'),where);
             const rule=localPredicate(request),old=oldControls.get(pathId);
@@ -1555,7 +1566,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(mode!=='runtime')extend(record.outputHash);
             return true;
           });
-          const local=mode==='runtime'?undefined:localPredicate({domain:options.api?'http':'browser',question:control.question,
+          const local=mode==='runtime'?undefined:localPredicate({domain,...protocol&&{protocol},question:control.question,
             guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
           const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
           const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
@@ -1593,7 +1604,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(candidate?.mode==='runtime')provenance=candidate.provider;
             }
             else {
-              const request:PredicateRequest={domain,question:control.question,
+              const request:PredicateRequest={domain,...protocol&&{protocol},question:control.question,
                 guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
               // A new rule for a browser condition looks at the page, as a line does, and at the lines that the condition guards.
               if(domain==='browser'&&!candidate&&!frozen&&!chooses&&options.live&&options.compilePredicate&&!options.preview){
@@ -1610,9 +1621,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(visit){
                   view=await options.live!.sample?.();
                   // The whole visit up to the question, when the driver kept one for the entry that the question is about.
-                  const tape=view&&options.live!.tape?.(),last=tape?.at(-1);
-                  if(tape?.length&&last?.protocol===(domain==='browser'?'browser':'http'))
+                  // An HTTP plan reads the response of its last request. Any other reply is the marked entry of the visit.
+                  const expected=protocol??(before==='call'?'plugin':domain==='browser'?'browser':'http'),own=expected!=='browser'&&!(options.api&&expected==='http'),tape=view||own?options.live!.tape?.():undefined,last=tape?.at(-1);
+                  if(own&&tape?.length&&last?.protocol==='plugin'&&last.response?.body===undefined)
+                    throw Error(where+': the plugin call at '+last.path+' returned neither text nor a JSON object, so there is nothing for this question to read');
+                  if(tape?.length&&last?.protocol===expected){
                     evidence=buildEvidence(control.question,tape,writtenLater(list.slice(index+1),redactor(options.hide??[])));
+                    // The sample of an earlier HTTP response is not the reply that the question reads.
+                    const reply=own?markedSample(evidence):undefined;
+                    if(reply)view={seen:reply,shown:reply};
+                  }
                 }
                 else if(options.api)view=await viewResponse(step,list.slice(0,index));
                 else if(!options.live&&options.needsPage){

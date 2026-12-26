@@ -33,7 +33,7 @@ async function project(t,executor,steps){
 const confirmed=()=>({kind:'compiled',predicate:rule('http',{kind:'json',path:'$.status',equals:'confirmed'}),now:true});
 const steps=origin=>[{request:{url:origin+'/api/orders/6',headers:{authorization:'Bearer tok-777'}}},{request:{url:origin+'/api/orders/7'}},question('Is the order confirmed?'),{request:{url:origin+'/api/orders/8',json:{password:'hunter2-pw'}}}];
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a visit of an HTTP project gives the question every call before it, the marked one last, and the steps after it as written',async t=>{
   const f=await project(t,'http',steps);
   await f.compile(confirmed);
@@ -55,7 +55,7 @@ test('a visit of an HTTP project gives the question every call before it, the ma
   assert.equal(f.asked.length,1);
 });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('two visits of the same target give the same evidence digest',async t=>{
   const [one,two]=[await project(t,'http',steps),await project(t,'http',steps)];
   await one.compile(confirmed);await two.compile(confirmed);
@@ -65,21 +65,21 @@ test('two visits of the same target give the same evidence digest',async t=>{
   assert.equal(evidenceDigest({...one.asked[0].evidence,later:[]}),evidenceDigest({...two.asked[0].evidence,later:[]}));
 });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a rule that gives another answer than the model claims on the marked call is not kept',async t=>{
   const f=await project(t,'http',steps);
   await assert.rejects(f.compile(()=>({kind:'compiled',predicate:rule('http',{kind:'json',path:'$.status',equals:'confirmed'}),now:false})),/explicitly authorized runtime resolution/);
 });
 
 for(const [name,extra] of [['page sharing off',{sharePage:false}],['no consent',{allowGenerated:false}]])
-  // feature: journey/questionEvidence
+  // feature: stepActions/if
   test('with '+name+' no tape is built and nothing is sent',async t=>{
     const f=await project(t,'http',steps);
     await f.compile(confirmed,extra).catch(()=>{});
     for(const row of f.asked){assert.equal(row.evidence,undefined);assert.equal(row.sample,undefined);}
   });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a visit that mixes an HTTP call and a browser step keeps their order and marks the page',async t=>{
   const f=await project(t,'browser',origin=>[{request:{url:origin+'/api/orders/7',headers:{cookie:'session=abc123'}}},{go:origin+'/orders/7'},
     question('Can I open the receipt?'),{click:{role:'link',name:'Receipt'}}]);
@@ -96,7 +96,7 @@ test('a visit that mixes an HTTP call and a browser step keeps their order and m
   assert.equal((await f.controls())[0].mode,'compiled');
 });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a local provider reads the marked step first, then the earlier steps and the later ones as written',async t=>{
   const bodies=[];
   const server=createServer(async(request,response)=>{bodies.push(Buffer.concat(await Array.fromAsync(request)).toString());

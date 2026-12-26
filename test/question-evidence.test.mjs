@@ -12,7 +12,7 @@ const sent=entry=>JSON.stringify(entry);
 const call=(n,size=100,extra={})=>tapeEntry('steps['+n+']','http',secrets,{method:'get',url:'http://shop.test/orders/'+n},
   {status:200,headers:{'content-type':'application/json'},body:JSON.stringify({id:n,note:'x'.repeat(size)}),...extra});
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('the tape holds no password, secret, cookie, authorization header or field value',()=>{
   const http=tapeEntry('steps[0]','http',secrets,{method:'post',url:'http://shop.test/login?token=tok-in-body',
     headers:{authorization:'Bearer tok-777',cookie:'session=abc123','x-api-key':'proj-secret-9','content-type':'application/json'},
@@ -32,7 +32,7 @@ test('the tape holds no password, secret, cookie, authorization header or field 
   for(const canary of canaries)assert.doesNotMatch(sent([http,form,step,ws]),new RegExp(canary.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')),canary);
 });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a tape has no timings or volatile headers, so a fixed target gives one digest',()=>{
   const visit=(date,etag,cookie)=>buildEvidence('Is it paid?',[call(1,10,{headers:{date,etag,'set-cookie':cookie,'content-type':'application/json'}}),call(2)],['{"go":"/x"}']);
   assert.equal(evidenceDigest(visit('a','"1"','s=1')),evidenceDigest(visit('b','"2"','s=2')));
@@ -40,7 +40,7 @@ test('a tape has no timings or volatile headers, so a fixed target gives one dig
 });
 
 for(const count of [1,5,20])
-  // feature: journey/questionEvidence
+  // feature: stepActions/if
   test('the evidence of '+count+' calls fits its limit, keeps the marked call whole and cuts the farthest first',()=>{
     const tape=Array.from({length:count},(_,n)=>call(n,30000)),evidence=buildEvidence('Is it paid?',tape,[]);
     const size=Buffer.byteLength(JSON.stringify(evidence));
@@ -62,7 +62,7 @@ for(const count of [1,5,20])
     assert.equal(validEvidence(evidence),true);
   });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('a very large marked entry is cut to its own limit last, and a request carries only a valid tape',()=>{
   const evidence=buildEvidence('Is it paid?',[call(0,100),tapeEntry('steps[1]','websocket',[],{url:'ws://x/y'},{status:1000,body:'m'.repeat(200000)})],[]);
   assert.equal(evidence.entries[0].cut,undefined);
@@ -74,7 +74,7 @@ test('a very large marked entry is cut to its own limit last, and a request carr
   assert.throws(()=>validatePredicateRequest({...ask,evidence:{...evidence,entries:evidence.entries.map(entry=>({...entry,marked:true}))}}),/Invalid predicate binding/);
 });
 
-// feature: journey/questionEvidence
+// feature: stepActions/if
 test('with evidence a rule is checked against the marked entry, and without it nothing changes',()=>{
   const rule=value=>({version:1,domain:'http',cases:[{test:{kind:'json',path:'$.status',equals:value},value:true}]});
   const ask={domain:'http',question:'Is it confirmed?',guidance:[],mode:'auto',signal:AbortSignal.timeout(1000)};

@@ -32,7 +32,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
-import {evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
+import {entrySample,evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
+import {evaluatePredicate} from './predicate.js';
 import {tapeEntry} from './question-evidence-mask.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
@@ -363,6 +364,14 @@ export function liveDriver(bundle:Project,options:Settings){
           }
           const evaluate=async()=>{
             checkDispatch();
+            // A fixed rule over a reply that is not the last HTTP response of an HTTP plan reads the entry of the visit that the question is about.
+            const rule=preparedControl(step)?.predicate;
+            const entry=tape.at(-1);
+            if(rule?.domain==='http'&&(plan.executor!=='http'||entry&&entry.protocol!=='http')){
+              if(!entry||!taping())throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+              attempt++;
+              return evaluatePredicate(rule,{domain:'http',observationId:'visit',fresh:true,complete:true,redacted:false,...entrySample(entry)},'visit');
+            }
             if(plan.executor==='http'){
               if(unsafeEvidence||!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
               attempt++;

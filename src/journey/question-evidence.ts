@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import type {PredicateSample} from './predicate.js';
+import type {PredicateSample,ProtocolReply} from './predicate.js';
 
 /** What the compiler sees of a visit (masking lives in `question-evidence-mask.ts`, so that the predicate code can read this file without a cycle): every step that ran, in order, masked and bounded. The limits live here and nowhere else. */
 export const evidenceLimits={total:96*1024,marked:24*1024,body:4*1024,later:32,laterText:400,entries:256} as const;
@@ -59,9 +59,23 @@ export function buildEvidence(question:string,tape:readonly TapeEntry[],later:re
 /** The entry that the question is about, as the sample that a rule is checked against. Masked: only for the provider. */
 export function markedSample(evidence:QuestionEvidence):PredicateSample|undefined {
   const entry=evidence.entries.find(item=>item.marked);
-  if(!entry)return;
-  if(entry.page)return {body:entry.page.after?.text??'',elements:entry.page.after?.elements??[]};
-  return entry.response?.body===undefined?undefined:{...(typeof entry.response.status==='number'&&{status:entry.response.status}),body:entry.response.body};
+  return entry&&entrySample(entry);
+}
+/** One entry of the tape as the sample that a rule reads. */
+export function entrySample(entry:TapeEntry):PredicateSample|undefined {
+  if(entry.page)return {body:entry.page.after?.text??'',elements:entry.page.after?.elements??[],
+    ...entry.page.after&&{url:entry.page.after.url,title:entry.page.after.title}};
+  if(entry.response?.body===undefined)return;
+  const {status,body}=entry.response,sample:PredicateSample={...(typeof status==='number'&&{status}),body};
+  return entry.protocol==='websocket'||entry.protocol==='grpc'?{...sample,reply:replyOf(entry.protocol,typeof status==='number'?status:undefined,body)}:sample;
+}
+
+/** The reply of a WebSocket or gRPC entry as a rule reads it. A streamed or received list is one message per item, a unary reply is one message. */
+export function replyOf(kind:'websocket'|'grpc',status:number|undefined,body:string):ProtocolReply {
+  let list:unknown[]|undefined;
+  try{const parsed:unknown=JSON.parse(body);if(Array.isArray(parsed))list=parsed;}catch{/* One message that is not JSON. */}
+  const messages=(list??[body]).map(item=>typeof item==='string'?item:JSON.stringify(item));
+  return {kind,messages,...(status!==undefined&&(kind==='websocket'?{closeCode:status}:{status}))};
 }
 
 /** Is it a tape the compiler may be given? Checked again at every boundary that carries one. */

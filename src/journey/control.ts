@@ -172,10 +172,26 @@ export function brokerControlNode(node:PlannedControl):PlannedControl{
   return {...wire,question:controlInstruction(node)};
 }
 
+/** The steps that leave a reply for a question to read. */
+export type ReplyStep='request'|'websocket'|'grpc'|'call';
+const replySteps:readonly ReplyStep[]=['request','websocket','grpc','call'];
+const replyKind=(row:Record<string,unknown>)=>replySteps.find(key=>row[key]!==undefined);
+/**
+ * The step whose reply a question reads: the one right before it, not counting decisions. Any other step leaves nothing to read.
+ * This is the only place that says which rules a question can have, so it never depends on what a visit saw.
+ */
+export function replyStep(items:readonly unknown[],index:number):ReplyStep|undefined {
+  for(let at=index-1;at>=0;at--){
+    const row=items[at];
+    if(!mapping(row)||row.decide!==undefined)continue;
+    return replyKind(row);
+  }
+}
+
 /** Flatten the expanded tree in authored order. IDs do not depend on execution visits. */
 export function controlTree(steps:unknown[],executor:string,
   sources?:Record<string,import('./flows.js').FlowSource>,onError?:(path:string,message:string)=>never,
-  evidenceOrigins?:Map<string,string>):PlannedControl[] {
+  evidenceOrigins?:Map<string,string>,replies?:boolean):PlannedControl[] {
   const nodes:PlannedControl[]=[];
   const ids=new Set<string>();
   function visit(items:unknown[],base:string,knownOrigin?:string){
@@ -187,7 +203,7 @@ export function controlTree(steps:unknown[],executor:string,
       try {
         const node=controlNode(value,path,executor);
         if(node){
-          if(executor==='journey'&&request)throw Error(path+': select the http or browser executor for AI evidence');
+          if(executor==='journey'&&request&&!replies)throw Error(path+': select the http or browser executor for AI evidence');
           if(nodes.length>=100)throw Error(path+': expected at most 100 control nodes');
           if(ids.has(node.id))throw Error(path+': duplicate control ID '+node.id);
           ids.add(node.id);
@@ -197,7 +213,7 @@ export function controlTree(steps:unknown[],executor:string,
           if(executor==='http'){
             // resolveFlows assigns one stack per call, even for two invocations of the same file.
             if(!node.maxAttempts&&(!request||sources?.[request.path]?.calls!==sources?.[path]?.calls))
-              throw Error(path+': HTTP decisions need a preceding request in the same step list');
+              throw Error(path+': HTTP decisions need a preceding request'+(replies?', WebSocket, gRPC or plugin step':'')+' in the same step list');
             // Runtime checks resolved bindings and redirects against the actual response.
             if(knownOrigin){
               if(refresh&&knownOrigin!==new URL(refresh.url).origin)
@@ -217,6 +233,11 @@ export function controlTree(steps:unknown[],executor:string,
       if(mapping(value.request)){
         request={url:value.request.url,path};
         knownOrigin=typeof request.url==='string'&&!request.url.includes('${')?URL.parse(request.url)?.origin:undefined;
+      }
+      else if(replies&&value.decide===undefined&&replyKind(value)){
+        // A WebSocket, gRPC or plugin step has no origin that a refresh could check.
+        request={url:undefined,path};
+        knownOrigin=undefined;
       }
       else if(executor==='http'&&value.ai!==undefined){
         const ai=mapping(value.ai)?value.ai:{instruction:value.ai};
