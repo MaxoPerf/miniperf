@@ -2,7 +2,7 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
-import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
+import {childSlots,controlMode,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
 import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
@@ -77,6 +77,8 @@ export interface CompileOptions {
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
   /** Questions are compiled without a look at their page or response. */
+  /** A provider was named for live answers and none to compile: questions without a mode are answered live. */
+  liveQuestions?:boolean;
   blindQuestions?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
   needsPage?:(line:OpenLine)=>void;
@@ -1075,8 +1077,9 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
       const children=childSlots(row);
       append(authoredControlHeader(row,children));
       const control=controlNode(row,plan.name+'.'+path);
-      if(control?.mode&&control.mode!=='runtime'){
-        const {mode,question,labels,guidance=[]}=control;
+      // Without a mode and without an entry the question is live, as in older versions.
+      if(control&&(control.mode?control.mode!=='runtime':controls.has(path))){
+        const mode=controlMode(control.mode) as 'auto'|'compiled'|'compile-on-run',{question,labels,guidance=[]}=control;
         const item=controls.get(path);
         if(!item||item.id!==control.id||item.sourceHash!==hash([prefix,path,control,mode,domain]))return false;
         const request={mode,question,labels,guidance,domain,signal:new AbortController().signal} as const;
@@ -1225,7 +1228,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
   const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
-  const sourceHash = scenarioHash(base,steps,options.stepInputs);
+  const sourceHash = scenarioHash(base,steps,options.stepInputs),sameSource=previous?.sourceHash===sourceHash;
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
@@ -1377,7 +1380,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         append(authoredControlHeader(step,children));
         if(control){
           hasAi=true;
-          const mode=control.mode??options.mode??'runtime',domain=options.api?'http' as const:'browser' as const;
+          // A question without a mode and without an entry in the lock was live before AI could choose. It stays live while nobody
+          // compiles it: in a frozen run, with the lock of an older version, without a compiler or when only a provider for live
+          // answers was named. So older locks and commands stay valid.
+          const legacy=control.mode===undefined&&options.mode===undefined&&target?.path!==pathId&&!oldControls.has(pathId)&&
+            (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck);
+          const mode=legacy?'runtime':controlMode(control.mode,options.mode as ControlMode|undefined);
+          const domain=options.api?'http' as const:'browser' as const;
           if(options.preparation&&mode!=='runtime'){
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);

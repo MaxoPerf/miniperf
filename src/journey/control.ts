@@ -75,6 +75,8 @@ function duration(value:unknown,path:string):number {
   if(!Number.isSafeInteger(n)||n<=0||n>2147483647)throw Error(path+': expected a duration from 1 to 2147483647 ms');
   return n;
 }
+/** Without a mode, AI chooses for each question: a fixed rule, or an answer on every visit. */
+export const controlMode=(mode?:ControlMode,inherited?:ControlMode):ControlMode=>mode??inherited??'auto';
 /** Validate a control without evaluating its question. */
 export function controlNode(row:Record<string,unknown>,path:string,executor?:string):ControlNode|undefined {
   let kind:ControlKind|undefined;

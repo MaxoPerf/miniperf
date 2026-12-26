@@ -6,7 +6,7 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
-import {compileJourney} from '@maxoperf/miniperf';
+import {compileJourney,runJourney} from '@maxoperf/miniperf';
 import {lockPath} from '../dist/journey/compile.js';
 import {ruleHolds,ruleNamed} from '../dist/journey/predicate.js';
 
@@ -110,4 +110,73 @@ test('questions of both branches are compiled, also the one that is not visited'
   await f.compile(request=>{const [role,label]=name(request.question);return {kind:'compiled',predicate:rule('browser',{kind:'element',role,name:label}),...(request.sample&&{now:label==='Receipt'})};},{allowGenerated:true});
   assert.deepEqual(f.asked.map(row=>[row.question,!!row.sample]),[['Can I open the receipt?',true],['Is there a Receipt link here?',true],['Is there a Pay now button?',false]]);
   assert.deepEqual((await f.controls()).map(row=>[row.id,row.mode]),[['outer','compiled'],['yes','compiled'],['no','compiled']]);
+});
+
+// A lock of version 0.1.36: a question without a mode was live and has no entry.
+const released={yaml:`version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: http://127.0.0.1:9/orders/7
+      - if: Is the order confirmed?
+        then:
+          - request: http://127.0.0.1:9/receipt
+      - request: http://127.0.0.1:9/orders/8
+      - if: {ai: Is the order cancelled?, mode: compiled}
+        then:
+          - request: http://127.0.0.1:9/return
+`,lock:`version: 1
+compiler: 1.0.0
+scenarios:
+  shop:
+    sourceHash: sha256:640928c6ad31e5415349ceb112a634bb952d3875a50e2e2895fcb9d84910544e
+    steps: []
+    controls:
+      - id: shop.steps[3]
+        path: steps[3]
+        sourceHash: sha256:085762963f40f01b161501302dc3d8dcb1efbe6804e84e03b6195fa1f3077e05
+        provider: local/m
+        mode: compiled
+        predicate: {version: 1, domain: http, cases: [{test: {kind: json, path: $.status, equals: cancelled}, value: true}]}
+        outputHash: sha256:2b8519ddf44e4b87d792712d5fb9055f795b3c1d4a6373a6224a7e3ec4f7ef30
+`};
+
+test('a lock of an older version stays valid and its question stays live until the file changes',async t=>{
+  const f=await project(t,'http',()=>({body:'{}'}),()=>[]);
+  await writeFile(f.file,released.yaml);await writeFile(lockPath(f.file),released.lock);
+  const reply=()=>({kind:'compiled',predicate:rule('http',{kind:'json',path:'$.status',equals:'confirmed'})});
+  await f.compile(reply);
+  await f.compile(reply,{frozen:true});
+  assert.equal(f.asked.length,0);
+  assert.equal(await readFile(lockPath(f.file),'utf8'),released.lock);
+  await writeFile(f.file,released.yaml.replace('orders/8','orders/9'));
+  await f.compile(reply);
+  assert.deepEqual((await f.controls()).map(entry=>entry.path),['steps[1]','steps[3]']);
+});
+
+test('without a mode AI decides, and a run asks before it answers live',async t=>{
+  const f=await project(t,'http',()=>({body:'{"status":"confirmed","reply":"Thanks a lot"}'}),origin=>[
+    {request:{url:origin+'/orders/7'}},{id:'fact',if:'Is the order status confirmed?',then:[]},{request:{url:origin+'/orders/7/reply'}},{id:'tone',if:'Is the reply polite?',then:[]}]);
+  const reply=request=>/polite/.test(request.question)?{kind:'needs-runtime',type:'judgement'}:
+    {kind:'compiled',predicate:rule('http',{kind:'json',path:'$.status',equals:'confirmed'}),now:true};
+  await f.compile(reply,{allowGenerated:true});
+  assert.deepEqual((await f.controls()).map(entry=>[entry.id,entry.mode]),[['fact','compiled'],['tone','runtime']]);
+  assert.deepEqual(f.lines.map(line=>line.live),[undefined,'judgement']);
+  f.seen.length=0;
+  const run=extra=>runJourney(f.file,{signal:t.signal,directory:join(f.file,'..','out-'+Math.random()),frozen:true,...extra});
+  await assert.rejects(run({}),/asks AI on every visit/);
+  await assert.rejects(run({strictReplay:true}),/Strict replay cannot evaluate runtime AI at shop\.steps\[3\]/);
+  await assert.rejects(run({confirmLive:async questions=>{assert.deepEqual(questions.map(row=>row.text),['Is the reply polite?']);throw Error('declined');}}),/declined/);
+  assert.deepEqual(f.seen,[]);
+  const answered=[];
+  await run({confirmLive:async()=>({decideControl:async (question,evidence)=>{answered.push(question);return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:true};}})});
+  assert.deepEqual(answered,['Is the reply polite?']);
+});
+
+test('naming only a provider for live answers keeps questions live',async t=>{
+  const f=await project(t,'http',()=>({body:'{"status":"confirmed"}'}),origin=>[{request:{url:origin+'/orders/7'}},{id:'fact',if:'Is the order status confirmed?',then:[]}]);
+  const answered=[];
+  await runJourney(f.file,{signal:t.signal,directory:join(f.file,'..','out'),runtimeProvider:{decideControl:async (question,evidence)=>{answered.push(question);return {schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:true};}}});
+  assert.deepEqual(answered,['Is the order status confirmed?']);
 });

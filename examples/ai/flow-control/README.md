@@ -14,14 +14,14 @@ The file [`branch.yaml`](branch.yaml):
 
 <!-- file: examples/ai/flow-control/branch.yaml -->
 ```yaml
-# The evaluator answers one question. Only one POST runs.
+# The evaluator answers one question on every visit. Only one POST runs.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:
     steps:
       - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
-      - if: {ai: 'Is the order confirmed?'}
+      - if: {ai: 'Is the order confirmed?', mode: runtime}
         then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```
@@ -34,6 +34,34 @@ miniperf run branch.yaml --frozen --runtime-provider local --runtime-model fixtu
 ```
 
 Expect `false`, a skipped `then` and only `POST /orders/17/notify`. Repeat the run twice. The second check still sees pending. The third sees confirmed and sends only `POST /orders/17/receipt`. Run `miniperf run branch.yaml --frozen --strict-replay` to see the refusal before any traffic. Stop the shop with Ctrl+C. Restart it for a fresh order.
+
+## Let AI choose
+
+[auto.yaml](auto.yaml) asks two questions about a product of the public demo shop and sets no mode. AI makes a fixed rule of the first and answers the second live. [See what it chooses and why](../../../site/guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer).
+
+The file [`auto.yaml`](auto.yaml):
+
+<!-- file: examples/ai/flow-control/auto.yaml -->
+```yaml
+# AI picks a fixed rule for the first question and a live answer for the second.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is this product in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - decide: Does the description praise the product?
+        save: praised
+```
+
+```sh
+miniperf compile auto.yaml --allow-generated
+miniperf run auto.yaml --frozen --runtime-provider claude
+```
 
 ## Compile the decision once
 
@@ -74,6 +102,7 @@ The file [`v1.yaml`](v1.yaml):
 ```yaml
 # Review saved decisions, polling and a nested HTTP flow against shop.mjs.
 version: 1
+ai: {mode: runtime}
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:
@@ -117,6 +146,7 @@ The file [`browser-v1.yaml`](browser-v1.yaml):
 ```yaml
 # Review the same controls on a changing order page. Use a vision provider for a live run.
 version: 1
+ai: {mode: runtime}
 execution: [{executor: browser, scenario: shop}]
 scenarios:
   shop:

@@ -3,19 +3,63 @@
 
 To choose between two requests at run time, put a question in `if.ai` and write both paths yourself. Only the matching path runs. Use an ordinary comparison if a field already gives you an exact answer.
 
+## Let AI choose a rule or a live answer
+
+Ask your questions and leave out `mode`. When you compile, AI looks at the response and decides for each question:
+
+| The question | What AI makes of it | Example |
+| --- | --- | --- |
+| One exact field, status or text answers it | A fixed rule. The run needs no AI. | `Is this product in the Clothing category?` |
+| It needs judgement, a picture or outside knowledge, or it is unclear | A live answer on every visit | `Does the description praise the product?` |
+
+The file [`auto.yaml`](../../examples/ai/flow-control/auto.yaml):
+
+<!-- file: examples/ai/flow-control/auto.yaml -->
+```yaml
+# AI picks a fixed rule for the first question and a live answer for the second.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is this product in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - decide: Does the description praise the product?
+        save: praised
+```
+
+```sh
+miniperf compile auto.yaml --allow-generated
+miniperf run auto.yaml --frozen --runtime-provider claude
+```
+
+The first command prints what AI chose. `live: judgement` marks the question that stays live:
+
+```text
+   8  Is this product in the Clothing category? compiled (new)
+  12  Does the description praise the product?  compiled (new) · live: judgement
+```
+
+`auto.lock.yaml` now holds the rule `$.category` equals `Clothing`. Commit it, and every run uses the same choice. `--allow-generated` lets the AI provider read the product answer while it compiles. Without it MiniPerf asks you on a terminal.
+
+A live answer costs one AI call per visit of each user, so a run never starts one silently. On a terminal, `miniperf run auto.yaml --frozen` lists the live questions and asks you. In CI, name the provider with `--runtime-provider`. Use `codex` instead of `claude` for an installed, signed-in Codex CLI. To avoid live answers, ask about one exact field, or set `mode: compiled` to refuse them.
+
 ## Choose a branch with AI
 
-This example requires AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically.
+This example requires AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically. `mode: runtime` asks on every visit. Without a mode, AI turns a question like this one into a [fixed rule](#compile-a-reusable-decision) when you compile, because one field answers it.
 
 ```yaml
-# The evaluator answers one question. Only one POST runs.
+# The evaluator answers one question on every visit. Only one POST runs.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:
     steps:
       - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
-      - if: {ai: 'Is the order confirmed?'}
+      - if: {ai: 'Is the order confirmed?', mode: runtime}
         then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```
@@ -26,14 +70,14 @@ The file [`branch.yaml`](../../examples/ai/flow-control/branch.yaml):
 
 <!-- file: examples/ai/flow-control/branch.yaml -->
 ```yaml
-# The evaluator answers one question. Only one POST runs.
+# The evaluator answers one question on every visit. Only one POST runs.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:
     steps:
       - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
-      - if: {ai: 'Is the order confirmed?'}
+      - if: {ai: 'Is the order confirmed?', mode: runtime}
         then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```
@@ -105,7 +149,7 @@ Choose a mode at project (`ai.mode`), scenario, flow or call scope, or override 
 - `compiled` resolves a reusable rule during compilation.
 - `compile-on-run` resolves it again at the start of each run.
 - `runtime` asks an evaluator at each visit.
-- `auto` attempts compilation and may select runtime only when authorized.
+- `auto` is the default. AI picks a fixed rule when the question names something exact, and a live answer when it needs judgement. A live answer still needs your consent before the run starts.
 
 Review compiler data sharing and charges before using a provider. Runtime decisions additionally require explicit consent, evidence sharing, permitted origins and a decision budget where applicable; freezing alone does not grant these. A refusal, invalid reply or insufficient evidence stops the decision without choosing a branch. Review both possible effects and use authorized synthetic data. The same control syntax applies to browser journeys and HTTP journeys; browser evidence and HTTP responses are different. See the [seven-target comparison](../../examples/engines/load-lab/README.md#compare-the-seven-targets) for k6 HTTP, k6 browser, JMeter, Gatling, Locust, Selenium and Playwright prerequisites and execution examples. Verify each target and compatible worker before relying on managed execution.
 

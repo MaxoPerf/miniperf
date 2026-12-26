@@ -1,5 +1,5 @@
 import {createHash} from 'node:crypto';
-import {childSlots,controlNode,controlInstruction,preparedControl} from './control.js';
+import {childSlots,controlMode,controlNode,controlInstruction,preparedControl,type ControlMode} from './control.js';
 import {runtimeInstruction} from './runtime-step.js';
 import {runtimeAction,compiledTwin} from './twin.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
@@ -65,7 +65,7 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
         const owner=plan.name+'.'+path;
         if(!control&&!source)throw Error('Missing execution mode for '+owner);
         const scope=control?.modeSource??source?.modeSource??'default';
-        const rawMode=control?.mode??source?.mode??'runtime';
+        const rawMode=control?controlMode(control.mode,source?.mode as ControlMode|undefined):source?.mode??'runtime';
         const effective=rawMode==='compile'?'compiled':rawMode;
         const mode:Owner['mode']={effective,source:scope,...(['step','ai'].includes(scope)&&{requested:effective})};
         const ai=typeof row.ai==='string'?{instruction:row.ai}:control?undefined:fields(row.ai,path);

@@ -2,7 +2,7 @@ import {describeOwners} from './owner-review.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {isDefaultPart,journeyParts} from './builtin-parts.js';
 import {readFileSync} from 'node:fs';
-import {childSlots,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
+import {childSlots,controlMode,controlTree,controlNode,controlInstruction,brokerControlNode,preparedControl,type PlannedControl} from './control.js';
 import {checkControlGrant} from './broker.js';
 import {browserControlProgram,executeBrowserControls} from './browser-control-host.js';
 import {CriteriaEvaluator,parseCriterion} from '../criteria.js';
@@ -92,6 +92,8 @@ type CompileSettings=Settings & {
   confirmActions?:(lines:CompiledLine[])=>Promise<void>;
   /** Lines that need the page. Return to open a browser for them, or throw to write nothing. */
   confirmPage?:(open:(OpenLine&GateRow)[],compiled:CompiledLine[])=>Promise<void>;
+  /** Asked before the first request when a question is answered live and no provider was named. */
+  confirmLive?:(questions:(OpenLine&GateRow)[])=>Promise<CompileSettings['runtimeProvider']>;
   /** Every English line of the written compilation. */
   onCompiledLines?:(lines:CompiledLine[])=>void;
   onPageShare?:()=>void;
@@ -109,7 +111,7 @@ type CompileSettings=Settings & {
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;onWarning?:(message:string)=>void;
   /** Unset compiles in a browser only with allowGenerated and sharePage. false is always offline. */
-  live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'|'authorizeRuntimeControl'>;
+  live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'|'authorizeRuntimeControl'|'liveQuestions'>;
 
 function canEvaluateControl(evaluator:{decideControl?:unknown;supportsVision?:boolean}|undefined,domain:'http'|'browser'){
   return typeof evaluator?.decideControl==='function'&&(domain==='http'||evaluator.supportsVision!==false);
@@ -359,18 +361,18 @@ async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,
 const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
 
 async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
-  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'>&{env?:Record<string,string>}){
+  batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'|'liveQuestions'>&{env?:Record<string,string>}){
   const open:OpenLine[]=[];
   for(const {plans:[plan],inputs} of targets.values()){
-    const {signal,step,until,changed,trustTools,preview}=options;
+    const {signal,step,until,changed,trustTools,preview,liveQuestions}=options;
     open.push(...await compileSteps(plan.steps,{...inputs,written:writtenAddresses(bundle.project,plan,options.env),projectTools:bundle.project.tools,trustTools,signal,step,until,changed,preview,
-      api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,resolution:plan.resolution},batch) as OpenLine[]);
+      api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,liveQuestions,resolution:plan.resolution},batch) as OpenLine[]);
   }
   return gateRows(bundle,open);
 }
 
 /** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
-export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;load?:LoadOverride;env?:Record<string,string>}){
+export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;liveQuestions?:boolean;load?:LoadOverride;env?:Record<string,string>}){
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
   const {targets,batch}=compilationSession(bundle);
   return openInTargets(bundle,targets,batch,options);
@@ -392,7 +394,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
   const kept:NonNullable<CompileOptions['kept']>=options.kept??new Map();
   // Nothing may send traffic while a line cannot be compiled at all.
   if(!frozen&&!(!preview&&(compiler?.compile||compiler?.compilePredicate))){
-    const open=await openInTargets(bundle,targets,batch,options);
+    const open=await openInTargets(bundle,targets,batch,{...options,liveQuestions:true});
     if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
   }
   // One driver per scenario. Auto uses the first browser of a scenario.
@@ -811,7 +813,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
       '). Compile without them, or write these steps by hand.');
   }
   if(options.live)for(const plan of bundle.plans){
-    if(!plan.controls?.some(node=>(node.mode??'runtime')==='runtime'))continue;
+    if(!plan.controls?.some(node=>controlMode(node.mode)==='runtime'))continue;
     if(!options.evaluateRuntime)throw Error('Live compilation of AI controls requires --evaluate-runtime.');
     const evaluator=options.runtimeProvider??options.provider;
     if(!evaluator?.decideControl||options.freeRuntime)throw Error('Live controls require a decision provider');
@@ -895,7 +897,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}
   & {/** After compilation, before anything runs. */ onPrepared?:()=>void}
-  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
+  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'confirmLive'|'liveQuestions'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
   if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
@@ -949,14 +951,14 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   checkAuthoredDrivers(bundle,options.trustTools);
   if(options.expectedDriver!==undefined)requireControlDriver(bundle,options.expectedDriver);
   const hasControls=bundle.plans.some(plan=>plan.controls?.length);
-  const runtime=bundle.plans.some(plan=>plan.controls?.some(node=>(node.mode??'runtime')==='runtime')||plan.resolution.some(step=>step.mode==='runtime'));
+  const runtime=bundle.plans.some(plan=>plan.controls?.some(node=>controlMode(node.mode)==='runtime')||plan.resolution.some(step=>step.mode==='runtime'));
+  function refuseLive(plan:Project['plans'][number],path:string):never{
+    const source=plan.sources?.[path],where=plan.name+'.'+path+(source?.file?' ('+source.file+':'+source.path+')':'');
+    throw Error('Strict replay cannot evaluate runtime AI at '+where+'. Remove live controls and assertions before replay.');
+  }
   if(options.strictReplay)for(const plan of bundle.plans){
-    const path=plan.controls?.find(node=>(node.mode??'runtime')==='runtime')?.path??plan.resolution.find(step=>step.mode==='runtime')?.path;
-    if(path){
-      const source=plan.sources?.[path];
-      const where=plan.name+'.'+path+(source?.file?' ('+source.file+':'+source.path+')':'');
-      throw Error('Strict replay cannot evaluate runtime AI at '+where+'. Remove live controls and assertions before replay.');
-    }
+    const path=plan.controls?.find(node=>controlMode(node.mode)==='runtime')?.path??plan.resolution.find(step=>step.mode==='runtime')?.path;
+    if(path)refuseLive(plan,path);
   }
   if(options.assignment?.partition!==undefined&&(!options.frozen||options.browsers!==undefined))
     throw Error('Worker partitions require frozen replay with project browsers');
@@ -1038,7 +1040,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(provider||runtimeProvider||assignment) throw Error('Free runtime requires a local run with no shared or other runtime provider');
     freeOrigin(options.freeRuntime.origin);
   }
-  const evaluator=runtimeProvider??provider;
+  let evaluator:typeof runtimeProvider|typeof provider=runtimeProvider??provider;
   if(runtimeProvider&&typeof runtimeProvider.decide!=='function'&&typeof runtimeProvider.decideApi!=='function'&&typeof runtimeProvider.decideControl!=='function')
     throw Error('Evaluator must implement decide or decideApi, or decideControl for AI controls');
   function checkEvaluator(prepared=false){
@@ -1047,7 +1049,11 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     if(assignment?.broker||options.freeRuntime)return;
     for(const plan of bundle.plans){
       if(prepared&&resolvedLiveControls(plan).length){
-        if(typeof evaluator?.decideControl!=='function')throw Error(resolvedLiveControls(plan)[0].path+': this question asks AI on every visit. Add mode: compiled to turn it into a reusable rule, or name the provider with --runtime-provider.');
+        const node=resolvedLiveControls(plan)[0];
+        if(typeof evaluator?.decideControl!=='function')throw Error(node.path+': this question asks AI on every visit. '+
+          // AI chose this for a question without a mode, or nobody compiled it.
+          (node.mode?'Add mode: compiled to turn it into a reusable rule':'Ask for one exact field, status or text and compile it to get a fixed rule (mode: compiled insists on one)')+
+          ', or name the provider with --runtime-provider.');
         if(plan.executor!=='http'&&evaluator.supportsVision===false)throw Error('AI controls require a visual provider');
       }
       if(prepared?!plan.runtimeNodes?.size:!plan.resolution.some(step=>step.mode==='runtime'))continue;
@@ -1067,7 +1073,10 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // One readEnv of the source, for a browser pass and for the run.
   let readEnv:Promise<Record<string,string>>|undefined;
   const source=options.secretSource,secretSource=source&&(()=>readEnv??=source());
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,authorizeRuntimeControl:(request,action)=>!options.strictReplay&&(!!assignment?.broker||(action==='assert'?typeof evaluator?.decideApi==='function':canEvaluateControl(evaluator,request.domain)))}));
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,liveQuestions:options.liveQuestions,
+    // A live question of the lock is checked again below, before any traffic. Without an evaluator the user is asked for one there.
+    authorizeRuntimeControl:(request,action)=>action==='assert'?!options.strictReplay&&(!!assignment?.broker||typeof evaluator?.decideApi==='function'):
+      frozen||!assignment&&!evaluator||canEvaluateControl(evaluator,request.domain)}));
   if(secretSource&&!options.secrets)options={...options,secrets:await secretSource()};
   options.onPrepared?.();
   if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
@@ -1076,10 +1085,18 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use miniperf project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');
     throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
+  if(options.confirmLive&&!assignment&&!options.strictReplay&&!options.freeRuntime&&typeof evaluator?.decideControl!=='function'){
+    const questions=bundle.plans.flatMap(plan=>resolvedLiveControls(plan).map(node=>({scenario:plan.name,path:node.path,instruction:node.question,question:true as const})));
+    if(questions.length)evaluator=await options.confirmLive(gateRows(bundle,questions))??evaluator;
+  }
   // The compiler can defer an auto assertion. Recheck the resolved permissions
   // before creating any browser, tunnel or evaluator session.
   if(hasControls||bundle.plans.some(plan=>plan.runtimeNodes?.size)){
     const live=bundle.plans.some(plan=>resolvedLiveControls(plan).length>0||!!plan.runtimeNodes?.size);
+    if(options.strictReplay)for(const plan of bundle.plans){
+      const node=resolvedLiveControls(plan)[0];
+      if(node)refuseLive(plan,node.path);
+    }
     if(options.strictReplay&&live)throw Error('Strict replay cannot evaluate runtime AI deferred by the compilation lock.');
     if(assignment&&!assignment.broker){
       if(bundle.plans.some(plan=>resolvedLiveControls(plan).length))
