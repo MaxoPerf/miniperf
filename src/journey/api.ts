@@ -1078,7 +1078,6 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     authorizeRuntimeControl:(request,action)=>action==='assert'?!options.strictReplay&&(!!assignment?.broker||typeof evaluator?.decideApi==='function'):
       frozen||!assignment&&!evaluator||canEvaluateControl(evaluator,request.domain)}));
   if(secretSource&&!options.secrets)options={...options,secrets:await secretSource()};
-  options.onPrepared?.();
   if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
@@ -1089,6 +1088,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
     const questions=bundle.plans.flatMap(plan=>resolvedLiveControls(plan).map(node=>({scenario:plan.name,path:node.path,instruction:node.question,question:true as const})));
     if(questions.length)evaluator=await options.confirmLive(gateRows(bundle,questions))??evaluator;
   }
+  options.onPrepared?.();
   // The compiler can defer an auto assertion. Recheck the resolved permissions
   // before creating any browser, tunnel or evaluator session.
   if(hasControls||bundle.plans.some(plan=>plan.runtimeNodes?.size)){

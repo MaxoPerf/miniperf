@@ -35,34 +35,6 @@ miniperf run branch.yaml --frozen --runtime-provider local --runtime-model fixtu
 
 Expect `false`, a skipped `then` and only `POST /orders/17/notify`. Repeat the run twice. The second check still sees pending. The third sees confirmed and sends only `POST /orders/17/receipt`. Run `miniperf run branch.yaml --frozen --strict-replay` to see the refusal before any traffic. Stop the shop with Ctrl+C. Restart it for a fresh order.
 
-## Let AI choose
-
-[auto.yaml](auto.yaml) asks two questions about a product of the public demo shop and sets no mode. AI makes a fixed rule of the first and answers the second live. [See what it chooses and why](../../../site/guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer).
-
-The file [`auto.yaml`](auto.yaml):
-
-<!-- file: examples/ai/flow-control/auto.yaml -->
-```yaml
-# AI picks a fixed rule for the first question and a live answer for the second.
-version: 1
-execution: [{executor: http, scenario: shop}]
-scenarios:
-  shop:
-    steps:
-      - request: https://demo.maxoperf.com/api/products/advanced-cap
-      - if: Is this product in the Clothing category?
-        then:
-          - request: https://demo.maxoperf.com/catalog?category=Clothing
-      - request: https://demo.maxoperf.com/api/products/advanced-cap
-      - decide: Does the description praise the product?
-        save: praised
-```
-
-```sh
-miniperf compile auto.yaml --allow-generated
-miniperf run auto.yaml --frozen --runtime-provider claude
-```
-
 ## Compile the decision once
 
 With the shop running, inspect [compiled-branch.yaml](compiled-branch.yaml). It uses the same effects but compares the current JSON status with `confirmed` using a reusable rule. From this directory:
@@ -91,6 +63,32 @@ miniperf run compiled-branch.yaml
 ```
 
 Inspect `compiled-branch.lock.yaml` before running. Restart the shop for a pending order: the first two runs send `notify`, and the third sends `receipt`. The run uses the compiled rule and asks no AI. Add `--frozen --strict-replay` to refuse every live AI call. Recompile and review after changing the question or guidance. For mode overrides, provider consent, failure behavior and the predicate, see [Turn an API response into a decision](../../../site/guides/http-decisions.md#compile-a-reusable-decision).
+
+**Let AI choose.** [auto.yaml](auto.yaml) asks two questions about a product of the public demo shop and sets no mode. AI makes a fixed rule of the first and answers the second live. [See what it chooses and why](../../../site/guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer).
+
+The file [`auto.yaml`](auto.yaml):
+
+<!-- file: examples/ai/flow-control/auto.yaml -->
+```yaml
+# AI picks a fixed rule for the first question and a live answer for the second.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is this product in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - decide: Does the description praise the product?
+        save: praised
+```
+
+```sh
+miniperf compile auto.yaml --allow-generated
+miniperf run auto.yaml --frozen --runtime-provider claude
+```
 
 ## Review a larger project
 
