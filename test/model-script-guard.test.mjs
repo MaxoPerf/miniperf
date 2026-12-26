@@ -20,11 +20,16 @@ test('loops over elements and computed checks pass',()=>{
     "const rows = document.querySelectorAll('tr'); rows[0].scrollIntoView();",
     "document.querySelectorAll('a').length === [1, 2, 3].length",
     "return [1].length",
+    "getComputedStyle(document.querySelector('.banner')).display !== 'none'",
+    "[...document.querySelectorAll('img')].every(i => i.complete && i.naturalWidth > 0 && i.alt)",
+    "new Set([...document.querySelectorAll('a')].map(a => a.textContent)).size > 1",
+    "document.querySelector('input').validity.valid === false",
   ])passes(code);
 });
 
 test('nothing that leaves the page, reads a store, or builds code or a name at run time passes',()=>{
   for(const code of [
+    "document.querySelector('a').href = '//evil.example.com'", "document.querySelector('img').src = '//evil.example.com'", "const a = document.querySelector('a'); a['href'] = '//evil.example.com'", "[document.querySelector('a').href] = ['//evil.example.com']", "for (document.querySelector('img').src of ['//evil.example.com']);", "Object.assign(document.querySelector('a'), {href: '//evil.example.com'})",
     grab+"('/x')", "new Image().src = '//evil.example.com'", "navigator.sendBeacon('/x')", "document.cookie", "localStorage.getItem('a')",
     "location.href = 'https://evil.example.com'", "document.forms.item(0).submit()", "eval('1')", "[].filter.constructor('return 1')()",
     "[].filter['con' + 'structor']('return 1')()", "const k = 'con' + 'structor'; [].filter[k]('return 1')()", "const w = window; w.a", "window['fe' + 'tch']('/x')",

@@ -20,6 +20,7 @@ const members=words(`length item at children childNodes childElementCount parent
   getAttribute hasAttribute setAttribute removeAttribute scrollIntoView scrollTo scrollBy scroll click focus blur dispatchEvent getBoundingClientRect getComputedStyle getPropertyValue
   add remove toggle includes indexOf lastIndexOf startsWith endsWith trim trimStart trimEnd toLowerCase toUpperCase slice substring split join replace replaceAll match test padStart padEnd repeat concat charAt localeCompare normalize
   toString toFixed map filter reduce every some find findIndex findLast forEach flat flatMap sort reverse push pop keys values entries
+  display visibility opacity color backgroundColor fontWeight textDecoration offsetParent checkVisibility alt naturalWidth naturalHeight complete validity valid checkValidity ariaLabel has size
   getTime getFullYear getMonth getDate getDay getHours getMinutes getSeconds toISOString`);
 // The few members that a global object offers.
 const onGlobal:Record<string,Set<string>>={
