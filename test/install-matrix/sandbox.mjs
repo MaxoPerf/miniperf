@@ -13,9 +13,6 @@ export const hidden = ['java', 'javac', 'jar', 'mvn', 'python', 'python3', 'pyth
   'chromium', 'chromium-browser', 'chrome', 'firefox', 'chromedriver', 'geckodriver', 'msedgedriver', 'mocha', 'newman', 'pytest', 'robot', 'locust',
   'molotov', 'k6', 'jmeter', 'vegeta', 'ab', 'siege', 'tsung', 'gatling', 'grinder', 'playwright', 'wdio', 'erl', 'gradle'];
 
-/** The programs of /usr/bin on macOS that exist as placeholders, so that a machine without a JDK still has them on PATH. */
-const macPlaceholders = ['java', 'javac'];
-
 /** The same tools by pattern, with their versioned names (python3.12, java-17, chromium-browser). */
 const hiddenName = name => hidden.includes(name) || /^(?:java|javac|jar|jshell|jlink|keytool|mvn|python|pip|dotnet|google-chrome|chromium|firefox|microsoft-edge|chromedriver|geckodriver|msedgedriver|tsung|erl|gradle)[-\d.]*(?:-.*)?$/.test(name);
 
@@ -49,8 +46,6 @@ export async function machine(root, extra = {}) {
     const folders = process.platform === 'darwin' ? ['/usr/bin', '/bin', '/usr/sbin', '/sbin'] : ['/usr/local/sbin', '/usr/local/bin', '/usr/sbin', '/usr/bin', '/sbin', '/bin'];
     for (const folder of folders) for (const name of await readdir(folder).catch(() => []))
       if (!hiddenName(name)) await symlink(join(folder, name), join(bin, name)).catch(() => {});
-    // Every stock Mac has java and javac in /usr/bin as placeholders that fail without a JDK. They stay on the PATH, as on a real Mac.
-    if (process.platform === 'darwin') for (const name of macPlaceholders) await symlink(join('/usr/bin', name), join(bin, name)).catch(() => {});
     path = bin;
   }
   const keep = windows
@@ -72,7 +67,7 @@ export async function machine(root, extra = {}) {
  */
 export async function leaks(path) {
   const found = [];
-  for (const name of hidden.filter(name => !(windows && name === 'py') && !(process.platform === 'darwin' && macPlaceholders.includes(name)))) { const file = await find(name, path); if (file) found.push(file); }
+  for (const name of hidden.filter(name => !(windows && name === 'py'))) { const file = await find(name, path); if (file) found.push(file); }
   return found;
 }
 

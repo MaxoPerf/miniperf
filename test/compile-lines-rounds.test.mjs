@@ -204,6 +204,32 @@ test('page code of the provider stops the call, or runs and goes on when the cal
   assert.notEqual(bad.lines[0].status,'compiled');
 });
 
+test('a corrected page script takes the place of one that was false, a weaker one does not',{timeout:90_000},async t=>{
+  const table=last=>'<title>Orders</title><table><tbody><tr><td>ORD-1</td><td>Shipped</td><td><a href="#1">View</a></td></tr><tr><td>ORD-2</td><td>Open</td><td>'+last+'</td></tr></tbody></table>';
+  const rows="[...document.querySelectorAll('tr')]",view=".some(a => a.textContent.trim() === 'View')";
+  // The texts of the cells run together, so the word border after the number is not there.
+  const broken="(() => { const rows = "+rows+".filter(r => /ORD-\\d+\\b/.test(r.textContent)); return rows.length > 0 && rows.every(r => [...r.querySelectorAll('a')]"+view+"); })()";
+  const right="(() => { const rows = "+rows+"; return rows.length > 0 && rows.every(r => [...r.querySelectorAll('a')]"+view+"); })()";
+  const check=expression=>()=>[{line:'check'},{scriptCheck:{expression}},end];
+  const lines=[line('a','For each order in the table, check that its row contains a View link')];
+  const ok=await compile(await world(t,table('<a href="#2">View</a>')),lines,scripted([check(broken),check(right)]),{scripts:'run'});
+  assert.equal(ok.lines[0].status,'compiled',ok.lines[0].error);
+  assert.equal(ok.lines[0].steps.length,1);
+  const w=await world(t,table('none'));
+  for(const weaker of [rows+".some(r => [...r.querySelectorAll('a')]"+view+")",rows+".every(r => r.textContent.length > 0)"]){
+    const out=await compile(w,lines,scripted([check(right),check(weaker)]),{scripts:'run'});
+    assert.equal(out.lines[0].status,'failed',weaker);
+  }
+});
+
+test('page code that broke is done again by corrected page code',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button>');
+  const code=css=>"document.querySelectorAll('"+css+"')[1].dataset.checked = 'yes';";
+  const out=await compile(w,[line('a','Set the data-checked attribute of the second button to yes')],scripted([()=>[{script:{code:code('a.none')}},end],()=>[{script:{code:code('button')}},end]]),{scripts:'run'});
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.equal(await w.page.evaluate("document.querySelectorAll('[data-checked=\"yes\"]').length"),1);
+});
+
 test('a computed check of the provider is page code too: held by default, run when the caller says so',{timeout:90_000},async t=>{
   const w=await world(t,'<title>Shop</title><button>One</button><button>Two</button>');
   const expression="[...document.querySelectorAll('button')].every(b => b.textContent.trim().length === 3 && !(document.title += '!').endsWith('??'))";

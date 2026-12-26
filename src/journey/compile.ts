@@ -783,9 +783,13 @@ type Miss={raw:Record<string,unknown>;ran?:Record<string,unknown>;text:string};
 /** "Wait until Loading is gone" before a check that says nothing about something that goes away. */
 const paces=(wait:unknown,sentence:string)=>['hidden','detached','notvisible','notpresent'].includes(String((wait as Fields|undefined)?.condition))&&!saysGone(sentence);
 const states=['disabled','enabled','checked','unchecked','hidden','detached','notvisible','notpresent'];
+const scriptOf=(raw:Record<string,unknown>)=>String((raw.scriptCheck as Fields|undefined)?.expression??'');
+/** The words and numbers of the line that a page script compares with. A second script has to compare with the same ones. */
+const claimOf=(script:string,sentence:string)=>[...script.matchAll(/(['"`])((?:(?!\1)[^\\])+)\1|\b(\d+)\b/g)].map(part=>(part[2]??part[3]!).trim().toLowerCase())
+  .filter(part=>/[\p{L}\p{N}]/u.test(part)&&quoted(sentence.toLowerCase(),part));
 /** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
  *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
-function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss){
+function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss,sentence:string){
   const [kind,target]=Object.entries(miss.raw)[0] as [string,Fields],now=(action.wait??{}) as Fields;
   const was=expects(miss.raw)??(kind==='wait'?wordsOf(target.css):undefined);
   if(was!==undefined){
@@ -794,7 +798,11 @@ function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:
   }
   if(kind==='wait')return !states.includes(String(target.condition))||
     (raw.wait as Fields|undefined)?.condition===target.condition&&now.message===undefined&&(!miss.ran||(miss.ran.wait as Fields).css===now.css);
-  const same=!miss.ran?acting:kind==='type'||kind==='go'||kind==='drag'||kind==='upload'?[kind]:kind==='hover'?Object.keys(action):['click','press','select'];
+  if(kind==='scriptCheck'){
+    const first=scriptOf(miss.raw),next=scriptOf(raw),claim=claimOf(first,sentence);
+    return claim.length>0&&claim.every(part=>claimOf(next,sentence).includes(part))&&(!/\.every\s*\(/.test(first)||/\.every\s*\(/.test(next));
+  }
+  const same=!miss.ran?acting:kind==='type'||kind==='go'||kind==='drag'||kind==='upload'?[kind]:kind==='hover'?Object.keys(action):kind==='script'?['scriptEval','click','press','select']:['click','press','select'];
   return same.some(name=>name in action);
 }
 
@@ -2320,6 +2328,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                         broken=true;break;
                       }
                     }
+                    unmet=unmet.filter(miss=>!replaces(raw,action,miss,instruction));
                     const code=String('scriptEval' in action?action.scriptEval.code:(action as {assertEval:{expression:string}}).assertEval.expression);
                     modelled.add(code);
                     names.set(action,'');
@@ -2432,7 +2441,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       }else options.onWarning?.((options.locate?.(pathId)??where)+': the page does not show this yet, so it was not verified here. The run waits for it');
                     else{failed(error,{raw,ran:action});broken=true;break;}
                   }
-                  unmet=unmet.filter(miss=>!replaces(raw,action,miss));
+                  unmet=unmet.filter(miss=>!replaces(raw,action,miss,instruction));
                   // An answer that no question took must not wait for a later, different one.
                   const taken=answers.slice(0,answers.length-(answers.length?await looking.looks.disarm():0));
                   answers=[];

@@ -3,23 +3,23 @@ export const classicVersions = { ab: '2.4.66', siege: '4.1.6', tsung: '1.8.0' } 
 export type ClassicTool = keyof typeof classicVersions;
 
 /** Where the archives of one `classic-builds` run live. */
-export const classicRelease = { base: 'https://github.com/MaxoPerf/miniperf/releases/download', tag: 'tools-2026-12-25' };
+export const classicRelease = { base: 'https://github.com/MaxoPerf/miniperf/releases/download', tag: 'tools-2026-12-26' };
 
 /** SHA-256 of each published archive, keyed `<tool>-<os>-<arch>`. Only systems whose test is green belong here. */
 export const classicBuilds: Readonly<Record<string, string>> = {
-  'ab-darwin-arm64': '26e2d2a54ac7d6ab0ea2be829e6b018a53d36f6c4fcb8b0a15cadda8e738f451',
-  'ab-darwin-x64': '84d636bca90f09ca3dee127130ca5d4cd14690dabceeedcdd91e4eb3d332c768',
-  'ab-linux-arm64': 'b14c1a85dc2e43710eb3d52ad61d18b03e2d9bc9adaf415bf37f9587957f382b',
-  'ab-linux-x64': '1e1439904bb3bb7b9acdb72296403c604f6d743b1769da4c59ac973b05616e5f',
-  'ab-win32-x64': '36055b1f35efd5332c82fca6c15e99b8d84ba215cc3846db4e1aad9977bf0fda',
-  'siege-darwin-arm64': 'c223efbfa28786413eb40ac7c54b7bd0ee59a194a41d7aaa8aeacdd8fd71f1ed',
-  'siege-darwin-x64': 'af7fad620182ab55c81b4e83812afc365d4b90ce9576cf9c3df1f15bcb6a09fd',
-  'siege-linux-arm64': 'e65425f73633d3a33a059730747bbc3537e01a4e4ed0d2f6048e63ff9bb4ce6a',
-  'siege-linux-x64': 'b78eb14e20da1403ea2c340499c263fa3f968b69e1a7140bbab214b3378c5925',
-  'siege-win32-x64': '1b18ad1ce0604467308ac2edaec946ea6b8e06df0455e7942355b430b9a3f1e6',
-  'tsung-darwin-arm64': '2fd52572c45bb8086208bb532f408191aae1636611642123b32db60521fc3053',
-  'tsung-darwin-x64': 'abc20c4337198268bd4161f362f6515f26e6e6bc1222edacdbdcd7877cb1a17a',
-  'tsung-linux-arm64': '9ee8b9ffccd8f1597db7c7a9f65f3476954d5b9470087bab6e1a89983f50caea',
-  'tsung-linux-x64': '1e4990765a2f7d6e5159f94b69c3f07c9e0c6338e8fbf8adadde1aa43b0b8fb9',
-  'tsung-win32-x64': '30bfed37ddfe65ed5a0ae4e79a2e227e5590ab764f5b667d0ba480bbe6904ad1',
+  'ab-darwin-arm64': '01a9bd58dfe8de4bf394e83a1bb17177a930c953a3e36b53594f58bf496e7587',
+  'ab-darwin-x64': 'a7c92daa48c08346804fd851d287c64ad860273a4d973cf23611997c9f5e0ec4',
+  'ab-linux-arm64': 'c1a595c588b964c5f2b91168b64087ad73fc4ba030c7bb47082b3bd6e756251d',
+  'ab-linux-x64': '68139fb9824192c3c568f02f1bb82958a37150be1e6f317da2a542c36cf8d790',
+  'ab-win32-x64': '7ef95cf8f25c74cc2b8961313268be3e2ee5107dfe4e85637fdf97a240e7d037',
+  'siege-darwin-arm64': 'f08c2f1f52508a9a17fb93165285309c2b92ebfb120c4cf51eb9f27ae2ea152a',
+  'siege-darwin-x64': 'deed220c9646311e889f0ba7a9bbfeb25c929b850c5b71a8fd98d0b350c7d804',
+  'siege-linux-arm64': '7fb9efe4b5d2fe615e2123be3e93ec6bfccd2744fe2cc63e33f959787c4d7ca1',
+  'siege-linux-x64': '5600f735be585e01474cba5f3f4a30721781ea4a1f4f71b87ca4943fadee906b',
+  'siege-win32-x64': '687ccee30fbca223b53f757e673c14abbf65568fe271f9a8cb156ec065cff48f',
+  'tsung-darwin-arm64': '662437db4fbf34a4c81b5c1576ce26f34edf126f5e4c9dbfbdd864441c014c44',
+  'tsung-darwin-x64': '7f595bf9da9b4e3c9ff69f95382662eac936fa323d8a0fd6094037b3b338f8f5',
+  'tsung-linux-arm64': 'b75fbd51c1ac1d625af436fe7b4a6f1ff51dbfb9a662a3480393babb6ec98d23',
+  'tsung-linux-x64': '47a73d16d583d1403d982cb8d39e6bd68fecae112505062fd37933c14832a8f6',
+  'tsung-win32-x64': 'c7188d3bb51b7ea5ea33ff2c78e85acd071b08f58f207fc2866ba1a03da4d0a8',
 };
