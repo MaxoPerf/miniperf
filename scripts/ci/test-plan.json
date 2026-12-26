@@ -333,7 +333,7 @@
       "test/native-tools.test.mjs",
       "test/offline-bundle.test.mjs"
     ]},
-    {"name": "install-macos-x64", "runner": "macos-15-intel", "node": "22.22.0", "java": "21", "python": "3.12", "env": {"MINIPERF_NO_SKIPS": "1"}, "prepare": "scripts/ci/legs/install-prepare.sh", "installSystem": "darwin-x64", "command": "bash scripts/ci/legs/install-matrix.sh darwin-x64 install-macos-x64", "files": [
+    {"name": "install-macos-x64", "parts": 3, "runner": "macos-15-intel", "node": "22.22.0", "java": "21", "python": "3.12", "env": {"MINIPERF_NO_SKIPS": "1"}, "prepare": "scripts/ci/legs/install-prepare.sh", "installSystem": "darwin-x64", "command": "bash scripts/ci/legs/install-matrix.sh darwin-x64 install-macos-x64", "files": [
       "test/functional-prewarm.test.mjs",
       "test/install-aliases.test.mjs",
       "test/install-preflight.test.mjs",

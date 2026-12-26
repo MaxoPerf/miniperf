@@ -29,7 +29,12 @@ export function plan({selection, config, durations}) {
   };
   const legs = groups.flatMap(group => {
     // The install matrix picks its rows from the changed paths (test/install-matrix/rows.mjs). A full run runs every row.
-    if (group.installSystem) return [{...group, env: {...group.env, MINIPERF_INSTALL_CHANGED: selection.full ? 'all' : ['-', ...(selection.counts?.keys() ?? [])].join(',')}}];
+    if (group.installSystem) {
+      const env = {...group.env, MINIPERF_INSTALL_CHANGED: selection.full ? 'all' : ['-', ...(selection.counts?.keys() ?? [])].join(',')};
+      // A slow machine shares a full run: part 1 runs the install test files, the other parts split the rows.
+      const parts = selection.full && group.parts || 1;
+      return parts === 1 ? [{...group, env}] : Array.from({length: parts}, (_, i) => ({...group, name: `${group.name}-${i + 1}`, env: {...env, MINIPERF_INSTALL_PART: `${i + 1}/${parts}`}}));
+    }
     if (group.command) return !group.files || group.files.some(file => selection.tests.includes(file)) ? [group] : [];
     const {files, maxShards, ...machine} = group;
     const items = selection.tests.filter(file => files === '*' ? !commandOnly.includes(file) : files.includes(file))

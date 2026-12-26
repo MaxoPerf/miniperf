@@ -47,7 +47,8 @@ test('the real plan keeps the engines on ARM and refuses skips where one machine
 test('the real plan fits the runner limits', () => {
   const {legs} = plan({selection: selection({env: {}}), config: real, durations: Object.fromEntries(selection({env: {}}).all.map(file => [file, 600]))});
   assert.ok(legs.length <= 60, `${legs.length} legs`);
-  assert.ok(legs.filter(leg => leg.runner.startsWith('macos')).length <= 5);
+  // GitHub starts five macOS machines at a time. Two short legs end within five minutes, so two parts of the slow Intel install leg may wait for them.
+  assert.ok(legs.filter(leg => leg.runner.startsWith('macos')).length <= 7);
 });
 
 test('the longest shard is at most the average plus the longest file', () => {
@@ -141,7 +142,7 @@ test('the plan command gives the workflow every field of a machine', t => {
   const {include} = JSON.parse(readFileSync(join(root, 'output'), 'utf8').replace(/^matrix=/, ''));
   const fields = ['runner', 'node', 'java', 'python', 'toolbox', 'container', 'prepare'];
   const machine = (name, from) => [name, ...fields.map(field => from[field])];
-  assert.deepEqual(include.map(row => machine(row.name, row)), groups.map(group => machine(group.command ? group.name : group.name + '-01', group)));
+  assert.deepEqual(include.map(row => machine(row.name, row)), groups.flatMap(group => group.parts ? Array.from({length: group.parts}, (_, i) => machine(`${group.name}-${i + 1}`, group)) : [machine(group.command ? group.name : group.name + '-01', group)]));
 });
 
 test('a leg runs everything after a failure, reports it and fails', t => {

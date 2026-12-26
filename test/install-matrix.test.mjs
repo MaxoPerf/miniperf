@@ -58,15 +58,19 @@ test('a changed installer, pin or executor picks its rows, and a change elsewher
   for (const path of shared) assert.equal(select(rows, 'linux-x64', [path]).length, rows.filter(row => row.system === 'linux-x64').length, path);
 });
 
-test('the plan gives each system one install leg that runs the matrix: every row on a full run, the changed ones on a pull request', async () => {
+test('the plan gives each system its install legs that run the matrix: every row on a full run, shared by the parts of a slow machine, the changed ones on a pull request', async () => {
   const {plan} = await import('../scripts/ci/plan-tests.mjs');
   const config = JSON.parse(await readFile(new URL('../scripts/ci/test-plan.json', import.meta.url), 'utf8'));
   const groups = config.groups.filter(group => group.installSystem), all = [...new Set(groups.flatMap(group => group.files))];
   const legs = selection => plan({selection, config: {...config, groups, environments: [], serial: [], commandOnly: []}, durations: {}}).legs;
   const full = legs({full: true, reason: 'x', all, tests: all});
-  assert.deepEqual(full.map(leg => leg.installSystem).sort(), [...systems].sort());
+  assert.deepEqual([...new Set(full.map(leg => leg.installSystem))].sort(), [...systems].sort());
+  for (const group of groups) assert.deepEqual(full.filter(leg => leg.installSystem === group.installSystem).map(leg => leg.env.MINIPERF_INSTALL_PART),
+    group.parts ? Array.from({length: group.parts}, (_, i) => `${i + 1}/${group.parts}`) : [undefined]);
+  assert.equal(new Set(full.map(leg => leg.name)).size, full.length);
   assert.ok(full.every(leg => leg.env.MINIPERF_INSTALL_CHANGED === 'all' && leg.env.MINIPERF_NO_SKIPS === '1'));
   const pin = legs({full: false, all, tests: [], counts: new Map([['src/installers/browsers.ts', 3]])});
+  assert.equal(pin.length, systems.length);
   assert.ok(pin.every(leg => leg.env.MINIPERF_INSTALL_CHANGED === '-,src/installers/browsers.ts'));
   for (const leg of pin) assert.ok(select(rows, leg.installSystem, leg.env.MINIPERF_INSTALL_CHANGED.split(',').filter(path => path !== '-')).some(row => row.variant === 'firefox'));
   assert.ok(config.groups.filter(group => group.installSystem).every(group => group.command === `bash scripts/ci/legs/install-matrix.sh ${group.installSystem} ${group.name}`));
@@ -74,11 +78,14 @@ test('the plan gives each system one install leg that runs the matrix: every row
 
 const wanted = process.env.MINIPERF_INSTALL_ROWS, changed = process.env.MINIPERF_INSTALL_CHANGED;
 if (wanted || changed) {
-  const chosen = wanted ? (wanted === 'all' ? rows.filter(row => row.system === here) : wanted.split(',').map(name => {
+  const picked = wanted ? (wanted === 'all' ? rows.filter(row => row.system === here) : wanted.split(',').map(name => {
     const row = rows.find(row => row.name === name);
     assert.ok(row, `MINIPERF_INSTALL_ROWS names ${name}, which is not a row`);
     return row;
   }).filter(row => row.system === here)) : select(rows, here, changed === 'all' ? undefined : changed.split(',').filter(path => path !== '-'));
+  // Part 1 of a split run has the install test files, so the rows are shared by the parts from 2 on.
+  const [part, parts] = (process.env.MINIPERF_INSTALL_PART ?? '2/2').split('/').map(Number);
+  const chosen = picked.filter((_, i) => i % (parts - 1) === part - 2);
   assert.ok(chosen.length, `no row of ${here} was chosen`);
   console.log(`Install matrix rows of ${here}: ${chosen.map(row => row.name).join(', ')}`);
   const packages = process.env.MINIPERF_INSTALL_PACKAGES;

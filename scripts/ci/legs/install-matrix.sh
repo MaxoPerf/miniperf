@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Runs the install matrix rows of this machine (MINIPERF_INSTALL_CHANGED) with the packed package, then the install test files
 # that the change affects: install-matrix.sh <system> <leg>
+# MINIPERF_INSTALL_PART (such as 2/3) splits that: part 1 runs the test files, the other parts share the rows.
 # Every row starts from a machine with only Node.js, installs what its executor needs, runs a real test, then runs it again offline.
 set -euo pipefail
 system="$1" leg="${2:-}"
@@ -22,6 +23,7 @@ if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null)"
 fi
 echo "Install matrix for $system, changed: $MINIPERF_INSTALL_CHANGED"
 export MINIPERF_INSTALL_PACKAGES="$packages" MINIPERF_INSTALL_TMP="$RUNNER_TEMP"
-node --test --test-concurrency=1 --test-timeout=2100000 --test-reporter=./scripts/ci/require-all-tests.mjs test/install-matrix.test.mjs || status=1
-[ -z "$leg" ] || node scripts/ci/legs/run-files.mjs "$leg" || status=1
+part="${MINIPERF_INSTALL_PART:-}"
+[ "${part%%/*}" = 1 ] || node --test --test-concurrency=1 --test-timeout=2100000 --test-reporter=./scripts/ci/require-all-tests.mjs test/install-matrix.test.mjs || status=1
+[ -z "$leg" ] || { [ -n "$part" ] && [ "${part%%/*}" != 1 ]; } || node scripts/ci/legs/run-files.mjs "$leg" || status=1
 exit $status
