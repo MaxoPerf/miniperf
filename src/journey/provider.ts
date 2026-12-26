@@ -867,6 +867,8 @@ export function createProvider(settings:JourneyProviderOptions) {
     async compilePredicate(request:PredicateRequest):Promise<PredicateReply> {
       try {validatePredicateRequest(request); request.signal.throwIfAborted();} catch {throw new InferenceFailure('invalid_request');}
       let data:string;
+      // A page that cannot be sent, such as one with a password in its text, is left out. The question is then compiled alone.
+      if(request.sample)try {aiJson({sample:request.sample},providerSecrets(),56000);} catch {request={...request,sample:undefined};}
       try {data=aiJson({domain:request.domain,question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels}),...(request.sample&&{sample:request.sample})},providerSecrets(),65536);}
       catch {throw new InferenceFailure('invalid_request');}
       if(request.sample) {

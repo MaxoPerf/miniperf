@@ -84,6 +84,8 @@ export interface CompileOptions {
   needsPage?:(line:OpenLine)=>void;
   /** Provider replies of an earlier pass of this command, so a line is asked for once. */
   kept?:Map<string,{actions:Entry['actions'];provider:string}>;
+  /** A question without a mode that stays live, as in older versions. */
+  onLegacy?:(path:string)=>void;
   localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
@@ -1331,7 +1333,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         // AI chose a rule for this question. It has to answer what is there now, or to repeat what the user wrote.
         if(mode==='auto'&&!action&&output?.kind==='compiled'&&has('kind','predicate','now')){
           const predicate=validatePredicate(output.predicate,request);
-          if(!(view?ruleHolds(predicate,request,output.now,view.seen):ruleNamed(predicate,request)))output={kind:'needs-runtime',type:'unclear'};
+          // Without its own answer for the sample the compiler did not see it.
+          if(output.now===undefined&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
         }
         if(output?.kind==='needs-runtime'&&has('kind','type')){
           live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
@@ -1349,12 +1352,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     return {binding,provenance,live};
   }
 
-  /** The response a question is about: its refresh, or the GET written before it. */
-  async function viewResponse(step:Record<string,unknown>):Promise<QuestionView|undefined>{
+  /** Questions before this one that leave the last response as it is. */
+  const quiet=(step:unknown):boolean=>isMap(step)&&!!controlNode(step,name)&&step.refresh===undefined&&step.while===undefined&&step.waitFor===undefined&&step.repeat===undefined&&
+    childSlots(step).every(slot=>slot.steps.every(quiet));
+  /** The response a question is about: its refresh, or the GET right before it. After any other step the response is not known. */
+  async function viewResponse(step:Record<string,unknown>,before:unknown[]):Promise<QuestionView|undefined>{
     const refresh=isMap(step.waitFor)?step.waitFor.refresh:step.refresh;
+    const last=before.findLast(item=>!quiet(item)),request=isMap(last)&&isMap(last.request)?last.request:undefined;
+    if(!isMap(refresh)&&!request)return;
     const {method='GET',url}=(isMap(refresh)?refresh:options.written?.earlier(step).at(-1)??{}) as {method?:string;url?:string};
     if(method!=='GET'||!url||url.includes('${')||!await options.httpLook?.allowed())return;
-    try{return await options.httpLook!.view(url,step);}
+    const {headers}=isMap(refresh)?refresh:request!;
+    try{return await options.httpLook!.view(url,{headers});}
     catch{signal.throwIfAborted();return;}
   }
 
@@ -1384,7 +1393,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           // compiles it: in a frozen run, with the lock of an older version, without a compiler or when only a provider for live
           // answers was named. So older locks and commands stay valid.
           const legacy=control.mode===undefined&&options.mode===undefined&&target?.path!==pathId&&!oldControls.has(pathId)&&
-            (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck);
+            (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck&&!options.preparation);
+          if(legacy)options.onLegacy?.(pathId);
           const mode=legacy?'runtime':controlMode(control.mode,options.mode as ControlMode|undefined);
           const domain=options.api?'http' as const:'browser' as const;
           if(options.preparation&&mode!=='runtime'){
@@ -1453,7 +1463,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let view:QuestionView|undefined;
               if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
                 if(visit)view=await options.live!.sample();
-                else if(options.api)view=await viewResponse(step);
+                else if(options.api)view=await viewResponse(step,list.slice(0,index));
                 else if(!options.live&&options.needsPage){
                   options.needsPage({scenario:name,path:pathId,instruction:control.question});
                   pageLines.push({scenario:name,path:pathId,instruction:control.question,question:true});

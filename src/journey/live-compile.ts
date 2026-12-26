@@ -2,7 +2,10 @@ import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
 import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
-import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
+import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,type ControlMode} from './control.js';
+
+/** The start of a text, in bytes. A cut character at the end is left out. */
+const fit=(text:string,bytes:number)=>new TextDecoder().decode(Buffer.from(text).subarray(0,bytes),{stream:true});
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
@@ -255,7 +258,7 @@ export function liveDriver(bundle:Project,options:Settings){
         try{await dispatch(key,step);}finally{controlEvidence=undefined;}
         if(!preparedControl(step)?.predicate){
           // The consent to share the page with the compiler covers its answers while compiling.
-          const shared=control.mode==='auto'&&options.allowGenerated&&options.sharePage!==false;
+          const shared=controlMode(control.mode,plan.resolution.find(row=>row.path===key)?.mode as ControlMode|undefined)==='auto'&&options.allowGenerated&&options.sharePage!==false;
           // Without a provider that can answer, the pass ends here. Later questions are compiled without the page.
           if(shared&&!options.forced&&(!options.evaluator?.decideControl||plan.executor!=='http'&&options.evaluator.supportsVision===false))throw halt;
           if(!options.evaluateRuntime&&!shared)throw Error('Live compilation requires --evaluate-runtime for AI controls');
@@ -728,9 +731,12 @@ export function liveDriver(bundle:Project,options:Settings){
       await Promise.all(tabChecks);
       checkOrigin(active.page.url());
       const clean=redactor([...sensitive,...vars.sensitive]);
+      let room=24000;
       const [raw,masked]=[await active.page.evaluate(pageContent),await active.page.evaluate(pageContent,'input,textarea,select,[contenteditable],[data-runtime-ai-redact]')];
       return {seen:{body:raw.text,elements:raw.elements,complete:raw.complete},
-        shown:{body:clean(masked.text).slice(0,24000),elements:masked.elements.slice(0,300).map(({role,name})=>({role,name:clean(name)}))}};
+        // A name is sent whole, because a rule has to repeat it exactly.
+        shown:{body:fit(clean(masked.text),24000),elements:masked.elements.slice(0,300).map(({role,name})=>({role,name:clean(name)}))
+          .filter(item=>(room-=Buffer.byteLength(JSON.stringify(item)))>=0)}};
     },
     async evidence(done?:object[]):Promise<LiveEvidence>{
       if(options.sharePage===false||!options.allowGenerated)

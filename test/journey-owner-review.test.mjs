@@ -58,7 +58,7 @@ test('same-origin action changes are bound without exposing selector values',asy
 test('quoted demand counts each possible owner but mutually exclusive branches once',async t=>{
   const {planJourneyLive}=await import('@maxoperf/miniperf');
   const live={ai:{action:'assert',instruction:'Check the order state',mode:'runtime'}};
-  const {file}=await project(t,[status,{if:'Is it available?',then:[status,live],else:[status,live]}]);
+  const {file}=await project(t,[status,{if:{ai:'Is it available?',mode:'runtime'},then:[status,live],else:[status,live]}]);
   const data=JSON.parse(await (await import('node:fs/promises')).readFile(file,'utf8'));
   Object.assign(data.execution[0],{concurrency:2,iterations:3});
   await writeFile(file,JSON.stringify(data));
@@ -70,6 +70,8 @@ test('quoted demand counts each possible owner but mutually exclusive branches o
 });
 test('Auto unresolved is not an implicit runtime grant, explicit fallback requires a prepared review',async t=>{
   const {planJourneyLive}=await import('@maxoperf/miniperf');
+  // Without a mode it is the same: AI has not chosen yet.
+  assert.deepEqual(await planJourneyLive((await project(t,[status,{if:'Is it available?',then:[status]}])).file,{signal:t.signal}),{maxDecisions:0,owners:[]});
   const {file}=await project(t,[status,{if:{ai:'Is this order ready for delivery?',mode:'auto'},then:[status]}]);
   assert.deepEqual(await planJourneyLive(file,{signal:t.signal}),{maxDecisions:0,owners:[]});
   await compileJourney(file,{signal:t.signal,authorizeRuntimeControl:()=>true,compileProvider:{compilePredicate:async()=>({kind:'needs-runtime'})}});

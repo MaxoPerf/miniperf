@@ -130,7 +130,7 @@ test('the worker consumes one browser driver and requires the reviewed plan, bro
     assert.equal(input.browserDriver,driver);
     assert.equal(assignmentFromEnv().browserDriver,undefined);
     const project=parse({version:1,execution:[{scenario:'catalog',executor:'browser',driver,concurrency:3}],
-      scenarios:{catalog:{steps:[{go:'https://example.test/catalog'},{decide:{ai:'Ready?'},save:'ready'}]}}});
+      scenarios:{catalog:{steps:[{go:'https://example.test/catalog'},{decide:{ai:'Ready?',mode:'runtime'},save:'ready'}]}}});
     await assert.rejects(bindAssignment(project,input),/broker/);
     const broker={path:join(dir,'broker'),handshake:'a'.repeat(64)};
     await assert.rejects(bindAssignment(project,{...assignmentFromEnv(),broker}),/matching driver/);

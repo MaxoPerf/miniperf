@@ -6,8 +6,9 @@ import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {parse,stringify} from 'yaml';
-import {compileJourney,runJourney} from '@maxoperf/miniperf';
+import {compileJourney,createJourneyProvider,runJourney} from '@maxoperf/miniperf';
 import {lockPath} from '../dist/journey/compile.js';
+import {planJourneyOwners,planJourneyPreparation} from '../dist/journey/api.js';
 import {ruleHolds,ruleNamed} from '../dist/journey/predicate.js';
 
 const rule=(domain,test)=>({version:1,domain,cases:[{test,value:true}]});
@@ -110,6 +111,78 @@ test('questions of both branches are compiled, also the one that is not visited'
   await f.compile(request=>{const [role,label]=name(request.question);return {kind:'compiled',predicate:rule('browser',{kind:'element',role,name:label}),...(request.sample&&{now:label==='Receipt'})};},{allowGenerated:true});
   assert.deepEqual(f.asked.map(row=>[row.question,!!row.sample]),[['Can I open the receipt?',true],['Is there a Receipt link here?',true],['Is there a Pay now button?',false]]);
   assert.deepEqual((await f.controls()).map(row=>[row.id,row.mode]),[['outer','compiled'],['yes','compiled'],['no','compiled']]);
+});
+
+// One provider that writes rules and answers live, as an installed agent does.
+const agent=(asked,decideControl)=>({compileProvider:undefined,provider:{replies:2,compile:async()=>{throw Error('unexpected step');},decide:async()=>{throw Error('unexpected check');},
+  compilePredicate:async request=>{asked.push(request);return {kind:'needs-runtime',type:'judgement'};},
+  decideControl:async(_,{observationId})=>{decideControl?.();return {schemaVersion:3,kind:'decision',observationId,value:true};}}});
+test('a marked part inside a visible element leaves the names around it too',async t=>{
+  const page=()=>({type:'text/html',body:'<main><h1>Order 7</h1><ul><li>Card <span data-runtime-ai-redact>4242-4242</span></li></ul><button>Pay <b contenteditable>private  draft</b></button>'+
+    '<div data-runtime-ai-redact id="host"></div></main><script>host.attachShadow({mode:"open"}).innerHTML="<button>shadow-secret</button>"</script>'});
+  const f=await project(t,'browser',page,origin=>[{go:origin+'/orders/7'},question('Can I pay?')]);
+  await f.compile(undefined,{allowGenerated:true,...agent(f.asked)});
+  const sent=JSON.stringify(f.asked[0].sample);
+  assert.match(sent,/Order 7/);
+  assert.match(sent,/Card \[redacted\]/);
+  assert.doesNotMatch(sent,/4242|private|draft|shadow-secret/);
+});
+
+for(const [name,mode] of [['without a mode',{}],['with mode: auto',{mode:'auto'}]])
+  test('a browser question '+name+' is answered live while compiling and the pass goes on',async t=>{
+    const f=await project(t,'browser',shop,origin=>[{go:origin+'/orders/7'},{id:'choice',if:{ai:'Does the page look friendly?',...mode},then:[{go:origin+'/next'}]}]);
+    let decided=0;
+    await f.compile(undefined,{allowGenerated:true,...agent(f.asked,()=>decided++)});
+    assert.equal(decided,1);
+    assert.ok(f.seen.includes('GET /next'));
+    assert.deepEqual((await f.controls()).map(row=>row.mode),['runtime']);
+  });
+
+test('a response is shown only for the request right before the question, with its headers',async t=>{
+  const f=await project(t,'http',request=>({body:JSON.stringify({tenant:request.headers['x-tenant']??'none'})}),origin=>[
+    {request:{url:origin+'/health'}},{ai:'GET '+origin+'/orders/7 and expect status 200'},question('Did it go through?',{id:'after-sentence'}),
+    {request:{url:origin+'/orders/8',headers:{'x-tenant':'acme'}}},{decide:{ai:'Is the tenant acme?'},save:'acme'},question('Is the tenant other?',{id:'second'})]);
+  const {origin}=new URL(parse(await readFile(f.file,'utf8')).scenarios.shop.steps[0].request.url);
+  await f.compile(()=>({kind:'needs-runtime',type:'unclear'}),{allowGenerated:true,compileProvider:undefined,provider:{
+    compile:async()=>[{request:{method:'GET',url:origin+'/orders/7',status:200}}],decide:async()=>{},compilePredicate:async request=>{f.asked.push(request);return {kind:'needs-runtime',type:'unclear'};}}});
+  assert.deepEqual(f.asked.map(row=>[row.question,row.sample?.body]),[['Did it go through?',undefined],
+    ['Is the tenant acme?','{"tenant":"acme"}'],['Is the tenant other?','{"tenant":"acme"}']]);
+});
+
+test('a page that may not be sent is left out and the question is compiled alone',async t=>{
+  const asked=[];
+  const server=createServer(async(request,response)=>{asked.push(Buffer.concat(await Array.fromAsync(request)).toString());
+    response.end(JSON.stringify({choices:[{message:{content:'{"predicate":null}'},finish_reason:'stop'}]}));});
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const provider=createJourneyProvider({provider:'local',model:'m',endpoint:'http://127.0.0.1:'+server.address().port+'/v1',signal:AbortSignal.timeout(5000)});
+  for(const body of ['Sign in Password: Forgot password?','я'.repeat(40000)])
+    assert.equal((await provider.compilePredicate({...ask('Is there a sign in form?'),domain:'browser',sample:{body,elements:[]}})).kind,'needs-runtime');
+  assert.equal(asked.length,2);
+  assert.doesNotMatch(asked.join(),/Forgot|яя/);
+});
+
+test('a hosted review lets AI choose for a question without a mode and names an old one as live',async t=>{
+  const f=await project(t,'http',()=>({body:'{}'}),origin=>[{request:{url:origin+'/orders/7'}},{id:'choice',if:{ai:'Is the order confirmed?'},then:[]}]);
+  assert.deepEqual((await planJourneyPreparation(f.file,{signal:t.signal})).map(row=>[row.owner,row.translation.request.mode]),[['shop.steps[1]','auto']]);
+  assert.deepEqual((await planJourneyOwners(f.file,{signal:t.signal})).map(row=>[row.mode.effective,row.operation]),[['auto',null]]);
+  await writeFile(f.file,released.yaml);await writeFile(lockPath(f.file),released.lock);
+  for(const prepared of [false,true])
+    assert.deepEqual((await planJourneyOwners(f.file,{signal:t.signal,prepared})).map(row=>[row.mode.effective,row.operation?.kind]).at(0),['runtime','live']);
+});
+
+test('a hosted worker refuses a question that AI left live without a broker or a shared start, before any request',async t=>{
+  const f=await project(t,'http',()=>({body:'{}'}),origin=>[{request:{url:origin+'/orders/7'}},{id:'choice',if:{ai:'Does it sound friendly?'},then:[]}]);
+  const document=parse(await readFile(f.file,'utf8'));
+  document.execution[0].concurrency=2;
+  await writeFile(f.file,stringify(document));
+  await f.compile(()=>({kind:'needs-runtime',type:'judgement'}));
+  const manifestPath=f.file+'.json';
+  await writeFile(manifestPath,JSON.stringify({version:1,scenarios:[{scenarioRef:'shop',scenarioId:'scn-0000000001',executionIndex:0,executor:'http',artifactStem:'00-scn-0000000001'}]}));
+  const assignment={manifestPath,runId:'run',runnerId:'worker'},broker={path:f.file+'.sock',handshake:'a'.repeat(64)},partition={index:0,count:2};
+  for(const [grant,message] of [[{},/decision broker/],[{partition,releasedAtUnixMs:Date.now()},/decision broker/],[{partition,broker},/shared release|isolated frozen replay/]])
+    await assert.rejects(runJourney(f.file,{directory:f.file+'.out',frozen:true,signal:t.signal,assignment:{...assignment,...grant}}),message);
+  assert.deepEqual(f.seen,[]);
 });
 
 // A lock of version 0.1.36: a question without a mode was live and has no entry.

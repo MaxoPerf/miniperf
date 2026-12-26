@@ -48,7 +48,7 @@ export function controlEffects(row:Fields,baseURL?:unknown){
 
 // Display only checked operations and public origins. Hash the complete ordered
 // operation privately so changed selectors, input values or operands invalidate consent.
-export function describeOwners(plan:Project['plans'][number],local:Map<string,Fields[]>,pins?:Map<object,Fields[]>,baseURL?:unknown){
+export function describeOwners(plan:Project['plans'][number],local:Map<string,Fields[]>,pins?:Map<object,Fields[]>,baseURL?:unknown,legacy?:ReadonlySet<string>){
   const owners:Owner[]=[];
   const sources=new Map(plan.resolution.map(row=>[row.path,row]));
   // Every origin the page can have before a step. Returns those it can have after the last one.
@@ -65,7 +65,7 @@ export function describeOwners(plan:Project['plans'][number],local:Map<string,Fi
         const owner=plan.name+'.'+path;
         if(!control&&!source)throw Error('Missing execution mode for '+owner);
         const scope=control?.modeSource??source?.modeSource??'default';
-        const rawMode=control?controlMode(control.mode,source?.mode as ControlMode|undefined):source?.mode??'runtime';
+        const rawMode=control?legacy?.has(path)?'runtime':controlMode(control.mode,source?.mode as ControlMode|undefined):source?.mode??'runtime';
         const effective=rawMode==='compile'?'compiled':rawMode;
         const mode:Owner['mode']={effective,source:scope,...(['step','ai'].includes(scope)&&{requested:effective})};
         const ai=typeof row.ai==='string'?{instruction:row.ai}:control?undefined:fields(row.ai,path);

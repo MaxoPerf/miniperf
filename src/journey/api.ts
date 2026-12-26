@@ -733,12 +733,12 @@ async function reviewedProject(path:string,options:{signal:AbortSignal;scenario?
   const seen=new Set<string>();
   for(const {plans,inputs} of targets.values()){
     const plan=plans[0];
-    const local=new Map<string,Fields[]>();
+    const local=new Map<string,Fields[]>(),legacy=new Set<string>();
     const settings={...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',file:bundle.file,
       scenario:plan.name,signal:options.signal};
-    await compileSteps(plan.steps,{...settings,frozen:false,preparation:()=>{},localReview:(id,steps)=>local.set(id,steps)},batch);
+    await compileSteps(plan.steps,{...settings,frozen:false,preparation:()=>{},onLegacy:path=>legacy.add(path),localReview:(id,steps)=>local.set(id,steps)},batch);
     const pins=options.prepared?(await reviewedActions(plan.steps,settings)).pins:undefined;
-    for(const entry of describeOwners(plan,local,pins,browserConfiguration(bundle.project,plan.scenario).options.baseURL)){
+    for(const entry of describeOwners(plan,local,pins,browserConfiguration(bundle.project,plan.scenario).options.baseURL,legacy)){
       if(seen.has(entry.owner))throw Error('Duplicate reviewed owner');
       seen.add(entry.owner);
       if(result.length>=1000)throw Error('Review requires at most 1000 owners');
