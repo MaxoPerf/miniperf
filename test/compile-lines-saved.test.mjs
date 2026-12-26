@@ -119,7 +119,7 @@ test('a saved step that fails on the page fails its line with its own error, and
   const w=await shop(t);
   const log=[];
   const lines=[line('a','Go to '+w.base+'/'),line('b','Click the missing thing'),line('c','Verify the Welcome heading is shown')];
-  const base=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]}];
+  const base=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}]}];
   const out=await compile(w,lines,{base,provider:provider(w.base,[],log),beforeStep:undefined});
   assert.equal(out.lines.find(l=>l.lineId==='b').status,'failed');
   assert.match(out.lines.find(l=>l.lineId==='b').error,/gone|target|timed out/i);
@@ -249,7 +249,7 @@ test('compile on run: a runtime line with saved steps keeps them, and a saved st
   const w=await shop(t);
   const log=[];
   const lines=[line('a','Go to '+w.base+'/'),line('r','Verify the page looks right',{mode:'runtime'}),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
-  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'r',steps:[{assertText:{css:'h1',expected:'Welcome'}}]},{lineId:'b',steps:[{click:{css:'#gone'}}]}];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'r',steps:[{assertText:{css:'h1',expected:'Welcome'}}]},{lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}]}];
   const run=(more={})=>compile(w,lines,{base:saved,runtime:{allowed:true},provider:provider(w.base,[],log),...more});
   const plain=await run();
   assert.equal(plain.lines.find(l=>l.lineId==='b').status,'failed','without compile on run the line fails with its own error');
@@ -261,7 +261,7 @@ test('compile on run: a runtime line with saved steps keeps them, and a saved st
   assert.deepEqual(log,['Hit Sign in','Verify the Welcome heading is shown'],'the failed step was tried once from its sentence');
   // A second failure is the end: the sentence is not tried again.
   log.length=0;
-  const twice=await run({onRun:true,provider:provider(w.base,[[/^Hit Sign in/,()=>[{click:{css:'#gone2'}},{done:true}]]],log)});
+  const twice=await run({onRun:true,provider:provider(w.base,[[/^Hit Sign in/,()=>[{click:{css:'#gone2',timeout:'1s'}},{done:true}]]],log)});
   assert.equal(twice.lines.find(l=>l.lineId==='b').status,'failed');
   assert.deepEqual(log,['Hit Sign in']);
   assert.equal(twice.lines.some(l=>l.lineId==='c'&&l.status==='compiled'),false);
@@ -271,7 +271,7 @@ test('compile on run: a base entry with keep is never tried again from its sente
   const w=await shop(t);
   const log=[];
   const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
-  const saved=keep=>[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}],...(keep?{keep:true}:{})}];
+  const saved=keep=>[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}],...(keep?{keep:true}:{})}];
   const run=keep=>compile(w,lines,{base:saved(keep),onRun:true,provider:provider(w.base,[],log)});
   const kept=await run(true);
   assert.equal(kept.lines.find(l=>l.lineId==='b').status,'failed','the edited line fails with its own error');
@@ -285,7 +285,7 @@ test('compile on run: one budget of calls covers every pass of the retry',{timeo
   const w=await shop(t);
   const log=[];
   const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
-  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x'}}]}];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x',timeout:'1s'}}]}];
   const out=await compile(w,lines,{base:saved,onRun:true,budget:{calls:1},provider:provider(w.base,[],log)});
   assert.equal(log.length,1,'only one call was made in all passes: '+log.join());
   assert.equal(out.lines.find(l=>l.lineId==='b').status,'compiled');
@@ -320,7 +320,7 @@ test('compile on run over messages: a value that an earlier line stored is known
 test('compile on run: one budget of tokens covers every pass of the retry',{timeout:120_000},async t=>{
   const w=await shop(t);
   const lines=[line('a','Go to '+w.base+'/'),line('b','Hit Sign in'),line('c','Verify the Welcome heading is shown')];
-  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x'}}]}];
+  const saved=[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}]},{lineId:'c',steps:[{assertText:{css:'#gone',expected:'x',timeout:'1s'}}]}];
   // Each call costs 10 tokens, and tokens() counts all passes, as the contract says.
   const ai=provider(w.base),ask=ai.compile;
   let used=0;
