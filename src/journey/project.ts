@@ -21,7 +21,7 @@ import {basename,dirname} from 'node:path';
 import {isMap,isNode,isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {resolveFlows,type Directive,type Resolution} from './flows.js';
 import {localPredicate} from './predicate.js';
-import {childSlots,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
+import {childSlots,controlMode,controlTree,isQuestion,askHint,preparedControl,projectedControl,type PlannedControl} from './control.js';
 import {checkDriverScheduler,checkPluginUse,whereIs} from './engine-parts.js';
 
 export type Fields = Record<string,unknown>;
@@ -458,7 +458,7 @@ export function summarizeControls(plan:Journey,showGuidance=false){
     const predicate=binding?.predicate;
     const resolution=mode==='runtime'||binding?.mode==='runtime'?'runtime':
       prepared?'prepared':binding?'locked':'unresolved';
-    return {...control,mode:'decide' as const,...(mode&&{executionMode:mode,resolution}),
+    return {...control,mode:'decide' as const,...((mode||binding&&(!prepared||binding.mode==='compiled'))&&{executionMode:controlMode(mode),resolution}),
       ...(showGuidance&&{question,...(guidance&&{guidance}),...(predicate&&{predicate})})};
   });
 }

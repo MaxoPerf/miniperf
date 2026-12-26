@@ -2,7 +2,10 @@ import {formMasks} from './form-masks.js';
 import {stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
 import {goneTexts,inFrame,pageDom,pageImage,pageView,redactor,targetSelector,type Seen} from './page-look.js';
-import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
+import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,type ControlMode} from './control.js';
+
+/** The start of a text, in bytes. A cut character at the end is left out. */
+const fit=(text:string,bytes:number)=>new TextDecoder().decode(Buffer.from(text).subarray(0,bytes),{stream:true});
 import {runtimeTools} from './runtime-tools.js';
 import {actionSequence} from './twin.js';
 import {providerHint} from './provider-defaults.js';
@@ -19,9 +22,9 @@ import {redactEvidenceText} from '../evidence.js';
 import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {BrowserContext,ElementHandle,Frame,Page} from 'playwright-core';
-import {eligibleClick,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
+import {eligibleClick,pageContent,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
 import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
-import {compiledApiAssertion,evaluateApiControl,type ApiRuntimeProvider} from './api-runtime.js';
+import {compiledApiAssertion,evaluateApiControl,httpSample,type ApiRuntimeProvider} from './api-runtime.js';
 import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -41,6 +44,8 @@ export type LiveEvidence={url:string;targets:Target[];
 /** A step the browser pass cannot run. Without --live, compile falls back to offline. */
 export class LiveUnsupported extends Error {}
 type Settings={
+  /** Questions that stay live as in older versions. Showing the page to the compiler is no consent for their answers. */
+  legacy?:ReadonlySet<string>;
   forced?:boolean;evaluateRuntime?:boolean;evaluator?:Partial<Evaluator> & {decideControl?:(instruction:string,evidence:unknown,signal:AbortSignal)=>Promise<unknown>};freeRuntime?:FreeRuntimeOptions;
   onRuntimeReceipt?:(receipt:LiveReceipt)=>void;checkSource:()=>void;
   suggestions?:PageSuggestion[];
@@ -220,7 +225,7 @@ export function liveDriver(bundle:Project,options:Settings){
   let unsafeEvidence=false;
   let selectedPaths:ReadonlySet<string>|undefined;
   let currentSignal=options.signal;
-  let assertionEvidence:HttpRuntimeEvidence|undefined;
+  let assertionEvidence:HttpRuntimeEvidence|undefined,controlEvidence:HttpRuntimeEvidence|undefined;
   let captureLive:((data:HttpRuntimeEvidence)=>void)|undefined;
   async function liveRequest(spec:Fields,layers:ReturnType<typeof layersFor>,browserContext?:BrowserContext,
     onEvidence?:(data:HttpRuntimeEvidence)=>void){
@@ -251,9 +256,14 @@ export function liveDriver(bundle:Project,options:Settings){
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
       if(control){
-        await dispatch(key,step);
+        controlEvidence=evidence;
+        try{await dispatch(key,step);}finally{controlEvidence=undefined;}
         if(!preparedControl(step)?.predicate){
-          if(!options.evaluateRuntime)throw Error('Live compilation requires --evaluate-runtime for AI controls');
+          // The consent to share the page with the compiler covers its answers while compiling.
+          const shared=!options.legacy?.has(plan.name+'.'+key)&&controlMode(control.mode,plan.resolution.find(row=>row.path===key)?.mode as ControlMode|undefined)==='auto'&&options.allowGenerated&&options.sharePage!==false;
+          // Without a provider that can answer, the pass ends here. Later questions are compiled without the page.
+          if(shared&&!options.forced&&(!options.evaluator?.decideControl||plan.executor!=='http'&&options.evaluator.supportsVision===false))throw halt;
+          if(!options.evaluateRuntime&&!shared)throw Error('Live compilation requires --evaluate-runtime for AI controls');
           if(!options.evaluator?.decideControl||options.freeRuntime)throw Error('Live controls require a decision provider');
           if(plan.executor!=='http'&&options.evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
         }
@@ -710,6 +720,25 @@ export function liveDriver(bundle:Project,options:Settings){
       const target={role:selected.role,name};
       choice={element:selected.element,target,id:selected.id,page:current};
       return {actions:[{click:target}],answer};
+    },
+    /** What the question at the current step is asked about: a masked copy for the provider and the original for the local check. */
+    async sample(){
+      if(options.sharePage===false||!options.allowGenerated)return;
+      if(plan.executor==='http'){
+        const seen=unsafeEvidence?undefined:controlEvidence?.response;
+        return seen&&httpSample(seen,[...new Set([...sensitive,...vars.sensitive])]);
+      }
+      const active=await session();
+      await active.settle();
+      await Promise.all(tabChecks);
+      checkOrigin(active.page.url());
+      const clean=redactor([...sensitive,...vars.sensitive]);
+      let room=24000;
+      const [raw,masked]=[await active.page.evaluate(pageContent),await active.page.evaluate(pageContent,'input,textarea,select,[contenteditable],[data-runtime-ai-redact]')];
+      return {seen:{body:raw.text,elements:raw.elements,complete:raw.complete},
+        // A name is sent whole, because a rule has to repeat it exactly.
+        shown:{body:fit(clean(masked.text),24000),elements:masked.elements.slice(0,300).map(({role,name})=>({role,name:clean(name)}))
+          .filter(item=>(room-=Buffer.byteLength(JSON.stringify(item)))>=0)}};
     },
     async evidence(done?:object[]):Promise<LiveEvidence>{
       if(options.sharePage===false||!options.allowGenerated)

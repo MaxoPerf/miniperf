@@ -106,7 +106,7 @@ test('editor and terminal show fresh evidence, offline lock state and billable d
     }
   }
   const source=text.replace('if:\n          ai:', 'if:').replace(/          directives:.*\n          mode: auto\n/,'');
-  assert.match(hover(source),/runtime \(default\)/);
+  assert.match(hover(source),/auto \(default\) · not compiled: AI picks a fixed rule or a live answer.*runtime decide.*http/);
   assert.match(hover(source.replace('scenarios:', 'ai: {mode: compiled}\nscenarios:')),/compiled \(project\)/);
   assert.match(hover(text),/missing|prepare/i);
   await compileJourney(file,{signal:t.signal,provider:reader});
@@ -224,7 +224,7 @@ test('all four imported prefixes and the default retain their meaning through ed
     const prefix=mode?'@'+mode+' ':'';
     const {yaml}=importAIInstructions(prefix+'If the cookie banner is visible:\n  '+prefix+'Verify receipt');
     assert.deepEqual(diagnoseProject(yaml,file),[],mode);
-    assert.ok(controlHover(yaml,file,at(yaml,'if:')).contents.value.includes((mode??'runtime')+' ('+(mode?'ai':'default')+')'));
+    assert.ok(controlHover(yaml,file,at(yaml,'if:')).contents.value.includes((mode??'auto')+' ('+(mode?'ai':'default')+')'));
     assert.ok(controlHover(yaml,file,at(yaml,'Verify receipt')).contents.value.includes((mode??'auto')+' ('+(mode?'ai':'default')+')'));
   }
   assert.deepEqual(log,[]);
@@ -249,7 +249,7 @@ test('all question owners have equivalent scalar and structured plans, including
     const scalar=inspect({[kind]:question,...settings,...bounds});
     const mapping=inspect(kind.startsWith('wait')?{[kind]:{ai:question,...bounds},...settings}:{[kind]:{ai:question},...settings,...bounds});
     assert.equal(scalar,mapping,kind+' '+mode);
-    assert.ok(mapping.includes((mode??'runtime')+' ('+(mode?'step':'default')+')'),mapping);
+    assert.ok(mapping.includes((mode??'auto')+' ('+(mode?'step':'default')+')'),mapping);
   }
   assert.deepEqual(log,[]);
 });

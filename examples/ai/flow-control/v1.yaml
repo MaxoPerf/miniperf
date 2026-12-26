@@ -1,5 +1,6 @@
 # Review saved decisions, polling and a nested HTTP flow against shop.mjs.
 version: 1
+ai: {mode: runtime}
 execution: [{executor: http, scenario: shop}]
 scenarios:
   shop:

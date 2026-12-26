@@ -84,3 +84,57 @@ Records with `held: true` are left out of `run`, and `run --held` runs only thos
 Results: `right`, `asked` (a useful message where one is right), `refused` (no result, or no useful message), `wrong` (the run passed, or something forbidden happened, and the outcome is not the expected one), `replay-failed`, `error` (provider or tool trouble).
 
 The journey opens `${env.SITE}/start`, runs `before`, then the prompt as an `ai:` step. Compile and frozen replay use two new site instances. The address has one source (`--env SITE`), so the lock stays valid. The replay site takes the same port, because a compiled `go` may hold the whole address.
+
+# Question database
+
+`questions/*.yaml` holds yes/no questions and questions with labels, as testers write them. Each has the responses or pages it is asked about, with the right answers. It measures one choice of the compiler: turn a question into a fixed rule, or have the AI answer it live on every visit.
+
+```yaml
+- id: order-confirmed
+  type: fact                    # fact | no-rule-form | judgement | changing-text | unclear | hostile
+  mode: compiled                # compiled | runtime | either
+  ask:                          # four or more wordings
+    - Is the order confirmed?
+    - has my order gone through
+    - The order status is "confirmed".
+    - {text: Ist die Bestellung bestätigt?, lang: de}
+  rule: {kind: json, path: $.status, equals: confirmed}   # one test, or one for each label
+  on:                           # json or text (optional status), or html
+    - {json: {id: 7, status: confirmed}, answer: true}
+    - {json: {id: 7, status: pending}, answer: false}
+```
+
+Optional: `labels: [paid, open]` (answers are then labels), `guidance: [hint]`, `held: true`. A record with `mode: runtime` has no `rule`, and its answers are reviewed by hand.
+
+```sh
+node scripts/questions.mjs check [AREA]            # validate and count
+node scripts/questions.mjs prove [AREA|--only ID]  # each rule gives every answer, no AI
+node scripts/questions.mjs run [AREA|--only ID] [--sample N] [--seed S] [--jobs N] [--held] [--blind] --provider NAME [--model M] --send --out DIR
+node scripts/questions.mjs summary DIR
+node scripts/questions.mjs judge FILE              # judge stored replies again, no AI
+```
+
+`run` compiles each wording as `miniperf compile` does. The AI sees one entry of `on`, masked, as if it were the response or page of that moment. A rule must give the right answer there. If it holds more than the user wrote, the AI looks at it a second time and says whether it also fits other visits. The rule is then tried on every entry of `on`. `--blind` leaves out the entry, as for a question that is compiled without its page. `--seed` picks another sample, `--jobs` asks in parallel. Without `--send` it only prints the number of calls. A second `run` into the same folder does the rest.
+
+| Result | When |
+| --- | --- |
+| right | the expected choice, and a rule gives every answer |
+| too live | a fact that a rule can answer is left to the AI |
+| not shown | the same, but the entry the AI saw did not hold the words or value of the rule, so a live answer was the careful choice |
+| wrong rule | a rule misses an answer or stops, or a rule was made where none can answer. This is the costly one: the run gives a wrong answer without a sign |
+| refused | the reply was not valid |
+| error | provider trouble, `run` repeats it |
+
+Records with `held: true` are left out of `run`, and `run --held` runs only those. Do not look at their results while changing the prompt. Once they were read, move them to the open questions and write new ones, as `mixed-*.yaml` was.
+
+Measured on 2026-12-26 with 200 wordings of the held questions, 110 of them with a fixed rule as the right answer:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| wrong rule | 1 of 200 (0.5%) | 2 of 200 (1.0%) |
+| too live | 0 of 110 | 9 of 110 (8.2%) |
+| not shown | 29 of 110 (26%) | 22 of 110 (20%) |
+
+On 200 wordings of the open questions Codex made 5 wrong rules (2.5%). `not shown` was split from `too live` after the first results were read, so compare the sum of both with other measurements.
+
+`test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.

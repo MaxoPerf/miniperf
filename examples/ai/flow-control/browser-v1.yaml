@@ -1,5 +1,6 @@
 # Review the same controls on a changing order page. Use a vision provider for a live run.
 version: 1
+ai: {mode: runtime}
 execution: [{executor: browser, scenario: shop}]
 scenarios:
   shop:

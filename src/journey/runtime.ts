@@ -195,17 +195,54 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
 }
 
 // What a compiled condition reads: the visible text and the named elements of the whole page.
-// It stays on this machine. Never add it to what a model gets.
-export function pageContent() {
+// It stays on this machine. Never add it to what a model gets, except with `hidden`: the marked parts are then left out.
+export function pageContent(hidden:string|void) {
   const roles:Record<string,string>={A:'link',BUTTON:'button',IMG:'img',LI:'listitem',ARTICLE:'article',MAIN:'region',
     INPUT:'textbox',TEXTAREA:'textbox',SELECT:'combobox',H1:'heading',H2:'heading',H3:'heading',H4:'heading',H5:'heading',H6:'heading'};
-  const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]');
+  // The composed tree: a slotted element belongs to the marked element around its slot.
+  const left=(el:Element)=>{
+    for(let node:Element|null=typeof hidden==='string'?el:null;node;node=node.assignedSlot??node.parentElement??(node.getRootNode() as ShadowRoot).host??null)
+      if(node.matches(hidden as string))return true;
+    return false;
+  };
+  const shown=(el:Element)=>el.checkVisibility({opacityProperty:true,visibilityProperty:true})&&!el.closest('[inert]')&&!left(el);
+  // Compared without spaces, invisible characters and case, because a name can differ from the text on the screen in all three.
+  const secrets=new Set<string>();
+  // Unit by unit: a whole word is lowered differently, such as one that ends in a Greek sigma.
+  const plainOf=(text:string)=>{
+    let plain='';
+    const at:number[]=[];
+    for(let i=0;i<text.length;i++)if(!/[\s\p{Cc}\p{Cf}]/u.test(text[i]))
+      for(const unit of text[i].toLowerCase().replace('ς','σ')){plain+=unit;at.push(i);}
+    return {plain,at};
+  };
+  const secret=(text:string|null|undefined,least=1)=>{
+    const {plain}=plainOf(text??'');
+    if(plain.length>=least)secrets.add(plain);
+  };
+  const keep=(el:HTMLElement)=>{
+    secret(el.innerText);secret(el.textContent);
+    // One line of a marked block can stand alone elsewhere.
+    if(el.matches('[data-runtime-ai-redact],[contenteditable]')){
+      const parts=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+      while(parts.nextNode())secret(parts.currentNode.nodeValue,3);
+    }
+    if(el.matches('select'))for(const option of (el as HTMLSelectElement).selectedOptions)secret(option.text,3);
+    // The value of a short field, such as a quantity, would hide half of the page.
+    if(el.matches('textarea,input:not([type=button i],[type=submit i],[type=reset i],[type=checkbox i],[type=radio i],[type=hidden i])'))
+      secret((el as HTMLInputElement).value,3);
+    if(el.matches('[data-runtime-ai-redact]'))for(const name of ['aria-label','alt','title'])secret(el.getAttribute(name));
+    for(const slot of [...el.matches('slot')?[el as Element]:[],...el.querySelectorAll('slot')] as HTMLSlotElement[])
+      for(const node of slot.assignedNodes({flatten:true})){secret((node as HTMLElement).innerText);secret(node.textContent);}
+  };
   const texts=[document.body?.innerText??''],elements:{role:string;name:string}[]=[];
   // Text in a frame belongs to another document. Without it, "not found" is no answer.
   let complete=true;
   const roots:(Document|ShadowRoot)[]=[document];
   for(const root of roots)for(const el of root.querySelectorAll<HTMLElement>('*')){
-    if(el.shadowRoot){
+    if(typeof hidden==='string'&&el.matches(hidden))keep(el);
+    // The content of a marked element stays out with it.
+    if(el.shadowRoot&&!left(el)){
       roots.push(el.shadowRoot);
       for(const child of el.shadowRoot.children)if(shown(child))texts.push((child as HTMLElement).innerText??'');
     }
@@ -217,9 +254,23 @@ export function pageContent() {
     if(!role||!shown(el)||el.closest('[aria-hidden=true]'))continue;
     const name=el.getAttribute('aria-label')||(el.matches('input,textarea,select')?el.getAttribute('placeholder')||el.getAttribute('name')
       :el.getAttribute('alt')||el.innerText);
-    elements.push({role,name:(name||'').replace(/[\p{Cc}\p{Cf}]/gu,' ').trim().slice(0,128)});
+    elements.push({role,name:name||''});
   }
-  const text=texts.join('\n').replace(/\s+/g,' ');
+  // A marked part can stand inside a visible element, so its text also leaves the names around it.
+  const masked=(text:string)=>{
+    if(!secrets.size)return text;
+    const {plain,at}=plainOf(text),cuts:[number,number][]=[];
+    // Also inside longer words: the text of the screen has no space between two inline elements.
+    for(const part of secrets)for(let i=plain.indexOf(part);i>=0;i=plain.indexOf(part,i+1))cuts.push([at[i],at[i+part.length-1]+1]);
+    let out='',end=0;
+    for(const [from,to] of cuts.sort((a,b)=>a[0]-b[0])){
+      if(from>=end)out+=text.slice(end,from)+'[redacted]';
+      end=Math.max(end,to);
+    }
+    return out+text.slice(end);
+  };
+  const text=masked(texts.join('\n').replace(/\s+/g,' '));
+  for(const element of elements)element.name=masked(element.name.replace(/[\p{Cc}\p{Cf}]/gu,' ').trim()).slice(0,128);
   return {text:text.slice(0,65536),elements:elements.slice(0,10000),complete:complete&&text.length<=65536&&elements.length<=10000};
 }
 

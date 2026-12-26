@@ -121,7 +121,7 @@ test('workspace flows in dormant cases acquire pinned children and reject a chan
   const server=createServer((req,res)=>{requests.push(req.url);const data=routes[req.url];res.writeHead(data?200:404,{'content-type':'application/json'}).end(JSON.stringify(data??{}));});
   await new Promise(done=>server.listen(0,'127.0.0.1',done)); t.after(()=>server.close());
   const origin='http://127.0.0.1:'+server.address().port;
-  const file=join(root,'trip.yaml'),project={scenarios:{trip:{steps:[{switch:{ai:'status?'},cases:{ready:[],pending:[{use:'maxoperf://team@1/flows/parent.yaml'}]}}]}}};
+  const file=join(root,'trip.yaml'),project={scenarios:{trip:{steps:[{switch:{ai:'status?',mode:'runtime'},cases:{ready:[],pending:[{use:'maxoperf://team@1/flows/parent.yaml'}]}}]}}};
   await writeFile(join(root,'flow-sources.yaml'),JSON.stringify({version:1,sources:{team:{maxoperf:origin,account:'acc_1',workspace:'wsp_1',tokenEnv:'WALKERS_FLOW_TOKEN'}}}));
   const save=()=>writeFile(file,JSON.stringify(project));
   const options={signal:new AbortController().signal};

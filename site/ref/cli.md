@@ -117,7 +117,7 @@ scenarios:
   shop:
     steps:
       - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
-      - if: {ai: 'Is the order confirmed?'}
+      - if: {ai: 'Is the order confirmed?', mode: runtime}
         then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```

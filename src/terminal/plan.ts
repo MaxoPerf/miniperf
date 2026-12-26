@@ -1,4 +1,5 @@
 // The parts of `plan` that are easier to see than to read: planned users over time and the step tree.
+import {controlMode} from '../journey/control.js';
 import type {Resolution} from '../journey/flows.js';
 import type {summarizeControls} from '../journey/project.js';
 import type {Step} from '../journey/breakpoints.js';
@@ -34,20 +35,20 @@ export function describeAction(item:Pick<Resolution,'path'|'mode'|'modeSource'|'
 }
 
 export function describeControl(node:ReturnType<typeof summarizeControls>[number]){
-  const mode=node.executionMode??'runtime';
+  const mode=controlMode(node.executionMode);
   const details=[node.path,node.kind,mode+' ('+(node.modeSource??'default')+')'];
   if(mode==='runtime'||node.resolution==='runtime'){
     details.push('requires runtime decide access to masked '+node.evidence+' evidence on each visit, including frozen runs');
+  }else if(!node.modeSource&&mode==='auto'&&!node.predicate&&node.resolution!=='locked'&&node.resolution!=='prepared'){
+    details.push('not compiled: AI picks a fixed rule or a live answer','until then requires runtime decide access to masked '+node.evidence+' evidence on each visit');
   }else{
     if(mode==='compile-on-run')details.push('prepare once per run, freeze a separate copy for replay');
     if(node.resolution==='locked')details.push('locked rule');
     else if(node.resolution==='prepared')details.push('prepared rule');
     else {
-      details.push('lock missing or stale');
-      if(node.resolution==='local')details.push('local rule available');
-      else details.push('prepare with a compiler'+(mode==='auto'?', live fallback requires approval':''));
+      details.push('lock missing or stale','prepare with a compiler'+(mode==='auto'?', live fallback requires approval':''));
     }
-    if(mode!=='auto'||node.resolution!=='unresolved')
+    if(mode!=='auto'||node.resolution==='locked'||node.resolution==='prepared')
       details.push('evaluates a rule on each '+(node.evidence==='http'?'response':'page'),'0 live AI calls');
     if(node.predicate)details.push(JSON.stringify(node.predicate));
   }

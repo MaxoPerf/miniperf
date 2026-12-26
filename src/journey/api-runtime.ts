@@ -209,6 +209,12 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
 const wholeResponse=(observationId:string,{status,body,redacted}:ApiRuntimeResponse)=>
   ({domain:'http' as const,observationId,fresh:true,complete:true,redacted:redacted===true,status,body});
 
+/** A response a question is compiled with: the original for the local check and a masked copy for the provider. None when it cannot be masked. */
+export function httpSample({status,body}:{status:number;body:string},secrets:readonly string[]) {
+  try {return {seen:{status,body},shown:{status,body:observation('sample','',{status,body},secrets,'decide').evidence.response.body}};}
+  catch {return undefined;}
+}
+
 /** The host evaluates read-only checks without admitting a provider. */
 export function compiledApiAssertion(predicate:Predicate,instruction:string,response:ApiRuntimeResponse,secrets:readonly string[]):ApiRuntimeReceipt {
   const observationId=randomUUID();

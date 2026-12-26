@@ -31,7 +31,7 @@ On a fresh shop the answer is `false` and the shop prints `POST /orders/17/notif
 | --- | --- | --- |
 | `decide.ai` | string, required | Question of up to 2000 characters, without `${...}` or secrets. |
 | `decide.choices` | list of 2 to 100 labels | Returns one label instead of a boolean. |
-| `decide.mode` | inherited, `auto` | `auto`, `compiled`, `compile-on-run` or `runtime`. |
+| `decide.mode` | inherited, `auto` | With `auto`, AI [chooses a fixed rule or a live answer](../../../guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer) when you compile. Also `compiled`, `compile-on-run` or `runtime`. |
 | `decide.directives`, `decide.instructions` | list | Extra public guidance. |
 | `save` | variable name, required | Receives the answer. |
 

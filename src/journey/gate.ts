@@ -1,7 +1,7 @@
 // What MiniPerf says when an English line cannot be compiled. No imports: the compiler and the command line both use it.
 export const keyUse='miniperf ai use openai --model NAME --api-key-env OPENAI_API_KEY (or anthropic).';
 export const providerKinds=['codex','claude','agy','cursor','local','byo','openai','anthropic','maxoperf'];
-export interface OpenLine{scenario:string;path:string;instruction:string}
+export interface OpenLine{scenario:string;path:string;instruction:string;question?:true}
 export interface GateRow{file:string;line?:number;text:string}
 const rowName=(row:GateRow)=>row.file+(row.line?':'+row.line:'')+' "'+row.text+'"';
 const explicitGuide='https://miniperf.io/library/docs-journey-syntax.html';
