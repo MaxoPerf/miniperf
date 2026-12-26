@@ -122,7 +122,8 @@ const help = `miniperf plan|compile|run [project.yaml]
   --api-key-env NAME    Override for one run; per role --compile-api-key-env, --runtime-api-key-env
   --api-key-header NAME Override for one run; per role --compile-api-key-header, --runtime-api-key-header
   AI rules              Use a configured compiler or --compile-provider for rules that cannot be translated locally. Installed agents are never selected automatically for rules.
-  AI controls           Pass --runtime-provider or --provider explicitly for live decisions. Saved defaults do not grant access.
+  AI controls           Without a mode, AI picks a fixed rule or a live answer for each question. A terminal asks before live
+                        answers; elsewhere pass --runtime-provider or --provider. Saved defaults do not grant access.
   AI modes              compiled reuses a reviewed rule, compile-on-run prepares one per run
                         runtime asks on each visit, auto prefers a rule and requires approval for live use
   --stream              Receive HTTP model replies as SSE for a shared provider
@@ -253,7 +254,7 @@ function describeLines(rows:(CompiledLine&GateRow)[]){
 function explainLines(rows:(CompiledLine&GateRow)[]){
   return rows.map(row=>'  '+(row.line??'?')+'  '+safe(row.text).padEnd(28)+' '+(row.result==='compiled'&&row.reason!=='new'?
     'compiled ('+(row.reason==='dependency'?'dependency changed: '+row.dependency:'this or an earlier step changed')+')':
-    row.result==='compiled'?'compiled (new)':row.result)).join('\n');
+    row.result==='compiled'?'compiled (new)':row.result)+(row.live?' · live: '+row.live:'')).join('\n');
 }
 /** No is false. Ctrl+C and end of input are no answer: undefined. */
 async function yes(question:string){
@@ -719,7 +720,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   }
   // Questions are only for a person at this terminal: not for CI, JSON, a managed run or `ci`.
   const terminal=!assignment&&onTerminal({json:v.json,interactive:call.interactive});
-  let openLines:(OpenLine&GateRow)[]=[];
+  let openLines:(OpenLine&GateRow)[]=[],liveQuestions=false;
   if(command!=='plan'&&!assignment){
     // Settings from the environment, `miniperf ai use` or an installed agent apply only when a step needs them.
     let runtimeAi=false;
@@ -730,12 +731,14 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       runtimeAi=!plans.some(plan=>plan.controls?.length)&&modes.includes('runtime')&&(command==='run'||!!v['evaluate-runtime']);
     }catch{/* the command reports an invalid project */}
     if(!v['check-free']){
+      const named=v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)['compile-'+name]!==undefined);
+      liveQuestions=command==='run'&&!named&&v['runtime-provider']!==undefined;
       if(!v.frozen&&!v.preview){
         try{
-          openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools'],env:publicEnv??bindings(v.env)});
+          openLines=await openJourneyLines(file,{signal:AbortSignal.timeout(30000),...selection,step:v.step,until:v.until,changed:v.changed,trustTools:v['trust-tools'],env:publicEnv??bindings(v.env),
+            liveQuestions});
         }catch{/* the command reports an invalid project */}
       }
-      const named=v.provider!==undefined||['provider','model','endpoint','api-key-env','api-key-header','stream'].some(name=>(v as Record<string,unknown>)['compile-'+name]!==undefined);
       const compiles=openLines.length>0&&!named;
       // A saved or installed agent is not called for a run nobody watches unless its actions were allowed.
       if(compiles&&command==='run'&&!terminal&&!v['allow-generated']){
@@ -900,6 +903,18 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       if(answer===undefined)throw new Declined('Cancelled. Nothing was written.');
       return answer;
     };
+    // A question that only AI can answer is never asked live without the user knowing it.
+    const confirmLive=!terminal||free||shared||runtime?undefined:async(questions:(OpenLine&GateRow)[])=>{
+      if(!applyAiDefaults(v,{role:'runtime',needed:true,managed:false,detect:true}))return;
+      const chosen=role('runtime-')!;
+      if(chosen.provider==='maxoperf')return;
+      const one=questions.length===1;
+      console.error(questions.map(row=>'  '+row.file+(row.line?':'+row.line:'')+'  '+safe(row.text)).join('\n')+'\n'+
+        (one?'No fixed rule can answer this question.':'No fixed rule can answer these '+questions.length+' questions.')+' '+chosen.provider+
+        ' answers '+(one?'it':'them')+' on every visit of every user, and is sent the masked response or page.');
+      if(!await yes('Run with live answers? [y/N] '))throw new Declined('Stopped before the first request. To avoid live answers, ask for one exact field, status or text.');
+      return configure(chosen);
+    };
     const sharing={
       sharePage:v['no-share-page']?false:v['share-page']||undefined,
       onPageShare:()=>{
@@ -957,8 +972,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       let compiledLines:CompiledLine[]=[];
       const {steps,scenarios,suggestions,linked}=await compileJourney(file,{
         ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},
-        // Like run: a check of a response that no fixed rule can express is decided by the AI during the run.
-        authorizeRuntimeControl:(_,action)=>action==='assert'&&
+        // Like run: what no fixed rule can answer is decided by the AI during the run. Compiling only writes that down; the run asks.
+        authorizeRuntimeControl:(_,action)=>action!=='assert'||
           typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
@@ -1042,6 +1057,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         if(stepEvents)writeFileSync(stepEvents,'',{mode:0o600});
         const report=await runJourney(file,{...settings,...sharing,
           ...(stepEvents&&{stepEvents}),
+          confirmLive,liveQuestions,
           // A managed worker keeps one core and its output unchanged.
           cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin}),confirmActions,
           onProgress:event=>{

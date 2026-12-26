@@ -96,8 +96,9 @@ test('authorized auto runtime pin binds public guidance and refuses free and str
   project.scenarios.shop.steps[1].if.directives=['Inspect the latest order.','Consider its state.'];
   await writeFile(file,JSON.stringify(project));
   const compileProvider={compilePredicate:async()=>({kind:'needs-runtime'})};
-  await assert.rejects(compileJourney(file,{...settings,compileProvider}),/explicitly authorized/);
-  await compileJourney(file,{...settings,compileProvider,authorizeRuntimeControl:()=>true});
+  await assert.rejects(compileJourney(file,{...settings,compileProvider,authorizeRuntimeControl:()=>false}),/explicitly authorized/);
+  // Compiling writes a live question down. Only the run needs the approval.
+  await compileJourney(file,{...settings,compileProvider});
   const nodes=[];
   await inspectFrozenPlan(file,t.signal,nodes);
   const instruction='Inspect the latest order.\nConsider its state.\nIs the order confirmed?';

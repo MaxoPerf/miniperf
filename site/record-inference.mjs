@@ -48,7 +48,14 @@ createServer(async (req, res) => {
     return;
   }
   if (asked && !asked.evidence) {   // a compile request: the examples' English lines
-    const {instruction, view, allow} = asked;
+    const {instruction, view, allow, question} = asked;
+    if (question) {   // auto.yaml: one field answers the first question, the second one needs judgement
+      const predicate = question.includes('category')
+        ? {version: 1, domain: 'http', cases: [{test: {kind: 'json', path: '$.category', equals: 'Clothing'}, value: true}]} : null;
+      const reply = asked.rule ? {trusted: true} : {predicate, now: predicate ? asked.sample?.body.includes('"category":"Clothing"') : null, type: predicate ? null : 'judgement'};
+      res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({choices: [{message: {content: JSON.stringify(reply)}, finish_reason: 'stop'}]}));
+      return;
+    }
     const url = allow && instruction?.match(/https?:\/\/\S+/)?.[0];
     if (url) {   // an English line of an HTTP scenario: one request, with the status it expects
       const status = Number(instruction.match(/expect (\d{3})/)?.[1]);
@@ -80,6 +87,8 @@ createServer(async (req, res) => {
   const said = name => name && words.includes(name.toLowerCase());
   const picture = image && PNG.sync.read(Buffer.from(image.image_url.url.split(',')[1], 'base64'));
   if (evidence.response) {   // an HTTP runtime step: follow a link, name a field or judge the body
+    if (evidence.mode === 'decide')
+      return reply({schemaVersion: 3, observationId: evidence.observationId, kind: 'decision', value: /top-rated/.test(evidence.response.body)});
     const body = JSON.parse(evidence.response.body);
     const fields = Object.entries(body);
     if (evidence.mode === 'act') {

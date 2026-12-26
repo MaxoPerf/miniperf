@@ -2,9 +2,10 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
-import {childSlots,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type PreparedControl} from './control.js';
+import {childSlots,controlMode,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
-import {localHttpAssertion,localPredicate,validatePredicate,validatePredicateRequest,type PredicateRequest,type Predicate} from './predicate.js';
+import type {PredicateReply} from './provider.js';
+import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
@@ -53,6 +54,8 @@ export interface CompileProgress {
 /** What the compiler uses of a page: the driver of an open Playwright page (`liveDriver`) or of a page that answers by messages (`sessionDriver`). */
 export interface LiveDriver{
   forced:boolean;
+  /** What the question at the current step is asked about. Only a driver that opens the page itself has it. */
+  sample?():Promise<QuestionView|undefined>;
   looks:{
     hide(values:readonly string[]):void;
     view(maxBytes:number,hidden?:boolean):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
@@ -95,12 +98,16 @@ export type CompiledLine=OpenLine&{/** The id of the step, as the lock keeps it.
   provider:string;actions?:Entry['actions'];predicate?:Predicate;
   /** The choice of the person when two controls matched. The click names it as `elementId`. */
   answer?:SelectionAnswer;
+  /** Why the AI answers this question during the run. */
+  live?:LiveType;
   /** Positions of actions that were used to find the target. */
   explored?:number[];
   /** A write method the sentence does not name. A terminal always asks before it runs. */
   unnamed?:boolean;
   /** The line says that its target or value changes from run to run. A hint for the caller: the steps are the ones for the page as it is now. */
   runtimeHint?:{instruction:string;why:string}};
+/** What a question is asked about: `shown` is the masked copy for the provider, `seen` is only read here. */
+export type QuestionView={seen:PredicateSample&{complete?:boolean};shown:PredicateSample};
 export interface CompileOptions {
   onLine?:(line:CompiledLine)=>void;
   /** Asks the user what an unclear sentence means. */
@@ -108,11 +115,17 @@ export interface CompileOptions {
   /** "file:line" of a step, for messages. */
   locate?:(path:string)=>string|undefined;
   /** GET and HEAD reads for an HTTP sentence that names no URL. */
-  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>};
+  httpLook?:{allowed:()=>Promise<boolean>;get:(method:'GET'|'HEAD',path:string,step:unknown)=>Promise<unknown>;
+    /** A GET as a question sees it. */
+    view:(url:string,step:unknown)=>Promise<QuestionView|undefined>};
   /** The origins that the project writes, and the written requests before a step with the values they save. */
   written?:{origins:string[];home?:string;earlier:(step:unknown)=>{method:string;url:string;saves:string[]}[]};
   /** `compile --live --ask`: an exact button or link name may be clicked without the provider. */
   askClicks?:boolean;
+  /** Questions are compiled without a look at their page or response. */
+  /** A provider was named for live answers and none to compile: questions without a mode are answered live. */
+  liveQuestions?:boolean;
+  blindQuestions?:boolean;
   /** Collects lines the sentence alone cannot compile, instead of failing on the first one. */
   needsPage?:(line:OpenLine)=>void;
   /** Provider replies of an earlier pass of this command, so a line is asked for once. */
@@ -128,6 +141,8 @@ export interface CompileOptions {
    * (return true) or the compile ends with it (return false).
    */
   untaken?:(path:string,error?:unknown)=>boolean;
+  /** A question without a mode that stays live, as in older versions. */
+  onLegacy?:(path:string)=>void;
   localReview?:(path:string,steps:Record<string,unknown>[])=>void;
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
@@ -166,7 +181,7 @@ export interface CompileOptions {
   changed?: boolean;
   authorizeRuntimeControl?: (request:PredicateRequest,action?:'assert')=>boolean|Promise<boolean>;
   includeOwner?: boolean;
-  compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<{kind:'compiled';predicate:Predicate}|{kind:'needs-runtime'}>;
+  compilePredicate?: (request:PredicateRequest,owner?:{scenario:string;path:string})=>Promise<PredicateReply>;
   provider?: (instruction:string,tools?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:ApiDestinations,requiredLookups?:readonly {call:string,result:unknown}[],owner?:{scenario:string;path:string}) => Promise<unknown[]>;
   projectTools?: unknown;
   /** 2: the provider may look, ask and say no, and must name what it left out. */
@@ -1181,8 +1196,9 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
       const children=childSlots(row);
       append(authoredControlHeader(row,children));
       const control=controlNode(row,plan.name+'.'+path);
-      if(control?.mode&&control.mode!=='runtime'){
-        const {mode,question,labels,guidance=[]}=control;
+      // Without a mode and without an entry the question is live, as in older versions.
+      if(control&&(control.mode?control.mode!=='runtime':controls.has(path))){
+        const mode=controlMode(control.mode) as 'auto'|'compiled'|'compile-on-run',{question,labels,guidance=[]}=control;
         const item=controls.get(path);
         if(!item||item.id!==control.id||item.sourceHash!==hash([prefix,path,control,mode,domain]))return false;
         const request={mode,question,labels,guidance,domain,signal:new AbortController().signal} as const;
@@ -1331,7 +1347,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   }
   // Keep the original fingerprint for existing projects with no pinned dependencies.
   const base = sourceBase(name,options.mode,options.dependencies,dependencyHashes);
-  const sourceHash = scenarioHash(base,steps,options.stepInputs);
+  const sourceHash = scenarioHash(base,steps,options.stepInputs),sameSource=previous?.sourceHash===sourceHash;
   const stale = (where:string) => Error(where+': frozen compilation lock is stale or missing. Recompile the project first.');
   if (frozen && session.locked && previous?.sourceHash !== sourceHash) throw stale(name);
   const entries: Entry[] = [];
@@ -1402,9 +1418,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
-    candidate?:ReviewedRule,action?:'assert'){
+    candidate?:ReviewedRule,action?:'assert',view?:QuestionView){
     const {mode}=request;
-    let binding:PreparedControl,provenance='native';
+    let binding:PreparedControl,provenance='native',live:LiveType|undefined;
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
@@ -1430,12 +1446,21 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(!provenance.trim()||['native','live'].includes(provenance))throw Error(where+': invalid compile provider identity');
         const compiler=options.compilePredicate;
         // A condition with one clear reading is a fixed rule without the provider.
-        const read=!request.labels&&request.domain==='browser'?readCondition(request.question,request.page):undefined;
-        const output=read?{kind:'compiled' as const,predicate:read}:await infer(()=>options.includeOwner?compiler(request,{scenario:name,path}):compiler(request),signal,where);
+        const read=!view&&!request.labels&&request.domain==='browser'?readCondition(request.question,request.page):undefined;
+        const asked=view?{...request,sample:view.shown}:request;
+        let output:PredicateReply=read?{kind:'compiled',predicate:read}:await infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
         if(read)provenance='miniperf-reader';
         signal.throwIfAborted();
         session.checkSource();
-        if(output?.kind==='needs-runtime'&&Object.keys(output).length===1){
+        const has=(...keys:string[])=>Object.keys(output).every(key=>keys.includes(key));
+        // AI chose a rule for this question. It has to answer what is there now, or to repeat what the user wrote.
+        if(mode==='auto'&&!action&&!read&&!options.liveControls&&output?.kind==='compiled'&&has('kind','predicate','now')){
+          const predicate=validatePredicate(output.predicate,request);
+          // Without its own answer for the sample the compiler did not see it.
+          if(predicate.version!==1||(!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
+        }
+        if(output?.kind==='needs-runtime'&&has('kind','type')){
+          live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
           if(mode!=='auto'||await options.authorizeRuntimeControl?.(request,action)!==true){
             if(request.domain!=='browser'||mode!=='auto')throw Error(where+': predicate requires an explicitly authorized runtime resolution');
             throw Error(where+': this condition cannot be written as a fixed rule over the page, and deciding it while the test runs is not allowed here. '+
@@ -1443,10 +1468,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               'a field holds a value, or the number of buttons is more than 3.');
           }
           binding={mode:'runtime'};
-        }else if(output?.kind==='compiled'&&Object.keys(output).length===2){
-          const predicate=simplest(validatePredicate(output.predicate,request));
+        }else if(output?.kind==='compiled'&&has('kind','predicate','now')&&output.predicate){
+          const rule=validatePredicate(output.predicate,request),predicate=view?rule:simplest(rule);
           // A rule that names an element that neither the page nor the lines show is a guess.
-          const missing=unknownElement(predicate,request.page,[request.question,...request.guidance,...request.body??[]]);
+          const missing=view?undefined:unknownElement(predicate,request.page,[request.question,...request.guidance,...request.body??[]]);
           if(missing)throw Error(where+': the condition "'+request.question+'" needs '+missing+', which the page does not show and the lines do not name. Name the element on the page that the condition is about.');
           binding={mode:'compiled',predicate};
         }else throw Error(where+': invalid compiler predicate response');
@@ -1455,7 +1480,22 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if(provenance!=='native'&&binding.mode==='compiled')options.onProviderActions?.(id,provenance);
     signal.throwIfAborted();
     session.checkSource();
-    return {binding,provenance};
+    return {binding,provenance,live};
+  }
+
+  /** Questions before this one that leave the last response as it is. */
+  const quiet=(step:unknown):boolean=>isMap(step)&&!!controlNode(step,name)&&step.refresh===undefined&&step.while===undefined&&step.waitFor===undefined&&step.repeat===undefined&&
+    childSlots(step).every(slot=>slot.steps.every(quiet));
+  /** The response a question is about: its refresh, or the GET right before it. After any other step the response is not known. */
+  async function viewResponse(step:Record<string,unknown>,before:unknown[]):Promise<QuestionView|undefined>{
+    const refresh=isMap(step.waitFor)?step.waitFor.refresh:step.refresh;
+    const last=before.findLast(item=>!quiet(item)),request=isMap(last)&&isMap(last.request)?last.request:undefined;
+    if(!isMap(refresh)&&!request)return;
+    const {method='GET',url}=(isMap(refresh)?refresh:options.written?.earlier(step).at(-1)??{}) as {method?:string;url?:string};
+    if(method!=='GET'||!url||url.includes('${')||!await options.httpLook?.allowed())return;
+    const {headers}=isMap(refresh)?refresh:request!;
+    try{return await options.httpLook!.view(url,{headers});}
+    catch{signal.throwIfAborted();return;}
   }
 
   async function visit(list:unknown[], parent:string): Promise<unknown[]> {
@@ -1480,7 +1520,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         append(authoredControlHeader(step,children));
         if(control){
           hasAi=true;
-          const mode=control.mode??options.mode??'runtime';
+          // A question without a mode and without an entry in the lock was live before AI could choose. It stays live while nobody
+          // compiles it: in a frozen run, with the lock of an older version, without a compiler or when only a provider for live
+          // answers was named. So older locks and commands stay valid.
+          const legacy=control.mode===undefined&&options.mode===undefined&&target?.path!==pathId&&!oldControls.has(pathId)&&
+            (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck&&!options.preparation);
+          if(legacy)options.onLegacy?.(pathId);
+          const mode=legacy?'runtime':controlMode(control.mode,options.mode as ControlMode|undefined);
+          const domain=options.api?'http' as const:'browser' as const;
           if(options.preparation&&mode!=='runtime'){
             const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
@@ -1490,7 +1537,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           }
           const position=chain.length;
           let record:ControlEntry|undefined;
+          // Compiled at its visit, before the lines in front of it. Its record waits for their hashes.
+          let early:{binding:PreparedControl;provenance:string}|undefined;
+          const identify=()=>hash([prefix,pathId,control,mode,domain]);
+          const seal=({binding,provenance}:NonNullable<typeof early>)=>{
+            const output={id:control.id,path:pathId,sourceHash:identify(),provider:provenance,...binding};
+            return record={...output,outputHash:controlDigest(output)};
+          };
           chain.push(()=>{
+            if(!record&&early)seal(early);
             if(!record)return false;
             controls.push(record);
             // Legacy runtime questions had no generated output in the source prefix.
@@ -1501,13 +1556,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
           const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
           const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
-          const prepareControl=async()=>{
-            if(record)return;
+          // AI chooses between a rule and a live answer. It chooses better with the page or response in view.
+          // A caller that owns the page asks for a rule with the page view, and decides itself about a live answer.
+          const chooses=mode==='auto'&&!local&&!options.liveControls&&!options.blindQuestions&&options.sharePage!==false;
+          const prepareControl=async(visit=false)=>{
+            if(record||early)return;
             advance();
-            if(cursor!==position&&!(options.precheck&&carriable()))throw Error(where+': unresolved action before control in compilation prefix');
+            const ahead=cursor!==position;
+            if(ahead&&!(options.precheck&&carriable())&&!(visit&&mode==='auto'))throw Error(where+': unresolved action before control in compilation prefix');
             session.checkSource();
-            const domain=options.api?'http':'browser';
-            const identity=hash([prefix,pathId,control,mode,domain]);
+            const identity=ahead?undefined:identify();
             const semantics=hash([domain,control.kind,control.question,control.guidance??[],control.labels??[],control.maxAttempts,control.timeoutMs,control.intervalMs]);
             const seed=seeds?.[seedIndex++];
             if(seeds&&(!seed||seed.semantics!==semantics||seed.entry.mode!==mode&&mode!=='auto'&&mode!=='compile-on-run'))
@@ -1520,13 +1578,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(previousRule)inactiveControls.push(previousRule);
             }
             const selected=options.step!==undefined&&target?.path===pathId;
-            const reusable=cached?.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
+            const reusable=!ahead&&!!cached&&cached.sourceHash===identity&&cached.id===control.id&&((!selected||options.preview)&&(mode!=='compile-on-run'||frozen));
             let candidate=seed?.entry??(reusable?cached:undefined);
             if(candidate&&candidate===cached)spareControls.delete(cached!);
             if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
               candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
-            let provenance='native';
+            let provenance='native',live:LiveType|undefined;
             if(mode==='runtime'){
               binding={mode:'runtime'};
               if(candidate?.mode==='runtime')provenance=candidate.provider;
@@ -1535,7 +1593,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const request:PredicateRequest={domain,question:control.question,
                 guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
               // A new rule for a browser condition looks at the page, as a line does, and at the lines that the condition guards.
-              if(domain==='browser'&&!candidate&&!frozen&&options.live&&options.compilePredicate&&!options.preview){
+              if(domain==='browser'&&!candidate&&!frozen&&!chooses&&options.live&&options.compilePredicate&&!options.preview){
                 const body=childSlots(step).flatMap(slot=>slot.steps.flatMap(row=>isMap(row)&&isMap(row.ai)&&typeof row.ai.instruction==='string'?[row.ai.instruction]:[])).slice(0,16);
                 try{
                   const {url,title,elements}=await options.live.looks.view(16384,true);
@@ -1544,28 +1602,44 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(body.length)request.body=body;
                 signal.throwIfAborted();
               }
-              ({binding,provenance}=await resolveRule(request,control.id,pathId,where,selected,candidate));
+              let view:QuestionView|undefined;
+              if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
+                if(visit)view=await options.live!.sample?.();
+                else if(options.api)view=await viewResponse(step,list.slice(0,index));
+                else if(!options.live&&options.needsPage){
+                  options.needsPage({scenario:name,path:pathId,instruction:control.question});
+                  pageLines.push({scenario:name,path:pathId,instruction:control.question,question:true});
+                  return;
+                }
+              }
+              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view));
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
-            const output={id:control.id,path:pathId,sourceHash:identity,provider:provenance,...binding};
-            record={...output,outputHash:controlDigest(output)};
-            if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(record)});
+            if(ahead)early={binding,provenance};
+            else{
+              const sealed=seal({binding,provenance});
+              if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(sealed)});
+            }
             if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
               ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
-              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{})});
+              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})});
             advance();
           };
+          // Without an entry in the lock it waits for its visit.
+          const waits=()=>chooses&&!!options.live&&!options.precheck&&!(cursor===position&&target?.path!==pathId&&
+            [oldControls,oldAlternatives].some(entries=>entries.get(pathId)?.sourceHash===identify()));
+          if(chooses&&!options.api)unresolved.push({where,done:()=>!!record,consent:()=>{}});
           jobs.set(pathId,prepareControl);
           if(options.live||options.precheck){
             known.push(async()=>mode==='runtime'&&options.precheck?true:
               probe({scenario:name,path:pathId,instruction:control.question},async()=>{
                 if(untakenFailed.has(pathId))return true;
                 advance();
-                if(cursor===position||options.precheck&&carriable())await prepareControl();
-                return record!==undefined;
+                if(!waits()&&(cursor===position||options.precheck&&carriable()))await prepareControl();
+                return (record??early)!==undefined;
               }));
-            if(options.live&&!options.liveControls&&(mode==='auto'||mode==='compile-on-run'))liveAdmission.push(()=>{
+            if(options.live&&!options.liveControls&&(mode==='auto'&&!chooses||mode==='compile-on-run'))liveAdmission.push(()=>{
               if(!record)throw Error(where+': live compilation requires a reviewed or pinned prefix before this control');
             });
           }

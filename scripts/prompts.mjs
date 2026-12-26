@@ -299,7 +299,7 @@ async function attempt(dir,{record,text,lang},options){
     reason:seen.reason??'',seconds:(Date.now()-began)/1000,...(runtime&&{runtime}),actions,...(result==='wrong'&&{state:seen.state??seen.compileState})};
 }
 
-async function pool(items,jobs,work){
+export async function pool(items,jobs,work){
   let next=0;
   await Promise.all(Array.from({length:Math.min(jobs,items.length)},async()=>{while(next<items.length)await work(items[next++]);}));
 }
@@ -316,7 +316,7 @@ export function sample(items,n,seed='1'){
   return out;
 }
 
-function table(title,rows,columns){
+export function table(title,rows,columns){
   const groups=new Map();
   for(const [name,column] of rows){
     const row=groups.get(name)??Object.fromEntries(columns.map(c=>[c,0]));

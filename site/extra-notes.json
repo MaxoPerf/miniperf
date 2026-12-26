@@ -643,5 +643,26 @@
       "Local"
     ],
     "format": "Journey YAML"
+  },
+  "examples/ai/flow-control/auto.yaml": {
+    "title": "Let AI choose a rule or a live answer",
+    "why": "Ask questions without a mode. AI makes a fixed rule where one field answers, and answers live where judgement is needed.",
+    "read": "The category question becomes the rule $.category equals Clothing. The question about praise is marked live: judgement.",
+    "verify": "Compile and read the two printed lines. The run makes one AI call, for the second question. Both requests only read from the public demo shop. The answers are sent to your AI provider.",
+    "command": "miniperf run examples/ai/flow-control/auto.yaml --frozen --runtime-provider claude",
+    "project": "examples/ai/flow-control",
+    "entrypoint": "examples/ai/flow-control/auto.yaml",
+    "testType": "API",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Beginner",
+    "requires": [
+      "AI provider"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   }
 }

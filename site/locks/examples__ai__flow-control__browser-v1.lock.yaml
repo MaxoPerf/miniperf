@@ -2,7 +2,7 @@ version: 1
 compiler: 1.0.0
 scenarios:
   shop:
-    sourceHash: sha256:a67ba6d36661f7e471bf35fedace84839fc08d3a2d8db9acfcb51556c31d9ae3
+    sourceHash: sha256:14c004baaf7407cf437bd939c292ddfee4c0544a29d2d4f704f6b3102bcf0133
     steps: []
     dependencyHashes:
       browser-nested-v1.yaml: 88050d60bdfcd75c80f7f760c8510152a88c8082b6edf76d4c97bbb9b6a0c1fe

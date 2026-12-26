@@ -58,7 +58,7 @@ test('same-origin action changes are bound without exposing selector values',asy
 test('quoted demand counts each possible owner but mutually exclusive branches once',async t=>{
   const {planJourneyLive}=await import('@maxoperf/miniperf');
   const live={ai:{action:'assert',instruction:'Check the order state',mode:'runtime'}};
-  const {file}=await project(t,[status,{if:'Is it available?',then:[status,live],else:[status,live]}]);
+  const {file}=await project(t,[status,{if:{ai:'Is it available?',mode:'runtime'},then:[status,live],else:[status,live]}]);
   const data=JSON.parse(await (await import('node:fs/promises')).readFile(file,'utf8'));
   Object.assign(data.execution[0],{concurrency:2,iterations:3});
   await writeFile(file,JSON.stringify(data));
@@ -70,6 +70,8 @@ test('quoted demand counts each possible owner but mutually exclusive branches o
 });
 test('Auto unresolved is not an implicit runtime grant, explicit fallback requires a prepared review',async t=>{
   const {planJourneyLive}=await import('@maxoperf/miniperf');
+  // Without a mode it is the same: AI has not chosen yet.
+  assert.deepEqual(await planJourneyLive((await project(t,[status,{if:'Is it available?',then:[status]}])).file,{signal:t.signal}),{maxDecisions:0,owners:[]});
   const {file}=await project(t,[status,{if:{ai:'Is this order ready for delivery?',mode:'auto'},then:[status]}]);
   assert.deepEqual(await planJourneyLive(file,{signal:t.signal}),{maxDecisions:0,owners:[]});
   await compileJourney(file,{signal:t.signal,authorizeRuntimeControl:()=>true,compileProvider:{compilePredicate:async()=>({kind:'needs-runtime'})}});
@@ -86,12 +88,24 @@ test('branch effects do not expand live evidence origins',async t=>{
   assert.ok(!JSON.stringify(owner).includes('hidden'));
 });
 
-test('browser navigation resolves base URL and branch leaves evidence uncertain',async t=>{
+test('browser navigation resolves base URL, and a branch leaves both origins possible',async t=>{
   const {file}=await project(t,[{go:{url:'/home'}},{ai:{instruction:'Check page',mode:'runtime',action:'assert'}},{if:'Is it ready?',then:[{go:'https://other.example'}]},{ai:{instruction:'Check again',mode:'runtime',action:'assert'}}],'browser');
   const data=JSON.parse(await (await import('node:fs/promises')).readFile(file,'utf8'));
   data.scenarios.shop.browser={baseURL:'https://shop.example'};
   await writeFile(file,JSON.stringify(data));
   const owners=await planJourneyOwners(file,{signal:t.signal});
   assert.deepEqual(owners[0].origins,['https://shop.example']);
-  assert.deepEqual(owners.at(-1).origins,[]);
+  assert.deepEqual(owners.at(-1).origins,['https://other.example','https://shop.example']);
+});
+test('a live question after or inside a control keeps every origin that its page can have',async t=>{
+  const go=origin=>({go:origin}),a='https://a.example',b='https://b.example',c='https://c.example';
+  const ask={ai:'Is it ready?',mode:'runtime'},live={if:ask,then:[{wait:'1s'}]};
+  const origins=async steps=>Object.fromEntries((await planJourneyOwners((await project(t,steps,'browser')).file,{signal:t.signal})).map(o=>[o.owner.slice(5),o.origins]));
+  // Bug: every question after the first control had no origin, and a hosted review of it failed.
+  assert.deepEqual((await origins([go(a),live,live]))['steps[2]'],[a]);
+  assert.deepEqual((await origins([go(a),{if:ask,then:[go(b)],else:[go(c)]},live]))['steps[2]'],[b,c]);
+  const loop=await origins([go(a),{while:ask,maxAttempts:2,timeout:'10s',interval:'1s',steps:[live,go(b)]},live]);
+  assert.deepEqual(loop,{'steps[1]':[a,b],'steps[1].steps[0]':[a,b],'steps[2]':[a,b]});
+  const until=await origins([go(a),{repeat:2,until:ask,timeout:'10s',interval:'1s',steps:[live,go(b)]},live]);
+  assert.deepEqual(until,{'steps[1]':[b],'steps[1].steps[0]':[a,b],'steps[2]':[b]});
 });

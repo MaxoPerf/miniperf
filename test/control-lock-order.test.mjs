@@ -163,9 +163,9 @@ test('only independently verified control records seed a frozen snapshot',async 
   assert.equal((await read()).scenarios.shop.controls[0].provider,'compiler-A');
 });
 
-test('live preflight rejects an unresolved auto control before dispatching earlier effects',async t=>{
+test('live preflight rejects an unresolved compile-on-run control before dispatching earlier effects',async t=>{
   const {options,lock}=await fixture(t);
-  const steps=[{ai:'Choose a checkout lane'},branch('auto')];
+  const steps=[{ai:'Choose a checkout lane'},branch('compile-on-run')];
   let traversals=0,calls=0;
   const live={traverse:async()=>{traversals++;}};
   await assert.rejects(compileSteps(steps,{...options,live,provider:async()=>{calls++;return [];},
@@ -182,6 +182,7 @@ test('offline projection reads reviewed Auto without creating an executable bind
   const {projectedControl}=await import('../dist/journey/control.js');
   const {options}=await fixture(t);
   const steps=[{request:{url:'https://example.test/status'}},branch('auto')];
+  steps[1].if.ai='Did it answer with 200?';
   await writeFile(options.file,stringify({execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps}}}));
   await compileJourney(options.file,{signal:t.signal,compileProvider:{compile:async()=>{throw Error('unexpected action');},compilePredicate:async()=>({kind:'compiled',predicate:predicate(200)})}});
   const bundle=readProject(options.file);

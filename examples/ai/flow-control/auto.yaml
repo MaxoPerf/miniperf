@@ -1,0 +1,13 @@
+# AI picks a fixed rule for the first question and a live answer for the second.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is this product in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - decide: Does the description praise the product?
+        save: praised
