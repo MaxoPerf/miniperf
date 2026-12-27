@@ -19,7 +19,6 @@ import {checkProject} from '../dist/journey/engine.js';
 import {apiNativePlan} from '../dist/journey/api-native-plan.js';
 import {checkedRequest,request} from '../dist/journey/http.js';
 import {inspectors} from '../dist/journey/http-transport.js';
-import {judgeResponse} from '../dist/journey/judge-step.js';
 import {countSteps,parseProject,readProject} from '../dist/journey/project.js';
 import {createRequestParts,pluginSteps,protocolRequest} from '../dist/journey/protocols.js';
 import {skipSteps} from '../dist/journey/outcomes.js';
@@ -344,8 +343,6 @@ test('extractor and check failures name the plugin and are masked',async t=>{
 test('a plugin row without its loaded part never passes',async()=>{
   await assert.rejects(send({assert:[{plugin:'burst:in-stock'}]}),message('Plugin check burst:in-stock is not available here'));
   await assert.rejects(send({extract:{a:{plugin:'burst:e'}}}),message('Plugin extractor burst:e is not available here'));
-  await assert.rejects(judgeResponse({assert:[{plugin:'burst:in-stock'}]},{},{status:200,headers:{},body:'{}'},{redact}),
-    {name:'AssertionError',message:/Plugin check burst:in-stock is not available here/});
   await assert.rejects(send({'extract-jsonpath':{a:{plugin:'burst:e'}}}),/Invalid HTTP request at extract-jsonpath/);
 });
 

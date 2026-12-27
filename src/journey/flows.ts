@@ -407,10 +407,14 @@ function dependencyReader(root:string,options:FlowOptions){
     if(kind!=='page')otherFiles.add(key);
     if (pins[key]) return key;
     const pinned = options.pins && Object.hasOwn(options.pins,key) ? options.pins[key] : undefined;
-    let content=pinned?pinned.content:options.read?.(key);
+    const present=<T>(read:()=>T)=>{
+      try{return read();}
+      catch(error){throw (error as NodeJS.ErrnoException).code==='ENOENT'?Error(`Missing file ${key}. Create it or change the step that uses it`):error;}
+    };
+    let content=pinned?pinned.content:present(()=>options.read?.(key));
     if (content===undefined) {
       if (options.frozen || external) throw Error(`Missing immutable pin for ${key}`);
-      const file = realpathSync(resolve(base,key));
+      const file = present(()=>realpathSync(resolve(base,key)));
       if(local(file)!==key) throw Error('Dependency symlinks are not permitted');
       const stats = statSync(file);
       if (!stats.isFile() || stats.size>limit) throw Error(`Invalid or oversized dependency ${key}`);
