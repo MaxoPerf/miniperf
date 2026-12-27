@@ -244,11 +244,19 @@ if (wanted || changed) {
     await writeFile(join(dir, 'load.yaml'), file(['login', 'boom', 'cart'], 3));
     await writeFile(join(dir, 'hang.yaml'), file(['hang'], 1));
 
-    const report = JSON.parse((await miniperf(['run', 'load.yaml', '--json', '--output', 'load'])).stdout);
+    const report = JSON.parse((await miniperf(['run', 'load.yaml', '--json', '--output', 'load', '--step-events', 'events.jsonl'])).stdout);
     assert.deepEqual([report.completed, hits['/login'], hits['/boom'], hits['/cart']], [12, 12, 12, 12]);
     const samples = (await readFile(join(dir, 'load', 'maxoperf-kpis.ldjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     const count = (label, outcome) => samples.filter(row => row.label === label && row.outcome === outcome && row.sample_kind === 'transaction').reduce((sum, row) => sum + row.count, 0);
     assert.deepEqual([count('login', 'passed'), count('boom', 'failed_error_code'), count('cart', 'passed')], [12, 12, 12]);
+    // The signals of a run: users, bytes, connect time, the cause of a failure, and one event for each step.
+    const requests = samples.filter(row => row.sample_kind === 'request' && row.outcome !== 'all');
+    assert.ok(requests.every(row => row.concurrency >= 1 && row.concurrency <= 4 && row.avg_ct >= 0), JSON.stringify(requests[0]));
+    assert.ok(samples.some(row => row.label === 'login' && row.sample_kind === 'request' && row.bytes > 0 && row.avg_rt > 0));
+    const events = (await readFile(join(dir, 'events.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const ended = state => events.filter(event => event.state === state);
+    assert.deepEqual([ended('started').length, ended('passed').length, ended('failed').length], [36, 24, 12]);
+    assert.ok(ended('failed').every(event => event.message === 'Status 500'), JSON.stringify(ended('failed')[0]));
 
     // Windows has no SIGTERM that a program can handle.
     if (windows) return;
