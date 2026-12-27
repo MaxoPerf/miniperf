@@ -13,25 +13,101 @@ const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const XML: Record<string, string> = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'};
 
 /** One character of a secret as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
-function spellings(char: string, bytes: boolean): string {
-  if (/[a-z0-9]/i.test(char)) return char;
+function spellings(char: string, bytes: boolean): string[] {
   const raw = Buffer.from(char, 'utf8'), code = char.codePointAt(0)!;
-  // A Windows writer turns each line feed into a carriage return and a line feed.
-  return (char === '\n' ? spellings('\r', bytes) + '?' : '') + '(?:' + [...new Set([
+  return [...new Set([
     [...raw].map(byte => '%' + hex(byte, 2)).join(''),
     char.split('').map(unit => '\\\\u' + hex(unit.charCodeAt(0), 4)).join(''),
     ...(XML[char] ? [XML[char]!] : []), `&#0{0,4}${code};`, `&#[xX]0{0,4}${hex(code, 1)};`, ...(char === ' ' ? ['\\+'] : []), ...(char === '/' ? ['\\\\\\/'] : []),
     literal(JSON.stringify(char).slice(1, -1)).replace(/[^\x00-\x7f]+/g, () => bytes ? raw.toString('latin1') : char),
-    literal(bytes ? raw.toString('latin1') : char)])].join('|') + ')';
+    literal(bytes ? raw.toString('latin1') : char)])];
 }
 
-const cached: Partial<Record<'text' | 'bytes', {key: string; pattern: RegExp}>> = {};
-/** Finds every secret in every spelling. `bytes`: for text that holds one character per byte. */
-export function secretPattern(values: readonly string[], bytes = false): RegExp {
+const plain = (char: string) => /[a-z0-9]/i.test(char);
+// A Windows writer turns each line feed into a carriage return and a line feed.
+const one = (char: string, bytes: boolean): string => plain(char) ? char
+  : (char === '\n' ? one('\r', bytes) + '?' : '') + '(?:' + spellings(char, bytes).join('|') + ')';
+
+/** Adds to `ends` every place where one spelling of a character that starts at `at` can end, the preferred one first. */
+type Step = (text: string, at: number, ends: number[]) => void;
+function step(char: string, bytes: boolean): Step {
+  const own = bytes ? Buffer.from(char, 'utf8').toString('latin1') : char;
+  const patterns = plain(char) ? [] : spellings(char, bytes).map(source => new RegExp(source, 'y'));
+  const written: Step = (text, at, ends) => {
+    // Every other spelling starts with one of these.
+    if (!patterns.length || !'%\\&+\r'.includes(text[at]!)) { if (text.startsWith(own, at)) ends.push(at + own.length); return; }
+    for (const pattern of patterns) { pattern.lastIndex = at; if (pattern.test(text)) ends.push(pattern.lastIndex); }
+  };
+  if (char !== '\n') return written;
+  const carriageReturn = step('\r', bytes);
+  return (text, at, ends) => {
+    const starts: number[] = [];
+    carriageReturn(text, at, starts);
+    for (const start of [...starts, at]) written(text, start, ends);
+  };
+}
+
+/** Where the secret that starts at `at` ends, or -1. Keeps every possible end, as one pattern of the whole value would by backtracking. */
+function endOf(steps: readonly Step[], text: string, at: number): number {
+  let ends = [at];
+  for (const next of steps) {
+    const found: number[] = [];
+    for (const end of ends) next(text, end, found);
+    if (!found.length) return -1;
+    ends = found.length > 1 ? [...new Set(found)] : found;
+  }
+  return ends[0]!;
+}
+
+// The regex engine cannot compile one pattern of a large value. So one pattern finds where a secret may start,
+// by its first characters, and a longer secret is then followed one character at a time.
+const HEAD = 32;
+
+interface Secrets { key: string; search: RegExp; long: (readonly Step[])[] | undefined }
+const cached: Partial<Record<'text' | 'bytes', Secrets>> = {};
+/** `bytes`: for text that holds one character per byte. */
+function secrets(values: readonly string[], bytes: boolean): Secrets {
   const kind = bytes ? 'bytes' : 'text', key = JSON.stringify(values);
   let known = cached[kind];
-  if (known?.key !== key) known = cached[kind] = {key, pattern: new RegExp(values.map(value => [...value].map(char => spellings(char, bytes)).join('')).join('|'), 'g')};
-  return known.pattern;
+  if (known?.key === key) return known;
+  const split = values.map(value => [...value]), steps = new Map<string, Step>();
+  const stepOf = (char: string) => steps.get(char) ?? steps.set(char, step(char, bytes)).get(char)!;
+  return cached[kind] = {
+    key,
+    search: new RegExp(split.map(chars => chars.slice(0, HEAD).map(char => one(char, bytes)).join('')).join('|'), 'g'),
+    long: split.some(chars => chars.length > HEAD) ? split.map(chars => chars.map(stepOf)) : undefined,
+  };
+}
+
+// An error of the regex engine holds the whole pattern, which holds the secret. So it goes no further.
+const failed = () => new Error('Could not mask secret values');
+
+/** Where every secret is in the text, in every spelling, as [start, end] pairs from left to right. */
+export function* secretMatches(text: string, values: readonly string[], bytes = false): Generator<[number, number]> {
+  try {
+    const { search, long } = secrets(values, bytes);
+    for (let from = 0;;) {
+      search.lastIndex = from;
+      const hit = search.exec(text);
+      if (!hit) return;
+      let end = long ? -1 : hit.index + hit[0].length;
+      // The values are longest first, so the longest secret at this place wins.
+      for (const steps of long ?? []) if ((end = endOf(steps, text, hit.index)) >= 0) break;
+      if (end >= 0) yield [hit.index, end];
+      from = end >= 0 ? end : hit.index + 1;
+    }
+  } catch { throw failed(); }
+}
+
+/** The text with every secret replaced by MASK. The same string when it holds none. */
+export function maskSecrets(text: string, values: readonly string[], bytes = false): string {
+  try {
+    const { search, long } = secrets(values, bytes);
+    if (!long) return text.replace(search, MASK);
+  } catch { throw failed(); }
+  let out = '', copied = 0;
+  for (const [start, end] of secretMatches(text, values, bytes)) { out += text.slice(copied, start) + MASK; copied = end; }
+  return copied ? out + text.slice(copied) : text;
 }
 
 /** The values of the variables named in MINIPERF_REDACT_ENV, longest first. */
@@ -43,13 +119,13 @@ export function redactValues(env: NodeJS.ProcessEnv = process.env): readonly str
 }
 
 export function redact(text: string, values: readonly string[] = redactValues()): string {
-  return values.length ? text.replace(secretPattern(values), MASK) : text;
+  return values.length ? maskSecrets(text, values) : text;
 }
 
 /** redact() for content that may be binary: every other byte stays as it is. */
 export function redactBytes(content: Buffer, values: readonly string[] = redactValues()): Buffer {
   if (!values.length) return content;
-  const text = content.toString('latin1'), safe = text.replace(secretPattern(values, true), MASK);
+  const text = content.toString('latin1'), safe = maskSecrets(text, values, true);
   return safe === text ? content : Buffer.from(safe, 'latin1');
 }
 
@@ -61,20 +137,80 @@ import re
 def _secret_hex(code, width):
     return re.sub("[a-f]", lambda digit: "[" + digit[0] + digit[0].upper() + "]", format(code, "0%dx" % width))
 
-def _secret_char(char):
-    if re.match("[a-zA-Z0-9]", char):
-        return char
+def _secret_spellings(char):
     units = char.encode("utf-16-be")
     found = ["".join("%" + _secret_hex(byte, 2) for byte in char.encode("utf-8")),
              "".join(r"\\u" + _secret_hex(units[at] * 256 + units[at + 1], 4) for at in range(0, len(units), 2))]
     found += {"&": ["&amp;"], "<": ["&lt;"], ">": ["&gt;"], '"': ["&quot;"], "'": ["&apos;"], " ": [r"\+"], "/": [r"\\/"]}.get(char, [])
     found += ["&#0{0,4}%d;" % ord(char), "&#[xX]0{0,4}" + _secret_hex(ord(char), 1) + ";"]
-    return (_secret_char("\r") + "?" if char == "\n" else "") + "(?:" + "|".join(found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]) + ")"
+    return found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]
+
+def _secret_plain(char):
+    return re.match("[a-zA-Z0-9]", char) is not None
+
+def _secret_char(char):
+    if _secret_plain(char):
+        return char
+    return (_secret_char("\r") + "?" if char == "\n" else "") + "(?:" + "|".join(_secret_spellings(char)) + ")"
+
+def _secret_step(char):
+    patterns = [] if _secret_plain(char) else [re.compile(source) for source in _secret_spellings(char)]
+    def written(text, at, ends):
+        if not patterns or text[at:at + 1] not in "%\\&+\r":
+            if text.startswith(char, at):
+                ends.append(at + len(char))
+            return
+        for pattern in patterns:
+            found = pattern.match(text, at)
+            if found:
+                ends.append(found.end())
+    if char != "\n":
+        return written
+    carriage_return = _secret_step("\r")
+    def line_feed(text, at, ends):
+        starts = []
+        carriage_return(text, at, starts)
+        for start in starts + [at]:
+            written(text, start, ends)
+    return line_feed
+
+def _secret_end(steps, text, at):
+    ends = [at]
+    for step in steps:
+        found = []
+        for end in ends:
+            step(text, end, found)
+        if not found:
+            return -1
+        ends = list(dict.fromkeys(found)) if len(found) > 1 else found
+    return ends[0]
 
 _secret_names = [name.strip() for name in os.environ.get("MINIPERF_REDACT_ENV", "").split(",")]
 _secret_values = sorted({os.environ[name] for name in _secret_names if name and os.environ.get(name)}, key=len, reverse=True)
-_secret_pattern = re.compile("|".join("".join(map(_secret_char, value)) for value in _secret_values))
+_secret_search = re.compile("|".join("".join(map(_secret_char, value[:32])) for value in _secret_values))
+_secret_long = None
+if any(len(value) > 32 for value in _secret_values):
+    _secret_cache = {char: _secret_step(char) for value in _secret_values for char in set(value)}
+    _secret_long = [[_secret_cache[char] for char in value] for value in _secret_values]
 
 def mask(text):
-    return _secret_pattern.sub("********", text) if _secret_values else text
+    if not _secret_values:
+        return text
+    if _secret_long is None:
+        return _secret_search.sub("********", text)
+    out, copied, at = [], 0, 0
+    while True:
+        hit = _secret_search.search(text, at)
+        if not hit:
+            break
+        for steps in _secret_long:
+            end = _secret_end(steps, text, hit.start())
+            if end >= 0:
+                break
+        if end >= 0:
+            out += [text[copied:hit.start()], "********"]
+            copied = at = end
+        else:
+            at = hit.start() + 1
+    return "".join(out) + text[copied:]
 `;
