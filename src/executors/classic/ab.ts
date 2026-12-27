@@ -81,7 +81,7 @@ class ApacheBench implements LifecycleInstance {
     if (!this.exchange && count === 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) this.single=new AbSingleResponse();
     // Stock ab applies the same per-document length check to reused and
     // closed connections. Keep that check enabled for the population proof.
-    if (!this.exchange && count > 1 && this.config['hold-for'] === undefined && req.url.startsWith('http:')) {
+    if (!this.exchange && count > 0 && !this.single && this.config['hold-for'] === undefined) {
       this.fixedPopulation = count;
     }
     this.args=[...(this.single ? ['-v','3'] : []),'-c',String(concurrency),...(hold!==undefined?['-t',String(hold)]:['-n',String(count)]),'-g',this.output,...(req.keepalive?['-k']:[]),...(req.timeout!==undefined?['-s',String(Math.ceil(durationMs(req.timeout)/1000))]:[]),...Object.entries(req.headers).flatMap(([k,v])=>['-H',`${k}: ${v}`]),req.url];
@@ -161,6 +161,10 @@ class ApacheBench implements LifecycleInstance {
           if (candidate && (await completeTimingReport(this.output, this.fixedPopulation)))
             uniform = candidate;
         }
+        // A summary where every response was non-2xx proves the failure, however long the run was.
+        const total = (name: string) => Number(new RegExp(`^${name}:\\s*(\\d+)`, 'm').exec(output)?.[1] ?? 0);
+        if (!code && !uniform && total('Complete requests') > 0 && total('Non-2xx responses') >= total('Complete requests'))
+          uniform = 'failed_error_code';
         await reader.poll(routed, true);
         if (this.code === 0 && !reader.seen) throw new Error('ab completed without result samples');
       } else if (this.code === 0) throw new Error('ab completed without a native result file');

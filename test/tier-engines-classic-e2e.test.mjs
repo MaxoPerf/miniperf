@@ -14,7 +14,7 @@ const engines={
   ab:{skip:!env.MINIPERF_AB_PATH,load:{concurrency:2,iterations:3},hits:{'/slow':6}},
   siege:{skip:!env.MINIPERF_SIEGE_PATH,load:{concurrency:1,iterations:4},hits:{'/slow':2,'/fast':2}},
   // Tsung starts users at a rate, so the server decides how many there were.
-  tsung:{skip:!env.MINIPERF_TSUNG_PATH,load:{concurrency:4,'hold-for':'2s'},tier:'request'},
+  tsung:{skip:!env.MINIPERF_TSUNG_PATH,load:{concurrency:4,'hold-for':'2s'}},
 };
 // feature: executors/ab executors/siege executors/tsung
 for(const [name,{skip,load,hits,tier='transaction'}] of Object.entries(engines)) test(name+': sends its workload and a failing criterion decides the exit code',

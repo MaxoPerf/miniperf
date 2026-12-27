@@ -6,7 +6,7 @@ import { endianness } from 'node:os';
 const utf16 = new TextDecoder(endianness() === 'LE' ? 'utf-16le' : 'utf-16be', { fatal: true, ignoreBOM: true });
 
 /** Gatling 3.13 and 3.14 binary log reader; format follows Gatling's public LogFileReader. */
-export interface GatlingRequest {label:string;groups:string[];timestampMs:number;elapsedMs:number;passed:boolean;message:string;groupSummary?:true}
+export interface GatlingRequest {label:string;groups:string[];timestampMs:number;elapsedMs:number;passed:boolean;message:string;groupSummary?:true;users?:number}
 export function parseGatlingBinary(data:Buffer,mode:GatlingGroups='requests'):GatlingRequest[] {
   return gatlingBinaryReader(mode)(data);
 }
@@ -16,7 +16,7 @@ export function parseGatlingBinary(data:Buffer,mode:GatlingGroups='requests'):Ga
 export function gatlingBinaryReader(mode:GatlingGroups='requests') {
   const transactions = mode === 'transactions' ? new GatlingTransactions() : undefined;
   let data:Buffer=Buffer.alloc(0);
-  let offset=0, start:number|undefined;const strings=new Map<number,string>();let requests:GatlingRequest[]=[];
+  let offset=0, start:number|undefined, users=0;const strings=new Map<number,string>();let requests:GatlingRequest[]=[];
   // String indexes defined by a record that turns out to be incomplete.
   let defined:number[]=[];
   const bytes=(length:number) => {if(!Number.isSafeInteger(length)||length<0||offset+length>data.length)throw new Truncated('Truncated Gatling log');const value=data.subarray(offset,offset+length);offset+=length;return value;};
@@ -33,12 +33,12 @@ export function gatlingBinaryReader(mode:GatlingGroups='requests') {
       if(start!==undefined)throw new Error('Duplicate Gatling run');const version=string();if(!/^3\.(?:13|14)\.\d+$/.test(version))throw new Error('Unsupported Gatling binary version');string();const stamp=Number(bytes(8).readBigInt64BE());if(!Number.isSafeInteger(stamp)||stamp<0)throw new Error('Invalid Gatling start time');start=stamp;string();for(let n=count();n>0;n--)string();for(let n=count();n>0;n--){const size=int();if(size<0||size>1024*1024)throw new Error('Invalid Gatling assertion length');bytes(size);}
     } else if(kind===1){
       const hierarchy=groups(),label=cached()||'[empty]',begin=timestamp(),end=timestamp(),passed=flag(),message=cached();if(end<begin)throw new Error('Invalid Gatling request');const row={label,groups:hierarchy,timestampMs:end,elapsedMs:end-begin,passed,message};
-      if(!transactions || transactions.request(row)) requests.push(row);
-    } else if(kind===2){int();flag();timestamp();}
+      if(!transactions || transactions.request(row)) requests.push({...row,users});
+    } else if(kind===2){int();const up=flag();timestamp();users+=up?1:-1;}
     else if(kind===3){
       const path=groups(),begin=timestamp(),end=timestamp(),elapsed=int(),passed=flag();
       const summary=transactions?.summary(path,begin,end,elapsed,passed);
-      if(summary) requests.push(summary);
+      if(summary) requests.push({...summary,users});
     }
     else if(kind===4){cached();timestamp();}
     else throw new Error('Unknown Gatling record type');
@@ -78,7 +78,15 @@ export class GatlingTextLog {
     if (mode === 'transactions') this.transactions = new GatlingTransactions();
   }
 
+  private users = 0;
+
+  /** The request row, if the line is one, with the number of users running at that moment. */
   read(line: string): GatlingRequest | undefined {
+    const row = this.parse(line);
+    return row && { ...row, users: this.users };
+  }
+
+  private parse(line: string): GatlingRequest | undefined {
     const fields = line.split('\t');
     const kind = fields[0];
     if (kind === 'ASSERTION') {
@@ -105,10 +113,15 @@ export class GatlingTextLog {
     }
     if (!this.started) throw Error('Missing Gatling run');
     if (kind === 'GROUP') return this.transactions?.text(fields, this.legacy);
-    if (kind === 'USER' || kind === 'ERROR') return;
+    if (kind === 'USER') {
+      const event = fields[this.legacy ? 3 : 2]?.trim();
+      this.users += event === 'START' ? 1 : event === 'END' ? -1 : 0;
+      return;
+    }
+    if (kind === 'ERROR') return;
     if (kind !== 'REQUEST' || (this.legacy && !/^\d+$/.test(fields[1])))
       throw Error('Invalid Gatling request record');
-    const [group, label, from, to, status, message = ''] = fields.slice(this.legacy ? 2 : 1);
+    const [group, label, from, to, status, note = ''] = fields.slice(this.legacy ? 2 : 1), message = note.trim();
     const start = Number(from), end = Number(to);
     if (!/^\d+$/.test(from) || !/^\d+$/.test(to) ||
         !Number.isSafeInteger(start) || !Number.isSafeInteger(end) ||

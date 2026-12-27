@@ -62,7 +62,7 @@ class Siege implements LifecycleInstance {
       if(typeof path!=='string'||!path.trim())throw new Error('Invalid siege rc-file');
       rc=resolve(project,path);
       if(!(await stat(rc)).isFile())throw new Error('siege rc-file must be a file');
-    }else await writeFile(rc,'verbose = true\ncsv = true\ntimestamp = false\nfullurl = true\ndisplay-id = true\nshow-logfile = false\nlogging = false\n',{mode:0o600});
+    }else await writeFile(rc,'verbose = true\nprotocol = HTTP/1.1\ncsv = true\ntimestamp = false\nfullurl = true\ndisplay-id = true\nshow-logfile = false\nlogging = false\n',{mode:0o600});
     let file:string;
     if(typeof scenario.script==='string'){file=resolve(project,scenario.script);if(!(await stat(file)).isFile())throw new Error('siege URL file must be a file');}
     else {

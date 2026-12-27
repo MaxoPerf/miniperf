@@ -31,7 +31,10 @@ function loadPhase(config:Obj) {
     throw Error('tsung concurrency requires 1 to 10000 user arrivals per second');
   const duration=seconds(config['hold-for'],'hold-for');
   if(!duration)throw Error('tsung requires a positive hold-for');
-  return `<load><arrivalphase phase="1" duration="${duration}" unit="second"><users interarrival="${1/arrivals}" unit="second"/></arrivalphase></load>`;
+  // At the limit Tsung stops without writing its last two seconds of records. Users arrive for
+  // `duration`; three more seconds let short sessions finish. A ramp-up only extends the limit.
+  const limit=config['ramp-up']===undefined?'':` duration="${duration+seconds(config['ramp-up'],'ramp-up')+3}" unit="second"`;
+  return `<load${limit}><arrivalphase phase="1" duration="${duration}" unit="second"><users interarrival="${1/arrivals}" unit="second"/></arrivalphase></load>`;
 }
 
 // Locate structural boundaries, preserving DTD, comments and native session data.
@@ -97,7 +100,7 @@ async function generatedPlan(scenario:Obj,phase:string,dtd:unknown,dir:string) {
   let origin:string|undefined;
   const requests=scenario.requests.map(value=>{
     const item=typeof value==='string'?{url:value}:mapping(value,'tsung request');
-    if(Object.keys(item).some(k=>!['url','method','headers','body','think-time','thinkTime'].includes(k)))
+    if(Object.keys(item).some(k=>!['url','label','method','headers','body','think-time','thinkTime'].includes(k)))
       throw Error('Unsupported tsung request fields');
     if(typeof item.url!=='string'||!URL.canParse(item.url))throw Error('Invalid tsung URL');
     const url=new URL(item.url);
@@ -136,8 +139,8 @@ async function generatedPlan(scenario:Obj,phase:string,dtd:unknown,dir:string) {
 async function userStats(path:string) {
   const info=await stat(path).catch(error=>{if(error.code!=='ENOENT')throw error;});
   const peaks:{through:number;users:number}[]=[];
-  let started:number|undefined;
-  if(!info)return {peaks,started};
+  let started:number|undefined,errors=false;
+  if(!info)return {peaks,started,errors};
   if(info.size>64*1024*1024)throw Error('tsung statistics exceed 64 MiB limit');
   let through=0;
   for(const line of (await readFile(path,'utf8')).split(/\r?\n/)){
@@ -146,11 +149,12 @@ async function userStats(path:string) {
     // users_count reports the interval delta and the cumulative number started.
     const total=/^stats: users_count \d+ (\d+)$/.exec(line);
     if(total)started=Number(total[1]);
+    if(/^stats: error_(?:abort_max_|inet_|send |timeout |unknown)/.test(line))errors=true;
     const users=/^stats: users \d+ (\d+)$/.exec(line);
     if(users&&through&&Number.isSafeInteger(through)&&Number.isSafeInteger(Number(users[1])))
       peaks.push({through,users:Number(users[1])});
   }
-  return {peaks,started};
+  return {peaks,started,errors};
 }
 
 /** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. MiniPerf starts its own copy this way: Windows has no bash, and the script fails in a folder with a space. */
@@ -169,7 +173,7 @@ class Tsung implements LifecycleInstance {
   private binary='';private dir='';private file='';private args:string[]=[];
   constructor(private readonly config:Obj){}
   async prepare(context:LifecycleContext){
-    const allowed=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','hold-for'];
+    const allowed=['executor','scenario','scenarioId','scenario-id','scenarioName','projectDir','artifactsDir','moduleSettings','captureErrorBodies','delay','start-at','concurrency','hold-for','ramp-up'];
     const extra=Object.keys(this.config).filter(k=>!allowed.includes(k));if(extra.length)throw new Error(`Unsupported tsung load options: ${extra.join(', ')}`);
     if(typeof this.config.scenarioId!=='string'||!this.config.scenarioId)throw new Error('tsung requires scenarioId');
     const settings=mapping(this.config.moduleSettings,'moduleSettings');if(Object.keys(settings).some(k=>!['path','dtd'].includes(k)))throw new Error('Unsupported tsung module option');
@@ -182,7 +186,7 @@ class Tsung implements LifecycleInstance {
     const allowedFields=native?['script']:['requests','headers','think-time','thinkTime'];
     if(Object.keys(scenario).some(k=>!allowedFields.includes(k)))throw Error('Unsupported tsung scenario fields');
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'tsung-'));const logs=join(this.dir,'logs');await mkdir(logs);
-    const override=this.config.concurrency!==undefined||this.config['hold-for']!==undefined;
+    const override=this.config['ramp-up']!==undefined||this.config.concurrency!==undefined||this.config['hold-for']!==undefined;
     let generated:string|undefined;
     if(native){
       if(typeof scenario.script!=='string'||!scenario.script)throw Error('Invalid tsung XML script');
@@ -215,7 +219,7 @@ class Tsung implements LifecycleInstance {
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{
       const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0;
       const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
-      const {peaks,started}=await userStats(join(parent,'tsung.log')),partitionId=randomUUID();
+      const {peaks,started,errors}=await userStats(join(parent,'tsung.log')),partitionId=randomUUID();
       for(const name of files){
         const path=join(parent,name);
         if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');
@@ -236,7 +240,7 @@ class Tsung implements LifecycleInstance {
       // Only generated HTTP sessions have a known, unconditional request sequence.
       if(this.code===0&&this.requestsPerUser!==undefined&&started!==undefined){
         const expected=started*this.requestsPerUser;
-        if(expected!==count)throw Error(`Tsung expected ${expected} protocol records for generated sessions, found ${count}`);
+        if(expected!==count&&(errors||this.config['ramp-up']===undefined))throw Error(`Tsung expected ${expected} protocol records for generated sessions, found ${count}`);
       }
       if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
     }}

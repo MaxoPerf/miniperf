@@ -141,3 +141,12 @@ test(
     }
   }
 );
+
+// feature: executors/ab
+test('a single request is a population of one', () => {
+  const summary =
+    'This is ApacheBench, Version 2.3 <$Revision: 1923142 $>\nDocument Length: 4 bytes\nComplete requests: 1\nFailed requests: 0\nHTML transferred: 4 bytes\n';
+  assert.equal(uniformResponseClass(summary, 1), 'passed');
+  assert.equal(uniformResponseClass(summary + 'Non-2xx responses: 1\n', 1), 'failed_error_code');
+  assert.equal(uniformResponseClass(summary, 0), undefined);
+});

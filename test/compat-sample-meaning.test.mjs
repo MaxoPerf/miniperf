@@ -110,7 +110,7 @@ async def browse(session):
   assert.equal(results.snapshot({ executor: 'molotov', label: 'browse' }).outcomes.failed_assertion, 1);
 });
 
-test('native classic mixed KPIs keep ApacheBench GET transactions separate from Tsung session requests', {
+test('native classic mixed KPIs keep ApacheBench GET transactions apart from Tsung session transactions', {
   skip: !process.env.MINIPERF_AB_PATH || !process.env.MINIPERF_TSUNG_PATH,
   timeout: 60000,
 }, async (t) => {
@@ -119,7 +119,6 @@ test('native classic mixed KPIs keep ApacheBench GET transactions separate from 
     tsung: { concurrency: 4, 'hold-for': '2s' },
   }));
   assert.deepEqual(hits('ab'), Array(6).fill('/ab/catalog'));
-  assert.equal(results.snapshot().count, 6);
   const ab = results.snapshot({ executor: 'ab', sampleKind: 'transaction' });
   assert.equal(ab.count, 6);
   assert.equal(ab.responseCodes, null);
@@ -128,6 +127,6 @@ test('native classic mixed KPIs keep ApacheBench GET transactions separate from 
   const arrivals = traffic.filter((path) => path === '/tsung/catalog').length;
   assert.ok(arrivals > 0);
   assert.equal(traffic.filter((path) => path === '/tsung/item').length, arrivals);
-  assert.equal(results.snapshot({ sampleKind: 'request' }).count, 2 * arrivals);
-  assert.equal(results.snapshot({ executor: 'tsung', sampleKind: 'request' }).outcomes.passed, 2 * arrivals);
+  assert.equal(results.snapshot({ executor: 'tsung', sampleKind: 'transaction' }).count, 2 * arrivals);
+  assert.equal(results.snapshot({ executor: 'tsung', sampleKind: 'transaction' }).outcomes.passed, 2 * arrivals);
 });
