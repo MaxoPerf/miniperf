@@ -27,12 +27,16 @@ const sensitive=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)[ \t]+(?!\$
 
 function reject(name:string):never {throw Error('Possible private material in '+name+'. Use a named binding.');}
 
-// A cookie step names its cookie under `cookie:`. The name is no credential; the value of a
-// cookie that is set still is, unless it is a reference or the name is an ordinary one.
+// A step that remembers a cookie names it under `cookie:`, and a name is no credential. A cookie that
+// is set carries a value: only a reference or a short plain word for an ordinary cookie is let through.
+const sessionName=/(?:sess|sid$|auth|jwt|login|user)/i;
+const openCookie=(name:string,value:string)=>/^\$\{[^{}]+\}$/.test(value)||
+  !privateField.test(name)&&!sessionName.test(name)&&/^(?:[a-z]{1,12}(?:-[a-z]{1,4})?|\d{1,3})$/i.test(value);
 function dropCookieNames(text:string) {
-  return text.replace(/\bstore-cookie\b/g,'storeCookie').replace(/\b(store|set)-?[Cc]ookie["']?:(\s*\{?\s*)(["']?)cookie\3:[ \t]*(["']?)([^\s"',{}]+)\4(?:([,\s]+)(["']?)value\7:[ \t]*(["']?\$\{)?)?/g,
-    (all,kind:string,_gap,_quote,_open,name:string,_next,_valueQuote,reference?:string)=>
-      kind==='store'||reference||!privateField.test(name)?'step: ':all);
+  return text.replace(/\bstore-cookie\b/g,'storeCookie')
+    .replace(/\bstoreCookie["']?:\s*\{?\s*(["']?)cookie\1:/g,'step:')
+    .replace(/\bset-?[Cc]ookie["']?:\s*\{?\s*(["']?)cookie\1:[ \t]*(["']?)([^\s"',{}]+)\2[ \t]*(?:,|\r?\n)\s*(["']?)value\4:[ \t]*(["']?)(\$\{[^{}\n]+\}|[^\s"',{}$]+)\5(?=[ \t]*(?:[,}\r\n]|$))/g,
+      (all,_key,_open,name:string,_valueKey,_valueOpen,value:string)=>openCookie(name,value)?'step:':all);
 }
 
 // Exempt only whole, unquoted secret references in YAML Use arguments.
@@ -529,7 +533,7 @@ export function bundleJourney(file:string) {
         const step=/^(store|set)-?cookie$/i.exec(key)?.[1];
         // As in dropCookieNames: the name of the cookie is no credential.
         if(step&&(step==='store'||isObject(field))) {
-          if(step==='set'&&isObject(field)&&privateField.test(String(field.cookie))) checkField('cookie',field.value);
+          if(step==='set'&&isObject(field)&&!openCookie(String(field.cookie),String(field.value))) reject(entry);
           collect(isObject(field)?Object.values(field):field);
           continue;
         }

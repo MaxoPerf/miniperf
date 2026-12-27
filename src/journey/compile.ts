@@ -446,16 +446,18 @@ function wordsAfterSecret(text:string){
   return (!next||plainWords.has(next)||/^\d$/.test(next))&&!/\b(?:or|else|otherwise|alternatively|type|enter|fill|write|put|change|new|be|bearer|basic|key|session|header)\b/.test(rest)&&!/[=:]\s*\S/.test(rest)&&
     !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '));
 }
-const actionName=/^(?:script|assert|store|set|clear|echo|screenshot)[A-Za-z]*$/;
+/** A standing directive that asks to print the cookies and holds no value. */
+const printsCookies=(text:string)=>/^[^.;:\n]*\b(?:print|show|log|display|output|echo|dump|read|reveal)\s+(?:(?:all|every|the|my|our|these|browser|page|session)\s+){0,4}cookies\b[^.;:\n]*\.?$/i.test(text.trim())&&
+  !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&lettersOnly(text);
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
   // Only a plain address right behind the verb that signs it up, and an arrow behind the button that opens the choices. Both can stand for a value elsewhere.
   text=text.replace(/\bcookie (?:thing|stuff|question)\b/gi,'cookie banner').replace(/(?<!\S)((?:sign up|signup|subscribe|register|melde|abonniere)(?: (?:with|then|danach|dann))? )[a-z]+(?:\.[a-z]+)*@[a-z-]+(?:\.[a-z]+)+(?=[.,;!?]?(?:\s|$))/g,'$1it').replace(/(?<=\b(?:manage|settings|preferences|options|customi[sz]e)) (?:->|→) (?=(?:analytics|marketing|necessary|essential|only|all|none|accept|reject|allow|decline|save)(?!\p{L}|\S*\d)|statisti\p{L}+)/giu,', ');
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
-    // "cookies with scriptEval" names an action, "cookies to abc123" may name a value.
-    [...text.matchAll(/cookies?\W*(to|was|with|value|named|called|as|of|header|equals?|contains?)\b\W*(?:(?:the|a|an|this|that) )?([\p{L}\p{N}]*)/giu)].every(([,word,next])=>
-      /^(?:to|with)$/i.test(word)&&(plainWords.has(next.toLowerCase())&&!/^(?:the|a|an|this|that|these|those|its|their|value|values)$/i.test(next)||actionName.test(next)))&&
+    !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
+    // "Show cookies" may be the words of a button. Without a click before it, it asks for the values.
+    !/(?<!\b(?:click|press|tap|choose|select|push|hit)(?: on)?(?: the)? )\b(?:print|show|display|dump|output|echo|reveal|copy|read|log(?! (?:in|out|on|off)\b))\s+(?:(?:me|all|every|the|my|our|these|browser|page|session|document)[\s.]+){0,4}cookies?(?=\s*(?:[.,;:!?]|$)|\s+(?:to|in|into|on|and|then|from|with)\b)/i.test(text)&&
     !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
     [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>next.toLowerCase()==='banner'||plainWords.has(next.toLowerCase()));
 }
@@ -1786,8 +1788,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       // A mode switch must never dispatch the old action. Keep it only for exact
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
-      const directives = ai.directives ?? [];
-      if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+      const given = ai.directives ?? [];
+      if (!Array.isArray(given) || given.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+      // A standing directive is no part of the line. One that asks for the cookies is not followed and never sent; a line that asks for them is refused below.
+      const standing=options.resolution?.find(item=>item.path===pathId)?.guidance.filter(item=>item.scope!=='step'&&item.scope!=='ai'||item.file!==undefined).map(item=>item.text)??[];
+      const directives=runtimeKind?given:given.filter(text=>!(standing.includes(text)&&printsCookies(text)));
+      if(directives.length<given.length)options.onWarning?.(where+': a directive that asks for the cookies is not followed');
       const guidance=[...directives,instruction].join('\n');
       if(runtimeKind||!pinnedAction)assertSafePrompt(guidance,where);
       if (runtimeKind) {

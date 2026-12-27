@@ -98,6 +98,12 @@ test('a cookie step may name any cookie, and only a plain value of a private coo
     write([{go:url},step]);
     assert.doesNotThrow(()=>previewJourneyBundle(file),JSON.stringify(step));
   }
-  write([{go:url},{setCookie:{cookie:'auth_token',value:'PRIVATE'}}]);
-  assert.throws(()=>previewJourneyBundle(file),error=>/Possible private material/.test(error.message)&&!error.message.includes('PRIVATE'));
+  for(const cookie of [
+    {cookie:'auth_token',value:'PRIVATE'},{cookie:'session',value:'PRIVATE'},{cookie:'PHPSESSID',value:'8f3a9c1d77e0aa51b2'},
+    {cookie:'connect.sid',value:'PRIVATE'},{cookie:'theme',value:'eyJhbGciOiJIUzI1NiJ9.abc.def'},{cookie:'theme',value:'${secret.A}PRIVATE'},
+    {value:'PRIVATE',cookie:'session'},{cookie:'theme',value:'dark hunter2'},
+  ]) {
+    write([{go:url},{setCookie:cookie}]);
+    assert.throws(()=>previewJourneyBundle(file),error=>/Possible private material/.test(error.message)&&!error.message.includes(cookie.value),JSON.stringify(cookie));
+  }
 });
