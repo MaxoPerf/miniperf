@@ -250,3 +250,54 @@ miniperf -n examples/engines/load-lab/books-converted.yaml -o settings.default-e
 ```
 
 Expect one reader and two lookups, first atlas and then novel. Confirm the request order in the server log and compare the run results with the original JMX.
+
+## Use the compiler in your program
+
+The npm package also works without a folder and without the command line. You give it the text of the project files and it answers in memory. This suits a service or an editor that keeps tests in its own storage.
+
+```js
+import {checkFiles, createJourneyProvider, lockFor, stepLines} from '@maxoperf/miniperf';
+
+const files = {'shop.yaml': `
+version: 1
+execution:
+  - {scenario: shop, iterations: 1}
+scenarios:
+  shop:
+    steps:
+      - {id: s1, ai: Click Sign in}
+`};
+const entry = 'shop.yaml';
+
+// The same checks as the command. A file that a step names and you did not give is listed, not reported.
+const {problems, missing} = checkFiles({files, entry});
+
+// The sentences with their ids, depth and mode, for an editor of lines.
+const lines = stepLines({files, entry});
+
+// Your own connection to a model, in place of an HTTP address.
+const provider = createJourneyProvider({
+  provider: 'transport',
+  signal: AbortSignal.timeout(30_000),
+  transport: async ({system, user, images, schema, signal}) =>
+    ({text: '{"answer": "from your model"}', inputTokens: 0, outputTokens: 0}),
+});
+const answer = await provider.ask('Answer with one JSON object.', '{}');
+
+// The lock file that `miniperf compile` would write for results you kept yourself.
+const lock = lockFor({files, entry, results: {
+  shop: {steps: [{id: 's1', provider: 'transport', actions: [{click: {role: 'button', name: 'Sign in'}}]}]},
+}});
+
+console.log(problems.length, missing.length, lines[0].text, answer.answer);
+console.log(lock);
+```
+
+| Function | What it gives |
+| --- | --- |
+| `checkFiles({files, entry})` | `problems` with file, line and column, and `missing`, the named files that are not in `files`. |
+| `stepLines({files, entry, scenario})` | One entry for each sentence: `id`, `text`, `depth`, `mode`, `directives` and `path`. |
+| `lockFor({files, inputs, entry, results})` | The text of the lock file. It compiles nothing. `inputs` holds the bytes of uploads, CSV files, data sets and proto files. A named file that you leave out stops it with `file_missing`. A project with tools or plugin files stops it with `not_hosted`. |
+| `createJourneyProvider({provider: 'transport', transport, vision})` | A provider for the compiler. `vision: false` means that no picture of a page is made or offered. |
+
+The function `compileLines` from `@maxoperf/miniperf/compiler/server` takes such a provider and returns the lock rows of each line, ready to pass to `lockFor`. A request to your transport holds content of the page under test, so keep it out of your logs.

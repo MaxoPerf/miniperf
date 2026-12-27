@@ -1,4 +1,4 @@
-import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,dragAction,uploadAction,frameSwitch,dialogAnswer,messageWait} from './twin.js';
+import {locators,chosen,maxCompiledActions,timedWait,keyPress,pauseAction,scriptAction,dragAction,uploadAction,frameSwitch,dialogAnswer,messageWait} from './twin-parts.js';
 import {judgeBlock} from './judge-types.js';
 import { z } from 'zod';
 import {predicateSchema,anyPredicateSchema,httpTest} from './predicate.js';

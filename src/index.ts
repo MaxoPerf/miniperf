@@ -22,7 +22,15 @@ export {BrowserSessionManager,SessionError,sessionProviderKinds,type BrowserSess
 export {remoteBrowserSessions,type RemoteSessionProvider,type RemoteSessionOptions,type RemoteSession} from './journey/session-remote.js';
 export {installedSessionProvider,downloadedSessionProvider,attachedSessionProvider} from './journey/session-providers-local.js';
 export {toolCatalog as inspectJourneyTools} from './journey/tool-catalog.js';
-export {createProvider as createJourneyProvider,type JourneyProviderOptions} from './journey/provider.js';
+export {createProvider as createJourneyProvider,type JourneyProviderOptions,type AiTransport,type AiImage} from './journey/provider.js';
+export {checkFiles,lockFor,LockError,type LockRow,type ControlRow,type ScenarioLock} from './journey/lock-for.js';
+export type {Problem} from './journey/validate.js';
+export {stepLines,type StepLine} from './journey/step-lines.js';
+export type {CompileFlow,ParameterType} from './compiler/server.js';
+/** The two shapes of an AI answer to a question: a rule over the page or the reply, or a request to look at more of the visit. */
+export {anyPredicateSchema} from './journey/predicate.js';
+export {lookReply} from './journey/question-look.js';
+export type {LookReply} from './journey/question-evidence.js';
 export {editJourney,inspectJourney} from './journey/edits.js';
 export type {WorkerGroup} from './journey/worker-groups.js';
 export {previewLoadWorkers,previewJourneyBundle,packJourney,inspectJourneyBundle,inspectFrozenJourneyBundle,diffJourneyBundle,unpackJourney} from './journey/exchange.js';

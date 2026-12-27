@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {admitFreeApiRuntime} from '../dist/journey/free-runtime.js';
 import {parseProject} from '../dist/journey/project.js';
 import {callExternal} from '../dist/journey/tool-external.js';
+import {lockFor} from '../dist/index.js';
 
 const load=(steps,more={})=>parseProject(JSON.stringify({version:1,execution:[{executor:'http',scenario:'shop'}],scenarios:{shop:{steps}},...more}),'shop.yaml');
 const browser=ai=>[[{ai}],{execution:[{scenario:'shop'}]}];
@@ -76,4 +77,14 @@ test('an exhausted free allowance is refused as free_exhausted with its reset ti
   assert.deepEqual(paths,['/v1/miniperf/runtime/admit']);
   network(t,503,{});
   await assert.rejects(open(),error=>error.code===undefined&&/unavailable/.test(error.message));
+});
+
+// feature: errorCodes/file_missing errorCodes/not_hosted
+test('lockFor names the file it misses and refuses a project with tools',()=>{
+  const text=JSON.stringify({version:1,execution:[{scenario:'shop'}],scenarios:{shop:{steps:[{upload:{css:'#f',file:'photo.txt'}}]}}});
+  const make=(inputs,more={})=>lockFor({files:{'shop.yaml':JSON.stringify({...JSON.parse(text),...more})},inputs,entry:'shop.yaml',results:{}});
+  const inputs={'photo.txt':Buffer.from('hi')};
+  assert.match(make(inputs),/^version: 1/);
+  assert.throws(()=>make({}),{code:'file_missing',message:'file_missing: photo.txt'});
+  assert.throws(()=>make(inputs,{tools:{}}),{code:'not_hosted'});
 });

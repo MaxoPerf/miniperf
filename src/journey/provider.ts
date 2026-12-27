@@ -31,10 +31,21 @@ import {stopChild} from '../stop-child.js';
 import {cliLauncher} from '../native-tools.js';
 import {agentNames,providerPart,type InferenceEntry} from './builtin-providers.js';
 
+/** A picture that goes with a request to the AI. */
+export interface AiImage {type:'image/png';base64:string}
+/**
+ * Sends one request to the AI of the caller, in place of an HTTP address. It gets everything that MiniPerf would send and returns the text of the
+ * answer with its tokens. The request holds page content: do not log it or put it into an error.
+ */
+export type AiTransport=(request:{system:string;user:string;images?:AiImage[];schema?:object;signal:AbortSignal})=>Promise<{text:string;inputTokens:number;outputTokens:number}>;
 export interface JourneyProviderOptions {
   provider:string;
   model?:string;
   endpoint?:string;
+  /** Required with the provider `transport`, and used only there. */
+  transport?:AiTransport;
+  /** false: the model reads no images, so none is made or offered. */
+  vision?:boolean;
   apiKey?:string;
   /** Send the credential verbatim in this gateway header instead of bearer authorization. */
   apiKeyHeader?:string;
@@ -415,6 +426,10 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
     type:'json_schema',json_schema:{name:'journey',strict:true,schema:z.toJSONSchema(schema,{target:'draft-7'})}
   };
   if(image && structured && !tools.length && shape?.key!=='decision' && shape?.key!=='judge') prompt+=' Wrap the result as {"decision": ...}.';
+  const reply=options.provider==='transport'
+    ?await transported(options,signal,prompt,data,image,structured?(responseFormat as {json_schema:{schema:object}}).json_schema.schema:undefined,usage)
+    :await posted();
+  async function posted(){
   const response = await fetch(url,{
     method:'POST',redirect:'error',signal,
     headers:{'content-type':'application/json',...(options.stream?{accept:'text/event-stream'}:{}),...credentialHeaders(options.apiKey,options.apiKeyHeader)},
@@ -427,12 +442,27 @@ async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal,
     throw new InferenceFailure(response.status===429?'rate_limited':[401,403].includes(response.status)?'unauthorized':
       image&&[400,415,422].includes(response.status)?'unsupported_operation':'unavailable');
   }
-  const reply=await (options.stream?streamedReply(response,usageReporter(options)):bufferedReply(response,shape?.schema===controlReply||shape?.schema===requestDecision,usageReporter(options),usage));
+  return options.stream?streamedReply(response,usageReporter(options)):bufferedReply(response,shape?.schema===controlReply||shape?.schema===requestDecision,usageReporter(options),usage);
+  }
   if(options.stream && structured && !tools.length) {
     const key=shape?.key??(image?'decision':'steps');
     if(!reply || Object.keys(reply).length!==1 || !Object.hasOwn(reply,key)) throw invalid();
   }
   return image && structured && !tools.length && shape?.key!=='decision' ? reply?.decision ?? reply : reply;
+}
+
+async function transported(options:JourneyProviderOptions,signal:AbortSignal,system:string,user:string,image?:string,schema?:object,usage?:Partial<Usage>){
+  // A transport that does not watch the signal still ends with it.
+  let stop=()=>{};
+  const stopped=new Promise<never>((_,reject)=>{stop=()=>reject(signal.reason);signal.addEventListener('abort',stop,{once:true});});
+  try{
+    const answer=await Promise.race([options.transport!({system,user,...(image&&{images:[{type:'image/png' as const,base64:image}]}),...(schema&&{schema}),signal}),stopped]);
+    if(typeof answer?.text!=='string')throw invalid();
+    if(Buffer.byteLength(answer.text)>maxReply)throw new InferenceFailure('limit_exceeded');
+    if(usage){usage.inputTokens=count(answer.inputTokens);usage.outputTokens=count(answer.outputTokens);}
+    usageReporter(options)?.({input_tokens:answer.inputTokens,output_tokens:answer.outputTokens});
+    return json(answer.text);
+  }finally{signal.removeEventListener('abort',stop);}
 }
 
 /** One Messages request. Returns the answer text. The assistant omits the system prompt. */
@@ -645,6 +675,8 @@ export function createProvider(settings:JourneyProviderOptions) {
     throw new InferenceFailure('invalid_request');
   if(options.stream!==undefined && typeof options.stream!=='boolean') throw new InferenceFailure('invalid_request');
   const command=agentCommands.get(options.provider);
+  const transport=options.provider==='transport';
+  if(transport&&(typeof options.transport!=='function'||options.stream||options.endpoint))throw new InferenceFailure('invalid_request');
   const plugin=pluginProvider(options.provider);
   const entry=providerPart<InferenceEntry|undefined>('inferenceProviders',options.provider);
   const header=options.apiKeyHeader;
@@ -661,12 +693,12 @@ export function createProvider(settings:JourneyProviderOptions) {
     if(options.stream) throw new InferenceFailure('unsupported_operation');
     if(!options.endpoint||!options.model) throw new InferenceFailure('invalid_request');
     url=providerEndpoint({mode:options.endpoint.startsWith('http:')?'local':'byo',endpoint:options.endpoint});
-  } else if(entry?.wire==='messages') {
+  } else if(!transport&&entry?.wire==='messages') {
     if(options.stream) throw new InferenceFailure('unsupported_operation');
     if(!options.model||!options.apiKey) throw new InferenceFailure('invalid_request');
     const endpoint=options.endpoint??entry.endpoint!;
     url=providerEndpoint({mode:endpoint.startsWith('http:')?'local':'byo',endpoint});
-  } else {
+  } else if(!transport) {
     if(entry?.wire!=='chat') throw new InferenceFailure('unsupported_operation');
     const endpoint=options.endpoint??entry.endpoint;
     if(!endpoint||!options.model) throw new InferenceFailure('invalid_request');
@@ -744,8 +776,14 @@ export function createProvider(settings:JourneyProviderOptions) {
   return {
     // A plugin provider may only know the old replies.
     replies:plugin?undefined:2 as const,
-    supportsStreaming:!command&&!plugin&&options.provider!=='anthropic',
-    supportsVision:true,
+    supportsStreaming:!command&&!plugin&&!transport&&options.provider!=='anthropic',
+    supportsVision:options.vision!==false,
+    /** The name that a lock keeps for what this provider compiled, as `miniperf compile` writes it. */
+    providerId:[options.provider,options.model].filter(Boolean).join('/'),
+    /** One question of the caller through the same provider, with its limits and retries. The answer is one JSON value. */
+    async ask(prompt:string,data:string,signal?:AbortSignal):Promise<unknown> {
+      return infer(prompt,data,undefined,signal,undefined,{key:'steps',schema:z.unknown(),open:true});
+    },
     remember:true,
     async compile(instruction:string,access?:JourneyToolAccess,page?:LiveEvidence,sequence?:readonly string[],api?:z.infer<typeof apiDestinations>,requiredLookups?:readonly {call:string,result:unknown}[]):Promise<unknown[]> {
       const packet=page as unknown as ({v?:number;view?:unknown;image?:string;noImages?:boolean;refuse?:boolean}&Record<string,unknown>)|undefined;

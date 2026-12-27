@@ -13,6 +13,7 @@ import {runtimeSequence} from '../journey/runtime-sequence.js';
 import {actionSequence,runtimeAction} from '../journey/twin.js';
 import {apiIntentRequest,runtimeRequestGrant} from '../journey/api-request-intent.js';
 import {condition} from '../journey/conditions.js';
+import {criterionConfig} from '../criteria.js';
 import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} from './journey.js';
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
@@ -511,6 +512,8 @@ export function validate(id: string, version: string, value: unknown): string[] 
   if(id==='journey-lock'&&!['1.5.0','1.6.0'].includes(version)&&hasPointerAction(value))return ['select, hover, drag, upload, assertValue, switchFrame and dialog require journey-lock 1.5.0'];
   if(id==='journey-lock'&&version!=='1.6.0'&&hasLineAction(value))return ['the steps of a line (double click, windows, variables, output and checks of the page) require journey-lock 1.6.0'];
   if(id==='journey-lock'&&version!=='1.6.0'&&hasPageRule(value))return ['rules of version 2 (more page tests, such as a number of elements, the address or a state) require journey-lock 1.6.0'];
+  if(id==='journey-project'&&version!=='1.38.0'&&hasJourneyFeature(value,'release138'))
+    return ['These actions in ai.compiled, and failure criteria on throughput or concurrency, require journey-project 1.38.0'];
   if (!validator(value)) return (validator.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`);
   // The generated grammar cannot encode all Zod refinements, including
   // safe JSON paths, reserved names and distinct case outputs.
@@ -527,14 +530,14 @@ export function validate(id: string, version: string, value: unknown): string[] 
     return ['AI control output requires '+id+' '+modes];
   if(modes&&(id==='journey-plan'||id==='journey-compile')&&!modeJourneyOutputs[id].shape.safeParse(value).success)
     return ['Invalid control summary'];
-  const prompts=['1.33.0','1.34.0','1.35.0','1.36.0','1.37.0'].includes(version);
-  if(id==='journey-project'&&version!=='1.37.0'&&hasJourneyFeature(value,'release137'))
+  const prompts=['1.33.0','1.34.0','1.35.0','1.36.0','1.37.0','1.38.0'].includes(version);
+  if(id==='journey-project'&&!['1.37.0','1.38.0'].includes(version)&&hasJourneyFeature(value,'release137'))
     return ['Failure criteria with a time window, stop or a non-failing action, bytes, avg-lt and avg-ct, and a pinned pause or page script with an id require journey-project 1.37.0'];
-  if(id==='journey-project'&&!['1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release136'))
+  if(id==='journey-project'&&!['1.36.0','1.37.0','1.38.0'].includes(version)&&hasJourneyFeature(value,'release136'))
     return ['onFailure requires journey-project 1.36.0'];
-  if(id==='journey-project'&&!['1.35.0','1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release135'))
+  if(id==='journey-project'&&!['1.35.0','1.36.0','1.37.0','1.38.0'].includes(version)&&hasJourneyFeature(value,'release135'))
     return ['baseURL, short forms, text criteria and any sentence as a step require journey-project 1.35.0'];
-  if(id==='journey-project'&&!['1.34.0','1.35.0','1.36.0','1.37.0'].includes(version)&&hasJourneyFeature(value,'release134'))
+  if(id==='journey-project'&&!['1.34.0','1.35.0','1.36.0','1.37.0','1.38.0'].includes(version)&&hasJourneyFeature(value,'release134'))
     return ['Engine plugins require journey-project 1.34.0'];
   if(id==='journey-project'&&!prompts&&hasJourneyFeature(value,'release133'))
     return ['AI modes and prompt shorthand require journey-project 1.33.0'];
@@ -672,7 +675,16 @@ const uses135=(scope:Record<string,unknown>)=>typeof scope.request==='string'||[
 });
 const newRule=(rule:unknown)=>typeof rule==='string'||record(rule)&&(!('stop' in rule)||
   !['p100','hits','fail'].includes(String(rule.subject))||rule.tier!==undefined&&rule.tier!=='transaction');
-function hasJourneyFeature(project:unknown,field:'release137'|'release136'|'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
+/** A rule, as text or as a mapping, on a subject that journey-project 1.38.0 added. */
+const runSubject=(rule:unknown)=>{
+  try{return ['throughput','concurrency'].includes(criterionConfig(rule as string).subject);}
+  catch{return false;}
+};
+/** The keys of a pinned action before journey-project 1.38.0, with their other spellings. */
+const earlierPins=new Set(['id','click','type','storeText','store-text','storeValue','store-value','assertText','assert-text','assertValue','assert-value',
+  'assertTitle','assert-title','assertPageContains','assert-page-contains','go','press','wait','pauseFor','pause-for','scriptEval','script-eval',
+  'select','hover','drag','upload','switchFrame','switch-frame','dialog']);
+function hasJourneyFeature(project:unknown,field:'release138'|'release137'|'release136'|'release135'|'release134'|'release133'|'release132'|'release131'|'release130'|'release129'|'release128'|'release127'|'release126'|'release125'|'release124'|'release123'|'release122'|'release1212'|'release1211'|'release121'|'release120'|'rowBrowser'|'frameOrigin'|'headerTemplate'|'rampWorkers'|'driver'|'formLocator'|'toolTunnel'|'pin'|'inputs'|'synthetic'|'file'|'retry'|'resource'|'lookups'|'implicitAssert'='pin'):boolean {
   if(field==='release134'){
     if(!record(project))return false;
     const named=(row:unknown)=>record(row)&&typeof row.plugin==='string';
@@ -736,6 +748,8 @@ function hasJourneyFeature(project:unknown,field:'release137'|'release136'|'rele
     return record(project)&&(chosen(project)||[project.scenarios,project.execution].some(group=>
       record(group)||Array.isArray(group)?Object.values(group as object).some(chosen):false));
   }
+  if(field==='release138'&&record(project)&&Array.isArray(project.reporting)&&project.reporting.some(entry=>record(entry)&&
+    Array.isArray(entry.criteria)&&entry.criteria.some(runSubject)))return true;
   if(field==='release137'&&record(project)&&Array.isArray(project.reporting)&&project.reporting.some(entry=>record(entry)&&
     Array.isArray(entry.criteria)&&entry.criteria.some(rule=>record(rule)&&(rule.stop===true||rule.fail===false||
       rule.timeframe!==undefined&&rule.timeframe!==0||['avg-lt','avg-ct','bytes'].includes(String(rule.subject))))))return true;
@@ -808,6 +822,7 @@ function hasJourneyFeature(project:unknown,field:'release137'|'release136'|'rele
         // A pin, or each pin of a list, with or without an id.
         const pins=[pin].flat().filter(record);
         if(field==='pin' && pins.some(item=>['go','press','wait'].some(k=>Object.hasOwn(item,k))))return true;
+        if(field==='release138' && pins.some(item=>Object.keys(item).some(key=>!earlierPins.has(key))))return true;
         if(field==='release137' && pins.some(item=>Object.hasOwn(item,'id')&&['pauseFor','pause-for','scriptEval','script-eval'].some(k=>Object.hasOwn(item,k))))return true;
         if(field==='release135' && pins.some(item=>['select','hover','drag','upload','switchFrame','dialog'].some(k=>Object.hasOwn(item,k))))return true;
       }
@@ -910,6 +925,7 @@ export function minimumVersion(id: string, value: unknown): Version {
   }
   if((id==='journey-lock'||id==='journey-bundle')&&(!value||typeof value!=='object'||Array.isArray(value)||!('version' in value)||value.version!==1))throw Error('Unsupported journey artifact version');
   if(id==='journey-project' && (!value||typeof value!=='object'||Array.isArray(value)||('version' in value&&value.version!==1)))throw Error('Unsupported journey version');
+  if(id==='journey-project'&&hasJourneyFeature(value,'release138'))return '1.38.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release137'))return '1.37.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release136'))return '1.36.0';
   if(id==='journey-project'&&hasJourneyFeature(value,'release135'))return '1.35.0';
@@ -1005,7 +1021,7 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
   const walk = (a: Schema, b: Schema, path: string) => {
     // Compare the entire historical step grammar after peeling off exactly the
     // newly claimed action forms. Narrowing a legacy branch still fails.
-    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0','1.36.0','1.37.0'].includes(newVersion)){
+    if(source?.id==='journey-project'&&path==='$/$defs/step'&&['1.32.0','1.33.0','1.34.0','1.35.0','1.36.0','1.37.0','1.38.0'].includes(newVersion)){
       for(const selector of [...(newVersion==='1.32.0'?[]:scalarSelectors),...controlSelectors]){
         if(!same(b.if,selector)||!b.then||!b.else||Object.keys(b).length!==3)break;
         if(same(a.if,selector)&&a.then&&a.else&&Object.keys(a).length===3){

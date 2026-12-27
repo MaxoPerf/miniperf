@@ -217,6 +217,9 @@ export interface CompileOptions {
   dependencyTrace?: ReturnType<typeof compilationInputs>['dependencyTrace'];
 }
 
+/** The lock row behind a line that `onLine` reports: the step of a sentence, or the identity of a question's rule. */
+export const lockRows=new WeakMap<CompiledLine,Record<string,unknown>>();
+
 export {actions};
 type Lock = z.infer<typeof lockSchema>;
 type Entry = z.infer<typeof entry>;
@@ -1205,11 +1208,11 @@ function ruleSite(options:{api?:boolean;journey?:boolean},before:ReplyStep|undef
 
 // Projection uses the same authored/output prefix as compilation. Never expose a
 // projected rule to execution or to a new snapshot as a verified binding.
-function projectReviewedControls(plan:Project['plans'][number],previous:Lock['scenarios'][string],
+/** Walks the lock record over the plan, as `explain` reads it. False at the first hash that does not fit. */
+export function projectReviewedControls(plan:Project['plans'][number],previous:Lock['scenarios'][string],
   inputs:ReturnType<typeof compilationInputs>){
-  if(!previous.controls?.length)return;
   const actions=new Map(previous.steps.map(item=>[item.id,item]));
-  const controls=new Map(previous.controls.map(item=>[item.path,item]));
+  const controls=new Map((previous.controls??[]).map(item=>[item.path,item]));
   let prefix=sourceBase(plan.name,undefined,inputs.dependencies,inputs.dependencyHashes);
   const append=(item:unknown)=>{prefix=hash([prefix,item]);};
   function visit(steps:unknown[],parent:string):boolean{
@@ -1256,7 +1259,98 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
     }
     return true;
   }
+  return visit(plan.steps,'steps');
+}
+
+type Unsigned<T>=T extends unknown?Omit<T,'sourceHash'|'outputHash'>&{sourceHash?:string;outputHash?:string}:never;
+/** The four lists of a scenario in the lock file, as a caller keeps them. Only the two inactive lists have hashes. */
+export interface ScenarioRows{steps:Unsigned<Entry>[];controls?:Unsigned<ControlEntry>[];inactive?:Unsigned<Entry>[];inactiveControls?:Unsigned<ControlEntry>[]}
+
+/**
+ * The lock record of a scenario whose results are known. It compiles nothing: it walks the steps in the order of the compiler and makes the hashes
+ * with the same functions. A result is found by the id of its step. An inactive row is copied as it is, and one without hashes is left out.
+ */
+function signedScenario(bundle:Project,plan:Project['plans'][number],rows:ScenarioRows):Lock['scenarios'][string]{
+  const {dependencies,dependencyHashes,stepInputs}=compilationInputs(bundle,plan);
+  const base=sourceBase(plan.name,undefined,dependencies,dependencyHashes);
+  const signed=(row:{sourceHash?:string;outputHash?:string})=>!!row.sourceHash&&!!row.outputHash;
+  const byId=<T extends {id:string}>(list:T[]|undefined)=>new Map((list??[]).map(row=>[row.id,row]));
+  const active=byId(rows.steps),kept=byId(rows.inactive?.filter(signed) as Entry[]|undefined);
+  const rules=byId(rows.controls),parked=byId(rows.inactiveControls?.filter(signed) as Extract<ControlEntry,{mode:'compiled'}>[]|undefined);
+  const entries:Entry[]=[],controls:ControlEntry[]=[],inactive:Entry[]=[],inactiveControls:Extract<ControlEntry,{mode:'compiled'}>[]=[];
+  let prefix=base;
+  const extend=(value:unknown)=>{prefix=hash([prefix,value]);};
+  const missing=(path:string)=>Error(plan.name+'.'+path+': the results hold no row for this step');
+  function visit(steps:unknown[],parent:string){
+    for(const [index,step] of steps.entries()){
+      const path=parent+'['+index+']';
+      const input=stepInputs?.[path];
+      if(input!==undefined)extend(input);
+      if(!isMap(step))continue;
+      if(!Object.hasOwn(step,'ai')){
+        const control=controlNode(step,plan.name+'.'+path),children=childSlots(step);
+        extend(authoredControlHeader(step,children));
+        if(control){
+          const row=rules.get(control.id);
+          // Without a mode and without a row, a question is decided on each run.
+          const mode=control.mode===undefined&&!row?'runtime':controlMode(control.mode);
+          const {domain}=ruleSite({api:plan.executor==='http',journey:plan.executor==='journey'},replyStep(steps,index));
+          if(mode==='runtime'){
+            const rule=row?.mode==='compiled'&&signed(row)?row as Extract<ControlEntry,{mode:'compiled'}>:parked.get(control.id);
+            if(rule)inactiveControls.push(rule);
+          }else if(!row)throw missing(path);
+          if(row&&(mode!=='runtime'||row.mode==='runtime'&&row.provider!=='native')){
+            const output={id:control.id,path,sourceHash:hash([prefix,path,control,mode,domain]),provider:row.provider,
+              ...(row.mode==='compiled'?{mode:row.mode,predicate:row.predicate}:{mode:row.mode})};
+            const record={...output,outputHash:controlDigest(output)} as ControlEntry;
+            controls.push(record);
+            if(mode!=='runtime')extend(record.outputHash);
+          }
+        }
+        for(const child of children){extend(child.key);visit(child.steps,path+'.'+child.key);}
+        continue;
+      }
+      const ai=isMap(step.ai)?step.ai:{instruction:step.ai};
+      const authored=ai.mode??step.mode??'auto',mode=authored==='frozen'?'compiled':authored;
+      const id=String(step.id??path);
+      extend(step);
+      // A sentence on Runtime AI, or one that holds its result, has no row of its own. A result that was there before is kept beside the lock.
+      if(mode==='runtime'||ai.compiled!==undefined&&mode!=='compile-on-run'){
+        const before=active.get(id) as Entry|undefined,row=before&&signed(before)?before:kept.get(id);
+        if(row&&!(plan.executor==='http'&&mode==='runtime'&&ai.action==='request'))inactive.push(row);
+        continue;
+      }
+      const row=active.get(id);
+      if(!row)throw missing(path);
+      const {provider,actions,answer}=row,sourceHash=prefix;
+      // The record of a check of a response is written in another key order than the one of a sentence.
+      const check='httpAssert' in actions[0]||'runtime' in actions[0]&&plan.executor==='http'&&isHttpAssertion(ai);
+      const output={id,sourceHash,provider,actions};
+      const record:Entry=check?{...output,outputHash:actionDigest(output)}
+        :{id,sourceHash,outputHash:actionDigest({...output,answer}),provider,actions,...(answer&&{answer})};
+      entries.push(record);
+      extend(record.outputHash);
+    }
+  }
   visit(plan.steps,'steps');
+  return {sourceHash:scenarioHash(base,plan.steps,stepInputs),steps:entries,...(controls.length&&{controls}),...(inactiveControls.length&&{inactiveControls}),
+    ...(inactive.length&&{inactive}),...(Object.keys(dependencyHashes).length&&{dependencyHashes})};
+}
+
+/** Writes the lock of a project from the results of its scenarios, and checks it as any lock that is read. */
+export function writeSignedLock(bundle:Project,results:Record<string,ScenarioRows>):string{
+  const path=lockPath(bundle.file);
+  const scenarios:Lock['scenarios']={};
+  for(const name of Object.keys(results))if(!bundle.plans.some(plan=>plan.name===name))throw Error(name+': the results name a scenario that does not run');
+  for(const plan of bundle.plans)if(Object.hasOwn(results,plan.name)&&!scenarios[plan.name]){
+    const record=scenarios[plan.name]=signedScenario(bundle,plan,results[plan.name]);
+    // The walk above is a second one beside the compiler. A difference must stop here and not cost the caller another compile.
+    if(!projectReviewedControls(structuredClone(plan),record,compilationInputs(bundle,plan)))
+      throw Error(plan.name+': the hashes of the new lock do not fit the project. No lock was made');
+  }
+  const content=renderLock(undefined,{version:1,compiler,scenarios},new Set());
+  publishCompilation(path,content);
+  return content;
 }
 
 // Only annotate the disposable plan used by explain/doctor. Execution independently
@@ -1268,7 +1362,7 @@ export function explainDeferred(bundle:Project){
     if(!previous?.controls?.length&&!previous?.steps.some(s=>'runtime' in s.actions[0]))continue;
     const entries=reviewedPlanEntries(bundle,plan,lock);
     if(!entries)continue;
-    projectReviewedControls(plan,previous,compilationInputs(bundle,plan));
+    if(previous.controls?.length)projectReviewedControls(plan,previous,compilationInputs(bundle,plan));
     const ids=new Set(entries.filter(s=>'runtime' in s.actions[0]).map(s=>s.id));
     const paths=new Map(plan.resolution.map(item=>[item.path,item]));
     function visit(steps:unknown[],parent:string){
@@ -1365,6 +1459,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const previous = lock.scenarios[name];
   const dependencies = Object.entries(options.dependencyHashes??{}).sort(([a],[b])=>a<b?-1:a>b?1:0);
   const dependencyHashes = Object.fromEntries(dependencies);
+
   if (!hashes.safeParse(dependencyHashes).success || Object.hasOwn(dependencyHashes,'__proto__')) {
     throw Error(name+': invalid dependency hashes');
   }
@@ -1733,6 +1828,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
                 ...(lookedAt&&{looks:lookedAt.count,refusedProbes:lookedAt.refusedProbes}),
                 ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})};
+              lockRows.set(line,{id:control.id,path:pathId,provider:provenance,mode:binding.mode});
               if(holdLine)heldLines.set(pathId,line);else options.onLine?.(line);
             }
             advance();
@@ -1931,10 +2027,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         precedingRequest=false;
         const grouped=pinnedAction.length>1||pinnedAction[0].id!==undefined;
         const selected=stopped&&target?.child!==undefined?pinnedAction.slice(0,target.child+1):pinnedAction;
-        const children=selected.map(({action,id:child},i)=>grouped
+        // Two results that a lock can hold are no step of their own: they are the sentence again, bound to the rule or decided at run time.
+        const asStep=(built:Action,action:Action):Action=>{
+          if(!('httpAssert' in action||'runtime' in action))return built;
+          const {httpAssert,runtime,...rest}=built;
+          const bound={...rest,ai:{instruction,mode:runtime?'runtime':mode,action:'assert'}};
+          if(runtime)runtimeSteps.set(bound,{path:pathId,mode:'assert'});
+          else bindHttpAssertion(bound,{path:pathId,predicate:httpAssert as Predicate});
+          return bound;
+        };
+        const children=selected.map(({action,id:child},i)=>asStep(grouped
           ?{id:id+'.'+(child??i+1),...policy,...('storeText' in action||'storeValue' in action
               ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
-          :{...metadata,...policy,...action});
+          :{...metadata,...policy,...action},action as Action));
         if(!options.preview&&!options.preparation) children.forEach((child,index)=>
           operationOrigins.set(child,{path:pathId,index,total:pinnedAction.length}));
         const active=grouped?group(children):children[0];
@@ -2807,10 +2912,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(generated) options.onProviderActions?.(id,compiled.provider);
         // A read keeps its value in the variable that the line names: the caller gets the step with it.
         const kept=readOp&&typeof step.save==='string'?compiled.actions.map(action=>readOp in action&&!('save' in action)?{...action,save:step.save}:action) as Entry['actions']:compiled.actions;
-        if(!scheduledActions)options.onLine?.({scenario:name,path:pathId,id,instruction,provider:compiled.provider,actions:kept,
-          ...(explored.length&&{explored}),...(compiled.answer&&{answer:compiled.answer}),...(hint&&{runtimeHint:hint}),
-          ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
-          ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})});
+        if(!scheduledActions){
+          const line:CompiledLine={scenario:name,path:pathId,id,instruction,provider:compiled.provider,actions:kept,
+            ...(explored.length&&{explored}),...(compiled.answer&&{answer:compiled.answer}),...(hint&&{runtimeHint:hint}),
+            ...(derived&&compiled.actions.some(action=>unnamedWrite(action,instruction)||inventedValue(action,instruction))&&{unnamed:true}),
+            ...(compiled===cached||compiled.provider==='native'?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)})};
+          lockRows.set(line,{id,provider:compiled.provider,actions:compiled.actions,...(compiled.answer&&{answer:compiled.answer})});
+          options.onLine?.(line);
+        }
         if('runtime' in compiled.actions[0]){
           const active={...step,ai:{...ai,mode:'runtime',action:'assert'}};
           runtimeSteps.set(active,{path:pathId,mode:'assert'});

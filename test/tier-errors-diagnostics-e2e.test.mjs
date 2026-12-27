@@ -7,6 +7,7 @@ import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
+import {lockFor} from '../dist/index.js';
 
 const cli=resolve('dist/cli.js');
 const seen=[];
@@ -140,4 +141,25 @@ test('a wrong status on a judged step fails as an HTTP assertion and never reach
   assert.notEqual(run.code,0);
   assert.match(run.text,/HTTP assertion failed: status 200/);
   assert.deepEqual(seen.filter(path=>path.startsWith('/judge')),[]);
+});
+
+// feature: errorCodes/file_missing errorCodes/not_hosted
+test('the command accepts the lock of lockFor, which refuses a missing file and a project with tools',async()=>{
+  const text=project("upload: {css: '#f', file: photo.txt}\n      - {id: basket, ai: Click Basket}",'','{scenario: shop}');
+  const results={shop:{steps:[{id:'basket',provider:'mine',actions:[{click:{role:'button',name:'Basket'}}]}]}};
+  const make=(inputs,more='')=>lockFor({files:{'hosted.yaml':text+more},inputs,entry:'hosted.yaml',results});
+  const inputs={'photo.txt':Buffer.from('hi')},frozen=()=>miniperf('compile','hosted.yaml','--frozen');
+  await writeFile(join(dir,'hosted.yaml'),text);
+  await writeFile(join(dir,'photo.txt'),'hi');
+  await writeFile(join(dir,'hosted.lock.yaml'),make(inputs));
+  const accepted=await frozen();
+  assert.equal(accepted.code,0,accepted.text);
+  await writeFile(join(dir,'photo.txt'),'other');
+  const drift=await frozen();
+  assert.equal(drift.code,1);
+  assert.match(drift.text,/changed photo\.txt/);
+  await rm(join(dir,'photo.txt'));
+  assert.equal((await frozen()).code,1);
+  assert.throws(()=>make({}),{code:'file_missing',message:'file_missing: photo.txt'});
+  assert.throws(()=>make(inputs,'tools: {}\n'),{code:'not_hosted'});
 });

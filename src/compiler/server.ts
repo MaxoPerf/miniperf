@@ -19,6 +19,9 @@ import {redactor} from '../journey/page-look.js';
 import {failureOf,rowMessage} from '../journey/failures.js';
 import {interruption} from '../journey/outcomes.js';
 import type {Predicate} from '../journey/predicate.js';
+import {lockRows} from '../journey/compile.js';
+import type {ControlRow,LockRow,ScenarioLock} from '../journey/lock-for.js';
+export {stepLines,type StepLine} from '../journey/step-lines.js';
 
 type Row=Record<string,unknown>;
 type Provider={compile?:(...args:never[])=>Promise<unknown[]>;
@@ -29,23 +32,43 @@ type Provider={compile?:(...args:never[])=>Promise<unknown[]>;
    * It gets the question and the evidence of the page, and answers `{schemaVersion:3,kind:'decision',observationId,value}`.
    */
   decideControl?:(...args:never[])=>Promise<unknown>;
-  includeOwner?:boolean;replies?:2;supportsVision?:boolean;
+  includeOwner?:boolean;replies?:2;
+  /** false: no picture of the page is made or offered to this provider. */
+  supportsVision?:boolean;
+  /** The name that the lock rows keep for what this provider compiled. */
+  providerId?:string;
   /** Tokens used so far. Needed only for `budget.tokens`. */
   tokens?:()=>number};
 /** The AI provider contract of `compileJourney`, plus the optional token counter. */
 export type CompileProvider=Provider;
 
 export interface CompileLine{lineId:string;text:string;depth?:number;mode?:'auto'|'compiled'|'compile-on-run'|'runtime';guidance?:string[];pin?:AIEditorLine['pin'];skip?:boolean}
+export type ParameterType='string'|'number'|'boolean'|'secret'|'inferred';
+/** A flow that a `Use name` line calls: sentences to compile, or steps that are done. */
+export interface CompileFlow{
+  name:string;
+  parameters?:Record<string,ParameterType|{type:ParameterType;default?:string|number|boolean}>;
+  outputs?:string[];
+  mode?:CompileLine['mode'];
+  lines?:CompileLine[];
+  /** Rows as a flow file holds them, also with `use`. Give these or `lines`. */
+  steps?:Row[];
+}
 export interface LineResult{lineId:string;status:'compiled'|'reused'|'runtime'|'question'|'failed'|'skipped';steps:Row[];
   question?:{id:string;text:string;choices?:{id:string;label:string}[]};
   /**
    * Why a failed line failed, in one word, beside its `error`: `timeout` (a time limit of the page ran out), `not-found` (no element, option or
    * target matches), `ambiguous` (several elements match, and nothing was clicked or typed), `assertion` (a check found something else),
    * `refused` (a rule of the compile forbids it: an origin, a secret, a line that uses a variable that only a later line sets), `budget`
-   * (the budget of the caller is used up), `provider` (the provider of the AI failed) or `runtime-page` (the line needs a page that the compile
+   * (the budget of the caller is used up), `provider` (the provider of the AI failed), `flow_cycle` (the line calls a flow that uses itself) or `runtime-page` (the line needs a page that the compile
    * does not have, because a line of mode `runtime` before it does not run here). A failed line with none of these has no `reason`.
    */
-  reason?:'timeout'|'not-found'|'ambiguous'|'assertion'|'refused'|'budget'|'provider'|'runtime-page';
+  reason?:'timeout'|'not-found'|'ambiguous'|'assertion'|'refused'|'budget'|'provider'|'runtime-page'|'flow_cycle';
+  /**
+   * The rows of this line as `miniperf compile` writes them to the lock, without their hashes. `lockFor` of the package turns them into a lock file.
+   * Absent for a line that nothing was compiled for, such as a line with saved steps.
+   */
+  lock?:ScenarioLock;
   /**
    * On the header of an If or While that the compile turned into a fixed rule over the page: the rule (`{version:1|2,domain:'browser',cases}`).
    * A run reads it without AI. It is absent when the condition is an expression of the step language or is decided while the test runs.
@@ -111,7 +134,7 @@ export interface CompileLinesInput{
    * other kind in the same way (a `config`, `tunnel`, `vs` or `variable` value that must stay secret).
    */
   references:{kind:'secret'|'config'|'data'|'tunnel'|'vs'|'env'|'variable';name:string;value?:string;masked?:boolean}[];
-  flows:{name:string;lines:CompileLine[]}[];
+  flows:CompileFlow[];
   pages:Record<string,unknown>;
   /**
    * Files that a line may upload, by the name the line writes (`Upload avatar.png to the file field`), each a path of a
@@ -291,6 +314,22 @@ interface Place{
   branch?:'taken'|'untaken'|'dormant';
 }
 
+/** The steps of the sentences of a flow. A sentence that is one step by itself is written as that step. */
+function flowSteps(lines:CompileLine[]):unknown[]{
+  const {yaml}=importAIEditorLines(rows(lines));
+  const {steps}=(parse(yaml) as {scenarios:Record<string,{steps:unknown[]}>}).scenarios[SCENARIO];
+  const directives=new Map(lines.flatMap(line=>{const step=directiveStep(line.text);return step?[[line.lineId,step] as const]:[];}));
+  const place=(list:unknown[])=>{
+    for(const [index,row] of list.entries()){
+      const step=row as Row,own=directives.get(String(step.id));
+      if(own)list[index]={...own,id:step.id};
+      for(const slot of childSlots(step))place(slot.steps);
+    }
+  };
+  place(steps);
+  return steps;
+}
+
 /** The project the compile reads. Every secret appears by name only. */
 function project(input:CompileLinesInput,places:Place[]){
   const {yaml}=importAIEditorLines(rows(places.map(place=>place.line)));
@@ -417,7 +456,12 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
   const applied=new Set(input.applied??[]);
   const base=new Map((input.base??[]).map(row=>[row.lineId,row.steps]));
   const results=new Map<string,LineResult>();
-  const emit=(result:LineResult)=>{results.set(result.lineId,result);input.onEvent({lineId:result.lineId,type:'finished',result});};
+  const locks=new Map<string,ScenarioLock>();
+  const emit=(found:LineResult)=>{
+    const lock=found.status==='compiled'||found.status==='runtime'?locks.get(found.lineId):undefined;
+    const result=lock?{...found,lock}:found;
+    results.set(result.lineId,result);input.onEvent({lineId:result.lineId,type:'finished',result});
+  };
 
   // The part of the lines that this call looks at.
   const target=input.only??input.upTo;
@@ -491,7 +535,9 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     // A column written alone, `${email}`, is the column of the one data set that has it.
     const columns=new Map<string,string|null>();
     for(const name of Object.keys(data)){const column=name.split('.')[1];columns.set(column,columns.has(column)?null:'${data.'+name+'}');}
-    const named=(text:string)=>text.replace(/\$\{([A-Za-z_][\w-]*)\}/g,(whole,name:string)=>columns.get(name)??whole);
+    // A parameter of a flow keeps its name inside the flow.
+    const named=(text:string,own?:Record<string,unknown>)=>text.replace(/\$\{([A-Za-z_][\w-]*)\}/g,(whole,name:string)=>
+      own&&Object.hasOwn(own,name)?whole:columns.get(name)??whole);
 
     // Every line of the scope has its place in the project: the ones that run now by their sentence or their saved steps, the others as nothing.
     const places:Place[]=[];
@@ -502,15 +548,35 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     const rowsOf=new Map<string,Row[]>();
     // The first line whose sentence is refused. The lines before it are compiled, and it fails with its own reason.
     let stopped:{lineId:string;error:string}|undefined;
-    const flowLines=(flow:CompileLinesInput['flows'][number])=>flow.lines.map(item=>({...item,text:toConfig(named(item.text))}));
+    const flowLines=(flow:CompileFlow)=>(flow.lines??[]).map(item=>({...item,text:toConfig(named(item.text,flow.parameters))}));
     const refusedFlows=new Map<string,string>();
-    for(const flow of input.flows)try{importAIEditorLines(rows(flowLines(flow)));}catch(error){refusedFlows.set(flow.name,'The flow '+flow.name+' cannot be used. '+reasonText(error));}
-    const usesRefused=(text:string)=>[...refusedFlows].find(([name])=>new RegExp('^use\\s+'+name+'(?:\\s+with\\s.*)?[.]?$','i').test(text.trim()))?.[1];
+    for(const flow of input.flows){
+      if(flow.lines&&flow.steps)throw Error('A flow has lines or steps, not both: '+flow.name);
+      if(flow.lines)try{importAIEditorLines(rows(flowLines(flow)));}catch(error){refusedFlows.set(flow.name,'The flow '+flow.name+' cannot be used. '+reasonText(error));}
+    }
+    const callsFlow=(text:string,name:string)=>new RegExp('^use\\s+'+name+'(?:\\s+with\\s.*)?[.]?$','i').test(text.trim());
+    const stepsCall=(steps:unknown[],name:string):boolean=>steps.some(row=>{
+      const step=row as Row;
+      return typeof step.use==='string'&&step.use.toLowerCase()===name.toLowerCase()||childSlots(step).some(slot=>stepsCall(slot.steps,name));
+    });
+    const uses=(flow:CompileFlow)=>input.flows.filter(other=>flow.steps?stepsCall(flow.steps,other.name):flow.lines?.some(item=>callsFlow(item.text,other.name)));
+    const sound=new Set<CompileFlow>();
+    const cycle=(flow:CompileFlow,path:CompileFlow[]):CompileFlow[]|undefined=>{
+      if(path.includes(flow))return [...path,flow];
+      if(sound.has(flow))return;
+      for(const other of uses(flow)){const found=cycle(other,[...path,flow]);if(found)return found;}
+      sound.add(flow);
+    };
+    for(const flow of input.flows){
+      const found=cycle(flow,[]);
+      if(found)refusedFlows.set(flow.name,'The flow '+flow.name+' cannot be used. Flow cycle: '+found.map(item=>item.name).join(' -> '));
+    }
+    const usesRefused=(text:string)=>[...refusedFlows].find(([name])=>callsFlow(text,name))?.[1];
     // A flow that uses a refused flow is refused as well.
     for(let found=true;found;){
       found=false;
       for(const flow of input.flows){
-        const why=refusedFlows.has(flow.name)?undefined:flow.lines.map(item=>usesRefused(item.text)).find(Boolean);
+        const why=refusedFlows.has(flow.name)?undefined:uses(flow).map(item=>refusedFlows.get(item.name)).find(Boolean);
         if(why){refusedFlows.set(flow.name,why);found=true;}
       }
     }
@@ -569,7 +635,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     const last=scope[places.length-1];
     // The lines that this call compiles or reuses, in the order of the text.
     const order=scope.slice(0,places.length).map(line=>line.lineId).filter(id=>work.has(id));
-    const refuse=()=>{if(stopped){input.onEvent({lineId:stopped.lineId,type:'started'});emit({lineId:stopped.lineId,status:'failed',steps:[],reason:'refused',error:clean(stopped.error)});}};
+    const refuse=()=>{if(stopped){input.onEvent({lineId:stopped.lineId,type:'started'});emit({lineId:stopped.lineId,status:'failed',steps:[],
+      reason:stopped.error.includes('Flow cycle: ')?'flow_cycle':'refused',error:clean(stopped.error)});}};
     if(stopped&&!order.length){refuse();return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls:0},engineVersion:version};}
     if(last&&deeper(input.lines.indexOf(last)))
       places.push({line:{lineId:'end-of-'+last.lineId,text:WAIT,depth:(last.depth??0)+1},rows:[NOTHING]});
@@ -579,9 +646,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       for(const flow of input.flows){
         if(!/^[\w -]+$/.test(flow.name))throw Error('A flow name is words, digits, spaces and dashes: '+flow.name);
         if(refusedFlows.has(flow.name))continue;
-        const {yaml}=importAIEditorLines(rows(flowLines(flow)));
-        const {scenarios}=parse(yaml) as {scenarios:Record<string,{steps:unknown[]}>};
-        await writeFile(join(dir,'flows',flow.name+'.yaml'),stringify({steps:scenarios[SCENARIO].steps}),{mode:0o600});
+        const {name:_,lines,steps,...head}=flow;
+        await writeFile(join(dir,'flows',flow.name+'.yaml'),stringify({...head,steps:steps?viaConfig(steps):flowSteps(flowLines(flow))},{lineWidth:0}),{mode:0o600});
       }
     }
     if(Object.keys(input.pages).length){
@@ -666,7 +732,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     const compile=guard('compile'),compilePredicate=guard('compilePredicate')??(decideControl&&(async()=>({kind:'needs-runtime'})));
     // The caller may hand over an object that inherits its fields, which a copy leaves out.
     const {replies}=input.provider;
-    const provider=(compile||compilePredicate)&&{...input.provider,...replies&&{replies},...compile&&{compile},...compilePredicate&&{compilePredicate}};
+    const provider=(compile||compilePredicate)&&{...input.provider,...replies&&{replies},...input.provider.supportsVision===false&&{supportsVision:false},
+      ...compile&&{compile},...compilePredicate&&{compilePredicate}};
     const controls=hasControl(doc.scenarios[SCENARIO].steps);
 
     const onQuestion:QuestionHandler=async question=>{
@@ -696,6 +763,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         ...(Object.keys(env).length?{env}:{}),...(Object.keys(variables).length?{variables}:{}),...(beforeStep?{beforeStep}:{}),...(remote?{session:remote}:{page}),
         browsers:[remote?'chromium':browserOf(page)],origins,...(pins.size?{pinOf:(path:string)=>{const id=lineAt(path);return id===undefined?undefined:pins.get(ownerOf(id)??id);}}:{}),
         ...(Object.keys(secrets).length?{secrets}:{}),...(Object.keys(tunnel).length?{tunnel}:{}),...(Object.keys(data).length?{data}:{}),
+        ...(input.provider.providerId?{providerId:input.provider.providerId}:{}),
         ...(provider?{compileProvider:provider as unknown as NonNullable<Parameters<typeof compileJourney>[1]['compileProvider']>}:{}),onQuestion,
         // A condition that the provider cannot turn into a rule is decided on the page.
         ...(controls?{evaluateRuntime:true,authorizeRuntimeControl:()=>input.runtime.allowed||!!input.provider.decideControl,runtimeProvider:{...input.provider.supportsVision===false?{supportsVision:false}:{},
@@ -727,6 +795,18 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
           begin(lineId);
         },
         onLine:line=>{
+          const row=lockRows.get(line);
+          if(row){
+            const owner=ownerOf(line.id??lineAt(line.path));
+            // A question that is decided on each run without the AI having chosen so has no row, as in the lock of the command.
+            if(owner!==undefined&&!(row.mode==='runtime'&&row.provider==='native')){
+              const lock=locks.get(owner)??{steps:[]};
+              const [kept]=fromConfig([{...row,...(line.predicate&&{predicate:line.predicate})}]);
+              if(row.actions)lock.steps.push(kept as unknown as LockRow);
+              else (lock.controls??=[]).push(kept as unknown as ControlRow);
+              locks.set(owner,lock);
+            }
+          }
           // The rule of an If or While belongs to its header. It has no step of its own.
           if(line.predicate&&!line.actions){
             const header=lineAt(line.path);
@@ -773,13 +853,15 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         const used=(matches??[]).filter(match=>match.by!=='label').map(match=>match.target);
         if(result&&used.length)result.pageElements=[...new Set([...result.pageElements??[],...used])];
       }
+      // A line that calls a flow of done steps has nothing to compile, so the compile reports nothing for it.
+      const done=(text:string):boolean=>input.flows.some(flow=>callsFlow(text,flow.name)&&(!!flow.steps||!!flow.lines?.every(item=>done(item.text))));
       // A block header has no steps of its own. Its lines carry them.
       for(const id of order){
         if(results.has(id))continue;
         const at=scope.findIndex(line=>line.lineId===id);
         const header=deeper(input.lines.indexOf(scope[at]));
         const condition=conditions.get(id);
-        emit(header?{lineId:id,status:'compiled',steps:[],...(condition&&{condition})}:{lineId:id,status:'failed',steps:[],error:'This line was not reached'});
+        emit(header||done(scope[at].text)?{lineId:id,status:'compiled',steps:[],...(condition&&{condition})}:{lineId:id,status:'failed',steps:[],error:'This line was not reached'});
       }
       refuse();
     }catch(error){

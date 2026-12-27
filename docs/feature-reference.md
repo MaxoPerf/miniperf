@@ -977,6 +977,7 @@ Failure recovery: `docs/errors.md`.
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `criterion_target` | `docs/errors.md` | `test/journey-criteria.test.mjs` | native run evaluates the final criterion verdict |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
+| `file_missing` | `docs/errors.md` | `test/lock-for.test.mjs` | files that steps name are part of the lock, as with the command |
 | `free_exhausted` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | free_exhausted stops the run with the reset time before its first request |
 | `invalid_action_sequence` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_criterion` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | invalid_criterion lists every refused rule at its line and stops the run |
@@ -985,6 +986,7 @@ Failure recovery: `docs/errors.md`.
 | `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_step_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
+| `not_hosted` | `docs/errors.md` | `test/lock-for.test.mjs` | files that steps name are part of the lock, as with the command |
 | `reserved_variable` | `docs/errors.md` | `test/journey-criteria-stop.test.mjs` | the check refuses a variable with a reserved name, as the run does |
 | `score_regression` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | score_regression fails the run whose judge score fell below the last one |
 | `tool_error` | `site/guides/project-tools.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | tool_error is saved for a tool call that the server refuses, without its text |
