@@ -371,14 +371,14 @@ export async function checkControlGrant(broker:Broker,runId:string,runnerId:stri
 /** Versioned control exchange. A visit must be opened before any authored effect. */
 export async function openControlVisit(broker:Broker,runId:string,runnerId:string,revision:string,
     node:import('./control.js').PlannedControl,occurrence:import('./control.js').ControlOccurrence,
-    origin:string,signal:AbortSignal,scenario?:string){
+    origin:string|undefined,signal:AbortSignal,scenario?:string){
   const {createHash}=await import('node:crypto');
   node=structuredClone(brokerControlNode(node));occurrence=structuredClone(occurrence);
   const invalid=()=>new RuntimeFailure('NOT_AUTHORIZED');
   if(!/^[a-f0-9]{64}$/.test(revision)||occurrence.nodeId!==node.id||occurrence.path!==node.path||
     !Number.isSafeInteger(occurrence.user)||occurrence.user<0||!Number.isSafeInteger(occurrence.iteration)||occurrence.iteration<0||
     !Array.isArray(occurrence.loop)||occurrence.loop.some(n=>!Number.isSafeInteger(n)||n<0)||
-    URL.parse(origin)?.origin!==origin||!/^https?:\/\//.test(origin))throw invalid();
+    origin!==undefined&&(URL.parse(origin)?.origin!==origin||!/^https?:\/\//.test(origin)))throw invalid();
   const visitId=createHash('sha256').update(JSON.stringify([runId,runnerId,revision,scenario,node.id,node.path,
     occurrence.user,occurrence.iteration,occurrence.loop])).digest('hex');
   let socket:Socket|undefined;
@@ -388,6 +388,8 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
   const attempted=new Set<string>();
   type Grant=Awaited<ReturnType<typeof controlGrant>>;
   let approved:Grant|undefined;
+  // A reply that no request produced, such as the result of a plugin step, has no origin of its own: the visit then sits on the first origin that the grant names.
+  let sentOrigin=origin;
   let lifetime:AbortSignal;
   function disconnect(){socket?.destroy();socket=undefined;}
   // A visit can outlive a worker connection. Authenticate each operation,
@@ -399,8 +401,8 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
     lifetime=AbortSignal.timeout(20000);
     try{
       const grant=await controlGrant(peer,broker,runId,runnerId,revision,scenario,node,AbortSignal.any([active,lifetime]));
-      if(socket!==peer||!grant.origins.includes(origin)||(approved&&!isDeepStrictEqual(approved,grant)))throw invalid();
-      approved=grant;
+      if(socket!==peer||origin!==undefined&&!grant.origins.includes(origin)||(approved&&!isDeepStrictEqual(approved,grant)))throw invalid();
+      approved=grant;sentOrigin=origin??grant.origins[0];
     }catch(error){peer.destroy();throw error;}
   }
   function send(frame:unknown,active:AbortSignal){
@@ -430,7 +432,7 @@ export async function openControlVisit(broker:Broker,runId:string,runnerId:strin
         attempted.add(observationId);inFlight=true;
         const current=stepSignal?AbortSignal.any([signal,stepSignal]):signal;
         await connectOperation(current);
-        const reply=await send({schemaVersion:3,kind:'observation',visitId,observationId,attempt:++attempt,evidence:observation,origin},current);
+        const reply=await send({schemaVersion:3,kind:'observation',visitId,observationId,attempt:++attempt,evidence:observation,origin:sentOrigin},current);
         if(Object.keys(reply).length===1&&Object.hasOwn(reply,'code'))
           throw controlFailure(reply.code)??new RuntimeFailure('DECISION_INVALID');
         const valid=z.strictObject({schemaVersion:z.literal(3),kind:z.literal('decision'),observationId:z.literal(observationId),

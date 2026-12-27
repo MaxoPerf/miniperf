@@ -136,6 +136,8 @@ class Discovery(unittest.TestCase):
                     region = page.split('<'+part+'>')[1].split('</'+part+'>')[0]
                     self.assertIn('href="docs.html">Get started',region)
                 self.assertIn('href="#lab">Try the Lab',page)
+                # Search engines and readers without scripts get every kind of test.
+                self.assertIn('AI intent-driven API, browser and load tests.</i>',page)
                 self.assertNotIn('Recording: 25 users',page)
                 self.assertNotIn('Run these tests from your terminal',page)
                 self.assertNotIn('checkout-server.mjs',page)

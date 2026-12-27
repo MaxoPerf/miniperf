@@ -1,0 +1,283 @@
+# Held-back questions about the reply of a WebSocket, gRPC or plugin step, some after other calls. A rule reads that reply only: its messages, the close code or the status.
+- id: h3-proto-ws-welcome
+  type: fact
+  mode: compiled
+  held: true
+  step: websocket
+  ask:
+    - "Did the server greet the client with a welcome message?"
+    - "welcome message received?"
+    - "After the grant call, the socket sends a message that says welcome."
+    - "did the server greet us with a welcom message"
+    - {text: "Hälsade servern välkommen i meddelandet?", lang: sv}
+  rule: {kind: text, contains: welcome}
+  on:
+    - before: [{post: /grant, json: {ok: true}}]
+      messages: [welcome Ana, 2 rooms open]
+      closeCode: 1000
+      answer: true
+    - before: [{post: /grant, json: {ok: true}}]
+      messages: [rate limit reached, try later]
+      closeCode: 1008
+      answer: false
+    - before: [{post: /grant, json: {ok: true}}]
+      messages: [hello Ben, 2 rooms open]
+      closeCode: 1000
+      answer: false
+- id: h3-proto-ws-symbol
+  type: fact
+  mode: compiled
+  held: true
+  step: websocket
+  ask:
+    - "Is the feed about the LAMP symbol?"
+    - "feed for LAMP?"
+    - "The first update that comes in is for the symbol LAMP."
+    - "is the feed about the LAMP symbl"
+    - {text: "Gaat de feed over het symbool LAMP?", lang: nl}
+  rule: {kind: json, path: $.symbol, equals: LAMP, message: 0}
+  on:
+    - messages: [{symbol: LAMP, bid: 12}, {symbol: DESK, bid: 40}]
+      closeCode: 1000
+      answer: true
+    - messages: [{symbol: DESK, bid: 40}, {symbol: LAMP, bid: 12}]
+      closeCode: 1000
+      answer: false
+    - messages: [{symbol: SOFA, bid: 80, note: LAMP is halted}]
+      closeCode: 1000
+      answer: false
+- id: h3-proto-ws-closed-normally
+  type: fact
+  mode: compiled
+  held: true
+  step: websocket
+  ask:
+    - "Did the server close the socket normally?"
+    - "closed normally"
+    - "After the stream ran its course, the close code is 1000."
+    - "did the server close the soket normally"
+    - {text: "Har serveren lukket socket normalt?", lang: da}
+  rule: {kind: closeCode, equals: 1000}
+  on:
+    - before: [{get: /stream/start, json: {id: 3}}]
+      messages: [tick 1, tick 2]
+      closeCode: 1000
+      answer: true
+    - before: [{get: /stream/start, json: {id: 4}}]
+      messages: [tick 1]
+      closeCode: 1011
+      answer: false
+    - before: [{get: /stream/start, json: {id: 5}}]
+      messages: [tick 1, closed normally by a proxy]
+      closeCode: 1006
+      answer: false
+- id: h3-proto-ws-subscribed
+  type: fact
+  mode: compiled
+  held: true
+  step: websocket
+  ask:
+    - "Was the first message a subscription confirmation?"
+    - "first msg = subscribed?"
+    - "The reply to the subscribe call must start with a message of type subscribed."
+    - "was the first message a subscribtion confirmation"
+    - {text: "Oli ensimmäinen viesti tilauksen vahvistus?", lang: fi}
+  rule: {kind: json, path: $.type, equals: subscribed, message: 0}
+  on:
+    - before: [{post: /channel, json: {id: s1}}]
+      messages: [{type: subscribed, topic: orders}, {type: event, topic: orders}]
+      answer: true
+    - before: [{post: /channel, json: {id: s2}}]
+      messages: [{type: error, topic: orders}, {type: subscribed, topic: orders}]
+      answer: false
+    - before: [{post: /channel, json: {id: s3}}]
+      messages: [{type: event, topic: orders}]
+      answer: false
+- id: h3-proto-grpc-ok
+  type: fact
+  mode: compiled
+  held: true
+  step: grpc
+  ask:
+    - "Did the gRPC call succeed?"
+    - "grpc call ok"
+    - "After the lookup the Get call must finish with status OK."
+    - "did the grpc call succed"
+    - {text: "A chamada gRPC teve sucesso?", lang: pt}
+  rule: {kind: grpcStatus, equals: 0}
+  on:
+    - before: [{get: /orders/7, json: {id: 7}}]
+      messages: [{id: '7', state: confirmed}]
+      status: 0
+      answer: true
+    - before: [{get: /orders/8, json: {id: 8}}]
+      messages: []
+      status: 5
+      answer: false
+    - before: [{get: /orders/9, json: {id: 9}}]
+      messages: []
+      status: 7
+      answer: false
+- id: h3-proto-grpc-not-found
+  type: fact
+  mode: compiled
+  held: true
+  step: grpc
+  ask:
+    - "Did the gRPC server say that the order was not found?"
+    - "not found from grpc?"
+    - "The status of the reply is NOT_FOUND, status code 5."
+    - "did the grpc server say the order was not fund"
+    - {text: "Sa gRPC-serveren att beställningen inte hittades?", lang: sv}
+  rule: {kind: grpcStatus, equals: 5}
+  on:
+    - messages: []
+      status: 5
+      answer: true
+    - messages: [{id: '7', state: confirmed}]
+      status: 0
+      answer: false
+    - messages: []
+      status: 14
+      answer: false
+- id: h3-proto-grpc-confirmed
+  type: fact
+  mode: compiled
+  held: true
+  step: grpc
+  ask:
+    - "Is the order in the reply confirmed?"
+    - "reply says confirmed?"
+    - "The Get reply carries the state confirmed."
+    - "is the order in the reply confrimed"
+    - {text: "Ist die Bestellung in der Antwort bestätigt?", lang: de}
+  rule: {kind: json, path: $.state, equals: confirmed}
+  on:
+    - messages: [{id: '7', state: confirmed}]
+      status: 0
+      answer: true
+    - messages: [{id: '8', state: pending}]
+      status: 0
+      answer: false
+    - messages: [{id: '9', state: cancelled}]
+      status: 0
+      answer: false
+- id: h3-proto-grpc-stock-zero
+  type: fact
+  mode: compiled
+  held: true
+  step: grpc
+  ask:
+    - "Is the available stock zero?"
+    - "stock at zero"
+    - "After the first call, the reply says that no units are available."
+    - "is the available stok zero"
+    - {text: "Er beholdningen nul?", lang: nb}
+  rule: {kind: json, path: $.available, equals: 0}
+  on:
+    - before: [{get: /items/3, json: {id: 3}}]
+      messages: [{item: '3', available: 0}]
+      status: 0
+      answer: true
+    - before: [{get: /items/4, json: {id: 4}}]
+      messages: [{item: '4', available: 12}]
+      status: 0
+      answer: false
+    - before: [{get: /items/5, json: {id: 5}}]
+      messages: [{item: '5', available: 3}]
+      status: 0
+      answer: false
+- id: h3-proto-plugin-shipped
+  type: fact
+  mode: compiled
+  held: true
+  step: plugin
+  ask:
+    - "Did the order tool report the order as shipped?"
+    - "tool says shipped"
+    - "The shop.order tool returns an object whose state is shipped."
+    - "did the order tool report the order as shiped"
+    - {text: "Meldet das Werkzeug die Bestellung als versandt?", lang: de}
+  rule: {kind: json, path: $.state, equals: shipped}
+  on:
+    - before: [{call: shop.login, json: {ok: true}}]
+      json: {id: 7, state: shipped}
+      answer: true
+    - before: [{call: shop.login, json: {ok: true}}]
+      json: {id: 8, state: packed}
+      answer: false
+    - before: [{call: shop.login, json: {ok: true}}]
+      json: {id: 9, state: returned, note: was shipped last week}
+      answer: false
+- id: h3-proto-plugin-aborted
+  type: fact
+  mode: compiled
+  held: true
+  step: plugin
+  ask:
+    - "Does the tool output say ABORTED?"
+    - "aborted in tool output?"
+    - "The text that the checker tool prints contains the word ABORTED."
+    - "does the tool output say ABORTD"
+    - {text: "Dit het hulpmiddel ABORTED uit?", lang: af}
+  rule: {kind: text, contains: ABORTED}
+  on:
+    - before: [{call: shop.prepare, text: prepared}]
+      text: "check 1 ok\ncheck 2 ABORTED\n"
+      answer: true
+    - before: [{call: shop.prepare, text: prepared}]
+      text: "check 1 ok\ncheck 2 ok\n"
+      answer: false
+    - before: [{call: shop.prepare, text: prepared}]
+      text: "check 1 ok\ncheck 2 skipped\n"
+      answer: false
+- id: h3-proto-mixed-stream-ended
+  type: fact
+  mode: compiled
+  held: true
+  step: websocket
+  ask:
+    - "Does the last message say that the stream ended?"
+    - "stream ended?"
+    - "After the gRPC lookup and the REST call, the socket says stream ended."
+    - "does the last message say the strem ended"
+    - {text: "Dit le dernier message que le flux est terminé ?", lang: fr}
+  rule: {kind: text, contains: stream ended}
+  on:
+    - before: [{grpc: shop.Orders/Get, messages: [{id: '7'}], status: 0}, {get: /stream/7, json: {open: true}}]
+      messages: [tick, stream ended]
+      closeCode: 1000
+      answer: true
+    - before: [{grpc: shop.Orders/Get, messages: [{id: '8'}], status: 0}, {get: /stream/8, json: {open: true}}]
+      messages: [tick, tick]
+      closeCode: 1000
+      answer: false
+    - before: [{grpc: shop.Orders/Get, messages: [{id: '9'}], status: 0}, {get: /stream/9, json: {open: false}}]
+      messages: [stream never started]
+      closeCode: 1000
+      answer: false
+- id: h3-proto-mixed-order-done
+  type: fact
+  mode: compiled
+  held: true
+  step: grpc
+  ask:
+    - "Is the order done according to the gRPC reply?"
+    - "grpc: order done?"
+    - "After the socket and the plugin call, the reply has the state done."
+    - "is the order done accoding to the grpc reply"
+    - {text: "¿Dice la respuesta gRPC que el pedido está terminado?", lang: es}
+  rule: {kind: json, path: $.state, equals: done}
+  on:
+    - before: [{websocket: 'ws://shop.example/feed', messages: [order 7 updated], closeCode: 1000}, {call: shop.touch, json: {ok: true}}]
+      messages: [{id: '7', state: done}]
+      status: 0
+      answer: true
+    - before: [{websocket: 'ws://shop.example/feed', messages: [order 8 updated], closeCode: 1000}, {call: shop.touch, json: {ok: true}}]
+      messages: [{id: '8', state: working}]
+      status: 0
+      answer: false
+    - before: [{websocket: 'ws://shop.example/feed', messages: [order 9 updated], closeCode: 1000}, {call: shop.touch, json: {ok: true}}]
+      messages: [{id: '9', state: failed}]
+      status: 0
+      answer: false

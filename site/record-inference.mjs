@@ -47,6 +47,14 @@ createServer(async (req, res) => {
     res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({choices: [{message: {content: JSON.stringify({link})}, finish_reason: 'stop'}]}));
     return;
   }
+  if (asked?.evidence?.marked) {   // `compile --live`: the whole visit. The rule reads the call before the question, here its category field.
+    const marked = JSON.parse(asked.evidence.marked);
+    const field = marked.response?.body && JSON.parse(marked.response.body).category;
+    const predicate = field ? {version: 1, domain: 'http', cases: [{test: {kind: 'json', path: '$.category', equals: 'Clothing'}, value: true}]} : null;
+    const reply = asked.rule ? {trusted: true} : {predicate, now: predicate ? field === 'Clothing' : null, type: predicate ? null : 'unclear'};
+    res.writeHead(200, {'content-type': 'application/json'}).end(JSON.stringify({choices: [{message: {content: JSON.stringify(reply)}, finish_reason: 'stop'}]}));
+    return;
+  }
   if (asked && !asked.evidence) {   // a compile request: the examples' English lines
     const {instruction, view, allow, question} = asked;
     if (question) {   // auto.yaml: one field answers the first question, the second one needs judgement
