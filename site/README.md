@@ -6,6 +6,8 @@ The static site builds from the checked-out docs, agent skill and tracked exampl
 
 Use [the MiniPerf wave](assets/miniperf.svg) for the header, footer, favicon and GitHub README. Keep Home linked to the root, Try the Lab linked to `#lab` and both the byline and MaxoPerf links pointed at `https://maxoperf.com/`. The homepage keeps the recording. The instructions for replaying it live in Get started.
 
+The homepage headline types API, browser and load in turn. Keep the full sentence in the HTML beside it. Screen readers, search engines and visitors who prefer reduced motion get that one. When you add a kind of test, change both.
+
 Include [the tag loader](assets/tag-manager.js) once in every MiniPerf page template, including the standalone playground and generated docs. It loads `GTM-WLGCCJ62` on `miniperf.io` and `www.miniperf.io`. Local builds and review copies stay off. The embedded playground shares the homepage visit. The browser check intercepts the container request and verifies initialization without sending analytics. After publication, check the container in Tag Assistant on the homepage and a library page.
 
 ## Build and serve locally

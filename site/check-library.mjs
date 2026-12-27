@@ -606,6 +606,38 @@ async function forwards(browser){
   }
 }
 
+// The headline types each kind of test in turn. Its full text stays available to everyone else.
+async function headline(page,reduced,cycle){
+  const h1=page.locator('h1'),typed=h1.locator('.typed'),motion=page.locator('.motion');
+  assert.equal(await h1.locator('.full').textContent(),'AI intent-driven API, browser and load tests.');
+  assert.equal(await h1.locator('.full').getAttribute('aria-hidden'),null);
+  assert.equal(await typed.getAttribute('aria-hidden'),'true');
+  assert.equal(await typed.isVisible(),!reduced);
+  assert.equal(await motion.isVisible(),!reduced);
+  if(reduced||!cycle)return;
+  const seen=await page.evaluate(async()=>{
+    const h1=document.querySelector('h1'),kind=h1.querySelector('.kind'),words=new Set(),heights=new Set(),widths=[];
+    const end=performance.now()+15000;
+    while(words.size<3&&performance.now()<end){
+      if(h1.querySelector('.caret.blink'))words.add(kind.textContent);
+      heights.add(Math.round(h1.getBoundingClientRect().height));
+      widths.push(document.documentElement.scrollWidth-innerWidth);
+      await new Promise(requestAnimationFrame);
+    }
+    return {words:[...words].sort(),heights:heights.size,overflow:Math.max(...widths)};
+  });
+  assert.deepEqual(seen,{words:['API','browser','load'],heights:1,overflow:0});
+  await motion.click();
+  assert.equal(await motion.getAttribute('aria-label'),'Play headline animation');
+  // Longer than one rest and one word.
+  await page.waitForFunction(()=>['API','browser','load'].includes(document.querySelector('.kind').textContent));
+  const word=await page.locator('.kind').textContent();
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('.kind').textContent(),word);
+  await motion.click();
+  await page.waitForFunction(old=>document.querySelector('.kind').textContent!==old,word);
+}
+
 async function verify(browser,reduced){
   for(const width of [1440,390,320,360,400]){
     const page=await browser.newPage({viewport:{width,height:930},reducedMotion:reduced?'reduce':'no-preference'});
@@ -633,8 +665,7 @@ async function verify(browser,reduced){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' releases');
     for(const home of ['/','/signal/']){
       await visit(home);
-      // The headline lost the AI intent qualifier. Keep it visible for both test types.
-      assert.match(await page.locator('h1').innerText(),/^AI intent-driven API and browser tests\./);
+      await headline(page,reduced,home==='/'&&[1440,390].includes(width));
       for(const tag of ['header','footer']){
         const start=page.locator(tag).getByRole('link',{name:'Get started',exact:true});
         assert.ok(await start.isVisible(),home+' '+tag);
