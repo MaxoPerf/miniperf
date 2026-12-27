@@ -53,9 +53,16 @@ export type ShownExchange={url:string;requestHeaders:Record<string,string>;respo
 // The store shows 64 KiB of a body. Masking costs time per byte, so it reads twice that and no more.
 const maskLimit=131072;
 
+/** A secret as an address spells it: encoded by a form, or by the browser, which leaves signs such as "/" and "&" as they are. */
+function addressForms(secret:string){
+  const url=new URL('http://a/');
+  url.search=url.pathname=secret;
+  return [encodeURIComponent(secret),String(new URLSearchParams([['',secret]])).slice(1),url.search.replace(/^\?/,''),url.pathname.replace(/^\//,'')];
+}
+
 /** Every spelling of a secret that a request or an answer may hold. */
 export function secretForms(secrets:readonly string[]){
-  return secrets.filter(Boolean).flatMap(secret=>[secret,encodeURIComponent(secret),JSON.stringify(secret).slice(1,-1),Buffer.from(secret).toString('base64')]);
+  return [...new Set(secrets.filter(Boolean).flatMap(secret=>[secret,...addressForms(secret),JSON.stringify(secret).slice(1,-1),Buffer.from(secret).toString('base64')]))].filter(Boolean);
 }
 
 function shownBody(body:Uint8Array|null|undefined,mask:(text:string)=>string,longest:number):Shown{

@@ -531,7 +531,8 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fal
   const plugin=parts?.transport;
   let handed=false;
   try{
-    if(badPorts.has(url.port))throw Error('bad port');
+    // The same code as in a browser, which refuses the same ports.
+    if(badPorts.has(url.port))throw Object.assign(Error('bad port'),{code:'ERR_UNSAFE_PORT'});
     handed=true;
     const response=plugin?await pluginSend(plugin,request):await fallback.send(request);
     const {status}=response;
