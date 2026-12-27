@@ -566,4 +566,7 @@ test('a check that needs no provider waits for the page, and says what was not t
   assert.deepEqual([never.lines[1].reason,never.lines[1].error],['assertion','Text "Welcome back" not found']);
   const title=await compile(w,[lines[2]],{provider:press});
   assert.deepEqual([title.lines[0].reason,title.lines[0].error],['assertion','Title differs, expected "Reports"']);
+  // The words of the customer stay as they are.
+  const own=await compile(w,[line('d','Ensure the page says Plan your journey')],{provider:press});
+  assert.equal(own.lines[0].error,'Text "Plan your journey" not found');
 });

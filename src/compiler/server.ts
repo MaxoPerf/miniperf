@@ -785,7 +785,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       const at=error instanceof Asked?error.lineId:path===undefined?undefined:ownerOf(lineAt(path));
       // A check that MiniPerf read on its own ran on the page and was not true there.
       const checked=raw==='browser assertion did not match'&&at!==undefined?parts.get(at)?.steps.at(-1):undefined;
-      const message=checked?rowMessage(error,wording,checked):wording(raw);
+      const message=checked?rowMessage(error,clean,checked):wording(raw);
       flush(at);
       const lineId=at??order.find(id=>!results.has(id));
       if(lineId===undefined)throw error;

@@ -251,7 +251,8 @@ if (wanted || changed) {
     assert.deepEqual([count('login', 'passed'), count('boom', 'failed_error_code'), count('cart', 'passed')], [12, 12, 12]);
     // The signals of a run: users, bytes, connect time, the cause of a failure, and one event for each step.
     const requests = samples.filter(row => row.sample_kind === 'request' && row.outcome !== 'all');
-    assert.ok(requests.every(row => row.concurrency >= 1 && row.concurrency <= 4 && row.avg_ct >= 0), JSON.stringify(requests[0]));
+    assert.ok(requests.every(row => row.concurrency >= 1 && row.concurrency <= 4), JSON.stringify(requests[0]));
+    assert.ok(requests.some(row => row.avg_ct > 0), 'the time to connect');
     assert.ok(samples.some(row => row.label === 'login' && row.sample_kind === 'request' && row.bytes > 0 && row.avg_rt > 0));
     const events = (await readFile(join(dir, 'events.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
     const ended = state => events.filter(event => event.state === state);
