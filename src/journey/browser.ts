@@ -195,6 +195,46 @@ function obstructed(nodes:Node[]) {
   return !!hit && !node.contains(hit);
 }
 
+/**
+ * One question to the page before an action on a control: `ready` when it can be used at once, `covered` when something lies on a control that a user
+ * can otherwise see, `gone` when the page took it away, else `free`. A native control hidden under a styled one is not seen, and its own label is no cover.
+ */
+function look(node:Node,fill:boolean) {
+  if(!node.isConnected) return 'gone';
+  if(!(node instanceof Element)||node instanceof HTMLFormElement||!node.checkVisibility({opacityProperty:true,visibilityProperty:true})) return 'free';
+  const hit=()=>{
+    const rect=node.getBoundingClientRect(),root=node.getRootNode();
+    return (root instanceof ShadowRoot ? root : document).elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+  };
+  const on=(top:Element|null)=>!!top&&(node.contains(top)||top.closest('label')?.control===node);
+  if(!on(hit())) {
+    node.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    const top=hit();
+    if(!on(top)) return top ? 'covered' : 'free';
+  }
+  const text=node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement;
+  const usable=!node.matches(':disabled')&&!node.closest('[aria-disabled]')&&!node.hasAttribute('aria-readonly')
+    &&(!fill||(text ? !node.readOnly : node instanceof HTMLElement&&node.isContentEditable));
+  return usable&&(fill||text||node instanceof HTMLSelectElement||node instanceof HTMLButtonElement) ? 'ready' : 'free';
+}
+
+// Playwright types into, selects in and submits a control under a loading screen, where the page may still replace it. Nobody can do that by hand,
+// so these actions wait until the control is free. A cover that stays does not fail them: after this time they act as before.
+const coverWait=10_000;
+const underCover=new Set(['type','typeSecret','editContent','keys','press','select','submit']);
+/** A page that replaces the control at this moment has no answer yet, so a locator asks again. One element that is gone stays gone. */
+async function lookAt(el:Locator|ElementHandle,fill:boolean) {
+  if(!('count' in el)) return el.evaluate(look,fill);
+  return el.evaluate(look,fill,{timeout:250}).then(state=>state==='gone' ? 'covered' : state,error=>{if(timedOut(error)) return 'covered' as const;throw error;});
+}
+async function uncovered(el:Locator|ElementHandle,deadline:number,signal:AbortSignal) {
+  while(Date.now()<deadline) {
+    signal.throwIfAborted();
+    if(await lookAt(el,false)!=='covered') return;
+    await delay(Math.max(1,Math.min(50,deadline-Date.now())),undefined,{signal});
+  }
+}
+
 // Why a target is not ready, from a closed set. The message never names the selector or a value.
 async function diagnose(el:Locator|ElementHandle,fill:boolean) {
   const probe={timeout:250};
@@ -1079,10 +1119,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     // A selector probe can safely time out. Once handed to Playwright a
     // mutation may have succeeded even if its acknowledgement never arrives.
     if(!waiting && !action.startsWith('assert') && !action.startsWith('store') && action!=='read') {
-      if(!checked) {
-        await ready(action,el,spec,stepDeadline,limit);
-        opts.timeout=Math.max(250,stepDeadline-Date.now());
-      }
+      const coverable=underCover.has(action)&&!(config.frameOrigin&&frame!==page.mainFrame());
+      // The checks below say what is wrong with a target; most targets need none of them.
+      const state=coverable ? await lookAt(el,['type','typeSecret','editContent'].includes(action)).catch(()=>'covered' as const) : undefined;
+      if(!checked&&state!=='ready') await ready(action,el,spec,stepDeadline,limit);
+      if(state==='covered') await uncovered(el,Math.min(Date.now()+coverWait,stepDeadline-250),signal);
+      if(!checked||coverable) opts.timeout=Math.max(250,stepDeadline-Date.now());
       dispatch();
     }
     switch (action) {
