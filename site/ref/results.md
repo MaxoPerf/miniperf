@@ -274,7 +274,7 @@ With `MINIPERF_RESULT_PROFILE=platform`:
 
 ### Hidden values
 
-A value named in `MINIPERF_REDACT_ENV` is found however it is spelled, one character at a time: as written, percent-encoded with any set of characters, with `+` for a space, with JSON escapes, or with XML entities. Results, evidence and saved failed exchanges are masked. The files that `jmeter`, `k6`, `locust`, `molotov`, `ab`, `siege`, `tsung`, `gatling` and `grinder` leave in the artifacts directory are masked after the engine ends. With the profile on, names and messages from test frameworks are masked too.
+A value named in `MINIPERF_REDACT_ENV`, short or long (a 64 KiB key or JSON document too), is found however it is spelled, one character at a time: as written, percent-encoded with any set of characters, with `+` for a space, with JSON escapes, or with XML entities. Results, evidence and saved failed exchanges are masked. The files that `jmeter`, `k6`, `locust`, `molotov`, `ab`, `siege`, `tsung`, `gatling` and `grinder` leave in the artifacts directory are masked after the engine ends. With the profile on, names and messages from test frameworks are masked too.
 
 A value that the test itself transforms is not found. This includes base64, a hash, encryption and compression. Files that other executors or your own programs write are not rewritten, and a process that is killed can leave them unmasked. Treat native logs and recordings as sensitive.
 
