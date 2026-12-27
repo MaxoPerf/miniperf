@@ -18,7 +18,7 @@ const ctx={signal:new AbortController().signal, emit:async()=>{}, reportFailure:
 const poll=async fn=>{for(const end=Date.now()+30000;Date.now()<end;){try{const result=await fn();if(result)return result;}catch(e){if(e.code!=='ENOENT')throw e;} await new Promise(r=>setTimeout(r,20));} throw Error('timed out');};
 
 // feature: modules/shellexec
-test('shell stages preserve env and execute check once, with shutdown state', async t=>{
+test('shell stages preserve env and repeat check on every call, with shutdown state', async t=>{
   const {dir,options}=await setup(t);
   const svc=createBuiltinService('shellexec',{
     prepare:'printf prepare > prepare.txt',
@@ -30,7 +30,7 @@ test('shell stages preserve env and execute check once, with shutdown state', as
   await svc.prepare(ctx); await svc.startup(ctx); await svc.check(ctx); await svc.check(ctx); await svc.shutdown(ctx); await svc.postProcess(ctx);
   assert.equal(await readFile(join(dir,'prepare.txt'),'utf8'),'prepare');
   assert.equal(await readFile(join(dir,'startup.txt'),'utf8'),'works');
-  assert.equal(await readFile(join(dir,'check.txt'),'utf8'),'x');
+  assert.equal(await readFile(join(dir,'check.txt'),'utf8'),'xx');
   assert.equal(await readFile(join(dir,'stop.txt'),'utf8'),`3|criterion failed|${dir}`);
   assert.equal(await readFile(join(dir,'post.txt'),'utf8'),'done');
 });

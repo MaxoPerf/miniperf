@@ -1,7 +1,7 @@
 // tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { platformResults, redact, redactValues } from '../dist/result-profile.js';
+import { platformResults, redact, redactBytes, redactValues } from '../dist/result-profile.js';
 
 test('profile unset, empty, platform', () => {
   assert.equal(platformResults({}), false);
@@ -34,17 +34,23 @@ test('names parsing', () => {
   assert.deepEqual(redactValues({}), []);
 });
 
-const vectors = [
-  ['s3cret', ['s3cret']],
-  ['p@ss word', ['p@ss word', 'p%40ss%20word', 'p%40ss+word']],
-  ['abc/def+1', ['abc/def+1', 'abc%2Fdef%2B1', 'abc/def%2B1']],
-  ['a b*c', ['a b*c', 'a%20b*c', 'a%20b%2Ac', 'a+b%2Ac', 'a+b*c']],
-  ["it's (ok)~", ["it's (ok)~", "it's%20(ok)~", 'it%27s%20%28ok%29~', 'it%27s+%28ok%29~', 'it%27s+%28ok%29%7E']],
+const spelled = [
+  ['p@ss word', ['p@ss word', 'p%40ss%20word', 'p%40ss+word', 'p%40ss word']],
+  ['abc/def+1', ['abc/def+1', 'abc%2Fdef%2B1', 'abc%2fdef%2b1', 'abc/def%2B1', 'abc\\/def+1']],
+  ["it's (ok)~*!", ["it's%20(ok)~*!", 'it%27s+%28ok%29%7E%2A%21', "it's%20(ok)%7E*!", 'it&apos;s (ok)~*!']],
+  ['a"b\\c&d<é😀', ['a"b\\c&d<é😀', 'a\\"b\\\\c&d<é😀', 'a&quot;b\\c&amp;d&lt;é😀', 'a%22b%5Cc%26d%3C%C3%A9%F0%9F%98%80', 'a\\"b\\\\c\\u0026d\\u003C\\u00e9\\uD83D\\ude00']],
 ];
-test('forms table', () => {
-  for (const [value, forms] of vectors) {
-    assert.deepEqual([...redactValues({ MINIPERF_REDACT_ENV: 'V', V: value })].sort(), [...forms].sort(), value);
+test('a secret is found in every spelling, also when a tool escapes only some characters', () => {
+  for (const [value, texts] of spelled) {
+    const values = redactValues({ MINIPERF_REDACT_ENV: 'V', V: value });
+    assert.deepEqual(values, [value]);
+    for (const text of texts) {
+      assert.equal(redact(`<${text}>`, values), '<********>', text);
+      assert.equal(redactBytes(Buffer.from(`\u0000é${text}é`), values).toString(), '\u0000é********é', text);
+    }
   }
+  const binary = Buffer.from([255, 0, 200]);
+  assert.strictEqual(redactBytes(binary, ['abc']), binary);
 });
 
 test('longest first', () => {

@@ -42,8 +42,8 @@ test('profile on plain labels, outcomes and errors per executor',()=>platform(()
   assert.deepEqual(junit.error,{code:'',message:'AssertionError: expected 3 but was 4\n at x'});
   assert.equal(tx([failed('a::b',{failureKind:'assertion',stacktrace:'x'.repeat(5000)})],'junit').error.message.length,4096);
   const testng=tx([failed('com.acme.T::checks',{failureKind:'assertion',stacktrace:'java.lang.AssertionError: boom\n at y'})],'testng');
-  assert.equal(testng.label,'checks');assert.equal(testng.outcome,'failed_assertion');
-  assert.deepEqual(testng.error,{code:'',message:'AssertionError: boom'});
+  assert.equal(testng.label,'checks');assert.equal(testng.outcome,'failed_error_code');
+  assert.deepEqual(testng.error,{code:'400',message:'AssertionError: boom'});
   for(const executor of ['pytest','robot']){
     const row=tx([failed('tests/a.py::test_x',{failureKind:'unknown',message:'bad'})],executor);
     assert.equal(row.label,'test_x');assert.equal(row.outcome,'failed_error_code');assert.deepEqual(row.error,{code:'400',message:'bad'});

@@ -7,8 +7,8 @@ test('3.9.5 native rows retain group paths, timestamps and failure detail', () =
   const header = 'RUN\torders.Check\tcheck\t900\t\t3.9.5\n';
   const lines = 'REQUEST\tshop,cart\topen\t1000\t1014\tOK\t\nREQUEST\t\topen\t1020\t1028\tKO\tmissing text\n';
   assert.deepEqual(parseGatling395(Buffer.from(header + lines)), [
-    { label: 'open', groups: ['shop', 'cart'], timestampMs: 1014, elapsedMs: 14, passed: true, message: '' },
-    { label: 'open', groups: [], timestampMs: 1028, elapsedMs: 8, passed: false, message: 'missing text' },
+    { label: 'open', groups: ['shop', 'cart'], timestampMs: 1014, elapsedMs: 14, passed: true, message: '', users: 0 },
+    { label: 'open', groups: [], timestampMs: 1028, elapsedMs: 8, passed: false, message: 'missing text', users: 0 },
   ]);
   for (const text of [
     lines,

@@ -9,7 +9,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {stringify} from 'yaml';
-import {redactValues} from '../dist/result-profile.js';
+import {secretForms} from './metric-truth-check.mjs';
 
 const pytest=process.env.MINIPERF_TEST_APIRITIF_PYTEST;
 const native={skip:!pytest&&'Set MINIPERF_TEST_APIRITIF_PYTEST',timeout:180000};
@@ -90,11 +90,12 @@ test(`with the platform profile a timed run reports every request through ${name
   assert.equal(result.code,0,result.stderr);
   assert.ok(hits.ok>=6,'traffic '+hits.ok);
   const labels=[...result.counts.keys()];
-  assert.deepEqual(labels.sort(),['miss','ok-1','ok-2']);
-  assert.equal(result.counts.get('ok-1')+result.counts.get('ok-2'),hits.ok);
-  assert.equal(result.counts.get('miss'),hits.missing);
-  const rows=result.rows.filter(row=>row.label.startsWith('ok-')&&row.outcome==='all');
-  assert.equal(rows.reduce((sum,row)=>sum+row.bytes,0),1000*hits.ok);
+  assert.deepEqual(labels.sort(),[base+'/missing',base+'/ok']);
+  assert.equal(result.counts.get(base+'/ok'),hits.ok);
+  assert.equal(result.counts.get(base+'/missing'),hits.missing);
+  const rows=result.rows.filter(row=>row.label===base+'/ok'&&row.outcome==='all');
+  const bytes=rows.reduce((sum,row)=>sum+row.bytes,0)/hits.ok;
+  assert.ok(bytes>=1100&&bytes<=1200,'bytes '+bytes);
   const users=result.rows.filter(row=>row.label!=='COMBINED').map(row=>row.concurrency);
   assert.ok(Math.max(...users)===3&&Math.min(...users)>=1,'users '+users);
 });
@@ -113,7 +114,7 @@ test(`a secret named in MINIPERF_REDACT_ENV reaches no output or file through ${
     const text=[result.stdout,result.stderr];
     for(const file of await readdir(result.dir,{recursive:true,withFileTypes:true}))
       if(file.isFile())text.push(file.name,(await readFile(join(file.parentPath,file.name))).toString('latin1'));
-    const forms=redactValues({MAXOPERF_RUNTIME__PROBE:secret,MINIPERF_REDACT_ENV:'MAXOPERF_RUNTIME__PROBE'});
+    const forms=secretForms(secret);
     assert.ok(result.rows.length>0,result.stderr);
     return forms.map((form,index)=>text.join('\n').includes(form)?index:-1).filter(index=>index>=0);
   };

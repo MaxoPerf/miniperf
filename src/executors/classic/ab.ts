@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import { randomUUID } from 'node:crypto';
 import {ensureClassic} from '../../installers/runtimes.js';
 import { requestLeaves } from '../load/transaction-requests.js';
@@ -193,4 +194,4 @@ class ApacheBench implements LifecycleInstance {
   // ApacheBench writes its results on SIGINT; SIGTERM discards them.
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGINT');else child.kill('SIGINT');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const abExecutor:LifecycleModule={create(config){return new ApacheBench(mapping(config,'ab execution'));}};
+export const abExecutor:LifecycleModule={create(config){const engine=new ApacheBench(mapping(config,'ab execution'));return masksItsFiles(engine,()=>engine['dir']);}};

@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import { setTimeout } from 'node:timers/promises';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {closeSync,openSync} from 'node:fs';
@@ -78,4 +79,4 @@ class Grinder implements LifecycleInstance {
     if(!this.done)await new Promise<void>(resolve=>child.once('close',()=>resolve()));
   }
 }
-export const grinderExecutor:LifecycleModule={create(config){return new Grinder(mapping(config,'grinder execution'));}};
+export const grinderExecutor:LifecycleModule={create(config){const engine=new Grinder(mapping(config,'grinder execution'));return masksItsFiles(engine,()=>engine['dir']);}};

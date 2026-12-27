@@ -250,7 +250,7 @@ def read_value(target, read, seconds, relocate=None, expected=None, message=None
             return actual
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise AssertionError(message)
+            raise AssertionError(message(actual) if callable(message) else message)
         time.sleep(min(0.1, remaining))
 
 def dom_attribute(element, attribute):
@@ -462,7 +462,7 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
         elif kind == 'storeString':
             variables[action['variable']] = value
         elif kind == 'assertTitle':
-            read_value(driver, lambda page: page.title, auto_wait, expected=value, message='Selenium title assertion failed')
+            read_value(driver, lambda page: page.title, auto_wait, expected=value, message=lambda actual: '%r != %r' % (actual, value) if os.environ.get('MINIPERF_RESULT_PROFILE') == 'platform' else 'Selenium title assertion failed')
         else:
             locators = resolve_locators(action['locators'])
             shadow = len(locators) == 1 and locators[0][0] == 'shadow'

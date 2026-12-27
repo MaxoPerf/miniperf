@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import {gatlingGroups, type GatlingGroups} from './gatling-groups.js';
 import {ensureRuntime,managedMaven} from '../../installers/runtimes.js';
 import {downloadsDisabled} from '../../native-tools.js';
@@ -277,4 +278,4 @@ class Gatling implements LifecycleInstance {
   }
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const gatlingExecutor:LifecycleModule={create(config){return new Gatling(mapping(config,'Gatling execution'));}};
+export const gatlingExecutor:LifecycleModule={create(config){const engine=new Gatling(mapping(config,'Gatling execution'));return masksItsFiles(engine,()=>engine['dir']);}};

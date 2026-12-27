@@ -8,7 +8,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {drainApiritif,finishApiritif,prepareApiritif} from '../dist/executors/functional/apiritif-iterations.js';
 import {caseEvents} from '../dist/executors/functional/readers.js';
-import {redactValues} from '../dist/result-profile.js';
+import {secretForms} from './metric-truth-check.mjs';
 
 const pytest=process.env.MINIPERF_TEST_APIRITIF_PYTEST;
 const live={skip:!pytest&&'Set MINIPERF_TEST_APIRITIF_PYTEST',timeout:120000};
@@ -59,7 +59,7 @@ async function execute(dir,run,env={}){
 const csv=async dir=>writeFile(join(dir,'rows.csv'),'row_id\n1\n2\n');
 
 // feature: executors/apiritif
-test('a load run reports every request with its own label, users, bytes, latency and error',live,async t=>{
+test('a load run reports every request with its address, users, bytes, latency and error',live,async t=>{
   const {hits,base}=await server(t);
   const {dir,artifacts}=await workspace(t);
   await csv(dir);
@@ -73,7 +73,8 @@ test('a load run reports every request with its own label, users, bytes, latency
     const finished=await finishApiritif(run);
     const cases=[...drains.flat(),...finished];
     const events=caseEvents(cases,identity).filter(event=>event.kind==='observation');
-    const ok=events.filter(event=>event.label.startsWith('ok-')), miss=events.filter(event=>event.label==='miss');
+    // A request is named by its address, whatever the transaction around it is called.
+    const ok=events.filter(event=>event.label===base+'/ok'), miss=events.filter(event=>event.label===base+'/missing');
     assert.equal(ok.length,hits.ok);
     assert.equal(miss.length,hits.missing);
     assert.ok(hits.ok>=6,'enough traffic: '+hits.ok);
@@ -81,7 +82,7 @@ test('a load run reports every request with its own label, users, bytes, latency
     for(const event of events){assert.ok(event.concurrency>=1&&event.concurrency<=3,String(event.concurrency));assert.equal(event.connectMs,0);}
     assert.ok(events.some(event=>event.concurrency===3),'all three users ran');
     for(const event of ok){
-      assert.equal(event.bytes,1000);
+      assert.ok(event.bytes>=1100&&event.bytes<=1200,'bytes '+event.bytes);
       assert.ok(event.latencyMs>=35,'latency '+event.latencyMs);
       assert.ok(event.latencyMs<=event.elapsedMs);
       assert.equal(event.outcome,'passed');
@@ -127,7 +128,7 @@ test('a refused connection is a failed row, not a missing one',live,async t=>{
     const events=caseEvents([...drains.flat(),...await finishApiritif(run)],identity).filter(event=>event.kind==='observation');
     assert.equal(events.length,2);
     for(const event of events){
-      assert.equal(event.label,'down');
+      assert.equal(event.label,base+'/x');
       assert.equal(event.outcome,'failed_error_code');
       assert.equal(event.error.code,'999');
       assert.ok(event.error.message.length>0);
@@ -164,7 +165,7 @@ test('no secret reaches the report, the transaction log, an artifact or an event
       assert.equal(code,0,output);
       const events=caseEvents([...drains.flat(),...await finishApiritif(run)],identity);
       assert.ok(events.some(event=>event.kind==='observation'&&event.outcome.startsWith('failed_')));
-      const forms=redactValues({...process.env,MINIPERF_REDACT_ENV:'MAXOPERF_RUNTIME__PROBE'});
+      const forms=secretForms(process.env.MAXOPERF_RUNTIME__PROBE);
       assert.ok(forms.length>=3);
       assert.ok((await files(artifacts)).some(file=>file.endsWith('stdout.log')));
       return leaks(await everything([dir,artifacts],events,output),forms);

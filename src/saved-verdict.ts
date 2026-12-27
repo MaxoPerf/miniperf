@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {open,rename,unlink} from 'node:fs/promises';
 import {basename, dirname, join} from 'node:path';
-import {validate} from './schemas/index.js';
+import {published,validate} from './schemas/index.js';
 import type {CriterionResult} from './run-criteria.js';
 import type {InspectionVerdict, RunVerdict, StreamHashes} from './schemas/run-verdict.js';
 
@@ -25,7 +25,7 @@ async function publish(path:string, record:object) {
 export async function publishCriteriaResults(kpiPath:string, criteria:readonly CriterionResult[]) {
   const names = recordNames(basename(kpiPath));
   if (!names || !criteria.length) return;
-  await publish(join(dirname(kpiPath),names.criteria),{schema_version:'1.0.0',criteria});
+  await publish(join(dirname(kpiPath),names.criteria),published('criteria-results',{schema_version:'1.0.0',criteria}));
 }
 
 /** Allocate an invocation identity even when a replay preserves earlier runner IDs. */

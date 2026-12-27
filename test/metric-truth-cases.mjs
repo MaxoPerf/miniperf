@@ -1,5 +1,5 @@
 // The cases: one bundle for each executor, with what its results must say. Data only.
-import { RULES } from './metric-truth-check.mjs';
+import { RULES, SECRET } from './metric-truth-check.mjs';
 
 
 // ── Cases ────────────────────────────────────────────────────────────────────
@@ -11,8 +11,10 @@ import { RULES } from './metric-truth-check.mjs';
 // These engines take a ramp-up, so they get the one a host platform sends by default. The others refuse it.
 const RAMPS = ['apiritif', 'jmeter', 'locust', 'tsung', 'selenium'];
 const ramps = (executor, files) => RAMPS.includes(executor) || (executor === 'gatling' && !Object.keys(files).length);
+// An authored Gatling simulation owns its injection, so the platform sends it no load settings.
+const authoredGatling = (executor, files) => executor === 'gatling' && Object.keys(files).length > 0;
 const load = (executor, settings, scenario, files = {}) => ({ executor, ...settings, files: { 'execution.yaml':
-  `execution:\n  - executor: ${executor}\n    concurrency: ${settings.users}\n${ramps(executor, files) ? '    ramp-up: 0s\n' : ''}    ${settings.iterations ? `iterations: ${settings.iterations}` : `hold-for: ${settings.seconds}s`}\n    scenario: main\nscenarios:\n  main:\n${scenario}`, ...files } });
+  `execution:\n  - executor: ${executor}\n${authoredGatling(executor, files) ? '' : `    concurrency: ${settings.users}\n${ramps(executor, files) ? '    ramp-up: 0s\n' : ''}    ${settings.iterations ? `iterations: ${settings.iterations}` : `hold-for: ${settings.seconds}s`}\n`}    scenario: main\nscenarios:\n  main:\n${scenario}`, ...files } });
 const script = (executor, settings, file, text) => load(executor, settings, `    script: ${file}\n`, { [file]: text });
 // Apiritif and Tsung report the address of a labelled request, as they always have. The others report the label.
 const requests = (withCheck) => `    requests:\n      - url: $OK\n        label: open shop\n      - url: $MISSING\n${withCheck ? '      - url: $WRONG\n        assert: ["expected text"]\n' : ''}`;
@@ -97,7 +99,8 @@ export default function () { orders.add(1); sleep(1); if (__ENV.NEVER) http.get(
     'open shop': { path: '/ok' },
     $MISSING: { path: '/missing', fail: ['404', 'error', /^status\.find\.in\(\[200, 209\], 304\), found 404$/] },
     $WRONG: { path: '/wrong', fail: ['', 'assertion', /^substring\(expected text\)\.find\.exists, found nothing$/] } } },
-  gatlingScript: { ...script('gatling', PAIR, 'Smoke.scala', `import io.gatling.core.Predef._
+  // Authored Scala is compiled offline, so it needs the repository that holds the Scala compiler.
+  gatlingScript: { env: { MINIPERF_GATLING_MAVEN_REPOSITORY: process.env.MINIPERF_GATLING_SCALA_MAVEN_REPOSITORY }, ...script('gatling', PAIR, 'Smoke.scala', `import io.gatling.core.Predef._
 import io.gatling.http.Predef._
 class Smoke extends Simulation {
   val scn = scenario("s").forever(exec(http("open").get("$OK")).group("checkout") { exec(http("inner").get("$MISSING")) })
@@ -150,8 +153,8 @@ class TestRunner:
     def __call__(self):
         request.GET("$OK")
 ` }, labels: { 'open shop': { path: '/ok', timed: true, bytes: [1000, 1000] } } },
-  // Vegeta reports each request on its own, without transactions: the engine writes its requests as transactions. An unlabelled request carries its address.
-  vegeta: { executor: 'vegeta', users: 1, arrivals: true, files: { 'execution.yaml':
+  // Vegeta reports each request on its own, without transactions, so the platform keeps them in the request tier. An unlabelled request carries its address.
+  vegeta: { executor: 'vegeta', tier: 'request', users: 1, arrivals: true, files: { 'execution.yaml':
     'execution:\n  - executor: vegeta\n    throughput: 5\n    hold-for: 4s\n    scenario: main\nscenarios:\n  main:\n    requests:\n      - url: $OK\n        label: open shop\n      - $MISSING\n' }, labels: {
     'open shop': { path: '/ok' }, $MISSING: { path: '/missing', fail: ['404', 'error', /./] } } },
   // The project's own WebdriverIO config. The config names Chrome and its driver, so nothing comes from the network.
@@ -194,6 +197,7 @@ def test_broken(): raise ValueError('exploded')
     { 'Shop::Ok': { n: 1 }, 'Shop::Missing': { n: 1, fail: ['400', 'error', /Expected: 200\s+But was:\s+404/] } }),
   xunit: dotnet('xunit', 'Fact', 'Xunit', 'Assert.Equal(200, Get("$OK").Result);', 'Assert.Equal(200, Get("$MISSING").Result);',
     { 'Shop::Shop.Ok': { n: 1 }, 'Shop::Shop.Missing': { n: 1, fail: ['400', 'error', /Values differ\s+Expected: 200\s+Actual:\s+404/] } }),
+  // The step and request rows of a Selenium run come from the browser recording of the host platform. The engine alone saves the transactions.
   selenium: { ...load('selenium', { users: 1, iterations: 2 }, `    browser: Chrome
     requests:
       - label: open shop
@@ -202,7 +206,7 @@ def test_broken(): raise ValueError('exploded')
       - label: wrong title
         actions:
           - assertTitle(Nope)
-`), browser: true, labels: { 'open shop': { n: 2, path: '/page', step: /./ }, 'wrong title': { n: 2, fail: ['', 'assertion', /^AssertionError: .* != 'Nope'/] } } },
+`), labels: { 'open shop': { n: 2, path: '/page' }, 'wrong title': { n: 2, fail: ['', 'assertion', /^AssertionError: .* != 'Nope'/] } } },
   seleniumScript: { ...script('selenium', PAIR, 'test_ui.py', `import unittest, apiritif
 from selenium import webdriver
 class Ui(unittest.TestCase):
@@ -216,11 +220,12 @@ class Ui(unittest.TestCase):
             self.driver.get('$PAGE')
         with apiritif.transaction('check title'):
             self.assertEqual(self.driver.title, 'Nope')
-`), browser: true, labels: { 'open page': { path: '/page', bytes: [2, 2], owner: 'test_page', step: /^navigate / }, 'check title': { path: '/page', bytes: [2, 2], instant: true, fail: ['', 'assertion', /^AssertionError: '.*' != 'Nope'/] } } },
+`), labels: { 'open page': { path: '/page', bytes: [2, 2] }, 'check title': { path: '/page', bytes: [2, 2], instant: true, fail: ['', 'assertion', /^AssertionError: '.*' != 'Nope'/] } } },
+  // The navigation steps and the browser requests of a Playwright run come from the browser recording of the host platform. The engine alone saves the transactions.
   playwright: { ...script('playwright', { users: 2, iterations: 2 }, 'shop.spec.ts', `import { test, expect } from '@playwright/test';
 test('open page', async ({ page }) => { const response = await page.goto('$PAGE'); expect(response!.status()).toBe(200); });
 test('missing page', async ({ page }) => { const response = await page.goto('$MISSING'); expect(response!.status()).toBe(200); });
-`), browser: true, labels: { 'open page': { path: '/page', bytes: [150, 300], timed: true, step: /^Navigate\b/ }, 'missing page': { path: '/missing', bytes: [100, 300], timed: true, step: /^Navigate\b/, fail: ['404', 'error', /^Error: expect\(received\)\.toBe/] } } },
+`), labels: { 'open page': { path: '/page', bytes: [150, 300], timed: true }, 'missing page': { path: '/missing', bytes: [100, 300], timed: true, fail: ['404', 'error', /^Error: expect\(received\)\.toBe/] } } },
 };
 
 // ── Secret cases ─────────────────────────────────────────────────────────────
@@ -274,5 +279,21 @@ class Ui(unittest.TestCase):
 `, { browser: true, python: true }),
 });
 
+// These tools read their own plan or address file and keep raw logs, so a secret in an address reaches files that no reader writes.
+for (const executor of ['siege', 'tsung', 'ab', 'vegeta', 'jmeter', 'locust'])
+  {
+  const made = load(executor, PAIR, `    requests:\n      - url: $BASE/secret/${encodeURIComponent(SECRET)}\n`);
+  if (executor === 'vegeta') made.files['execution.yaml'] = made.files['execution.yaml'].replace('concurrency: 2', 'throughput: 5');
+  cases['secretUrl-' + executor] = { ...made, secrets: true };
+}
+
+
+// The Selenium runner takes the Chrome and the driver of this machine, headless and without a sandbox (CI containers refuse it).
+const seleniumModule = 'modules:\n  selenium:\n    headless: true\n    noSandbox: true\n' +
+  [['chromeBinary', process.env.MINIPERF_TEST_CHROME], ['driverPath', process.env.MINIPERF_TEST_CHROMEDRIVER]]
+    .map(([key, value]) => (value ? `    ${key}: ${JSON.stringify(value)}\n` : '')).join('');
+if (process.env.MINIPERF_TEST_PLAYWRIGHT) cases.playwright.files['execution.yaml'] = `modules:\n  playwright:\n    command: ${JSON.stringify(process.env.MINIPERF_TEST_PLAYWRIGHT)}\n` + cases.playwright.files['execution.yaml'];
+if (process.env.MINIPERF_TEST_WDIO) cases.wdio.files['execution.yaml'] = `modules:\n  wdio:\n    command: ${JSON.stringify(process.env.MINIPERF_TEST_WDIO)}\n` + cases.wdio.files['execution.yaml'];
+for (const name of ['selenium', 'seleniumScript', 'secretSelenium']) cases[name].files['execution.yaml'] = seleniumModule + cases[name].files['execution.yaml'];
 
 export { cases, STEADY, PAIR, ONCE };

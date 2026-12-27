@@ -7,17 +7,20 @@ export const BODY = { '/ok': [200, 'x'.repeat(1000)], '/wrong': [200, 'unexpecte
 export const RULES = ['avg-rt>10ms', 'p90>10ms', 'concurrency>=2', 'fail>0', 'fail>10%', 'succ<90%', 'hits>1', 'rc404>0', 'rc2??>0', 'bytes>10', 'avg-lt>1ms', 'avg-ct>5s', 'stdev-rt>5s'];
 
 export const SECRET = 'p@ss w/rd*!~';
-const strict = encodeURIComponent(SECRET).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-const plus = strict.replaceAll('%20', '+');
-/** Every spelling a tool may write: raw, encodeURIComponent, strict, strict with /, plus, plus with %7E, form-encoded. */
-export const FORMS = [...new Set([SECRET, encodeURIComponent(SECRET), strict, strict.replaceAll('%2F', '/'), plus,
-  plus.replaceAll('~', '%7E'), new URLSearchParams([['', SECRET]]).toString().slice(1)])];
+/** The spellings that tools write: raw, encodeURIComponent, strict, strict with /, plus, plus with %7E, form-encoded, and Siege's own (only ~ added). */
+export const secretForms = (value) => {
+  const strict = encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
+  const plus = strict.replaceAll('%20', '+');
+  return [...new Set([value, encodeURIComponent(value), strict, strict.replaceAll('%2F', '/'), plus, plus.replaceAll('~', '%7E'),
+    encodeURIComponent(value).replaceAll('~', '%7E'), new URLSearchParams([['', value]]).toString().slice(1)])];
+};
+export const FORMS = secretForms(SECRET);
 
 export const PATHS = { OK: '/ok', MISSING: '/missing', WRONG: '/wrong', PAGE: '/page', DROP: '/drop', BASE: '' };
 export const fill = (text, base) => text.replace(/\$(OK|MISSING|WRONG|PAGE|DROP|BASE)(_PATH|_HOST)?/g, (_, name, part) =>
   (part === '_PATH' ? '' : part === '_HOST' ? new URL(base).hostname : base) + PATHS[name]);
 
-export function check({ fails, closes, empty, served, executor, users, arrivals, connects, labels, quiet, exits, also, browser }, { hits, url, verdicts, kpis, errors, exitCode, output }) {
+export function check({ tier: measured = 'transaction', fails, closes, empty, served, executor, users, arrivals, connects, labels, quiet, exits, also, browser }, { hits, url, verdicts, kpis, errors, exitCode, output }) {
   if (fails) {
     assert.match(output, fails, 'reason');
     return assert.notEqual(exitCode, 0, 'a run that measured nothing fails');
@@ -28,7 +31,7 @@ export function check({ fails, closes, empty, served, executor, users, arrivals,
   // Exit code 3 is the criteria verdict. Any other failure would hide behind it. `exits`: a tool whose own exit code carries
   // the verdict of its failed cases (`dotnet test`), so the run ends failed with that code and still reports every case.
   assert.equal(exitCode, exits ?? (quiet ? 3 : 0), 'exit code');
-  const rows = kpis.filter((row) => (row.sample_kind ?? 'transaction') === 'transaction' && row.outcome === 'all');
+  const rows = kpis.filter((row) => (row.sample_kind ?? 'transaction') === measured && row.outcome === 'all');
   const count = (row) => row.succ + row.fail;
   // WebdriverIO names a test after the browser that ran it, with its version: the version changes with the image.
   for (const row of rows) row.label = row.label.replace(/^(?:chrome|firefox|MicrosoftEdge|edge)\.[\d_]+\.linux\./, '');
@@ -99,10 +102,11 @@ export function check({ fails, closes, empty, served, executor, users, arrivals,
   if (quiet) assert.deepEqual(verdicts?.filter((_, index) => index !== varies), [...RULES.filter((_, index) => index !== varies).map((rule) => !quiet.has(rule)), true], `criteria ${RULES.join(' | ')} | label`);
 }
 
-/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run. */
+/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run.
+ *  A rule that must pass and found no data fails in the verdict file and shows `no-data` with `fail: true` in the results file. */
 export function checkRuleResults(rules, verdicts) {
   assert.equal(rules.length, verdicts.length, 'one result for each rule');
-  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached', verdicts[index], `rule ${index + 1}: ${rule.text}`));
+  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached' || (rule.outcome === 'no-data' && rule.fail), verdicts[index], `rule ${index + 1}: ${rule.text}`));
 }
 
 /** A secret never reaches a file, the terminal, a label or an error message, in any spelling. It shows as ******** instead. */

@@ -11,8 +11,11 @@ const engines = {
   ab: { path: env.MINIPERF_AB_PATH, tool: 'MINIPERF_AB_PATH', load: { concurrency: 1, iterations: 3 }, exact: 3 },
   tsung: { path: env.MINIPERF_TSUNG_PATH, tool: 'MINIPERF_TSUNG_PATH', load: { concurrency: 2, 'hold-for': '3s' } },
   siege: { path: env.MINIPERF_SIEGE_PATH, tool: 'MINIPERF_SIEGE_PATH', load: { concurrency: 1, iterations: 3 }, exact: 3 },
-  gatling: { path: env.MINIPERF_GATLING_PATH, tool: 'MINIPERF_GATLING_PATH', load: {} },
+  // Gatling also needs its project, its Maven repository and its Java. The command is started with a clean environment, so they are passed on.
+  gatling: { path: env.MINIPERF_GATLING_PATH, tool: 'MINIPERF_GATLING_PATH', load: {}, needs: 'MINIPERF_GATLING_PROJECT',
+    env: Object.fromEntries(Object.entries(env).filter(([key]) => key.startsWith('MINIPERF_GATLING_'))) },
 };
+const skipped = (engine) => !engine.path ? `${engine.tool} is not set` : engine.needs && !env[engine.needs] && `${engine.needs} is not set`;
 let cli;
 after(() => cli?.remove());
 
@@ -25,15 +28,16 @@ async function run(name, load, criteria, status) {
     const out = join(dir, 'results');
     const config = join(dir, 'test.yml');
     await writeFile(config, JSON.stringify({
+      settings: { 'artifacts-dir': out },
       execution: [{ executor: name, scenario: 's', ...load }],
       scenarios: { s: { requests: [server.url + '/item'] } },
       reporting: criteria ? [{ module: 'passfail', criteria }] : [],
     }));
     let exit = 0;
     try {
-      await cli.run(['run', config, '--output', out], {
+      await cli.run(['-n', config], {
         cwd: dir,
-        env: { MINIPERF_RESULT_PROFILE: 'platform', [engines[name].tool]: engines[name].path },
+        env: { MINIPERF_RESULT_PROFILE: 'platform', ...engines[name].env, [engines[name].tool]: engines[name].path },
       });
     } catch (error) { exit = error.code; }
     const files = (await readdir(out, { recursive: true })).filter((f) => /maxoperf-kpis\..*ldjson$/.test(f));
@@ -44,7 +48,7 @@ async function run(name, load, criteria, status) {
 
 for (const [name, engine] of Object.entries(engines)) {
   // feature: executors/ab executors/tsung executors/siege executors/gatling
-  test(`${name}: saved results equal what the server saw`, { skip: engine.path ? false : `${engine.tool} is not set`, timeout: 120000 }, async () => {
+  test(`${name}: saved results equal what the server saw`, { skip: skipped(engine), timeout: 120000 }, async () => {
     const { exit, rows, seen } = await run(name, engine.load, undefined, 200);
     assert.equal(exit, 0);
     assert.ok(seen > 0);
@@ -54,7 +58,7 @@ for (const [name, engine] of Object.entries(engines)) {
   });
 
   // feature: executors/ab executors/tsung executors/siege executors/gatling
-  test(`${name}: failing responses and a failing rule decide the exit code`, { skip: engine.path ? false : `${engine.tool} is not set`, timeout: 120000 }, async () => {
+  test(`${name}: failing responses and a failing rule decide the exit code`, { skip: skipped(engine), timeout: 120000 }, async () => {
     const { exit, rows, seen } = await run(name, engine.load, ['fail>0, continue as failed'], 503);
     assert.notEqual(exit, 0);
     assert.equal(summarizeKpiRows(rows, { outcome: 'failed_error_code' }).count, seen);

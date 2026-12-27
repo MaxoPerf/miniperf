@@ -50,33 +50,17 @@ class RequestRows(loadgen.JTLSampleWriter):
         self.concurrency = concurrency
         self.writer = self.out_stream = self
         self.rows = []
-        self.names = []
-
-    def _write_request_subsamples(self, sample):
-        # A request is labelled with the transaction around it.
-        named = self._get_sample_type(sample) == "transaction"
-        if named:
-            self.names.append(sample.test_case)
-        try:
-            super()._write_request_subsamples(sample)
-        finally:
-            if named:
-                self.names.pop()
 
     def _write_single_sample(self, sample):
         super()._write_single_sample(sample)
         if self._get_sample_type(sample) == "request":
             self.rows[-1]["Latency"] = sample.extras.get("latency", 0)
-            self.rows[-1]["bytes"] = sample.extras.get("responseSize", 0)
 
     def writerow(self, row):
-        if self.names:
-            row["label"] = self.names[-1]
-        else:
-            # An address without credentials, query or fragment.
-            parts = urlsplit(str(row["label"] or ""))
-            if parts.scheme in ("http", "https"):
-                row["label"] = parts._replace(netloc=parts.netloc.rpartition("@")[2], query="", fragment="").geturl()
+        # A request is labelled with its address, without credentials, query or fragment.
+        parts = urlsplit(str(row["label"] or ""))
+        if parts.scheme in ("http", "https"):
+            row["label"] = parts._replace(netloc=parts.netloc.rpartition("@")[2], query="", fragment="").geturl()
         for key in ("label", "responseMessage"):
             row[key] = mask(str(row[key] or ""))
         row["responseCode"] = "" if row["responseCode"] is None else str(row["responseCode"])

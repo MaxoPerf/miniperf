@@ -4,6 +4,7 @@ import {stripVTControlCharacters} from 'node:util';
 import {isObject} from '../../plan.js';
 import {redactEvidenceText} from '../../evidence.js';
 import {redactResultText} from '../../ldjson.js';
+import {platformResults} from '../../result-profile.js';
 
 type Bucket={timestamp:number;label:string;count:number;fail:number;bytes:number;sum:number|null;
   concurrency:number;gauges:Map<string,GaugeReading>;errors:Map<string,number>};
@@ -110,7 +111,7 @@ export class LocustWorkers {
   *finish(scenario_id:string,scenario_ref:string){
     if(this.invalid)throw Error('Invalid Locust worker stream');
     for(const b of [...this.buckets.values()].sort((a,b)=>a.timestamp-b.timestamp)){
-      const base={schema_version:1,scenario_id,scenario_ref,executor:'locust',timestamp:b.timestamp,label:b.label,sample_kind:'request'};
+      const base={schema_version:1,scenario_id,scenario_ref,executor:'locust',timestamp:b.timestamp,label:b.label,sample_kind:platformResults()?'transaction':'request'};
       const concurrency_partitions=[...b.gauges.values()];
       const concurrency=b.concurrency;
       yield {kind:'replay-aggregate',timestamp:b.timestamp*1000,row:{...base,source_kind:'kpi',outcome:'all',

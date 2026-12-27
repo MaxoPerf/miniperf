@@ -6,6 +6,7 @@ import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {pythonMask,redact,redactValues} from '../dist/result-profile.js';
+import {secretForms} from './metric-truth-check.mjs';
 import {prepareApiritif} from '../dist/executors/functional/apiritif-iterations.js';
 
 const pytest=process.env.MINIPERF_TEST_APIRITIF_PYTEST;
@@ -35,7 +36,7 @@ test('the Python mask of the generated script hides every form that redact() hid
   assert.ok(block.includes(pythonMask),'the template embeds the shared mask unchanged');
 
   const env={MINIPERF_REDACT_ENV:' A, B ,C,D,E,F,UNSET,EMPTY',...secrets,EMPTY:''};
-  const values=redactValues(env);
+  const values=redactValues(env).flatMap(secretForms);
   assert.ok(values.length>=10);
   const texts=[...values,'before '+values.join(' | ')+' after','nothing here',''];
   const masked=mask(env,texts);
@@ -43,7 +44,7 @@ test('the Python mask of the generated script hides every form that redact() hid
   assert.equal(masked.at(-3).includes('before ')&&masked.at(-3).includes(' after'),true);
   values.forEach((value,index)=>assert.equal(masked.at(-3).includes(value),false,`form ${index} in a sentence`));
   assert.equal(masked.at(-2),'nothing here');
-  assert.deepEqual(masked,texts.map(text=>redact(text,values)));
+  assert.deepEqual(masked,texts.map(text=>redact(text,redactValues(env))));
 
   // The longest value is hidden as a whole.
   const nested={MINIPERF_REDACT_ENV:'G,H',G:secrets.G,H:secrets.H};

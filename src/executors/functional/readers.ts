@@ -238,7 +238,7 @@ function caseLabel(item: FunctionalCase, executor: string): string {
 }
 function caseFailure(item: FunctionalCase, executor: string): {code: string; message: string} {
   const code = executor === 'playwright' ? (Number(item.responseCode) > 299 ? item.responseCode as string : '500')
-    : item.responseCode || (['junit', 'testng', 'selenium'].includes(executor) || item.failureKind === 'error-code' ? '' : '400');
+    : item.responseCode || (['junit', 'selenium'].includes(executor) || item.failureKind === 'error-code' ? '' : '400');
   const trace = item.stacktrace;
   const message = executor === 'junit' && trace ? trace.slice(0, 4096)
     : executor === 'testng' && trace ? trace.split('\n')[0].replace(/^(?:[\w$]+\.)+(?=[\w$]+(?::|$))/, '')

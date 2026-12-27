@@ -1,4 +1,4 @@
-const MASK = '********';
+export const MASK = '********';
 const NONE: readonly string[] = Object.freeze([]);
 
 export function platformResults(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -8,43 +8,70 @@ export function platformResults(env: NodeJS.ProcessEnv = process.env): boolean {
   throw new Error('MINIPERF_RESULT_PROFILE must be platform or unset');
 }
 
-function forms(value: string): string[] {
-  const f3 = encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
-  const f5 = f3.replaceAll('%20', '+');
-  return [...new Set([value, encodeURIComponent(value), f3, f3.replaceAll('%2F', '/'), f5, f5.replaceAll('~', '%7E'),
-    new URLSearchParams([['', value]]).toString().slice(1)])];
+const hex = (code: number, width: number) => code.toString(16).padStart(width, '0').replace(/[a-f]/g, digit => `[${digit}${digit.toUpperCase()}]`);
+const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
+const XML: Record<string, string> = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'};
+
+/** One character of a secret as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
+function spellings(char: string, bytes: boolean): string {
+  if (/[a-z0-9]/i.test(char)) return char;
+  const raw = Buffer.from(char, 'utf8');
+  return '(?:' + [...new Set([
+    [...raw].map(byte => '%' + hex(byte, 2)).join(''),
+    char.split('').map(unit => '\\\\u' + hex(unit.charCodeAt(0), 4)).join(''),
+    ...(XML[char] ? [XML[char]!] : []), ...(char === ' ' ? ['\\+'] : []), ...(char === '/' ? ['\\\\\\/'] : []),
+    literal(JSON.stringify(char).slice(1, -1)).replace(/[^\x00-\x7f]+/g, () => bytes ? raw.toString('latin1') : char),
+    literal(bytes ? raw.toString('latin1') : char)])].join('|') + ')';
 }
 
+let cached: {key: string; pattern: RegExp} | undefined;
+/** Finds every secret in every spelling. `bytes`: for text that holds one character per byte. */
+export function secretPattern(values: readonly string[], bytes = false): RegExp {
+  const key = JSON.stringify([bytes, values]);
+  if (cached?.key !== key) cached = {key, pattern: new RegExp(values.map(value => [...value].map(char => spellings(char, bytes)).join('')).join('|'), 'g')};
+  return cached.pattern;
+}
+
+/** The values of the variables named in MINIPERF_REDACT_ENV, longest first. */
 export function redactValues(env: NodeJS.ProcessEnv = process.env): readonly string[] {
   const names = env.MINIPERF_REDACT_ENV;
   if (!names) return NONE;
-  const out = new Set<string>();
-  for (const raw of names.split(',')) {
-    const value = env[raw.trim()];
-    if (raw.trim() && value) for (const form of forms(value)) out.add(form);
-  }
+  const out = new Set(names.split(',').map(name => name.trim() && env[name.trim()]).filter((value): value is string => !!value));
   return out.size ? [...out].sort((a, b) => b.length - a.length) : NONE;
 }
 
 export function redact(text: string, values: readonly string[] = redactValues()): string {
-  for (const value of values) text = text.split(value).join(MASK);
-  return text;
+  return values.length ? text.replace(secretPattern(values), MASK) : text;
+}
+
+/** redact() for content that may be binary: every other byte stays as it is. */
+export function redactBytes(content: Buffer, values: readonly string[] = redactValues()): Buffer {
+  if (!values.length) return content;
+  const text = content.toString('latin1'), safe = text.replace(secretPattern(values, true), MASK);
+  return safe === text ? content : Buffer.from(safe, 'latin1');
 }
 
 /** Python source: defines mask(text) with the rules of redact(). Embedded by the generated Apiritif and Selenium scripts. */
-export const pythonMask = `import os
-from urllib.parse import quote, quote_plus
+export const pythonMask = String.raw`import json
+import os
+import re
 
-def _secret_forms(value):
-    plus = quote_plus(value)
-    return {value, quote(value, safe="!'()*"), quote(value, safe=""), quote(value), plus,
-            plus.replace("~", "%7E"), quote_plus(value, safe="*").replace("~", "%7E")}
+def _secret_hex(code, width):
+    return re.sub("[a-f]", lambda digit: "[" + digit[0] + digit[0].upper() + "]", format(code, "0%dx" % width))
+
+def _secret_char(char):
+    if re.match("[a-zA-Z0-9]", char):
+        return char
+    units = char.encode("utf-16-be")
+    found = ["".join("%" + _secret_hex(byte, 2) for byte in char.encode("utf-8")),
+             "".join(r"\\u" + _secret_hex(units[at] * 256 + units[at + 1], 4) for at in range(0, len(units), 2))]
+    found += {"&": ["&amp;"], "<": ["&lt;"], ">": ["&gt;"], '"': ["&quot;"], "'": ["&apos;"], " ": [r"\+"], "/": [r"\\/"]}.get(char, [])
+    return "(?:" + "|".join(found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]) + ")"
 
 _secret_names = [name.strip() for name in os.environ.get("MINIPERF_REDACT_ENV", "").split(",")]
-_secret_values = sorted({form for name in _secret_names if name for form in _secret_forms(os.environ.get(name, "")) if form}, key=len, reverse=True)
+_secret_values = sorted({os.environ[name] for name in _secret_names if name and os.environ.get(name)}, key=len, reverse=True)
+_secret_pattern = re.compile("|".join("".join(map(_secret_char, value)) for value in _secret_values))
 
 def mask(text):
-    for value in _secret_values:
-        text = text.replace(value, "********")
-    return text
+    return _secret_pattern.sub("********", text) if _secret_values else text
 `;

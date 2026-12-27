@@ -38,7 +38,7 @@ export function packedCli() {
 }
 
 /** `profile: false` runs without MINIPERF_RESULT_PROFILE, to prove that local output keeps today's form. */
-export async function run({ files: bundleFiles, refuses, closes, criteria = '' }, { profile = true } = {}) {
+export async function run({ files: bundleFiles, refuses, closes, criteria = '', env: caseEnv }, { profile = true } = {}) {
   const hits = {};
   const target = createServer((req, res) => {
     const path = new URL(req.url, 'http://target').pathname;
@@ -59,10 +59,14 @@ export async function run({ files: bundleFiles, refuses, closes, criteria = '' }
   const settings = 'settings:\n  check-updates: false\n  artifacts-dir: out\n';
   for (const [file, text] of Object.entries(bundleFiles))
     writeFileSync(join(bundle, file), fill(file === 'execution.yaml' ? settings + text + criteria : text, url));
-  const env = { ...process.env, HOME: work, SHOP_TOKEN: SECRET, SHOP_PAGE: '1', SHOP_SITE: url,
+  const env = { ...process.env, HOME: work, SHOP_TOKEN: SECRET, SHOP_PAGE: '1', SHOP_SITE: url, ...caseEnv,
     ...(profile ? { MINIPERF_RESULT_PROFILE: 'platform', MINIPERF_REDACT_ENV: 'SHOP_TOKEN' } : {}) };
   if (!profile) { delete env.MINIPERF_RESULT_PROFILE; delete env.MINIPERF_REDACT_ENV; }
-  const done = await new Promise((finish) => execFile(process.execPath, [packedCli(), '-n', 'execution.yaml'],
+  // The test tools of the machine, under the names the engines read.
+  for (const [name, from] of Object.entries({ MINIPERF_PYTEST_PATH: 'MINIPERF_TEST_PYTEST', MINIPERF_MOCHA_PATH: 'MINIPERF_TEST_MOCHA', MINIPERF_NEWMAN_PATH: 'MINIPERF_TEST_NEWMAN', MINIPERF_ROBOT_PATH: 'MINIPERF_TEST_ROBOT' }))
+    if (!env[name] && env[from]) env[name] = env[from];
+  const jar = env.MINIPERF_TEST_JUNIT_JAR ? ['-o', `modules.junit.consoleJar=${env.MINIPERF_TEST_JUNIT_JAR}`] : [];
+  const done = await new Promise((finish) => execFile(process.execPath, [packedCli(), '-n', 'execution.yaml', ...jar],
     { cwd: bundle, env, timeout: 150_000, maxBuffer: 1 << 26 }, (error, stdout, stderr) => finish({ exitCode: error ? (error.code ?? 1) : 0, output: stdout + stderr })));
   let verdicts;
   try { verdicts = readFileSync(join(bundle, 'criteria.xml'), 'utf8').split('<testcase').slice(1).map((text) => /<(?:error|failure)/.test(text)); } catch { /* No criteria. */ }

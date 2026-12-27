@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import {randomUUID} from 'node:crypto';
 import {ensureClassic} from '../../installers/runtimes.js';
 import {spawn,type ChildProcess} from 'node:child_process';
@@ -114,4 +115,4 @@ class Siege implements LifecycleInstance {
   // Siege flushes its buffered result rows on SIGINT; SIGTERM discards them.
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGINT');else child.kill('SIGINT');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const siegeExecutor:LifecycleModule={create(config){return new Siege(mapping(config,'siege execution'));}};
+export const siegeExecutor:LifecycleModule={create(config){const engine=new Siege(mapping(config,'siege execution'));return masksItsFiles(engine,()=>engine['dir']);}};

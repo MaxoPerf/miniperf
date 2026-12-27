@@ -4,6 +4,7 @@ import {hasPortableSteps} from '../portable-executors.js';
 import {generatedTimer} from './load/jmeter-throughput.js';
 import {LocustWorkers} from './load/locust-workers.js';
 import {K6Exit} from './load/k6-exit.js';
+import {maskFiles} from './load/mask-files.js';
 import {platformResults} from '../result-profile.js';
 import {locustPlan,locustTask,locustHook} from './load/locust.js';
 import {jmeterServers,remoteGauge} from './load/jmeter-distributed.js';
@@ -812,6 +813,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       if (this.done) await this.finishEvidence(context, true);
     } finally {
       if(this.preparedPlan) await rm(this.preparedPlan,{force:true});
+      await maskFiles(this.dir);
       if (this.pythonWorkDir) await rm(this.pythonWorkDir, {recursive:true, force:true});
     }
   }
@@ -954,7 +956,9 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
     await context.emit({
       kind: 'observation', timestamp: record.timestampMs, timestampMs: record.timestampMs,
       scenarioId: this.config.scenarioId, ...(this.scenarioRef !== undefined && {scenarioRef: this.scenarioRef}),
-      executor: this.id, label: record.label, sampleKind: record.kind ?? 'transaction',
+      executor: this.id, label: record.label,
+      // The platform reads each Locust request as its own transaction, as its rules do.
+      sampleKind: this.id === 'locust' && platformResults() ? 'transaction' : record.kind ?? 'transaction',
       ...record.metrics, ...(record.workerId && {workerId: record.workerId}),
       outcome: record.outcome, elapsedMs: record.elapsedMs,
       ...(record.outcome !== 'passed' && {error: {code: record.code, message: record.message}}),

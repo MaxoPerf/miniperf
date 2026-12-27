@@ -1,5 +1,6 @@
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
 import type { SampleKind } from '../../results.js';
+import { redact, redactBytes, redactValues } from '../../result-profile.js';
 import { errorSignature, reasonPhrase, stableLabelCatalogId } from '../../error-identity.js';
 
 export interface CapturedExchange {
@@ -29,7 +30,23 @@ function side(headers:Record<string,string>, body:string|Buffer|null, bytes?:num
     body_availability:body===null ? 'unavailable' : body.length ? 'captured' : 'known_empty'};
 }
 
-export async function emitFailedExchange(context:LifecycleContext, scope:ExchangeScope, data:CapturedExchange):Promise<void> {
+/** Hides the secrets named in MINIPERF_REDACT_ENV, in every spelling. The sizes stay those of the real exchange. */
+function hideSecrets(data:CapturedExchange):CapturedExchange {
+  const values=redactValues();
+  if (!values.length) return data;
+  const text=(value:string)=>redact(value,values);
+  const headers=(all:Record<string,string>)=>Object.fromEntries(Object.entries(all).map(([key,value])=>[text(key),text(String(value))]));
+  const body=(value:string|Buffer|null)=>typeof value==='string' ? text(value) : value && redactBytes(value,values);
+  const size=(value:string|Buffer|null)=>value===null ? undefined : Buffer.byteLength(value);
+  return {...data,label:text(data.label),message:text(data.message),url:data.url===null ? null : text(data.url),
+    ...(data.stepLabel!==undefined && {stepLabel:text(data.stepLabel)}),
+    requestHeaders:headers(data.requestHeaders),responseHeaders:headers(data.responseHeaders),
+    requestBody:body(data.requestBody),requestBodyBytes:data.requestBodyBytes ?? size(data.requestBody),
+    responseBody:body(data.responseBody),responseBodyBytes:data.responseBodyBytes ?? size(data.responseBody)};
+}
+
+export async function emitFailedExchange(context:LifecycleContext, scope:ExchangeScope, exchange:CapturedExchange):Promise<void> {
+  const data=hideSecrets(exchange);
   const label=data.label.trim()==='ALL' ? 'COMBINED' : data.label.trim();
   await context.emit({kind:'failed-exchange',timestamp:data.timestamp,evidence:{
     scenario_id:scope.scenarioId,scenario_ref:scope.scenarioRef ?? scope.scenarioId,executor:scope.executor,

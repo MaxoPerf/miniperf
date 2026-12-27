@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import {execFile,spawn,type ChildProcess} from 'node:child_process';
 import {classicVersions} from '../../installers/classic.js';
 import {ensureClassic} from '../../installers/runtimes.js';
@@ -255,4 +256,4 @@ class Tsung implements LifecycleInstance {
   }
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const tsungExecutor:LifecycleModule={create(config){return new Tsung(mapping(config,'tsung execution'));}};
+export const tsungExecutor:LifecycleModule={create(config){const engine=new Tsung(mapping(config,'tsung execution'));return masksItsFiles(engine,()=>engine['dir']);}};
