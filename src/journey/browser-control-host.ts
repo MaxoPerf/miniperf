@@ -30,6 +30,8 @@ export function browserControlProgram(plan:Journey,trustTools=false){
   const driver=plan.browserDriver;
   const browser=plan.browsers[0];
   if(plan.browsers.length!==1||browser!=='chrome'&&browser!=='chromium')throw Error('Unsupported reviewed browser');
+  // The adapter of a native browser driver reads pages. A reply is read by the journey executor only.
+  if(driver&&plan.controls?.some(node=>node.evidence==='http'))throw Error(driver+' cannot answer a question after a request or tool step. Select the journey executor.');
   const reviewed=controlTree(plan.steps,'browser',plan.sources);
   if(!driver||!reviewed.length||!isDeepStrictEqual(plan.controls,reviewed))throw Error('Missing reviewed browser controls');
   const first=fields(plan.steps[0],'first browser step');

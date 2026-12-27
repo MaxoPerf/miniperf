@@ -97,7 +97,7 @@ export function readCondition(question:string,page?:PageView):Predicate|undefine
 
 /** Why a rule that names an element cannot be used, or nothing when every name is on the page or in the words of the author. */
 export function unknownElement(predicate:Predicate,page:PageView|undefined,said:readonly string[]):string|undefined {
-  if(!page||predicate.version!==2&&predicate.cases.every(item=>item.test.kind!=='element'))return;
+  if(!page||predicate.version===3||predicate.version!==2&&predicate.cases.every(item=>item.test.kind!=='element'))return;
   const known=viewElements(page),spoken=plain(said.join(' '));
   for(const {test} of predicate.cases){
     if(!('name' in test)||test.name===undefined)continue;

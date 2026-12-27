@@ -67,13 +67,13 @@ test('a condition that is the only new entry is shown and asked about; reused st
   assert.equal((await s.run(['compile','shop.yaml'])).code,0);
   const before=await readFile(s.lock,'utf8');
   await s.write([{request:{url:s.url+'/order'}},{ai:'Expect status 200'},...condition(s.url).slice(1)]);
-  const no=await s.terminal(['run','shop.yaml','--plain'],[[ask,'n\r']]);
+  const no=await s.terminal(['run','shop.yaml','--plain','--no-share-page'],[[ask,'n\r']]);
   assert.equal(no.code,1,no.output);
   assert.match(no.output,listed);
   assert.doesNotMatch(no.output,/Expect status 200/);
   assert.equal(await readFile(s.lock,'utf8'),before);
   assert.deepEqual(s.hits,[]);
-  const yes=await s.terminal(['run','shop.yaml','--plain'],[[ask,'y\r']]);
+  const yes=await s.terminal(['run','shop.yaml','--plain','--no-share-page'],[[ask,'y\r']]);
   assert.equal(yes.code,0,yes.output);
   assert.deepEqual(s.hits,['/order','/then']);
   assert.notEqual(await readFile(s.lock,'utf8'),before);
@@ -82,7 +82,7 @@ test('a condition that is the only new entry is shown and asked about; reused st
 test('a compile-on-run condition is asked about on every run',async t=>{
   const s=await setup(t,{steps:url=>condition(url,{mode:'compile-on-run'})});
   for(const answer of ['n\r','y\r','n\r']){
-    const result=await s.terminal(['run','shop.yaml','--plain'],[[ask,answer]]);
+    const result=await s.terminal(['run','shop.yaml','--plain','--no-share-page'],[[ask,answer]]);
     assert.equal(result.code,answer==='y\r'?0:1,result.output);
     assert.match(result.output,listed);
   }

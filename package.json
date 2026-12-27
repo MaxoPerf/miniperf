@@ -8,7 +8,7 @@
     "url": "git+https://github.com/MaxoPerf/miniperf.git"
   },
   "engines": {
-    "node": ">=22.12"
+    "node": "^22.16 || >=24"
   },
   "type": "module",
   "workspaces": [

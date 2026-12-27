@@ -4,7 +4,7 @@ A shared reservation can use the same click and status check in several scenario
 
 To compile a plain sentence you need an AI provider. Set one up once with `miniperf ai use`. Explicit steps and saved locks need none.
 
-Use Node.js 22.12 or later, Chrome and the MiniPerf CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/api/journey/server.mjs) in one terminal and run the other commands in a second terminal.
+Use Node.js 22.16 or later (not 23), Chrome and the MiniPerf CLI. Keep the unpacked examples together. From the directory containing `examples`, start the [library server](../../examples/api/journey/server.mjs) in one terminal and run the other commands in a second terminal.
 
 ```sh
 node examples/api/journey/server.mjs

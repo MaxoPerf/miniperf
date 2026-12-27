@@ -1,7 +1,7 @@
 # Link requests that you wrote as sentences
 <!-- navigation {"group":"data"} -->
 
-Write each request as a plain sentence. Compile visits the service, finds the values that change and links them for you to review. Install MiniPerf with `npm install -g @maxoperf/miniperf` and use Node.js 22.12 or later.
+Write each request as a plain sentence. Compile visits the service, finds the values that change and links them for you to review. Install MiniPerf with `npm install -g @maxoperf/miniperf` and use Node.js 22.16 or later (not 23).
 
 ## Write sentences and let compile link the responses
 

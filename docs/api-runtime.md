@@ -6,7 +6,7 @@ This library function evaluates one response without issuing a new HTTP request 
 
 ## Try a decision offline
 
-Run this example with Node.js 22.12 or later from a built checkout or a project with a MiniPerf build that exports `evaluateApiRuntime`. The in-memory provider stands in for a model and answers from a fixture. The second call exercises the budget guard.
+Run this example with Node.js 22.16 or later (not 23) from a built checkout or a project with a MiniPerf build that exports `evaluateApiRuntime`. The in-memory provider stands in for a model and answers from a fixture. The second call exercises the budget guard.
 
 ```sh
 node --input-type=module <<'JS'

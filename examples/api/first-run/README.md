@@ -1,6 +1,6 @@
 # Run your first Books request
 
-Use Node.js 22.12 or later and npm. Download the [repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/heads/main.zip) into an empty folder, unzip it and open the extracted folder containing `examples/` in two terminals. In terminal A run `npm install -g @maxoperf/miniperf`, then `node examples/api/journey/server.mjs`. Wait for `Library ready at http://127.0.0.1:41417`. In terminal B run this local request.
+Use Node.js 22.16 or later (not 23) and npm. Download the [repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/heads/main.zip) into an empty folder, unzip it and open the extracted folder containing `examples/` in two terminals. In terminal A run `npm install -g @maxoperf/miniperf`, then `node examples/api/journey/server.mjs`. Wait for `Library ready at http://127.0.0.1:41417`. In terminal B run this local request.
 
 The file [`books.yaml`](books.yaml):
 

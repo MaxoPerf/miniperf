@@ -16,7 +16,7 @@ const real = JSON.parse(readFileSync(new URL('../scripts/ci/test-plan.json', imp
 const names = Array.from({length: 40}, (_, i) => `test/t${String(i).padStart(2, '0')}.test.mjs`);
 const [a, b, c] = names;
 const picked = (tests, all = names) => ({full: false, base: 'f'.repeat(40), all, tests});
-const shards = {name: 'x64', runner: 'ubuntu-24.04', node: '22.14.0', toolbox: true, files: '*', maxShards: 5};
+const shards = {name: 'x64', runner: 'ubuntu-24.04', node: '22.16.0', toolbox: true, files: '*', maxShards: 5};
 const config = extra => ({shardSeconds: 100, groups: [shards], environments: [], serial: [], commandOnly: [], ...extra});
 const filesOf = legs => legs.flatMap(leg => leg.runs.flatMap(run => run.files));
 
@@ -69,15 +69,15 @@ test('a plan without durations is valid and repeatable', () => {
 });
 
 const commands = [
-  {name: 'package', runner: 'ubuntu-24.04', node: '22.14.0', command: 'bash package.sh'},
-  {name: 'only-a', runner: 'ubuntu-24.04', node: '22.14.0', command: 'bash a.sh', files: [a, b]},
-  {name: 'only-c', runner: 'ubuntu-24.04', node: '22.14.0', command: 'bash c.sh', files: [c]},
+  {name: 'package', runner: 'ubuntu-24.04', node: '22.16.0', command: 'bash package.sh'},
+  {name: 'only-a', runner: 'ubuntu-24.04', node: '22.16.0', command: 'bash a.sh', files: [a, b]},
+  {name: 'only-c', runner: 'ubuntu-24.04', node: '22.16.0', command: 'bash c.sh', files: [c]},
 ];
 
 test('one affected file runs in one shard, the permanent legs and the command legs that name it', () => {
   const result = plan({selection: picked([a]), config: config({groups: [shards, ...commands]}), durations: {}});
   assert.deepEqual(result.legs, [
-    {name: 'x64-01', runner: 'ubuntu-24.04', node: '22.14.0', toolbox: true, runs: [{files: [a], env: {}, serial: false}]},
+    {name: 'x64-01', runner: 'ubuntu-24.04', node: '22.16.0', toolbox: true, runs: [{files: [a], env: {}, serial: false}]},
     ...commands.slice(0, 2),
   ]);
   assert.deepEqual([result.full, result.selected], [false, [a]]);

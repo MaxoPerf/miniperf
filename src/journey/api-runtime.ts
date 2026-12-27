@@ -1,6 +1,6 @@
 import {validControlLabels} from './control.js';
 import {parseStrictJson} from './strict-json.js';
-import {evaluatePredicate,type Predicate} from './predicate.js';
+import {evaluatePredicate,type Predicate,type ProtocolReply} from './predicate.js';
 import {randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {extracts,inspect} from './http.js';
@@ -21,6 +21,10 @@ export interface ApiRuntimeResponse {
   status:number;
   body:string;
   headers?:Record<string,string>;
+  /** The reply of a WebSocket or gRPC step for a compiled rule. Never sent to a model. */
+  reply?:ProtocolReply;
+  /** The step has no HTTP status: `status` only fills the wire shape and a rule never reads it. */
+  statusless?:true;
 }
 
 export type ApiRuntimeMode='assert'|'act'|'type'|'read'|'decide';
@@ -206,8 +210,8 @@ function observation(observationId:string,instruction:string,response:ApiRuntime
 }
 
 /** A compiled check runs in this process, so it reads the response as received. Masking protects what a model sees. */
-const wholeResponse=(observationId:string,{status,body,redacted}:ApiRuntimeResponse)=>
-  ({domain:'http' as const,observationId,fresh:true,complete:true,redacted:redacted===true,status,body});
+const wholeResponse=(observationId:string,{status,body,redacted,reply,statusless}:ApiRuntimeResponse)=>
+  ({domain:'http' as const,observationId,fresh:true,complete:true,redacted:redacted===true,...(!statusless&&{status}),body,...(reply&&{reply})});
 
 /** A response a question is compiled with: the original for the local check and a masked copy for the provider. None when it cannot be masked. */
 export function httpSample({status,body}:{status:number;body:string},secrets:readonly string[]) {

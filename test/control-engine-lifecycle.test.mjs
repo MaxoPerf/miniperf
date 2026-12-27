@@ -195,3 +195,40 @@ test('a confirmed switch value without an executable case fails the visit',async
   assert.equal(receipts.at(-1).outcome,'operational_failure');
   assert.deepEqual(f.requests.map(r=>r.url),['/']);
 });
+
+// feature: stepActions/if
+test('a live answer after a plugin step in a brokered run needs the granted node, not an origin',async t=>{
+  const f=await fixture(t);
+  await writeFile(join(f.root,'tools.mjs'),"export function status(){return {state:'confirmed'};}");
+  for(const granted of [true,false]){
+    const bundle=f.project([{call:'orders.status'},{if:{ai:'Is it confirmed?'},then:[{request:{url:f.origin+'/yes'}}]}],{tools:{orders:'./tools.mjs'}});
+    const node=bundle.plans[0].controls[0],revision='a'.repeat(64),path=join(f.root,'s'+granted),frames=[];
+    const server=socketServer(socket=>{
+      let buffer='';
+      socket.on('error',()=>{});
+      socket.on('data',chunk=>{
+        buffer+=chunk;
+        if(!buffer.endsWith('\n'))return;
+        const frame=JSON.parse(buffer);buffer='';
+        frames.push(frame);
+        const reply=!frame.kind?{schemaVersion:3,capability:'aiControlV1',runId:'run',runnerId:'worker',revision,node:granted?node:{...node,id:'other'},
+          grant:{modes:['decide'],origins:[f.origin],maxDecisions:3,shareEvidence:true}}
+          :frame.kind==='observation'?{schemaVersion:3,kind:'decision',observationId:frame.observationId,value:true}
+          :{schemaVersion:3,kind:'acknowledgement',visitId:frame.visitId,observationId:frame.kind==='complete'?frame.observationId:null,accepted:true,
+            ...(frame.kind==='visit-start'&&{fresh:true})};
+        socket.write(JSON.stringify(reply)+'\n');
+      });
+    }).listen(path);
+    await once(server,'listening');
+    t.after(()=>server.close());
+    const work=f.invoke(bundle,{directory:join(f.root,'out'+granted)},{broker:{path,revision,handshake:'b'.repeat(64)},runId:'run',runnerId:'worker'});
+    if(granted){
+      await work;
+      assert.deepEqual(frames.filter(r=>r.kind==='observation').map(r=>r.origin),[f.origin]);
+      assert.deepEqual(f.requests.map(r=>r.url),['/yes']);
+    }else{
+      await assert.rejects(work,/NOT_AUTHORIZED/);
+      assert.equal(frames.some(r=>r.kind==='observation'),false);
+    }
+  }
+});

@@ -45,6 +45,10 @@ A cloud upload leaves out `settings.env` entries that look like credentials: nam
 
 Plugins stay on your machine. A workload that selects a plugin executor, reader, service, reporter, listener, aggregator or monitor source is rejected before `provisioning: cloud` or `provisioning: maxoperf` writes anything to MaxoPerf.
 
+## Questions in a cloud test
+
+A test with an AI question that has no `mode` is prepared on MaxoPerf with the same evidence as the visit of `miniperf compile` gives locally: a runner machine in the location of the test makes one visit with the same engine, and the AI chooses between a fixed rule and a live answer after it has seen every step of the visit. The start names the visit before it is made, because your steps run once against the target and a request in them can change data there. Start without the visit to keep the earlier choice, which sees no evidence. A frozen rerun, an uploaded lock and a test whose questions all have a mode make no visit and no AI call. Read [what the AI gets and how a probe stays safe](../site/guides/http-decisions.md#show-the-ai-the-whole-visit), including its residual risk.
+
 ### Settings
 
 | Setting | With MaxoPerf |

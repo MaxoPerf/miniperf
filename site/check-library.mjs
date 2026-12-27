@@ -606,6 +606,56 @@ async function forwards(browser){
   }
 }
 
+// The headline types each kind of test in turn. Its full text stays available to everyone else.
+async function headline(page,reduced,cycle){
+  const h1=page.locator('h1'),typed=h1.locator('.typed'),motion=page.locator('.motion');
+  assert.equal(await h1.locator('.full').textContent(),'AI intent-driven API, browser and load tests.');
+  assert.equal(await h1.locator('.full').getAttribute('aria-hidden'),null);
+  assert.equal(await typed.getAttribute('aria-hidden'),'true');
+  assert.equal(await typed.isVisible(),!reduced);
+  assert.equal(await motion.isVisible(),!reduced);
+  if(reduced||!cycle)return;
+  assert.ok((await h1.locator('.full').boundingBox()).width<=1,'Only the typed sentence shows');
+  const seen=await page.evaluate(async()=>{
+    const h1=document.querySelector('h1'),kind=h1.querySelector('.kind'),caret=h1.querySelector('.caret'),words=new Set(),heights=new Set(),widths=[],gaps=[];
+    const letters=document.createRange(),end=performance.now()+15000;
+    while(words.size<3&&performance.now()<end){
+      if(caret.matches('.blink'))words.add(kind.textContent);
+      heights.add(Math.round(h1.getBoundingClientRect().height));
+      widths.push(document.documentElement.scrollWidth-innerWidth);
+      letters.selectNodeContents(kind);
+      gaps.push(caret.getBoundingClientRect().left-letters.getBoundingClientRect().right);
+      await new Promise(requestAnimationFrame);
+    }
+    return {words:[...words].sort(),heights:heights.size,overflow:Math.max(...widths),clear:Math.min(...gaps)>0};
+  });
+  assert.deepEqual(seen,{words:['API','browser','load'],heights:1,overflow:0,clear:true});
+  // Act in the page, on the frame that shows part of a word.
+  const partial=action=>page.evaluate(async action=>{
+    const kind=document.querySelector('.kind');
+    while(!['b','br','bro','brow'].includes(kind.textContent))await new Promise(requestAnimationFrame);
+    if(action==='pause')document.querySelector('.motion').click();
+  },action);
+  await partial('pause');
+  assert.equal(await motion.getAttribute('aria-label'),'Play headline animation');
+  // Longer than the rest of the word, one pause between words and the next word.
+  await page.waitForTimeout(3500);
+  assert.match(await page.locator('.kind').textContent(),/^(API|browser|load)$/,'A paused headline ends on a whole word');
+  const word=await page.locator('.kind').textContent();
+  assert.equal(await page.locator('.caret.blink').count(),0);
+  await page.waitForTimeout(2500);
+  assert.equal(await page.locator('.kind').textContent(),word);
+  await motion.click();
+  await page.waitForFunction(old=>document.querySelector('.kind').textContent!==old,word);
+  await partial();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await typed.waitFor({state:'hidden'});
+  assert.ok(await motion.isHidden());
+  assert.ok((await h1.locator('.full').boundingBox()).width>1);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await typed.waitFor();
+}
+
 async function verify(browser,reduced){
   for(const width of [1440,390,320,360,400]){
     const page=await browser.newPage({viewport:{width,height:930},reducedMotion:reduced?'reduce':'no-preference'});
@@ -633,8 +683,7 @@ async function verify(browser,reduced){
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),width+' releases');
     for(const home of ['/','/signal/']){
       await visit(home);
-      // The headline lost the AI intent qualifier. Keep it visible for both test types.
-      assert.match(await page.locator('h1').innerText(),/^AI intent-driven API and browser tests\./);
+      await headline(page,reduced,home==='/'&&[1440,390].includes(width));
       for(const tag of ['header','footer']){
         const start=page.locator(tag).getByRole('link',{name:'Get started',exact:true});
         assert.ok(await start.isVisible(),home+' '+tag);

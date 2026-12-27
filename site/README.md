@@ -6,6 +6,8 @@ The static site builds from the checked-out docs, agent skill and tracked exampl
 
 Use [the MiniPerf wave](assets/miniperf.svg) for the header, footer, favicon and GitHub README. Keep Home linked to the root, Try the Lab linked to `#lab` and both the byline and MaxoPerf links pointed at `https://maxoperf.com/`. The homepage keeps the recording. The instructions for replaying it live in Get started.
 
+The homepage headline types API, browser and load in turn. Keep the full sentence in the HTML beside it. Screen readers, search engines and visitors who prefer reduced motion get that one. When you add a kind of test, change both.
+
 Include [the tag loader](assets/tag-manager.js) once in every MiniPerf page template, including the standalone playground and generated docs. It loads `GTM-WLGCCJ62` on `miniperf.io` and `www.miniperf.io`. Local builds and review copies stay off. The embedded playground shares the homepage visit. The browser check intercepts the container request and verifies initialization without sending analytics. After publication, check the container in Tag Assistant on the homepage and a library page.
 
 ## Build and serve locally
@@ -101,7 +103,7 @@ A row drives its clip.
 }
 ```
 
-With `"view": "dashboard"` each line of `command` is typed into a 100 by 24 terminal. The recorder takes a frame when the dashboard changes, holds the finished screen, presses `q` and takes the closing lines. `interaction` lists keys (`Esc`, `Enter`, `Tab`, `Up`, `Down` or a character), pressed 8 seconds into the run or on the finished screen of a shorter one. Close any sheet the keys open, or the finished screen stays hidden. `expect` lists text the output must hold. Without `view` the command is recorded as plain text in 120 columns, which is for commands that run no test.
+With `"view": "dashboard"` each line of `command` is typed into a 100 by 24 terminal. The recorder takes a frame when the dashboard changes, holds the finished screen, presses `q` and takes the closing lines. `interaction` lists keys (`Esc`, `Enter`, `Tab`, `Up`, `Down` or a character), pressed 8 seconds into the run or on the finished screen of a shorter one. Close any sheet the keys open, or the finished screen stays hidden. `expect` lists text the output must hold. `consent` (a character such as `y`) answers the one question that ends in `[y/N]` before the dashboard opens; the recording shows the question and the answer, and fails if the question never comes. Without `view` the command is recorded as plain text in 120 columns, which is for commands that run no test.
 
 The recorder writes the output (what the terminal kept), exit code, image size and SHA-256 of both files back into `captures.json`. The poster is the finished screen. A GIF over 400 KB is saved again with fewer frames of the run; the hero clip is exempt. It refuses to save a clip when the exit code is not the expected one, the output reports an error although the command exited 0, or the output contains a home path, user name, host name, token-like text or a retired product name. `terminal-results` and `terminal-control` also write the four still screens that `docs/terminal.md` links (`terminal-explain`, `terminal-help`, `terminal-review`, `terminal-applied`). `compile` types the plan, compile and frozen replay commands in one terminal for the home page. The target ports are fixed at 8787, 8789 and 41417 to 41419, so stop anything that uses them first and record one clip at a time.
 

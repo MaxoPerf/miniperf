@@ -4,7 +4,7 @@ A book can have the right title and the wrong photo. This journey opens Eco Hand
 
 ## Read the six steps
 
-Use the MiniPerf CLI with Node.js 22.12 or later and Chrome. Unpack the examples and work from the directory containing `examples`. Keep [checkout.yaml](../../examples/api/journey/checkout.yaml) beside the [MaxoMart store guide](../../examples/api/journey/maxomart.md).
+Use the MiniPerf CLI with Node.js 22.16 or later (not 23) and Chrome. Unpack the examples and work from the directory containing `examples`. Keep [checkout.yaml](../../examples/api/journey/checkout.yaml) beside the [MaxoMart store guide](../../examples/api/journey/maxomart.md).
 
 The file [`checkout.yaml`](../../examples/api/journey/checkout.yaml):
 

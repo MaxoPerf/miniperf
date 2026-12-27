@@ -1,7 +1,7 @@
 # Deploy a plugin and keep it compatible
 <!-- navigation {"testType":"Extension","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Review [deploy.mjs](deploy.mjs) before it packs, installs and rolls back unsigned copies in temporary directories.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Review [deploy.mjs](deploy.mjs) before it packs, installs and rolls back unsigned copies in temporary directories.
 
 ```sh
 node --test examples/extensions/deployment/verify.test.mjs

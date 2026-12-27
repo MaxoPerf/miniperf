@@ -1,7 +1,7 @@
 # Authorize a read-only visual assertion
 <!-- navigation {"testType":"AI","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js","AI provider"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Read the [runtime assertion contract](https://github.com/MaxoPerf/miniperf/blob/main/docs/runtime-assertion.md). Only a trusted host may supply the socket, handshake, run and step identifiers, allowed origin and previously redacted 320 × 240 PNG. The evaluator may receive the image and charge for inference.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Read the [runtime assertion contract](https://github.com/MaxoPerf/miniperf/blob/main/docs/runtime-assertion.md). Only a trusted host may supply the socket, handshake, run and step identifiers, allowed origin and previously redacted 320 × 240 PNG. The evaluator may receive the image and charge for inference.
 
 ```sh
 node examples/extensions/read-only-assertion/read-only-assertion.mjs
