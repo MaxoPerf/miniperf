@@ -333,6 +333,8 @@ test('one second without data shows as no data in every report, never as ok', ()
   evaluator.finish(population(['passed']));
   assert.deepEqual(evaluator.reports().map(({unavailable, actual}) => [unavailable, actual]), [[true, null]]);
   for (const journey of [false, true]) assert.equal(criterionLines(evaluator.reports(), {journey})[0].status, 'no data', 'a windowed rule without data fails no run');
-  const whole = new CriteriaEvaluator(['avg-lt>1s']); whole.finish(population(['passed']));
-  assert.equal(criterionLines(whole.reports(), {journey: true})[0].status, 'failed', 'a journey fails on a rule for the whole run without data');
+  for (const timeframe of [undefined, 0, '0s']) {
+    const whole = new CriteriaEvaluator([{subject: 'avg-lt', condition: '>', threshold: '1s', ...(timeframe !== undefined && {timeframe})}]); whole.finish(population(['passed']));
+    assert.equal(criterionLines(whole.reports(), {journey: true})[0].status, 'failed', 'a journey fails on a rule for the whole run without data');
+  }
 });

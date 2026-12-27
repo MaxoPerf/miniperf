@@ -329,8 +329,10 @@ export function criterionLines(rows:readonly Reported[],{journey=false,stopped=f
     const monitor=row.policy!==undefined;
     const fail=row.fail??row.policy!=='warn';
     const unmeasured=!!row.unavailable&&(row.actual??null)===null;
+    // A written `0s` is no window.
+    const windowed=/[1-9]/.test(row.written?.timeframe??'');
     const status:CriterionStatus=stopped?'not checked':row.skipped?'no data':row.triggered?fail?'failed':'notice':
-      row.missingFails||journey&&fail&&unmeasured&&(!row.written?.timeframe||row.missingLabel)?'failed':row.missingLabel?'no data':
+      row.missingFails||journey&&fail&&unmeasured&&(!windowed||row.missingLabel)?'failed':row.missingLabel?'no data':
       monitor?row.unavailable?'no data':'ok':unmeasured?'no data':'ok';
     return {rule:redactResultText(row.rule),position:row.position??{rule:index+1},status,
       actual:row.actual??null,unit:row.unit??'count',...(monitor&&!row.unavailable&&{monitor:true as const})};
