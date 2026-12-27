@@ -12,6 +12,8 @@ import type { RunCriteria } from './run-criteria.js';
 import { replayRows } from './replay-rows.js';
 import { inferVersion, validate } from './schemas/index.js';
 import { isObject } from './plan.js';
+import { platformResults, redact } from './result-profile.js';
+import { completeSample, type Gauges } from './kpi-complete.js';
 
 function shareableObservation<T extends SampleObservation | HistoricalObservation>(sample: T): T {
   // A plugin can leave these out. The redaction below needs text.
@@ -22,10 +24,10 @@ function shareableObservation<T extends SampleObservation | HistoricalObservatio
   }
   return {
     ...sample, scenarioRef: redactEvidenceText(sample.scenarioRef ?? sample.scenarioId),
-    label: redactEvidenceText(sample.label),
-    ...(sample.stepLabel !== undefined && {stepLabel:redactEvidenceText(sample.stepLabel)}),
+    label: redact(redactEvidenceText(sample.label)),
+    ...(sample.stepLabel !== undefined && {stepLabel:redact(redactEvidenceText(sample.stepLabel))}),
     ...(typeof sample.responseCode === 'string' && {responseCode:redactResultText(sample.responseCode)}),
-    ...(sample.error && {error:{code:redactEvidenceText(sample.error.code),message:redactEvidenceText(sample.error.message)}}),
+    ...(sample.error && {error:{code:redact(redactEvidenceText(sample.error.code)),message:redact(redactEvidenceText(sample.error.message))}}),
   };
 }
 
@@ -39,7 +41,8 @@ export function captureEnabled(settings: Record<string, unknown>): boolean {
   return configured === undefined || String(configured) === '1';
 }
 
-export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[]) {
+export async function createRunOutput(directory: string, settings: Record<string, unknown>, criteria?: RunCriteria, runnerId:string=randomUUID(), replay=false, managed=false, sources?: readonly ResultSource[], platform: boolean = platformResults()) {
+  const gauges: Gauges = new Map();
   const evidenceEnabled = captureEnabled(settings);
   const aggregate = new ResultAggregator(runnerId);
   // Offline inputs can start out of order. Hold interval exports before even
@@ -55,6 +58,7 @@ export async function createRunOutput(directory: string, settings: Record<string
   return {
     aggregate, evidence, evidencePath, writer,
     async accept(event: SampleEvent) {
+      if (platform && (event.kind === 'observation' || event.kind === 'replay-unclassified') && event.executor !== 'external-results-loader') event = completeSample(event, gauges);
       if (event.kind === 'observation') {
         // ResultAggregator verifies the observation at the SDK boundary.
         const observation = event as unknown as SampleObservation;

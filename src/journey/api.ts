@@ -48,8 +48,8 @@ import {decisionsPerRun,reviewedDemand,deterministicLoopBound,estimateRuntime,es
 import {tunnelNames,toolTunnelNames,origin,bindCredentials} from './tunnels.js';
 import {checkProject,executeProject} from './engine.js';
 import {chooseCores,runOnCores,type Cores} from './cores.js';
-import {beginSavedVerdict} from '../saved-verdict.js';
-import {CriteriaExit} from '../run-criteria.js';
+import {beginSavedVerdict,publishCriteriaResults} from '../saved-verdict.js';
+import {CriteriaExit,criteriaResults} from '../run-criteria.js';
 import type {LdjsonWriter} from '../ldjson.js';
 import type {RunVerdict,StreamHashes} from '../schemas/run-verdict.js';
 import {startMonitors,type MonitorRunOptions} from './monitors.js';
@@ -144,7 +144,7 @@ type CompileSettings=Settings & {
   /** Installed plugin packages whose `hooks` contributions run at compile events. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number;suggestPages?:boolean;onQuestion?:import('./questions.js').QuestionHandler;onWarning?:(message:string)=>void;
   /** Unset compiles in a browser only with allowGenerated and sharePage. false is always offline. */
-  live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{off?:boolean;force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'|'authorizeRuntimeControl'|'liveQuestions'>;
+  live?:boolean;sharePage?:boolean;allowGenerated?:boolean;profile?:string;correlation?:{force?:boolean;recordings?:unknown}} & Pick<CompileOptions,'step'|'until'|'changed'|'preview'|'onProgress'|'authorizeRuntimeControl'|'liveQuestions'>;
 
 function canEvaluateControl(evaluator:{decideControl?:unknown;supportsVision?:boolean}|undefined,domain:'http'|'browser'){
   return typeof evaluator?.decideControl==='function'&&(domain==='http'||evaluator.supportsVision!==false);
@@ -891,7 +891,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
   // Correlation can execute writes against the target, so compilation needs separate consent.
   const compiler=options.compileProvider??options.provider;
   const linked={summary:[] as string[],warnings:[] as string[],probes:0,recordings:undefined as unknown};
-  if((options.correlation?.force===true||options.correlation?.recordings!==undefined)&&options.correlation?.off!==true&&!options.live&&!options.preview&&!options.frozen){
+  if((options.correlation?.force===true||options.correlation?.recordings!==undefined)&&!options.live&&!options.preview&&!options.frozen){
     for(const [name,{plans:[plan],authoredSteps}] of session.targets){
       if(plan.executor!=='http')continue;
       if(plan.scenario.transport!==undefined&&!isDefaultPart('transports',plan.scenario.transport)||(plan.scenario.requestHooks as unknown[]|undefined)?.length){
@@ -1314,9 +1314,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   const run=async(onOutput?:Runtime['onOutput'])=>{
     const startedAt=new Date();
     // Only a run that opened its results folder has a summary to save there.
-    let saving=false;
+    let saving=false,kpiPath='',finished=false;
     const timer=live&&setInterval(()=>readSeconds(Date.now()),250).unref();
-    const opened:Runtime['onOutput']=onOutput&&(async writer=>{saving=true;await onOutput(writer);});
+    const opened:Runtime['onOutput']=async writer=>{kpiPath=writer.kpiPath;if(onOutput){saving=true;await onOutput(writer);}};
     try {
     const report=await withTunnels(bundle,replayBindings,signal,options.profile,async(tunnel,signal)=>{
     const session=options.freeRuntime?await admitFreeRuntime(bundle,options.freeRuntime,signal):undefined;
@@ -1355,6 +1355,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       if(session) await session.close().catch(()=>process.emitWarning('Free runtime session closure was not confirmed. It will expire automatically.'));
     }
     });
+    finished=true;
     if(rules&&observations){
       const reports=judge();
       // A rule with a time window that saw no data is no failure, unless its label never appeared. A rule that does not fail the run only reports.
@@ -1377,6 +1378,9 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
       clearInterval(timer);
       // Also after a failed step. A summary that cannot be written never replaces the run's own error.
       if(saving&&!assignment)await summarize(startedAt).catch(()=>process.emitWarning('Could not save the run summary.'));
+      if(kpiPath&&!signal?.aborted&&(rules||monitorRows.length))
+        try{await publishCriteriaResults(kpiPath,criteriaResults([...judge().map((row,index)=>({...row,position:{rule:index+1}})),...monitorRows],{journey:true,finished}));}
+        catch{process.emitWarning('Could not save the rule results.');}
     }
   };
   // Awaited here, so the data sources close after the run.

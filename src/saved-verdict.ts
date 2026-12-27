@@ -2,13 +2,14 @@ import {randomUUID} from 'node:crypto';
 import {open,rename,unlink} from 'node:fs/promises';
 import {basename, dirname, join} from 'node:path';
 import {validate} from './schemas/index.js';
+import type {CriterionResult} from './run-criteria.js';
 import type {InspectionVerdict, RunVerdict, StreamHashes} from './schemas/run-verdict.js';
 
 function recordNames(kpi:string) {
   const match = /^maxoperf-kpis(\.\d+)?\.ldjson$/.exec(kpi);
   if (!match) return;
   const suffix = match[1] ?? '';
-  return {error:'maxoperf-errors'+suffix+'.ldjson',identity:'miniperf-run-id'+suffix+'.json', final:'miniperf-verdict'+suffix+'.json', source:'miniperf-source-verdict'+suffix+'.json'};
+  return {error:'maxoperf-errors'+suffix+'.ldjson',identity:'miniperf-run-id'+suffix+'.json', final:'miniperf-verdict'+suffix+'.json', source:'miniperf-source-verdict'+suffix+'.json', criteria:'miniperf-criteria'+suffix+'.json'};
 }
 async function publish(path:string, record:object) {
   const temporary = path+'.'+randomUUID()+'.tmp';
@@ -18,6 +19,13 @@ async function publish(path:string, record:object) {
     await rename(temporary,path);
   }
   finally { await unlink(temporary).catch(error=>{ if (error.code !== 'ENOENT') throw error; }); }
+}
+
+/** The outcome of every pass or fail rule, beside the verdict. A separate file keeps readers of the verdict record working. */
+export async function publishCriteriaResults(kpiPath:string, criteria:readonly CriterionResult[]) {
+  const names = recordNames(basename(kpiPath));
+  if (!names || !criteria.length) return;
+  await publish(join(dirname(kpiPath),names.criteria),{schema_version:'1.0.0',criteria});
 }
 
 /** Allocate an invocation identity even when a replay preserves earlier runner IDs. */

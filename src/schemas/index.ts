@@ -18,6 +18,7 @@ import {scalarSelectors,controlSelectors,journeyContracts, runtimeAssertion} fro
 import {debugSchemas,aiDebugSchemas} from './mcp-debug.js';
 import {inspectionVerdictSchema,runRecordSchema} from './run-verdict.js';
 import {runSummarySchema} from './run-summary.js';
+import {criteriaResultsSchema} from './criteria-results.js';
 import type {InferenceRequest, InferenceEvent} from '@maxoperf/miniperf-sdk';
 import {inferenceSchemas, inferenceRequestErrors, inferenceEventErrors} from './inference.js';
 import {remainingResponseCodes, validateResponseCodes, type ResponseCodes} from '../kpi-response-codes.js';
@@ -181,6 +182,9 @@ entries.push({id:'inspect-summary', version:'1.4.0', owner:'miniperf', producers
 entries.push({id:'run-summary', version:'1.0.0', owner:'miniperf', producers:['run CLI'], consumers:['local inspection','local automation'],
   schema:runSummarySchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(runSummarySchema)).digest('hex')}`,
   changes:'Initial summary of a local run: criteria rows and failed steps without values from responses.'});
+entries.push({id:'criteria-results', version:'1.0.0', owner:'miniperf', producers:['run CLI','journey run'], consumers:['local automation','hosted runner'],
+  schema:criteriaResultsSchema, digest:`sha256:${createHash('sha256').update(JSON.stringify(criteriaResultsSchema)).digest('hex')}`,
+  changes:'Initial file with the outcome of every pass or fail rule of a run.'});
 const scenarioBase = { schema_version: { const: 1 }, scenario_id: str, scenario_ref: str, executor: str, timestamp: { type: ['number', 'string'] }, label: str };
 for (const kind of ['kpi', 'error'] as const) {
   const properties: Schema = kind === 'kpi' ? {

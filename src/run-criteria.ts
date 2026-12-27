@@ -2,12 +2,14 @@ import {MonitorCriteria} from './monitor-criteria.js';
 import type {MonitoringSample} from './services/monitoring.js';
 import type {CriterionPosition} from './schemas/run-verdict.js';
 import type { UntimedKpiRow } from './untimed.js';
-import { CriteriaEvaluator, type CriterionConfig, type CriterionReport } from './criteria.js';
+import { CriteriaEvaluator, type CriterionConfig, type CriterionReport, type WrittenRule } from './criteria.js';
 import { ResultAggregator, type MeasuredObservation, type HistoricalErrorRow } from './results.js';
 import type { HistoricalKpiRow } from './kpi-rows.js';
 import { isObject, type RunPlan } from './plan.js';
 import {redactResultText} from './ldjson.js';
 import {safe} from './terminal/chart.js';
+import {criterionLines} from './journey/failures.js';
+import {redact} from './result-profile.js';
 
 export class CriteriaExit extends Error {
   constructor(readonly exitCode: 0 | 3, message: string, readonly position: CriterionPosition) { super(message); }
@@ -152,4 +154,37 @@ export class RunCriteria {
     if (monitor) failure ??= new CriteriaExit(3,monitor.message,{rule:monitor.rule});
     if (failure) throw failure;
   }
+}
+
+export interface CriterionResult {
+  rule: number; execution?: number; label?: string; text: string; outcome: 'breached' | 'ok' | 'no-data' | 'skipped'; fail: boolean;
+  actual: number | null; threshold: number; unit: 's' | '%' | 'bytes' | 'count'; written?: WrittenRule;
+}
+type ResultRow = Parameters<typeof criterionLines>[0][number] & { label?: string; threshold?: number; written?: WrittenRule; breach?: { threshold: number } };
+const cut = (text: string) => [...redact(text)].slice(0, 200).join('');
+
+/**
+ * What every pass or fail rule decided. `finished` is false when the run ended before the rules were judged:
+ * a rule that did not trigger is then `skipped`, never `ok`. A monitoring rule is listed once it has a limit to show.
+ */
+export function criteriaResults(rows: readonly ResultRow[], { journey = false, finished }: { journey?: boolean; finished: boolean }): CriterionResult[] {
+  const out: CriterionResult[] = [];
+  rows.forEach((row, index) => {
+    const monitor = row.policy !== undefined;
+    const threshold = monitor ? row.breach?.threshold : row.threshold;
+    if (typeof threshold !== 'number' || !Number.isFinite(threshold)) return;
+    const position = row.position ?? { rule: index + 1 };
+    const [line] = criterionLines([{ ...row, position }], { journey: journey && !monitor });
+    let outcome: CriterionResult['outcome'], failing = row.fail ?? row.policy !== 'warn';
+    if (line!.status === 'failed' || line!.status === 'notice') { outcome = 'breached'; failing = line!.status === 'failed'; }
+    else if (line!.status === 'ok') outcome = finished ? 'ok' : 'skipped';
+    else outcome = row.skipped || !finished ? 'skipped' : 'no-data';
+    if (!finished && !row.triggered) outcome = 'skipped';
+    const written = row.written && Object.fromEntries(Object.entries(row.written).map(([key, value]) => [key, cut(value)])) as unknown as WrittenRule;
+    out.push({ rule: position.rule, ...(position.execution && { execution: position.execution }),
+      ...(row.label && { label: cut(row.label) }), text: cut(row.rule), outcome, fail: failing,
+      actual: typeof row.actual === 'number' && Number.isFinite(row.actual) ? row.actual : null, threshold,
+      unit: row.unit ?? 'count', ...(written && { written }) });
+  });
+  return out.slice(0, 1000);
 }

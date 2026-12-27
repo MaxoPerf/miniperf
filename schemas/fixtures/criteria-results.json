@@ -1,0 +1,42 @@
+[
+  {
+    "id": "criteria-results",
+    "version": "1.0.0",
+    "value": {
+      "schema_version": "1.0.0",
+      "criteria": [
+        {
+          "rule": 1,
+          "text": "hits > 100",
+          "outcome": "ok",
+          "fail": true,
+          "actual": 2,
+          "threshold": 100,
+          "unit": "count",
+          "written": {
+            "subject": "hits",
+            "condition": ">",
+            "threshold": "100"
+          }
+        },
+        {
+          "rule": 2,
+          "execution": 1,
+          "label": "Home",
+          "text": "p95 of Home > 500ms",
+          "outcome": "no-data",
+          "fail": true,
+          "actual": null,
+          "threshold": 0.5,
+          "unit": "s",
+          "written": {
+            "subject": "p95",
+            "condition": ">",
+            "threshold": "500ms",
+            "label": "Home"
+          }
+        }
+      ]
+    }
+  }
+]

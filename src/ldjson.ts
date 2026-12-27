@@ -1,5 +1,6 @@
 import {createHash} from 'node:crypto';
 import type {StreamHashes} from './schemas/run-verdict.js';
+import {platformResults, redact} from './result-profile.js';
 import {reportSecond} from './executors/jtl-consolidation.js';
 import {wireNativeMetrics} from './kpi-native-metrics.js';
 import {combineOutput, type OutputRows} from './mixed-output.js';
@@ -44,9 +45,9 @@ async function reserve(directory: string, prefix: string): Promise<{path: string
   }
 }
 export function redactResultText(text: string): string {
-  return text.replace(/https?:\/\/[^\s"'<>]+/gi, value => {
+  return redact(text).replace(/https?:\/\/[^\s"'<>]+/gi, value => {
     try { const url = new URL(value); if (!url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) return value; // nothing to redact: keep the author's spelling and ${templates}
-      if (url.username || url.password) { url.username = 'redacted'; url.password = ''; } if (url.pathname !== '/') url.pathname = '/********'; for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '********'); url.hash = ''; return url.toString(); }
+      if (url.username || url.password) { url.username = 'redacted'; url.password = ''; } if (url.pathname !== '/' && !platformResults()) url.pathname = '/********'; for (const key of [...url.searchParams.keys()]) url.searchParams.set(key, '********'); url.hash = ''; return url.toString(); }
     catch { return '[redacted URL]'; }
   }).replace(/\b(authorization|proxy-authorization|cookie|set-cookie|x-api-key)\s*[:=]\s*[^\r\n]*/gi, '$1: ********')
     .replace(/\b([\w-]*(?:password|passwd|secret|token|api[-_]?key|credential))\s*[:=]\s*([^\s,;]+)/gi, '$1: ********');

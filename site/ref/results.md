@@ -103,6 +103,7 @@ LDJSON contains one UTF-8 JSON object per line. Keep each run together, includin
 | `maxoperf-errors.ldjson` | Grouped failure counts and identities, including code, message and error type. An empty file is valid. |
 | `miniperf-untimed.ldjson` | Local counts without measured timing. Required when the KPI stream contains untimed markers. Missing time is never a measured zero. |
 | `miniperf-run-id.json`, `miniperf-verdict.json` | Local load invocation identity and final status, reason, exit code and SHA-256 stream hashes. A criterion verdict includes the one-based rule and optional execution number. |
+| `miniperf-criteria.json` | The outcome of every pass or fail rule: rule number, optional execution number, generated rule text, outcome (`breached`, `ok`, `no-data`, `skipped`), measured value, limit and the rule as written. Never holds a rule's `message`. Written beside the verdict file with the same numeric suffix. |
 | `maxoperf-scenarios.json` | Scenario manifest. Managed per-scenario streams insert the declared stem before `.ldjson`, for example `maxoperf-kpis.01-scn-0123456789.ldjson`. Keep all declared streams. |
 | `maxoperf-error-bodies.<id>.json` | Representative failed exchanges in the historical transaction scope. Can contain an empty list. |
 | `miniperf-scoped-error-bodies.v1.<id>.json` | Request, step or step-qualified exchanges. Keep the matching historical snapshot even when empty. |
