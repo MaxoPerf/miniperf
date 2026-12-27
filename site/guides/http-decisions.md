@@ -49,7 +49,7 @@ A live answer costs one AI call per visit of each user, so a run never starts on
 
 ## Show the AI the whole visit
 
-A question often depends on a call that came before it. `miniperf compile --live` makes a real visit to your target and gives the AI that visit as it happened: every step before the question with its request and its result, and the steps after the question as you wrote them. On a page it also gets the page before and after each step. The question is about the step right before it. A fixed rule reads that step alone, and the earlier steps only tell the AI what you mean.
+A question often depends on a call that came before it. When no rule in the lock answers a question, `miniperf compile` (and `miniperf run`, which compiles first) makes a real visit to your target and gives the AI that visit as it happened: every step before the question with its request and its result, and the steps after the question as you wrote them. On a page it also gets the page before and after each step. The question is about the step right before it. A fixed rule reads that step alone, and the earlier steps only tell the AI what you mean.
 
 Save this as `visit.yaml`:
 
@@ -58,7 +58,7 @@ The file [`visit.yaml`](../../examples/ai/flow-control/visit.yaml):
 <!-- file: examples/ai/flow-control/visit.yaml -->
 ```yaml
 # AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
-# Compile it with --live: that makes a real visit, so the two requests run once against the demo shop.
+# Run it: a question without a rule in the lock makes a real visit first, so the two requests run once against the demo shop.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:
@@ -72,11 +72,10 @@ scenarios:
 ```
 
 ```sh
-miniperf compile visit.yaml --live --allow-generated
-miniperf run visit.yaml --frozen
+miniperf run visit.yaml
 ```
 
-The first command makes the visit and writes `visit.lock.yaml`. The question becomes the rule `$.category` equals `Clothing` on the second reply. The second command replays the lock with no AI and no visit. Without `--live` the compile does not visit: the AI sees one masked response, as in the section above.
+On a terminal the run asks one question that names the visit: "MiniPerf runs the steps of visit.yaml once against https://demo.maxoperf.com and sends what it sees to the provider. Continue?" Answer `y` and it makes the visit, writes `visit.lock.yaml` and then runs the test; answer `n` and nothing runs. The question becomes the rule `$.category` equals `Clothing` on the second reply. `miniperf compile visit.yaml` makes the same visit and the same lock without the run. Without a terminal, `--allow-generated` is the consent (`miniperf compile visit.yaml --allow-generated`), and without either there is no visit: the AI sees one masked response, as in the section above, and the question may be answered live. `--live` still works and names the visit explicitly. Replay the lock with `miniperf run visit.yaml --frozen`: it makes no AI call and no visit.
 
 | The step before the question | What the rule reads |
 | --- | --- |
@@ -85,7 +84,7 @@ The first command makes the visit and writes `visit.lock.yaml`. The question bec
 | A WebSocket step | The messages, a JSON field of one message or the close code |
 | A gRPC step | The status, a trailer, or a JSON field or text of the messages |
 
-These rules have their own versions, and each fits only one kind of step. A rule for a page (version 2) or for a WebSocket or gRPC reply (version 3) is kept over a live answer only when the visit shows that it gives the same answer on the step before the question. Without `--live` there is no visit to show it, so those questions are answered live. A lock with a version 3 rule is refused by an older MiniPerf, which never reads it as another rule. See [the rules a question can have](https://miniperf.io/library/ref-journey.html#rules-a-question-can-have).
+These rules have their own versions, and each fits only one kind of step. A rule for a page (version 2) or for a WebSocket or gRPC reply (version 3) is kept over a live answer only when the visit shows that it gives the same answer on the step before the question. Without a visit (no consent, `--no-share-page`, a frozen run or an existing lock) there is nothing to show it, so those questions are answered live. A lock with a version 3 rule is refused by an older MiniPerf, which never reads it as another rule. See [the rules a question can have](https://miniperf.io/library/ref-journey.html#rules-a-question-can-have).
 
 When no rule fits, the question is answered live on the reply of the step before it, whatever kind of step that is: a request, a WebSocket step, a gRPC step or a plugin call. The model gets the reply masked like the rest of the visit and under the same approval and budget as after a request. The values that your step sent, its headers and its cookies stay hidden even when the reply echoes them. On a WebSocket step or a gRPC step it gets the messages as text. The close code and the status reach a fixed rule only.
 
@@ -342,7 +341,7 @@ miniperf run orders.yaml --frozen
 - `formInputs` binds each value locally to a urlencoded field. The compiler sees a marker rather than the value; the eventual request sends it once. `#name` names the field `name`. `data: synthetic` lets the provider propose fictional fields for your review.
 - An explicit `request:` step needs no AI. A sentence such as `GET http://127.0.0.1:8787/orders and expect 200` needs a provider to compile.
 - `--step`, `--until` and `--changed` compile part of the scenario, as for browser steps.
-- `--live --allow-generated` sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. An HTTP scenario never gets an automatic browser pass. For a sentence without a URL, see [HTTP sentences](compilation.md#http-sentences).
+- A visit (the default for a question without a rule, or `--live`) with consent sends each request while compiling and keeps no lock if one fails; an earlier request has already happened. An HTTP scenario never gets an automatic browser pass. For a sentence without a URL, see [HTTP sentences](compilation.md#http-sentences).
 - Requests use project headers, header rules and cookies like authored `request` steps. Redirects are not followed. A lock request without `followRedirects: false` is rejected as modified.
 - [`project freeze`](frozen-replay.md#save-a-frozen-copy) writes the reviewed requests into the copy as plain `request` steps. The copy needs no lock or provider, so `ai.allow` no longer applies to it. This also turns `mode: compile-on-run` HTTP steps into a repeatable run.
 

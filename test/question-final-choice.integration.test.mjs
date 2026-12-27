@@ -112,3 +112,14 @@ test('a final choice that answers with something that is not a rule keeps the fi
   assert.match(warnings.join('\n'),/the first rule was kept: the later results gave no rule/);
   assert.deepEqual((await f.lock()).controls[0].predicate,provisional);
 });
+
+test('a final rule that does not hold on the reply says so, and an invalid one says so',async t=>{
+  const holds=await journey(t),warnings=[];
+  await holds.compile(()=>({predicate:rule({kind:'json',path:'$.state',equals:'pending'}),now:true}),{onWarning:w=>warnings.push(w)});
+  assert.match(warnings.join('\n'),/the first rule was kept: the later rule does not give the same answer as the first one/);
+  assert.deepEqual((await holds.lock()).controls[0].predicate,provisional);
+  const invalid=await journey(t),bad=[];
+  await invalid.compile(()=>({predicate:{version:1,domain:'http',cases:[{test:{kind:'nonsense'},value:true}]},now:true}),{onWarning:w=>bad.push(w)});
+  assert.match(bad.join('\n'),/the first rule was kept: the later rule is not valid \(/);
+  assert.deepEqual((await invalid.lock()).controls[0].predicate,provisional);
+});

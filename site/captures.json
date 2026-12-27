@@ -353,8 +353,9 @@
   },
   "example-ai-flow-control-visit-yaml": {
     "build": "e7021a6227c63f38051c544fa6a8c3136784a08d",
-    "caption": "The AI sees both calls of a real visit to the demo shop and makes a fixed rule of the question. The run replays the lock with no AI and no visit. The inference is a loopback fixture.",
-    "command": "miniperf compile examples/ai/flow-control/visit.yaml --live --allow-generated\nminiperf run examples/ai/flow-control/visit.yaml --frozen",
+    "caption": "The run asks once to visit the demo shop, shows the AI both calls and makes a fixed rule of the question, then runs the test. The inference is a loopback fixture.",
+    "command": "miniperf run examples/ai/flow-control/visit.yaml",
+    "consent": "y",
     "exit": 0,
     "expect": [
       "0 failed"

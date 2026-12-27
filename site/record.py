@@ -428,6 +428,7 @@ def record_dashboard(key, row, rcp):
     lab = Lab(key, **rcp['lab'])
     term = None
     frames, spare, stills, seen = [], [], {}, []
+    consented = False
 
     def add(screen, seconds, running=False):
         ansi, plain = screen
@@ -470,6 +471,13 @@ def record_dashboard(key, row, rcp):
                     raise TimeoutError(f'{key}: still running after {rcp.get("timeout", 150)}s:\n' + '\n'.join(term.grab()[1]))
                 screen = term.grab()
                 text = '\n'.join(screen[1])
+                if row.get('consent') and not consented and not dashboard() and re.search(r'\[y/N\]\s*$', text.rstrip()):
+                    add(screen, 3.0)   # the question as the person reads it, then the answer that the row gives
+                    term.keys(row['consent'], literal=True)
+                    time.sleep(0.6)
+                    add(term.grab(), 1.2)
+                    term.keys('Enter')
+                    consented = True
                 if dashboard() and re.search(r'\? +help', text):   # the last thing painted: the frame is whole
                     if 'q exit' in text:   # the finished screen stays until a key is pressed
                         time.sleep(1.2)
@@ -504,6 +512,8 @@ def record_dashboard(key, row, rcp):
             raise RuntimeError(f'{key}: no finished dashboard was seen:\n' + '\n'.join(term.grab(True)[1][-30:]))
         if keys:
             raise RuntimeError(f'{key}: keys never pressed: {keys}')
+        if row.get('consent') and not consented:
+            raise RuntimeError(f'{key}: the question that the row answers was never asked')
         output = '\n'.join(l.rstrip() for l in term.grab(history=True)[1][typed_rows:-1]).strip('\n')
         check_clean(key, output)
         missing = [text for text in row.get('expect', ()) if text not in output]

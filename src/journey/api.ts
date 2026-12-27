@@ -408,6 +408,16 @@ async function openInTargets(bundle:Project,targets:ReturnType<typeof compilatio
   return gateRows(bundle,open);
 }
 
+/** The origins a visit would run its steps against, when every open question is on an HTTP plan that can be visited. Otherwise nothing. */
+export function visitOrigins(path:string,options:{scenario?:string;browsers?:string[];directives?:string[];load?:LoadOverride;env?:Record<string,string>},open:OpenLine[]){
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
+  const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
+  const names=new Set(open.filter(asks).map(line=>line.scenario)),asked=bundle.plans.filter(plan=>names.has(plan.name));
+  if(!asked.length||asked.some(plan=>plan.executor!=='http')||bundle.plans.some(plan=>plan.controls?.some(node=>controlMode(node.mode)==='runtime')||plan.resolution.some(row=>row.mode==='runtime')))return;
+  const origins=[...new Set(asked.flatMap(plan=>writtenAddresses(bundle.project,plan,options.env)?.origins??[]))];
+  return origins.length?origins:undefined;
+}
+
 /** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
 export async function openJourneyLines(path:string,options:{signal:AbortSignal;scenario?:string;browsers?:string[];directives?:string[];step?:string;until?:string;changed?:boolean;trustTools?:boolean;liveQuestions?:boolean;load?:LoadOverride;env?:Record<string,string>}){
   const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
@@ -944,7 +954,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}
   & {/** After compilation, before anything runs. */ onPrepared?:()=>void}
-  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'confirmLive'|'liveQuestions'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
+  & Pick<CompileSettings,'live'|'confirmActions'|'confirmPage'|'confirmLive'|'liveQuestions'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
   if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
@@ -1122,7 +1132,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // One readEnv of the source, for a browser pass and for the run.
   let readEnv:Promise<Record<string,string>>|undefined;
   const source=options.secretSource,secretSource=source&&(()=>readEnv??=source());
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,liveQuestions:options.liveQuestions,
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,liveQuestions:options.liveQuestions,...(options.live&&{live:true,allowGenerated:options.allowGenerated}),
     // A live question of the lock is checked again below, before any traffic. Without an evaluator the user is asked for one there.
     authorizeRuntimeControl:(request,action)=>action==='assert'?!options.strictReplay&&(!!assignment?.broker||typeof evaluator?.decideApi==='function'):
       frozen||!assignment&&!evaluator||canEvaluateControl(evaluator,request.domain)}));

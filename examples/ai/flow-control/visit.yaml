@@ -1,5 +1,5 @@
 # AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
-# Compile it with --live: that makes a real visit, so the two requests run once against the demo shop.
+# Run it: a question without a rule in the lock makes a real visit first, so the two requests run once against the demo shop.
 version: 1
 execution: [{executor: http, scenario: shop}]
 scenarios:

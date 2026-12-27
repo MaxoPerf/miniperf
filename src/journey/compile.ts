@@ -1684,10 +1684,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   try{output=await infer(()=>options.includeOwner?options.compilePredicate!(again,{scenario:name,path:pathId}):options.compilePredicate!(again),signal,where);}
                   catch(error){signal.throwIfAborted();options.onWarning?.(where+': the final choice with the results of later steps was not made: '+(error as Error).message);return false;}
                   if(output?.kind!=='compiled'||!output.predicate){options.onWarning?.((options.locate?.(pathId)??where)+': the first rule was kept: the later results gave no rule');return false;}
+                  const kept1=(why:string)=>options.onWarning?.((options.locate?.(pathId)??where)+': the first rule was kept: '+why);
+                  let rule:ReturnType<typeof validatePredicate>;
+                  try{rule=validatePredicate(output.predicate,first);}
+                  catch(error){kept1('the later rule is not valid ('+String((error as Error).message).split('\n')[0]+')');return false;}
                   try{
-                    const rule=validatePredicate(output.predicate,first),answer=answerOn(row.predicate!,domain,seen.seen);
-                    if(isDeepStrictEqual(rule,row.predicate)||!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||
-                      output.now!==undefined&&output.now!==answer||output.now===undefined&&!ruleNamed(rule,first))return false;
+                    const answer=answerOn(row.predicate!,domain,seen.seen);
+                    if(isDeepStrictEqual(rule,row.predicate))return false;
+                    if(!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||
+                      output.now!==undefined&&output.now!==answer||output.now===undefined&&!ruleNamed(rule,first)){kept1('the later rule does not give the same answer as the first one on the reply of the question');return false;}
                     row.predicate=rule;
                     const final:PreparedControl={mode:'compiled',predicate:rule};
                     bindPreparedControl(copy,final);bindPreparedControl(step,final);
