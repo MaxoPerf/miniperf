@@ -428,7 +428,7 @@ def record_dashboard(key, row, rcp):
     lab = Lab(key, **rcp['lab'])
     term = None
     frames, spare, stills, seen = [], [], {}, []
-    consented = False
+    consented, compiled, after_answer = False, False, 0
 
     def add(screen, seconds, running=False):
         ansi, plain = screen
@@ -477,7 +477,7 @@ def record_dashboard(key, row, rcp):
                     time.sleep(0.6)
                     add(term.grab(), 1.2)
                     term.keys('Enter')
-                    consented = True
+                    consented, after_answer = True, len(frames)
                 if dashboard() and re.search(r'\? +help', text):   # the last thing painted: the frame is whole
                     if 'q exit' in text:   # the finished screen stays until a key is pressed
                         time.sleep(1.2)
@@ -504,6 +504,17 @@ def record_dashboard(key, row, rcp):
             ansi, plain = term.grab(history=True)
             assert plain[-1].strip() == '$', f'{key}: no prompt after the command: {plain[-3:]}'
             ansi, plain = ansi[:-1], plain[:-1]
+            if row.get('consent') and number == 2 and poster is not None and not compiled:
+                # The compile ran between the answer and the dashboard, too fast to catch on the screen: its own lines stay in the terminal, before the dashboard's.
+                asked = next((i for i, text in enumerate(plain) if '[y/N]' in text), None)
+                chosen = next((i for i, text in enumerate(plain) if text.startswith('New actions from AI')), None)
+                if asked is not None and chosen is not None and chosen > asked:
+                    first = max(0, asked - 3)
+                    at = after_answer
+                    frames.insert(at, (render(ansi[first:chosen + 2], sty, rows), 5.0))
+                    poster += 1
+                    spare[:] = [i + 1 if i >= at else i for i in spare]
+                    compiled = True
             result = max((i for i, text in enumerate(plain) if text.startswith('── Result')), default=None)
             if result is not None and len(plain) - result > rows:   # the verdict would scroll off: show it first
                 add((ansi[result:result + rows], plain[result:result + rows]), 4.0)
