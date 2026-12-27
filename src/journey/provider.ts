@@ -1,6 +1,6 @@
 import {anyPredicateSchema,choosable,liveTypes,pagePredicateSchema,predicateSchema,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type Predicate,type PredicateRequest} from './predicate.js';
 import {simplest} from './page-condition.js';
-import {evidenceLimits,trim,type LookReply,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
+import {evidenceLimits,fitEvidence,fitLooks,trim,type LookReply,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
 import {lookReply as questionLookReply,type LookResult} from './question-look.js';
 import {validControlLabels} from './control.js';
 import {locationKey} from './api-location.js';
@@ -916,6 +916,9 @@ export function createProvider(settings:JourneyProviderOptions) {
       return reply.data.link;
     },
     async compilePredicate(request:PredicateRequest):Promise<PredicateReply> {
+      // Whatever built the evidence or the looks, nothing that goes out is over a limit of the platform: it refuses the whole request for one field.
+      const attached=request.looked?.findLast(item=>item.image)?.image;
+      if(request.evidence||request.looked?.length)try {request={...request,...request.evidence&&{evidence:fitEvidence(request.evidence)},...request.looked&&{looked:fitLooks(request.looked,{image:true})}};} catch {throw new InferenceFailure('invalid_request');}
       try {validatePredicateRequest(request); request.signal.throwIfAborted();} catch {throw new InferenceFailure('invalid_request');}
       let data:string|undefined;
       const task={domain:request.domain,...(request.protocol&&{protocol:request.protocol}),question:request.question,guidance:request.guidance,...(request.labels&&{labels:request.labels}),...(request.page&&{page:request.page}),...(request.body?.length&&{body:request.body})};
@@ -935,7 +938,7 @@ export function createProvider(settings:JourneyProviderOptions) {
         const looking=!!request.evidence&&(request.looksLeft??0)>0;
         const schema=looking?z.union([choice,questionLookReply]):choice;
         // The newest screenshot goes with the request as an image.
-        const image=request.looked?.findLast(item=>item.image)?.image;
+        const image=attached;
         const rules=!request.evidence?'':request.protocol?protocolRules(request.protocol):request.domain==='browser'?pageRules:'';
         // One reply decides for every later visit, so it may take longer.
         const raw=await infer(request.evidence?choicePrompt+evidenceNote+rules+(looking?lookNote(request.looksLeft!):''):choicePrompt,data,image,request.signal,undefined,{key:image?'decision':'predicate',schema,careful:true}) as Record<string,unknown>|null;
