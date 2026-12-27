@@ -36,8 +36,16 @@ async function done(dir: string, marker: string, check: string): Promise<boolean
   return await readFile(join(dir, '.miniperf-pin'), 'utf8').catch(() => '') === marker && await exists(join(dir, check));
 }
 
-async function fetchPinned(file: {url: string; sha256: string; file: string}, opts: InstallOptions, extraUrls: readonly string[] = []) {
-  const urls = [...(opts.mirror ? [new URL(file.file, opts.mirror).href] : []), file.url, ...extraUrls];
+/** The hosts that serve one pinned file, in order. Maven Central has a second host. Apache's own CDN is faster than its archive, but holds current releases only. */
+export function pinnedUrls(url: string): string[] {
+  const at = new URL(url);
+  if (at.hostname === 'repo1.maven.org') return [url, `https://maven-central.storage-download.googleapis.com${at.pathname}`];
+  if (at.hostname === 'archive.apache.org') return [`https://dlcdn.apache.org${at.pathname.replace(/^\/dist/, '')}`, url];
+  return [url];
+}
+
+async function fetchPinned(file: {url: string; sha256: string; file: string}, opts: InstallOptions) {
+  const urls = [...(opts.mirror ? [new URL(file.file, opts.mirror).href] : []), ...pinnedUrls(file.url)];
   return cachedPackageFile(join(opts.toolsDir, '.downloads', file.sha256, file.file),
     {urls, sha256: file.sha256, proxy: opts.proxy, offline: opts.offline || downloadsDisabled(process.env), signal: opts.signal});
 }

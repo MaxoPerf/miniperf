@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
 import {createServer} from 'node:http';
+import {connect} from 'node:net';
 import {once} from 'node:events';
 import {copyFile,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -50,6 +51,11 @@ test('two TLS JMeter servers execute distributed requests with forwarded propert
     stops.push(stop);t.after(stop);
     for(let n=0;n<200 && remote.exitCode===null && !log.includes('Created remote object');n++)await delay(100);
     assert.match(log,/Created remote object/);
+    // JMeter prints that line before it opens the port.
+    const open=()=>new Promise(done=>{const socket=connect(port,'127.0.0.1',()=>{socket.destroy();done(true);}).on('error',()=>done(false));});
+    let ready=false;
+    for(let n=0;n<200 && remote.exitCode===null && !(ready=await open());n++)await delay(100);
+    assert.ok(ready,'the JMeter server opens its port\n'+log);
     return '127.0.0.1:'+port;
   }
   const distributed=await Promise.all(['east','west'].map(start));
