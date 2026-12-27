@@ -7,7 +7,7 @@ import { check, checkRuleResults, checkSecrets } from './metric-truth-check.mjs'
 import { run } from './metric-truth-run.mjs';
 
 const tool = { ab: 'MINIPERF_AB_PATH', abFailed: 'MINIPERF_AB_PATH', siege: 'MINIPERF_SIEGE_PATH', vegeta: 'MINIPERF_VEGETA_PATH',
-  tsung: 'MINIPERF_TSUNG_PATH', tsungCut: 'MINIPERF_TSUNG_PATH', tsungDropped: 'MINIPERF_TSUNG_PATH', tsungRefused: 'MINIPERF_TSUNG_PATH' };
+  tsung: 'MINIPERF_TSUNG_PATH', tsungCut: 'MINIPERF_TSUNG_PATH', tsungSlow: 'MINIPERF_TSUNG_PATH', tsungDropped: 'MINIPERF_TSUNG_PATH', tsungRefused: 'MINIPERF_TSUNG_PATH' };
 
 // feature: executors/ab executors/siege executors/tsung executors/vegeta
 for (const [name, variable] of Object.entries(tool))

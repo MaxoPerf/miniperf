@@ -54,9 +54,9 @@ export function check({ tier: measured = 'transaction', fails, closes, empty, se
   assert.deepEqual(seen, Object.keys(expected).sort(), 'labels');
   for (const [label, spec] of Object.entries(expected)) {
     const mine = named.filter((row) => row.label === label), n = total(mine, count);
-    // The run can end while each user still has one request in flight. Gatling also leaves
-    // its last requests out of its own log when the machine is busy.
-    const unlogged = users + (executor === 'gatling' ? Math.ceil(hits[spec.path] * 0.15) : 0);
+    // The run can end while each user still has one request in flight. Arriving users finish their
+    // requests before the run ends. Gatling also leaves its last requests out of its own log when the machine is busy.
+    const unlogged = (arrivals ? 0 : users) + (executor === 'gatling' ? Math.ceil(hits[spec.path] * 0.15) : 0);
     if (spec.path) assert.ok(n > 0 && n <= hits[spec.path] && n >= hits[spec.path] - unlogged, `${label}: ${n} samples, ${hits[spec.path]} served`);
     if (spec.n) assert.equal(n, spec.n, `${label}: samples`);
     const bytes = total(mine, (row) => row.bytes) / n;

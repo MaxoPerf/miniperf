@@ -120,6 +120,10 @@ class Smoke extends Simulation {
     $MISSING_HOST: { path: '/missing', bytes: [100, 200], fail: ['404', 'error', /^HTTP 404$/] } } },
   // A slow server that closes each connection, and users that the time limit cuts short, are both normal.
   tsungCut: { ...load('tsung', STEADY, requests(false)), closes: true, labels: {} },
+  // Sessions that go on after the last arrival. Tsung 1.8 lost their last requests when it stopped at its time limit.
+  tsungSlow: { ...load('tsung', { users: 3, seconds: 1 }, `    think-time: 2s\n${requests(false)}`), arrivals: true, labels: {
+    $OK_HOST: { path: '/ok', bytes: [1100, 1200] },
+    $MISSING_HOST: { path: '/missing', bytes: [100, 200], fail: ['404', 'error', /^HTTP 404$/] } } },
   // A request that never gets an answer is one failed request.
   tsungDropped: { ...load('tsung', STEADY, '    requests:\n      - url: $OK\n      - url: $DROP\n'), arrivals: true, labels: {
     $OK_HOST: { path: '/ok', bytes: [1100, 1200] },

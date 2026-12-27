@@ -42,9 +42,9 @@ test('Tsung accepts a request label and a ramp-up that only extends the time lim
   const url='http://example.test/ok';
   const load={concurrency:4,'ramp-up':'5s'};
   let xml=await readFile((await prepare({requests:[{url,label:'home'}]},load)).file,'utf8');
-  assert.deepEqual(phase.exec(xml).slice(1),[' duration="18" unit="second"','10']);
+  assert.deepEqual(phase.exec(xml).slice(1),[' duration="25" unit="second"','10']);
   xml=await readFile((await prepare({requests:[url]},{...load,'ramp-up':'0s'})).file,'utf8');
-  assert.deepEqual(phase.exec(xml).slice(1),[' duration="13" unit="second"','10']);
+  assert.deepEqual(phase.exec(xml).slice(1),[' duration="20" unit="second"','10']);
   xml=await readFile((await prepare({requests:[url]},{concurrency:4})).file,'utf8');
   assert.deepEqual(phase.exec(xml).slice(1),['','10']);
   await assert.rejects(prepare({requests:[url]},{...load,'ramp-up':'1500ms'}),/ramp-up/);
@@ -55,7 +55,7 @@ test('a ramp-up alone rewrites a native load section',async t=>{
   const {prepare,dir}=await fixture(t);
   await writeFile(join(dir,'n.xml'),'<?xml version="1.0"?><tsung dumptraffic="protocol" backend="text"><clients/><servers/><load><arrivalphase duration="9"/></load><sessions/></tsung>');
   const xml=await readFile((await prepare({script:'n.xml'},{'ramp-up':'2s','hold-for':'4s'})).file,'utf8');
-  assert.deepEqual(phase.exec(xml).slice(1),[' duration="9" unit="second"','4']);
+  assert.deepEqual(phase.exec(xml).slice(1),[' duration="16" unit="second"','4']);
 });
 
 // feature: executors/tsung
@@ -68,6 +68,24 @@ test('under a ramp-up a lower record count is accepted unless Tsung reported err
   for(const line of ['error_timeout 1 1','error_abort_max_conn_retries 1 1','error_inet_unknown 1 1'])
     await assert.rejects(async()=>run(await prepare(scenario,{'ramp-up':'1s',moduleSettings:{path:await fake('stats: '+line+'\\n')}})),/expected 3 protocol records/i);
   await run(await prepare(scenario,{'ramp-up':'1s',moduleSettings:{path:await fake('stats: error_other 1 1\\n')}}));
+});
+
+// Tsung 1.8 leaves out the records of its last two seconds when it stops at the time limit.
+// feature: executors/tsung
+test('requests that Tsung answered but did not save are named in a warning',{skip:process.platform==='win32'},async t=>{
+  const {prepare,run,fake,events}=await fixture(t);
+  const scenario={requests:['http://example.test/ok']};
+  const warnings=async stats=>{
+    events.length=0;
+    await run(await prepare(scenario,{'ramp-up':'1s',moduleSettings:{path:await fake(stats)}}));
+    return events.filter(e=>e.kind==='diagnostic'&&e.severity==='warning').map(e=>e.message);
+  };
+  // The totals of the last dump count, not the sum of all dumps.
+  const [warning,...more]=await warnings('stats: 200 1 1\\nstats: 200 2 3\\nstats: 404 1 1\\n');
+  assert.match(warning,/At least 3 finished requests are missing/);
+  assert.deepEqual(more,[]);
+  assert.deepEqual(await warnings('stats: 200 1 1\\n'),[]);
+  assert.deepEqual(await warnings(''),[]);
 });
 
 // feature: executors/tsung
