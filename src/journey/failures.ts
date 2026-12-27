@@ -62,6 +62,9 @@ export function networkReason(text:string){
   if(/ENOTFOUND|EAI_AGAIN|NAME_NOT_RESOLVED|UNKNOWN_HOST/.test(text))return 'host name not found';
   if(/NETWORK_CHANGED|INTERNET_DISCONNECTED/.test(text))return 'network connection changed';
   if(/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|ERR_SSL|SSL_ERROR/.test(text))return 'TLS certificate or handshake error';
+  // Every other network error of a browser: its code is a fixed word that holds nothing of the page.
+  const code=/\bnet::(ERR_[A-Z0-9_]{1,60})|\b(NS_ERROR_[A-Z0-9_]{1,60})/.exec(text);
+  if(code)return 'network error '+(code[1]??code[2]);
 }
 // Only fixed texts of our own: an error message can hold a model's or a server's words.
 function reasonOf(error:unknown,detail:Detail|undefined){
@@ -199,6 +202,11 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
     message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'?capital(kind):kind)+' "'+detail.expected+'" '+(wanted==='expected'?'not found':'found');
   }else if(detail&&!detail.sensitive&&detail.field==='status'&&typeof detail.actual==='number'){
     message='Status '+detail.actual+(detail.reason==='status must differ'?' is not allowed':detail.expected===undefined?'':', expected '+String(detail.expected));
+  }else if(step&&detail?.reason==='text differs'&&!detail.sensitive){
+    // Which text, and what the author expected there. What the page shows instead is never said.
+    const {subject,expected}=authored(step,detail);
+    message=(subject==='title'?'Title':'Text')+' differs'+
+      (typeof expected!=='string'||subject!==undefined&&credentialName(subject)?'':', expected "'+expected+'"');
   }else if(detail?.reason!==undefined)message=capital(step?lateReason(step,detail.reason):detail.reason);
   else{
     let code:string|undefined;
