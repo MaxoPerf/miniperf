@@ -6,9 +6,11 @@ export const portableK6Header = '// MiniPerf portable k6 v1';
 export const perUserK6Header = '// MiniPerf portable k6 v2';
 
 type Tags = Record<string,string>;
-type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null; extractionFailed?:boolean};
-type CsvGroup = {request:Request; count:number; durations:number[]};
-type Interval = {gauge?:number; waiting:number; requests:Request[]; csv:Map<string,CsvGroup>; size:number};
+type Request = {timestampMs:number; tags:Tags; elapsedMs:number|null; extractionFailed?:boolean; waitingMs?:number; connectingMs?:number; tlsMs?:number};
+type CsvGroup = {request:Request; count:number; durations:number[]; waiting:number[]; connecting:number[]; tls:number[]};
+const timings={http_req_waiting:'waiting',http_req_connecting:'connecting',http_req_tls_handshaking:'tls'} as const;
+const timingFields={waiting:'waitingMs',connecting:'connectingMs',tls:'tlsMs'} as const;
+type Interval = {gauge?:number; received:number; waiting:number; requests:Request[]; csv:Map<string,CsvGroup>; size:number};
 type Emit = (row:ReturnType<typeof observation>)=>Promise<void>;
 
 // k6 normally copies the custom request name into the URL system tag.
@@ -25,11 +27,14 @@ function isRuntimeBridge(tags:Tags, csv=false):boolean {
     (url.hostname==='localhost' || url.hostname==='[::1]' || /^127(?:\.\d+){3}$/.test(url.hostname));
 }
 
-function observation({timestampMs,tags,elapsedMs,extractionFailed}:Request, gauge:number, partitionId:string) {
+function observation({timestampMs,tags,elapsedMs,extractionFailed,waitingMs,connectingMs,tlsMs}:Request, gauge:number, partitionId:string, bytes?:number) {
   const code=tags.status || '', failed=!!tags.error || tags.expected_response==='false';
   const known=failed || tags.expected_response==='true';
   return {kind:known?'observation':'replay-unclassified', timestamp:timestampMs,timestampMs,
     label:tags.name || tags.url || '',sampleKind:'transaction',elapsedMs,
+    ...(waitingMs!==undefined && {latencyMs:waitingMs}),
+    ...(connectingMs!==undefined && {connectMs:connectingMs+(tlsMs ?? 0)}),
+    ...(bytes!==undefined && {bytes}),
     ...(known ? {outcome:failed?'failed_error_code':extractionFailed?'failed_assertion':'passed'} : {outcomeAvailability:'unavailable'}),
     ...(extractionFailed && {error:{code,message:'MiniPerf response extraction failed'}}),
     ...(failed && {error:{code,message:tags.error || `Response code: ${code}`}}),
@@ -78,6 +83,13 @@ export class K6Results {
   private pending = new Map<string,{request:Request; window:Interval; expires:number; failureChecked?:boolean}>();
   private failedPortable = false;
   private httpSeen = false;
+  private received = 0;
+  private sawReceived = false;
+  private lastRequest?:{time:string; request:Request};
+  /** Set when a scenario iteration finished without any HTTP request. */
+  completedIteration = false;
+  /** Result profile for the managed platform. */
+  platform = false;
   /** A script without k6/http has no requests to report: its iterations are its transactions. */
   countIterations = false;
   /** Set by the live adapter to keep every non-HTTP metric. */
@@ -133,13 +145,17 @@ export class K6Results {
   private window(timestampMs:number):Interval {
     const second=Math.floor(timestampMs/1000);
     let window=this.windows.get(second);
-    if (!window) {window={requests:[],csv:new Map(),size:0,waiting:0};this.windows.set(second,window);}
+    if (!window) {window={requests:[],csv:new Map(),size:0,waiting:0,received:0};this.windows.set(second,window);}
     this.latest=Math.max(this.latest,second);
     return window;
   }
   private reserve(window:Interval, size:number) {
     if (++this.entries>200000 || (this.bytes+=size)>64*1024*1024) throw Error('k6 request correlation capacity exceeded');
     window.size+=size;
+  }
+  private receive(timestampMs:number, value:unknown) {
+    this.window(timestampMs).received+=nonnegative(value,'data_received');
+    this.sawReceived=true;
   }
   private gauge(window:Interval, value:unknown) {
     const vus=nonnegative(value,'vus');
@@ -170,10 +186,18 @@ export class K6Results {
     if (metric==='iteration_duration') {
       const tags=data.tags as Tags|undefined;
       // setup() and teardown() carry no scenario tag.
-      if (!this.countIterations || this.httpSeen || !tags?.scenario) return;
+      if (this.httpSeen || !tags?.scenario) return;
+      if (this.platform) {this.completedIteration=true;return;}
+      if (!this.countIterations) return;
       const window=this.window(timestampMs);
       this.reserve(window,size);
       window.requests.push(readRequest({value:data.value,tags:{name:tags.scenario,scenario:tags.scenario,expected_response:'true'}},timestampMs));
+      return;
+    }
+    if (metric==='data_received') return this.receive(timestampMs,data.value);
+    if (Object.hasOwn(timings,metric)) {
+      if (this.lastRequest?.time===data.time)
+        this.lastRequest.request[timingFields[timings[metric as keyof typeof timings]]]=nonnegative(data.value,metric);
       return;
     }
     if (metric!=='vus' && metric!=='http_req_duration' && metric!=='miniperf_extract') return;
@@ -181,7 +205,9 @@ export class K6Results {
     if (metric==='miniperf_extract') return this.extraction(marker,data.tags?.name,data.value);
     if (metric==='vus') {this.gauge(this.window(timestampMs),data.value);return;}
     const request=readRequest({value:data.value,tags:data.tags},timestampMs);
+    this.lastRequest=undefined;
     if (isRuntimeBridge(request.tags)) return;
+    this.lastRequest={time:data.time,request};
     this.httpSeen=true;
     const window=this.window(timestampMs);
     this.reserve(window,size);
@@ -191,40 +217,57 @@ export class K6Results {
   csv(fields:string[],header:string[],size:number) {
     if (fields.length!==header.length) throw Error('Invalid k6 CSV column count');
     const {metric_name:metric,timestamp,metric_value:value,...tags}=Object.fromEntries(header.map((h,i)=>[h,fields[i]!]));
-    if (!['http_reqs','http_req_duration','vus','miniperf_extract'].includes(metric!)) return;
+    if (!['http_reqs','http_req_duration','vus','miniperf_extract','data_received'].includes(metric!) && !Object.hasOwn(timings,metric!)) return;
     const marker = tags.metadata?.includes('miniperf_portable_v1=') ?
       new URLSearchParams(tags.metadata).get('miniperf_portable_v1') ?? undefined : undefined;
     if (metric==='miniperf_extract') return this.extraction(marker,tags.name,value ? Number(value) : NaN);
     const seconds=nonnegative(timestamp,'CSV epoch seconds');
     const timestampMs=seconds*1000;
     if (!Number.isSafeInteger(seconds) || seconds>253402300799) throw Error('Invalid k6 CSV epoch seconds');
+    if (metric==='data_received') return this.receive(timestampMs,value);
     if (metric==='vus') {this.gauge(this.window(timestampMs),value);return;}
     if (isRuntimeBridge(tags,true)) return;
     const window=this.window(timestampMs);
     this.reserve(window,size);
     const key=JSON.stringify([timestamp,tags]);  // includes every system/custom tag and metadata column
     let group=window.csv.get(key);
-    if (!group) {group={request:{timestampMs,tags,elapsedMs:null},count:0,durations:[]};window.csv.set(key,group);}
+    if (!group) {group={request:{timestampMs,tags,elapsedMs:null},count:0,durations:[],waiting:[],connecting:[],tls:[]};window.csv.set(key,group);}
     if (metric==='http_reqs') {
       if (Number(value)!==1) throw Error('Expected one request per native k6 http_reqs point');
       this.portable(marker,group.request,window);
       group.count++;
-    } else group.durations.push(nonnegative(value,'duration'));
+    } else if (Object.hasOwn(timings,metric!)) group[timings[metric as keyof typeof timings]].push(nonnegative(value,metric!));
+    else group.durations.push(nonnegative(value,'duration'));
   }
   async flush(emit:Emit,final=false,live=false) {
     const oldest = this.pending.values().next().value;
     if (oldest && (final || performance.now() >= oldest.expires))
       throw Error('Missing k6 extraction result');
     const cutoff=final ? Infinity : Math.max(this.latest-1,live ? Math.floor((Date.now()-400)/1000) : -Infinity);
+    const requestsIn=(window:Interval)=>window.requests.length+[...window.csv.values()].reduce((n,group)=>n+group.count,0);
+    // Bytes can arrive after the last request, when k6 closes its connections.
+    const last=final ? [...this.windows.values()].findLast(requestsIn) : undefined;
+    if (last) for (const window of this.windows.values()) if (window!==last && !requestsIn(window)) {
+      last.received+=window.received;
+      window.received=0;
+    }
     for (const [second,window] of this.windows) {
       if (second>=cutoff || window.waiting) continue;
-      const send=(r:Request)=>emit(observation(r,window.gauge ?? 0,this.partitionId));
+      this.received+=window.received;
+      let left=requestsIn(window);
+      const send=(r:Request)=>{
+        // data_received is per window: spread it evenly over the window's requests.
+        const bytes=this.sawReceived ? Math.round(this.received/left--) : undefined;
+        if (bytes!==undefined) this.received-=bytes;
+        return emit(observation(r,window.gauge ?? 0,this.partitionId,bytes));
+      };
       for (const r of window.requests) await send(r);
       this.entries-=window.requests.length;
-      for (const {request,count,durations} of window.csv.values()) {
+      for (const {request,count,durations,waiting,connecting,tls} of window.csv.values()) {
         // Count is authoritative. When extra timings conflict, no subset is attributable.
-        for (let i=0;i<count;i++) await send({...request,elapsedMs:durations.length<=count ? durations[i] ?? null : null});
-        this.entries-=count+durations.length;
+        for (let i=0;i<count;i++) await send({...request,elapsedMs:durations.length<=count ? durations[i] ?? null : null,
+          ...(waiting[i]!==undefined && {waitingMs:waiting[i]}),...(connecting[i]!==undefined && {connectingMs:connecting[i]}),...(tls[i]!==undefined && {tlsMs:tls[i]})});
+        this.entries-=count+durations.length+waiting.length+connecting.length+tls.length;
       }
       this.bytes-=window.size;
       this.windows.delete(second);

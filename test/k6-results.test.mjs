@@ -40,7 +40,9 @@ test('k6 CSV binds requests, gauges and durations by producer, second and tags',
   const [a,b]=await Promise.all([readCsv(input),readCsv(input)]);
   assert.deepEqual(a.map(e=>[e.label,e.concurrency,e.responseCode,e.elapsedMs]),[
     ['fast, /a',7,'200',8],['slow',7,'503',40],['isolated',7,'204',null],['setup',0,'200',null]]);
-  assert.ok(a.every(e=>e.bytes===undefined && e.partitionId===a[0].partitionId));
+  // data_received is per second: 1000 bytes spread over the three requests of that second.
+  assert.deepEqual(a.map(e=>e.bytes),[333,334,333,0]);
+  assert.ok(a.every(e=>e.partitionId===a[0].partitionId));
   assert.notEqual(a[0].partitionId,b[0].partitionId);
   const aggregate=new ResultAggregator(); for(const event of [...a,...b]) aggregate.add(event);
   const totals=aggregate.snapshot({fromMs:1710000000000,toMs:1710000001000});
@@ -84,7 +86,7 @@ test('native k6 setup, VU and teardown requests reach live and replay criteria w
   assert.deepEqual(actual.map(e=>[e.label,e.concurrency,e.responseCode,e.outcome]),[
     ['setup',0,'200','passed'],['success',1,'200','passed'],['unavailable',1,'503','failed_error_code'],
     ['accepted',1,'418','passed'],['teardown',0,'200','passed']]);
-  assert.ok(actual.every(e=>Number.isFinite(e.elapsedMs) && e.bytes===undefined));
+  assert.ok(actual.every(e=>Number.isFinite(e.elapsedMs) && Number.isFinite(e.bytes)));
   if(process.env.MINIPERF_QUALIFICATION_RECEIPT) await copyFile(csv,process.env.MINIPERF_QUALIFICATION_RECEIPT);
 });
 

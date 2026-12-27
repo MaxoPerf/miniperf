@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import {platformResults} from '../result-profile.js';
 import { extname, resolve } from 'node:path';
 import {workloadJmeterRequest,workloadJmeterAssertion,workloadTransaction} from '../workload-keys.js';
 import {YamlKeyConflict} from '../yaml-spelling.js';
@@ -63,7 +64,7 @@ function responseAssertions(input: unknown): string {
       '<collectionProp name="Asserion.test_strings">' + patterns + '</collectionProp>'
       + prop('Assertion.test_field','Assertion.response_' + field)
       + bool('Assertion.assume_success',assume && i === 0)
-      + prop('Assertion.custom_message','MiniPerf ' + subject + ' assertion failed')
+      + (platformResults() ? '' : prop('Assertion.custom_message','MiniPerf ' + subject + ' assertion failed'))
       + '<intProp name="Assertion.test_type">' + type + '</intProp>')).join('');
 }
 
@@ -375,7 +376,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const {keepalive, timeout, assert, protocol:handler, 'body-file':bodyFile,'upload-files':uploads,'content-encoding':charset,body, ...http}=leaf;
     if (handler !== undefined && handler !== 'http' && handler !== 'https')
       throw new Error('JMeter HTTP request protocol must be http or https');
-    const form = isObject(body) ? body : undefined;
+    let form = isObject(body) ? body : undefined;
     const raw = text(http.url,'Request URL');
     // URL resolves relative paths and escapes braces. Keep JMeter expressions intact until sampler execution.
     let marker = 'miniperfvariable';
@@ -390,6 +391,14 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
     const restore = (value:string) => value.replace(new RegExp(marker+'(\\d+)z','g'), (_,i:string) => variables[Number(i)]!);
     if (handler === 'https' && url.protocol !== 'https:') throw new Error('JMeter https protocol requires an HTTPS URL');
     const upload=fileArguments(request.method,body,bodyFile,uploads,options);
+    if (form && !upload && !['GET','HEAD'].includes(request.method)) {
+      const type = Object.entries(request.headers).find(([key]) => key.toLowerCase() === 'content-type')?.[1];
+      const media = type?.split(';')[0]!.trim().toLowerCase();
+      if (media === 'application/json' || media?.endsWith('+json')) {
+        request.body = JSON.stringify(form);
+        form = undefined;
+      }
+    }
     const inherited=charset===undefined ? scenario['content-encoding'] : charset;
     const encoding=inherited===undefined && form ? 'UTF-8' : inherited;
     if (encoding!==undefined && (typeof encoding!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9+._:-]*$/.test(encoding)))
