@@ -87,6 +87,8 @@ These development-build diagnostics cover [AI conditions](https://miniperf.io/li
 | <a id="runtime_ai_mask_overlay_failed"></a>`RUNTIME_AI_MASK_OVERLAY_FAILED` | The browser could not apply the required mask. | Check page restrictions and capture support. Keep masking enabled. |
 | <a id="runtime_ai_screenshot_failed"></a>`RUNTIME_AI_SCREENSHOT_FAILED` | The browser could not capture the viewport. | Check the browser session and page readiness. |
 
+<a id="runtime_ai_invalid_response"></a>The code for a repeated check without a boolean answer was removed and no run reports it. Use the reason code that the failed visit records.
+
 ## Check runtime AI step outcomes
 
 A runtime AI step takes a fresh masked viewport and DOM/ARIA observation, asks the provider for one typed decision and applies it locally. Typed text and variable reads never leave the runner. Element references only work for the observation that issued them. Each step writes one receipt with the original `invocationId`, the outcome and a reason code, even when recording is off. Receipts contain timings (`aiMs`, `actionMs`, `driverMs`, `appMs`) and no pixels, typed text or page values.
@@ -154,6 +156,8 @@ A step with a `judge` block ends in one of these when it does not pass. See [jud
 | <a id="judge_refused"></a>`judge_refused` | The judge provider refused the evidence. |
 | <a id="budget_exhausted"></a>`budget_exhausted` | The cost or time budget ran out before every sample finished, or `max_cost_usd` is set and a call's cost is unknown (fail closed). |
 | <a id="score_regression"></a>`score_regression` | The score fell further below the baseline run than `max_score_drop` allows. |
+
+<a id="deterministic_precheck_failed"></a>The code for a failed check before judging was removed. A failed `status` or other deterministic key on a judged step now fails as an ordinary HTTP assertion, and no judge is called.
 
 ## Inference provider failures
 

@@ -34,7 +34,7 @@ A class linkage failure can mean incompatible bytecode. Never retry a load test 
 private datacenter with recorder support. Recorded traffic can hold secrets, so keep `reveal` off
 unless the user asks. Scripts that launch their own browsers must use the proxy environment.
 
-Generated Selenium steps run in Chrome or Firefox (`scenario.browser`, `modules.selenium.geckodriverPath`)
+Generated Selenium steps run in Chrome, Firefox or Edge (`scenario.browser`, `modules.selenium.geckodriverPath`)
 and accept `if`, `loop` and `foreach` blocks, frame and window actions, `drag` and `typeSecret`.
 Named screenshots in a loop get `-2`, `-3` suffixes. Unsupported `moz:firefoxOptions` keys
 (only `args`, `binary`, `prefs`) and `loopOverData` are rejected. Failed response capture and proxy recording require Chrome.
@@ -110,6 +110,10 @@ Generated Apiritif requests reuse connections per virtual user. Set
 `storeCookie: true` when the test requires a cookie across requests. Keep
 the default HTTP success check unless the scenario deliberately handles
 error responses. Use a positive `http-code` check for an expected 404.
+
+A run with pass or fail rules writes `miniperf-criteria.json` with the outcome of every rule. Read it instead of parsing the console. A host that stores results itself can set `MINIPERF_RESULT_PROFILE=platform` and name secret variables in `MINIPERF_REDACT_ENV`; read [results for a host platform](https://miniperf.io/library/ref-results.md#results-for-a-host-platform) first, because transformed values stay visible.
+
+`run --executor` takes `--runtime-concurrency` and `--runtime-queue-limit` to bound runtime AI calls. A full queue fails with `RUNTIME_AI_OVERLOADED`. `--no-correlate` was removed: compile probes only with `--correlate`.
 
 ## The short path
 

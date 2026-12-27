@@ -2866,10 +2866,6 @@
      "doc": "site/guides/correlation.md",
      "test": "test/api-correlation-drift.test.mjs"
     },
-    "no-correlate": {
-     "doc": "site/guides/correlation-sentences.md",
-     "test": "test/api-autolink.test.mjs"
-    },
     "no-share-page": {
      "doc": "site/guides/compile-review.md",
      "test": "test/journey-ai-gate.test.mjs"
@@ -3133,6 +3129,14 @@
     "runtime-budget": {
      "doc": "site/guides/native-api.md",
      "test": "test/api-native-flow-cli.test.mjs"
+    },
+    "runtime-concurrency": {
+     "doc": "site/guides/user-data.md",
+     "test": "test/tier-flags-journey-unit.test.mjs"
+    },
+    "runtime-queue-limit": {
+     "doc": "site/guides/user-data.md",
+     "test": "test/tier-flags-journey-unit.test.mjs"
     },
     "runtime-endpoint": {
      "doc": "site/guides/choose-provider.md",
@@ -3406,7 +3410,7 @@
     },
     "RUNTIME_AI_OVERLOADED": {
      "doc": "docs/errors.md",
-     "test": "test/tier-errors-runtime-unit.test.mjs"
+     "test": "test/tier-errors-runtime-queue-e2e.test.mjs"
     },
     "RUNTIME_AI_PROVIDER_REFUSED": {
      "doc": "docs/errors.md",
@@ -3459,10 +3463,6 @@
     "conflicting_yaml_keys": {
      "doc": "docs/errors.md",
      "test": "test/tier-errors-diagnostics-e2e.test.mjs"
-    },
-    "deterministic_precheck_failed": {
-     "doc": "docs/errors.md",
-     "test": "test/journey-judge-precheck.test.mjs"
     },
     "dataset_exhausted": {
      "doc": "docs/errors.md",
@@ -3530,19 +3530,15 @@
     },
     "RUNTIME_AI_BROWSER_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/tier-errors-k6-browser-unit.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_CONTROL_FAILED": {
      "doc": "docs/errors.md",
      "test": "test/tier-errors-runtime-e2e.test.mjs"
     },
-    "RUNTIME_AI_INVALID_RESPONSE": {
-     "doc": "docs/errors.md",
-     "test": "test/control-docs.test.mjs"
-    },
     "RUNTIME_AI_PAGE_SNAPSHOT_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/tier-errors-k6-browser-unit.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "RUNTIME_AI_SCREENSHOT_FAILED": {
      "doc": "docs/errors.md",
@@ -3550,7 +3546,7 @@
     },
     "RUNTIME_AI_MASK_OVERLAY_FAILED": {
      "doc": "docs/errors.md",
-     "test": "test/tier-errors-k6-browser-unit.test.mjs"
+     "test": "test/tier-errors-browser-e2e.test.mjs"
     },
     "score_regression": {
      "doc": "docs/errors.md",

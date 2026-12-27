@@ -6,7 +6,7 @@ import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-// feature: journeyKeys/use
+// feature: stepActions/use
 test('a missing flow is named by its project path, with or without a flows folder',async t=>{
   const root=await mkdtemp(join(tmpdir(),'miniperf-flow-'));
   t.after(()=>rm(root,{recursive:true,force:true}));

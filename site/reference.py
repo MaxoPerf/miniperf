@@ -167,6 +167,7 @@ def flags(command,options,glossary,items):
             'with `compile --frozen` and use the frozen decision limit. '
             'See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. '
             'See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
+        body.append(marker('no-correlate')+'The opt-out flag for probes was removed. Leave out `--correlate` and compile sends no probe.')
         body.insert(3,'Start the library server in a separate terminal with `node examples/api/journey/server.mjs` before replay. Planning prints the intended workload. Compilation can write a lock or use a provider. Running sends traffic.')
     heading='## Command syntax'
     if ' ' in command and command!='plan compile run':

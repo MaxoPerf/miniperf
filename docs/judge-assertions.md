@@ -27,6 +27,8 @@ judge:
 
 A judge step passes or fails on its score. Every other result is a stable code listed in [judge outcomes](errors.md#judge-outcomes): `judge_unavailable`, `judge_uncertain`, `judge_refused`, `budget_exhausted` and `score_regression`. None is retried automatically.
 
+<a id="deterministic_precheck_failed"></a>A failed deterministic key no longer has its own judge outcome. It fails as an ordinary HTTP assertion and no judge is called.
+
 `budget.max_cost_usd` fails closed: if a call's cost cannot be priced (a `byo`, `openai` or `anthropic` model missing from the price table, or a reply without token usage such as a streamed one), the judge stops with `budget_exhausted` and the reason `cost unknown, cannot enforce budget`. The `local` provider costs nothing and is always allowed. Without `max_cost_usd`, nothing changes.
 
 ## Receipt

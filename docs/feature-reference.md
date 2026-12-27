@@ -841,7 +841,6 @@ Failure recovery: `docs/errors.md`.
 | `model` | `site/guides/compile-review.md` | `test/journey-doctor.test.mjs` | HTTP runtime checks require a model without requiring any browser installation |
 | `module` | `site/guides/project-tools.md` | `test/tool-workbench.test.mjs` | add previews, writes a restricted declaration and keeps comments |
 | `name` | `site/guides/exchange.md` | `test/editor.test.mjs` | flow extraction keeps the expanded plan and refuses an existing flow |
-| `no-correlate` | `site/guides/correlation-sentences.md` | `test/api-autolink.test.mjs` | --no-correlate sends nothing while compiling |
 | `no-quarantine` | `docs/ci.md` | `test/ci-quarantine.test.mjs` | ci writes reports, history and baseline; quarantine keeps exit 0; a failing run leaves the baseline alone |
 | `no-share-page` | `site/guides/compile-review.md` | `test/journey-ai-gate.test.mjs` | a line that needs the page: without a terminal it stops with the command that compiles it |
 | `offline` | `site/guides/services.md` | `test/journey-installed-replay.test.mjs` | a clean npm install replays the pinned and selectively recompiled flows offline in Chrome |
@@ -878,12 +877,14 @@ Failure recovery: `docs/errors.md`.
 | `runtime-api-key-env` | `site/guides/local-agents.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `runtime-api-key-header` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | --runtime-api-key-header sends the runtime key in that header instead of bearer authorization |
 | `runtime-budget` | `site/guides/native-api.md` | `test/api-native-flow-cli.test.mjs` | k6 runtime receives the same scoped instructions before and after removing source flows |
+| `runtime-concurrency` | `site/guides/user-data.md` | `test/tier-flags-journey-unit.test.mjs` | the runtime queue flags reach the run, and every bad use is refused before any traffic |
 | `runtime-endpoint` | `site/guides/choose-provider.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `runtime-mode` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `runtime-model` | `site/guides/compile-review.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `runtime-only` | `site/guides/choose-provider.md` | `test/tier-flags-journey-e2e.test.mjs` | saved AI settings answer the phase that they were saved for, until they are reset |
 | `runtime-origin` | `site/guides/approve-runtime.md` | `test/journey-cloud.test.mjs` | managed runtime partitions require synchronized placement and one reviewed group budget |
 | `runtime-provider` | `site/guides/choose-provider.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
+| `runtime-queue-limit` | `site/guides/user-data.md` | `test/tier-flags-journey-unit.test.mjs` | the runtime queue flags reach the run, and every bad use is refused before any traffic |
 | `runtime-stream` | `site/guides/check-model.md` | `test/journey-cli.test.mjs` | split endpoints isolate keys, prompts, visual evidence and frozen replay |
 | `save-recordings` | `site/guides/correlation-sentences.md` | `test/api-autolink.test.mjs` | the CLI compiles sentences against a chat endpoint, links them and saves the recordings |
 | `scenario` | `site/guides/pinned-flows.md` | `test/journey-activation.test.mjs` | preview, activate one scenario, verify its backup and roll back without inference |
@@ -941,7 +942,7 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_ASSERTION_FALSE` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
 | `RUNTIME_AI_ASSERTION_UNCERTAIN` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
 | `RUNTIME_AI_ATTEMPTS_EXHAUSTED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
-| `RUNTIME_AI_BROWSER_FAILED` | `docs/errors.md` | `test/tier-errors-k6-browser-unit.test.mjs` | a failed  |
+| `RUNTIME_AI_BROWSER_FAILED` | `docs/errors.md` | `test/tier-errors-browser-e2e.test.mjs` | RUNTIME_AI_BROWSER_FAILED names any other failure of the page in the k6 browser |
 | `RUNTIME_AI_BUDGET_EXCEEDED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_BUDGET_EXCEEDED stops the decision after the last paid one |
 | `RUNTIME_AI_CALL_BUDGET_EXCEEDED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
 | `RUNTIME_AI_CANCELLED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_CANCELLED is saved when the run is stopped while the model answers |
@@ -953,12 +954,11 @@ Failure recovery: `docs/errors.md`.
 | `RUNTIME_AI_EVIDENCE_UNAVAILABLE` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
 | `RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED` | `docs/errors.md` | `test/tier-errors-browser-e2e.test.mjs` | RUNTIME_AI_FREE_ALLOWANCE_EXHAUSTED ends the step when the allowance runs out during the run |
 | `RUNTIME_AI_HOOK_FAILED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_HOOK_FAILED names the hook and never asks the model |
-| `RUNTIME_AI_INVALID_RESPONSE` | `docs/errors.md` | `test/control-docs.test.mjs` | offline inspection preserves failed control diagnostics and links each one to recovery guidance |
 | `RUNTIME_AI_INVALID_STEP` | `docs/errors.md` | `test/tier-errors-browser-e2e.test.mjs` | RUNTIME_AI_INVALID_STEP refuses a runtime input that is not text |
-| `RUNTIME_AI_MASK_OVERLAY_FAILED` | `docs/errors.md` | `test/tier-errors-k6-browser-unit.test.mjs` | a failed  |
+| `RUNTIME_AI_MASK_OVERLAY_FAILED` | `docs/errors.md` | `test/tier-errors-browser-e2e.test.mjs` | RUNTIME_AI_MASK_OVERLAY_FAILED names a page that blocks the mask over private fields |
 | `RUNTIME_AI_NOT_AUTHORIZED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
-| `RUNTIME_AI_OVERLOADED` | `docs/errors.md` | `test/tier-errors-runtime-unit.test.mjs` | a full queue refuses at once and a queued decision gives up after its time |
-| `RUNTIME_AI_PAGE_SNAPSHOT_FAILED` | `docs/errors.md` | `test/tier-errors-k6-browser-unit.test.mjs` | a failed  |
+| `RUNTIME_AI_OVERLOADED` | `docs/errors.md` | `test/tier-errors-runtime-queue-e2e.test.mjs` | RUNTIME_AI_OVERLOADED refuses a decision when the provider is busy and nobody may wait |
+| `RUNTIME_AI_PAGE_SNAPSHOT_FAILED` | `docs/errors.md` | `test/tier-errors-browser-e2e.test.mjs` | RUNTIME_AI_PAGE_SNAPSHOT_FAILED names a page that the k6 browser cannot read |
 | `RUNTIME_AI_PROVIDER_REFUSED` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_PROVIDER_REFUSED is the code for a provider plugin that declines |
 | `RUNTIME_AI_PROVIDER_UNAVAILABLE` | `docs/errors.md` | `test/tier-errors-runtime-e2e.test.mjs` | RUNTIME_AI_ |
 | `RUNTIME_AI_QUEUE_TIMEOUT` | `docs/errors.md` | `test/tier-errors-runtime-unit.test.mjs` | a full queue refuses at once and a queued decision gives up after its time |
@@ -977,7 +977,6 @@ Failure recovery: `docs/errors.md`.
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `criterion_target` | `docs/errors.md` | `test/journey-criteria.test.mjs` | native run evaluates the final criterion verdict |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
-| `deterministic_precheck_failed` | `docs/errors.md` | `test/journey-judge-precheck.test.mjs` | failing status returns a tagged result and never throws |
 | `free_exhausted` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | free_exhausted stops the run with the reset time before its first request |
 | `invalid_action_sequence` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_criterion` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | invalid_criterion lists every refused rule at its line and stops the run |

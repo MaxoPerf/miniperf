@@ -247,6 +247,54 @@ The local store keeps first, last and up to five recent samples per runner, scen
 | `junit-xml` | Defaults to `xunit.xml` in the artifact directory, adding a numeric suffix on collision. Set `filename` to override. `data-source` accepts `sample-labels` (default, transaction labels) or `pass-fail` (criteria). The default uses individual functional cases when available. `dataSource: pass-fail` always selects criteria. Cases without a duration omit `time`. Unknown functional outcomes produce errors. For load tests, a confirmed failure with no category produces an error and an explicit assertion produces a failure. A label with unavailable verdicts and no known failures is marked skipped. |
 | `influxdb-reporter` | Sends configured time-series points to InfluxDB. Retain the local files for inspection. |
 
+## Results for a host platform
+
+A service that runs MiniPerf and stores the results itself can set two environment variables. Local runs do not need them.
+
+| Variable | Meaning |
+| --- | --- |
+| `MINIPERF_RESULT_PROFILE` | Set it to `platform` for complete results. Unset or empty means off. Any other value stops the run with an error. |
+| `MINIPERF_REDACT_ENV` | Comma-separated names of environment variables whose values are secret. Each value is written as `********`. Unset or empty variables add nothing. |
+
+With `MINIPERF_RESULT_PROFILE=platform`:
+
+- Every sample carries users, bytes, latency and connect time. A value that the engine cannot measure for that sample is `0`. An engine that does measure it leaves it out of a passed, answered sample when the value is missing.
+- Every failed transaction carries an error row.
+- Test cases are named by their plain names, without the file or class prefix.
+- URL paths stay readable. Query values and credentials in addresses stay masked.
+- A failed test case is a result, so it does not fail the run by itself. Pass or fail rules still do.
+
+[What each executor measures](../../docs/executors.md#what-each-executor-measures) lists the differences between executors.
+
+### Hidden values
+
+A value named in `MINIPERF_REDACT_ENV` is found however it is spelled, one character at a time: as written, percent-encoded with any set of characters, with `+` for a space, with JSON escapes, or with XML entities. Results, evidence and saved failed exchanges are masked. The files that `jmeter`, `k6`, `locust`, `molotov`, `ab`, `siege`, `tsung`, `gatling` and `grinder` leave in the artifacts directory are masked after the engine ends. With the profile on, names and messages from test frameworks are masked too.
+
+A value that the test itself transforms is not found. This includes base64, a hash, encryption and compression. Files that other executors or your own programs write are not rewritten, and a process that is killed can leave them unmasked. Treat native logs and recordings as sensitive.
+
+### Criteria results file
+
+A run with pass or fail rules writes `miniperf-criteria.json` beside `miniperf-verdict.json`, with the same numeric suffix. It does not need the profile. Its [schema](../../docs/schema-fields.md#criteria-results) is `criteria-results` version `1.0.0`.
+
+```json
+{
+  "schema_version": "1.0.0",
+  "criteria": [
+    {"rule": 1, "execution": 1, "text": "p95 of Home >= 1ms", "label": "Home",
+     "outcome": "breached", "fail": true, "actual": 0.042, "unit": "s", "threshold": 0.001}
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `rule`, `execution` | One-based rule number, and the execution number for a rule on one execution. |
+| `text`, `label` | The rule as MiniPerf reads it, at most 200 characters after masking, and its label. The rule's `message` is never saved. |
+| `outcome` | `breached`, `ok`, `no-data` or `skipped`. A rule that the run did not judge, because it ended with an error or was interrupted, is `skipped`. |
+| `fail` | Whether a breach fails the run. |
+| `actual`, `threshold`, `unit` | The measured value, or `null`, and the limit, both in `s`, `%`, `bytes` or `count`. |
+| `written` | The rule as it stood in the file. |
+
 ## Exit codes and verdicts
 
 | Exit | Interpretation |

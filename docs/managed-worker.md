@@ -175,6 +175,6 @@ Run `node --test test/journey-exchange.test.mjs` after building to check revisio
 A host platform that collects the results itself sets two variables in the engine process environment. Local runs do not set them and behave as before.
 
 - `MINIPERF_RESULT_PROFILE` asks for platform-style results. It accepts only `platform`. Unset or empty means off. Any other value stops the run with an error, so a typo never turns the profile off silently.
-- `MINIPERF_REDACT_ENV` lists the names of variables, separated by commas, whose values are secret. The engine hides each value, and its URL-encoded and form-encoded spellings, in everything it writes. Longer values are hidden first. Names that are unset or empty add nothing.
+- `MINIPERF_REDACT_ENV` lists the names of variables, separated by commas, whose values are secret. The engine hides each value in its results, in any of the spellings listed under [results for a host platform](https://miniperf.io/library/ref-results.md#results-for-a-host-platform), which also says what stays visible. Longer values are hidden first. Names that are unset or empty add nothing.
 
 With `MINIPERF_REDACT_ENV=PASS,TOKEN`, `PASS=p@ss word` and `TOKEN=abc`, the text `GET /x?pw=p%40ss%20word&t=abc` is written as `GET /x?pw=********&t=********`.
