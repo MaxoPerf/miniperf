@@ -2,7 +2,7 @@
 
 Suppose your checkout test needs to measure how long a local catalog lookup takes. You want one timing per lookup, a configurable number of reads and a clear failure if the book is out of stock. Build an executor that sends each observation to MiniPerf. You can inspect the resulting transactions with the same CLI you use for other workloads. To start from generated code instead, [measure a file read](#measure-a-file-read).
 
-This example reads [two book quantities](../../examples/extensions/extension/plugin/stock.json) from disk. It needs Node.js 22.12 or later and npm. No browser, account or running store is required.
+This example reads [two book quantities](../../examples/extensions/extension/plugin/stock.json) from disk. It needs Node.js 22.16 or later (not 23) and npm. No browser, account or running store is required.
 
 ## Install the example in a separate project
 
@@ -116,7 +116,7 @@ Next, [check the input catalog before a run and use the same package in a journe
 
 ## Measure a file read
 
-Use Node.js 22.12 or later, npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports.
+Use Node.js 22.16 or later (not 23), npm and a POSIX shell. The bundled [extension SDK](../../packages/sdk/README.md) needs a current MiniPerf. Check `miniperf --version` after [installing the CLI](installation.md). Use a matching local package for imports.
 
 Start in an empty directory. Scaffolding writes `package.json`, `src/index.ts` and `tsconfig.json` under `my-probe/`. Read the generated code before continuing. Installation can download dependencies. The checker executes the package with your operating system permissions.
 

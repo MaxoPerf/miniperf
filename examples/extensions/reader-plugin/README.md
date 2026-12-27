@@ -1,7 +1,7 @@
 # Check a CSV reader against valid and malformed rows
 <!-- navigation {"testType":"Extension","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. The verifier loads the local reader and the three files in `fixtures/`.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. The verifier loads the local reader and the three files in `fixtures/`.
 
 ```sh
 node --test examples/extensions/reader-plugin/verify.test.mjs

@@ -2,7 +2,7 @@
   "shardSeconds": 600,
   "groups": [
     {"name": "linux-x64", "runner": "ubuntu-24.04", "node": "22.22.0", "toolbox": true, "files": "*", "maxShards": 20},
-    {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", "node": "22.14.0", "toolbox": true, "maxShards": 6, "files": [
+    {"name": "linux-arm64", "runner": "ubuntu-24.04-arm", "node": "22.16.0", "toolbox": true, "maxShards": 6, "files": [
       "examples/engines/jvm-junit/verify.test.mjs",
       "examples/engines/python-pytest/verify.test.mjs",
       "test/ab-exchanges.test.mjs",
@@ -174,6 +174,7 @@
       "test/native-vegeta-tools.test.mjs",
       "test/newman-evidence.test.mjs",
       "test/newman-parity.test.mjs",
+      "test/node-version.test.mjs",
       "test/offline-bundle.test.mjs",
       "test/playwright-case-cohort.test.mjs",
       "test/playwright-metrics.test.mjs",
@@ -204,64 +205,64 @@
       "test/vegeta-prewarm.test.mjs",
       "test/vegeta-scenario.test.mjs"
     ]},
-    {"name": "package", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/package.sh"},
-    {"name": "docs-site", "runner": "ubuntu-24.04", "node": "22.14.0", "python": "3.12", "command": "bash scripts/ci/legs/docs-site.sh"},
+    {"name": "package", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/package.sh"},
+    {"name": "docs-site", "runner": "ubuntu-24.04", "node": "22.16.0", "python": "3.12", "command": "bash scripts/ci/legs/docs-site.sh"},
     {"name": "container-image", "runner": "ubuntu-24.04", "node": "22.22.0", "command": "bash scripts/ci/legs/container-image.sh"},
-    {"name": "agents", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/agents.sh"},
-    {"name": "controls-http", "runner": "ubuntu-24.04", "node": "22.14.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "k6,jmeter"}, "command": "node scripts/ci/qualify-controls.mjs"},
-    {"name": "controls-locust", "runner": "ubuntu-24.04", "node": "22.14.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "locust"}, "command": "bash scripts/ci/legs/controls-locust.sh"},
-    {"name": "controls-gatling", "runner": "ubuntu-24.04", "node": "22.14.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "gatling"}, "command": "node scripts/ci/qualify-controls.mjs"},
-    {"name": "controls-browser", "runner": "ubuntu-24.04", "node": "22.14.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "playwright,selenium,k6-browser"}, "command": "node scripts/ci/qualify-controls.mjs"},
-    {"name": "controls-arm64", "runner": "ubuntu-24.04-arm", "node": "22.14.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "k6,jmeter,locust,gatling"}, "command": "node scripts/ci/qualify-controls.mjs"},
-    {"name": "control-version-k6", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/control-version.sh k6", "files": [
+    {"name": "agents", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/agents.sh"},
+    {"name": "controls-http", "runner": "ubuntu-24.04", "node": "22.16.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "k6,jmeter"}, "command": "node scripts/ci/qualify-controls.mjs"},
+    {"name": "controls-locust", "runner": "ubuntu-24.04", "node": "22.16.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "locust"}, "command": "bash scripts/ci/legs/controls-locust.sh"},
+    {"name": "controls-gatling", "runner": "ubuntu-24.04", "node": "22.16.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "gatling"}, "command": "node scripts/ci/qualify-controls.mjs"},
+    {"name": "controls-browser", "runner": "ubuntu-24.04", "node": "22.16.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "playwright,selenium,k6-browser"}, "command": "node scripts/ci/qualify-controls.mjs"},
+    {"name": "controls-arm64", "runner": "ubuntu-24.04-arm", "node": "22.16.0", "toolbox": true, "env": {"MINIPERF_NO_SKIPS": "1", "MINIPERF_CONTROL_DRIVERS": "k6,jmeter,locust,gatling"}, "command": "node scripts/ci/qualify-controls.mjs"},
+    {"name": "control-version-k6", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/control-version.sh k6", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-k6-browser", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/control-version.sh k6-browser", "files": [
+    {"name": "control-version-k6-browser", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/control-version.sh k6-browser", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-jmeter", "runner": "ubuntu-24.04", "node": "22.14.0", "java": "21", "command": "bash scripts/ci/legs/control-version.sh jmeter", "files": [
+    {"name": "control-version-jmeter", "runner": "ubuntu-24.04", "node": "22.16.0", "java": "21", "command": "bash scripts/ci/legs/control-version.sh jmeter", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-locust", "runner": "ubuntu-24.04", "node": "22.14.0", "python": "3.11.15", "command": "bash scripts/ci/legs/control-version.sh locust", "files": [
+    {"name": "control-version-locust", "runner": "ubuntu-24.04", "node": "22.16.0", "python": "3.11.15", "command": "bash scripts/ci/legs/control-version.sh locust", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-gatling", "runner": "ubuntu-24.04", "node": "22.14.0", "java": "21", "command": "bash scripts/ci/legs/control-version.sh gatling", "files": [
+    {"name": "control-version-gatling", "runner": "ubuntu-24.04", "node": "22.16.0", "java": "21", "command": "bash scripts/ci/legs/control-version.sh gatling", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-playwright", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/control-version.sh playwright", "files": [
+    {"name": "control-version-playwright", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/control-version.sh playwright", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "control-version-selenium", "runner": "ubuntu-24.04", "node": "22.14.0", "command": "bash scripts/ci/legs/control-version.sh selenium", "files": [
+    {"name": "control-version-selenium", "runner": "ubuntu-24.04", "node": "22.16.0", "command": "bash scripts/ci/legs/control-version.sh selenium", "files": [
       "test/control-native-extensions.test.mjs",
       "test/control-parity.test.mjs",
       "test/control-versions.test.mjs",
       "test/qualify-control-effects.mjs"
     ]},
-    {"name": "phantom", "runner": "ubuntu-24.04", "node": "22.14.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/phantom.sh", "files": [
+    {"name": "phantom", "runner": "ubuntu-24.04", "node": "22.16.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/phantom.sh", "files": [
       "test/phantom-replay.test.mjs"
     ]},
-    {"name": "server-agent", "runner": "ubuntu-24.04", "node": "22.14.0", "java": "17.0.17+10", "command": "bash scripts/ci/legs/server-agent.sh", "files": [
+    {"name": "server-agent", "runner": "ubuntu-24.04", "node": "22.16.0", "java": "17.0.17+10", "command": "bash scripts/ci/legs/server-agent.sh", "files": [
       "test/service-server-agent.test.mjs"
     ]},
-    {"name": "classic-x64", "runner": "ubuntu-24.04", "node": "22.14.0", "container": "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd", "env": {"ERL_FLAGS": "+S 2:2 +SDcpu 2 +SDio 1"}, "prepare": "scripts/ci/install-classic.sh", "command": "bash scripts/ci/legs/classic.sh classic-x64", "files": [
+    {"name": "classic-x64", "runner": "ubuntu-24.04", "node": "22.16.0", "container": "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd", "env": {"ERL_FLAGS": "+S 2:2 +SDcpu 2 +SDio 1"}, "prepare": "scripts/ci/install-classic.sh", "command": "bash scripts/ci/legs/classic.sh classic-x64", "files": [
       "test/ab-exchanges.test.mjs",
       "test/ab-outcomes.test.mjs",
       "test/ab-population.test.mjs",
@@ -282,7 +283,7 @@
       "test/vegeta-evidence.test.mjs",
       "test/vegeta-scenario.test.mjs"
     ]},
-    {"name": "classic-arm64", "runner": "ubuntu-24.04-arm", "node": "22.14.0", "container": "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd", "env": {"ERL_FLAGS": "+S 2:2 +SDcpu 2 +SDio 1"}, "prepare": "scripts/ci/install-classic.sh", "command": "bash scripts/ci/legs/classic.sh classic-arm64", "files": [
+    {"name": "classic-arm64", "runner": "ubuntu-24.04-arm", "node": "22.16.0", "container": "ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd", "env": {"ERL_FLAGS": "+S 2:2 +SDcpu 2 +SDio 1"}, "prepare": "scripts/ci/install-classic.sh", "command": "bash scripts/ci/legs/classic.sh classic-arm64", "files": [
       "test/ab-exchanges.test.mjs",
       "test/ab-outcomes.test.mjs",
       "test/ab-population.test.mjs",
@@ -353,15 +354,15 @@
       "test/native-tools.test.mjs",
       "test/offline-bundle.test.mjs"
     ]},
-    {"name": "engine-installs", "runner": "ubuntu-24.04", "node": "22.14.0", "java": "21", "python": "3.11.15", "env": {"MINIPERF_TEST_ENGINE_INSTALLS": "all"}, "command": "bash scripts/ci/legs/engine-installs.sh", "files": [
+    {"name": "engine-installs", "runner": "ubuntu-24.04", "node": "22.16.0", "java": "21", "python": "3.11.15", "env": {"MINIPERF_TEST_ENGINE_INSTALLS": "all"}, "command": "bash scripts/ci/legs/engine-installs.sh", "files": [
       "test/engine-installers.test.mjs", "test/install-missing-parts.test.mjs", "test/runtime-installers.test.mjs"
     ]},
-    {"name": "desktop-macos-arm64", "runner": "macos-15", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin arm64"},
-    {"name": "desktop-macos-x64", "runner": "macos-15-intel", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin x64"},
-    {"name": "desktop-windows", "runner": "windows-2025", "node": "22.14.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh win32 x64"},
-    {"name": "docs-commands-linux", "runner": "ubuntu-latest", "node": "22.14.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands.sh"},
-    {"name": "docs-commands-macos", "runner": "macos-latest", "node": "22.14.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands-macos.sh"},
-    {"name": "docs-commands-windows", "runner": "windows-latest", "node": "22.14.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands.sh"}
+    {"name": "desktop-macos-arm64", "runner": "macos-15", "node": "22.16.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin arm64"},
+    {"name": "desktop-macos-x64", "runner": "macos-15-intel", "node": "22.16.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh darwin x64"},
+    {"name": "desktop-windows", "runner": "windows-2025", "node": "22.16.0", "java": "17.0.13+11", "python": "3.12.8", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/desktop.sh win32 x64"},
+    {"name": "docs-commands-linux", "runner": "ubuntu-latest", "node": "22.16.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands.sh"},
+    {"name": "docs-commands-macos", "runner": "macos-latest", "node": "22.16.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands-macos.sh"},
+    {"name": "docs-commands-windows", "runner": "windows-latest", "node": "22.16.0", "env": {"MINIPERF_NO_SKIPS": "1"}, "command": "bash scripts/ci/legs/docs-commands.sh"}
   ],
   "environments": [
     {"files": ["test/browser-allocation-native.test.mjs", "test/journey-locator-fallback.test.mjs", "test/journey-pending.test.mjs"], "env": {"MINIPERF_WAIT_BROWSER": "firefox", "MINIPERF_NO_SKIPS": "1"}, "extra": true},

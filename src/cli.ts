@@ -5,6 +5,7 @@ import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
 import {enginePluginsRan} from './journey/part-limits.js';
+import {nodeWarning} from './node-version.js';
 
 const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','judge','lsp','mcp','monitor','plan','plugin','project','record','run','runtime','sdk','secret','tool','watch'];
 
@@ -172,6 +173,8 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 const argv = process.argv.slice(2);
+const oldNode = nodeWarning(process.versions.node);
+if (oldNode) process.stderr.write('Warning: ' + oldNode + '\n');
 // On a terminal, help and checklists wrap between words. Piped output is left alone.
 const wrapped = (stream: NodeJS.WriteStream, text: string) => stream.isTTY ? wrapWords(text, Math.max(40, stream.columns || 80)).join('\n') : text;
 if (process.stdout.isTTY && !argv.includes('--json') && (argv[0] === 'doctor' || argv.some(arg => ['--help','-help','-h'].includes(arg)))) {

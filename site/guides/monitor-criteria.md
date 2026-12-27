@@ -5,7 +5,7 @@ Add a rule to a queue, a counter or a query. The run fails when the server cross
 
 ## Fail a run when queue lag exceeds one second
 
-Try this in a fresh directory on Linux with Node.js 22.12 or later and `/usr/bin/printf`. Install the CLI with `npm install -g @maxoperf/miniperf`. For one-off use, substitute `npx @maxoperf/miniperf` for `miniperf`. This exercise replays one successful request and collects a new reading from a local command. You control the value so you can test the boundary without a queue or a vendor account.
+Try this in a fresh directory on Linux with Node.js 22.16 or later (not 23) and `/usr/bin/printf`. Install the CLI with `npm install -g @maxoperf/miniperf`. For one-off use, substitute `npx @maxoperf/miniperf` for `miniperf`. This exercise replays one successful request and collects a new reading from a local command. You control the value so you can test the boundary without a queue or a vendor account.
 
 Save the reusable monitor as `queue.yaml`.
 

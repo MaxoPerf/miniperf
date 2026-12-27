@@ -129,7 +129,7 @@ For executor or report changes update `src/executors/report-inventory.ts` with t
 
 ## Start with a reproducible test
 
-Use Node.js 22.12 or newer and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.
+Use Node.js 22.16 or newer (not 23) and npm. From the repository root, install the locked dependencies and build both the SDK and CLI.
 
 ```sh
 npm ci

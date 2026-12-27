@@ -5,7 +5,7 @@ A list of requests is a workload file with `requests:` in a scenario. Set `execu
 
 ## Start the Books server
 
-Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html) and Node.js 22.12 or later. Start two terminals at the repository root. In the first, run [server.mjs](../../examples/engines/load-lab/server.mjs) and leave it running.
+Install the [MiniPerf CLI](https://miniperf.io/library/guide-installation.html) and Node.js 22.16 or later (not 23). Start two terminals at the repository root. In the first, run [server.mjs](../../examples/engines/load-lab/server.mjs) and leave it running.
 
 ```sh
 node examples/engines/load-lab/server.mjs

@@ -1,6 +1,6 @@
 # Carry a login from HTTP to Chrome and back
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Use Chrome and Python 3. Review the local tool scripts first. The verifier starts temporary loopback fixtures, runs the tools and writes results under a temporary directory.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Use Chrome and Python 3. Review the local tool scripts first. The verifier starts temporary loopback fixtures, runs the tools and writes results under a temporary directory.
 
 ```sh
 node --test examples/browser/guided/verify.test.mjs

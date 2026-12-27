@@ -1,7 +1,7 @@
 # Correlate headers, redirects and form fields
 <!-- navigation {"group":"data"} -->
 
-The [correlation guide](correlation.md) finds and approves a mapping. Use the examples on this page when the changing value is in an array, a header, a redirect address, a form or plain text. Install MiniPerf with `npm install -g @maxoperf/miniperf`. The examples use Node.js 22.12 or later, a POSIX shell and k6.
+The [correlation guide](correlation.md) finds and approves a mapping. Use the examples on this page when the changing value is in an array, a header, a redirect address, a form or plain text. Install MiniPerf with `npm install -g @maxoperf/miniperf`. The examples use Node.js 22.16 or later (not 23), a POSIX shell and k6.
 
 ## Correlate a string inside a JSON array
 
