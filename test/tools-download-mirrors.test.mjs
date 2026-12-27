@@ -34,6 +34,13 @@ test('a 503 host fails over to the next host',async t=>{
   assert.equal(h.calls[1],1);
 });
 
+test('the only host is asked again with growing pauses, also when it asks for no wait',{timeout:30_000},async t=>{
+  const at=[];
+  const h=await hosts(t,(_req,res)=>{at.push(Date.now());if(at.length<3)res.writeHead(503,{'Retry-After':'0'}).end();else good(_req,res);},good);
+  await cachedPackageFile(h.file,{sha256,urls:[h.urls[0]]});
+  assert.equal(at.length,3);
+  assert.ok(at[1]-at[0]>=1900&&at[2]-at[1]>=3900,`pauses ${at[1]-at[0]} and ${at[2]-at[1]} ms`);
+});
 test('a reset connection fails over to the next host without exhausting its retries',{timeout:20_000},async t=>{
   const h=await hosts(t,(req,_res)=>req.socket.destroy(),good);
   await cachedPackageFile(h.file,{sha256,urls:h.urls,hostBudgetMs:3000});
