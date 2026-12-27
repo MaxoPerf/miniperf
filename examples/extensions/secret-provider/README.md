@@ -1,7 +1,7 @@
 # Read a provisioner secret from the environment
 <!-- navigation {"testType":"Extension","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. The local tests use synthetic values. Workload hosts pass module settings through `config.modules["example-secret:vault"]`. A direct SDK caller can supply `{env}`.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. The local tests use synthetic values. Workload hosts pass module settings through `config.modules["example-secret:vault"]`. A direct SDK caller can supply `{env}`.
 
 ```sh
 node --test examples/extensions/secret-provider/verify.test.mjs

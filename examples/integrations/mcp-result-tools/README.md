@@ -1,7 +1,7 @@
 # Compare p95 with an MCP budget
 <!-- navigation {"testType":"Integration","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js","MCP"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Inspect [the read-only tool](index.js). The test exercises a local MCP server against synthetic result data.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Inspect [the read-only tool](index.js). The test exercises a local MCP server against synthetic result data.
 
 ```sh
 node --test test/mcp-plugins.test.mjs

@@ -4,7 +4,7 @@ A checkout request can succeed while orders wait too long in a queue. Build a lo
 
 ## Create the project
 
-Use Node.js 22.12 or later, npm and a POSIX shell. Install the CLI once or substitute `npx @maxoperf/miniperf` for `miniperf` throughout. Run the remaining commands from the new project directory.
+Use Node.js 22.16 or later (not 23), npm and a POSIX shell. Install the CLI once or substitute `npx @maxoperf/miniperf` for `miniperf` throughout. Run the remaining commands from the new project directory.
 
 ```sh
 npm install -g @maxoperf/miniperf

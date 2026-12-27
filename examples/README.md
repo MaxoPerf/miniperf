@@ -1,6 +1,6 @@
 # MiniPerf examples
 
-[Run your first local API check](api/first-run/README.md) with Node.js 22.12 or later and npm. No browser, account or model is required.
+[Run your first local API check](api/first-run/README.md) with Node.js 22.16 or later (not 23) and npm. No browser, account or model is required.
 
 Download the [repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/heads/main.zip) for all projects and developer tests. Open the extracted folder containing `examples/`. Install the CLI with `npm install -g @maxoperf/miniperf`. Keep each project together with its fixtures. Read the setup instructions before running code or granting access.
 

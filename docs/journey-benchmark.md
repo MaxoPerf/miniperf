@@ -1,6 +1,6 @@
 # Native HTTP journey benchmark
 
-Use the benchmark script, `scripts/benchmark-journeys.mjs` in the source repository, to compare two MiniPerf source revisions on the same host. It measures the built-in HTTP executor with the normal scheduler, HTTP status checks and sample writer. The script starts its own loopback server and accepts no arguments. You need a source checkout, Node.js 22.12 or later and write access to the checkout.
+Use the benchmark script, `scripts/benchmark-journeys.mjs` in the source repository, to compare two MiniPerf source revisions on the same host. It measures the built-in HTTP executor with the normal scheduler, HTTP status checks and sample writer. The script starts its own loopback server and accepts no arguments. You need a source checkout, Node.js 22.16 or later (not 23) and write access to the checkout.
 
 After installing dependencies with `npm ci` and building with `npm run build`, run this command from the checkout root.
 

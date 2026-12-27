@@ -1,6 +1,6 @@
 # Reserve a book through a Chrome page object
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Review [ReservePage](reserve-page.mjs). The verifier launches Chrome against its own local form and runs JavaScript with your permissions.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Review [ReservePage](reserve-page.mjs). The verifier launches Chrome against its own local form and runs JavaScript with your permissions.
 
 ```sh
 node --test examples/browser/page-object/verify.test.mjs

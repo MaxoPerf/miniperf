@@ -81,7 +81,7 @@ The local test starts 25 users over 20 seconds. Because of the `fail` rule, a fa
 
 ## Start with a URL
 
-You need Node.js 22.12 or later and npm. This tests our public demo store. Replace the address with an app you may load test:
+You need Node.js 22.16 or later (not 23) and npm. This tests our public demo store. Replace the address with an app you may load test:
 
 ```sh
 npx @maxoperf/miniperf run https://demo.maxoperf.com --users 10 --duration 30s

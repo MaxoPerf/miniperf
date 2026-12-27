@@ -1,6 +1,6 @@
 # Install without internet access
 
-Node.js 22.12 or newer and npm are required. The source checkout builds the CLI and SDK packages with `npm ci && npm run build`. The packages use Apache-2.0; separately acquired native engines retain their own licenses and notices. No account or hosted service is required for local execution.
+Node.js 22.16 or newer (not 23) and npm are required. The source checkout builds the CLI and SDK packages with `npm ci && npm run build`. The packages use Apache-2.0; separately acquired native engines retain their own licenses and notices. No account or hosted service is required for local execution.
 
 ## Build and install an offline bundle
 

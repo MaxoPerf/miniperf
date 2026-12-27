@@ -4,7 +4,7 @@ Create a reservation, then look it up using the ID issued on that visit. Compare
 
 ## Start with a repeatable service
 
-Install MiniPerf with `npm install -g @maxoperf/miniperf` or substitute `npx @maxoperf/miniperf` for `miniperf`. This lab uses Node.js 22.12 or later, a POSIX shell and k6. Save the following as `store.mjs` and run `node store.mjs` in another terminal. Keep it running through the exercise.
+Install MiniPerf with `npm install -g @maxoperf/miniperf` or substitute `npx @maxoperf/miniperf` for `miniperf`. This lab uses Node.js 22.16 or later (not 23), a POSIX shell and k6. Save the following as `store.mjs` and run `node store.mjs` in another terminal. Keep it running through the exercise.
 
 ```js
 import {createServer} from 'node:http';
