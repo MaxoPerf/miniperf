@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AssertionError} from 'node:assert';
 import {inspect} from 'node:util';
-import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,noteFailure,shellQuote} from '../dist/journey/failures.js';
+import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,networkReason,noteFailure,rowMessage,shellQuote} from '../dist/journey/failures.js';
 
 const where=()=>({path:'scenarios.a.steps[0]',file:'a.yaml',line:3});
 const step={request:{url:'http://x/${id}','assert-jsonpath':[{jsonpath:'$.state','expected-value':'ok'}]}};
@@ -83,4 +83,21 @@ test('a step that times out while compiling names its place, although a DOMExcep
   const error=new DOMException('The operation was aborted due to timeout','TimeoutError');
   assert.equal(locateFailure(error,'shop.yaml:8',{go:'https://shop.example/'}),error);
   assert.match(error.message,/^shop\.yaml:8: go .*failed$/);
+});
+
+test('a page that does not open names the network error, whatever its code',()=>{
+  assert.equal(networkReason('page.goto: net::ERR_CONNECTION_RESET at https://shop.example.com/?t=abc'),'network error ERR_CONNECTION_RESET');
+  assert.equal(networkReason('page.goto: NS_ERROR_NET_RESET'),'network error NS_ERROR_NET_RESET');
+  assert.equal(networkReason('page.goto: net::ERR_CONNECTION_REFUSED at http://x/'),'connection refused');
+  assert.equal(networkReason('locator.click: something else'),undefined);
+});
+
+test('a text that differs names what was expected and never what was found',()=>{
+  const differs=extra=>noteFailure(new AssertionError({message:'x'}),{reason:'text differs',field:'browser',expected:'Cart',actual:'FOUND-ON-PAGE',...extra});
+  const mask=value=>value.replaceAll('hidden','[redacted]');
+  assert.equal(rowMessage(differs(),mask,{assertTitle:{expected:'Cart'}}),'Title differs, expected "Cart"');
+  assert.equal(rowMessage(differs(),mask,{assertText:{css:'#total',expected:'hidden 5'}}),'Text differs, expected "[redacted] 5"');
+  // The value of a field that holds a credential stays unsaid.
+  assert.equal(rowMessage(differs({sensitive:true}),mask,{assertValue:{css:'#a',expected:'pw-1'}}),'Text differs');
+  assert.equal(rowMessage(differs(),mask,{assertValue:{css:'#password',expected:'pw-1'}}),'Text differs');
 });

@@ -208,6 +208,32 @@ test('files A, then B, then A again, and a restored head, can be started; remove
   assert.equal(state.head.revision,a);
 });
 
+test('a file whose lock answers its question is reviewed and started, and one without a rule is not',async t=>{
+  const {root,state,run,paste,save,starts}=await fixture(t);
+  const question='      - request: {url: "https://staging.shop.example/status"}\n      - decide: {ai: Is the shop ready?, mode: compiled}\n        save: ready\n';
+  const load='concurrency: 1, iterations: 1';
+  state.users=1;
+  await save('shop.yaml',shop({load,steps:question}));
+  const predicate={version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]};
+  const compileProvider={compile:async()=>{throw Error('unexpected action');},compilePredicate:async()=>({kind:'compiled',predicate})};
+  await compileJourney(join(root,'shop.yaml'),{signal:AbortSignal.timeout(30000),compileProvider});
+  const review=await run(['run','shop.yaml','--seconds','60']);
+  assert.equal(review.code,0,review.stdout+review.stderr);
+  const command=review.stdout.trimEnd().split('\n').at(-1);
+  const started=await paste(command);
+  assert.equal(started.code,0,started.stdout+started.stderr);
+  assert.equal(starts().length,1);
+  // A rule is not a live control: nothing of it is sent for approval.
+  assert.ok([...state.registrations.values()].every(({body})=>!('controls' in JSON.parse(body))&&!('decisionGrant' in JSON.parse(body))));
+  // The same question without a rule in a lock stays refused, and nothing is sent.
+  state.calls.length=0;
+  await save('live.yaml',shop({load,steps:question.replace('mode: compiled','mode: runtime')}));
+  const live=await run(['run','live.yaml','--seconds','60']);
+  assert.equal(live.code,1,live.stdout+live.stderr);
+  assert.match(live.stdout+live.stderr,/Compile first: miniperf compile live\.yaml/);
+  assert.equal(state.calls.length,0);
+});
+
 test('every local refusal happens before any request',async t=>{
   const {state,run,save}=await fixture(t);
   const refused=async(content,code,message,args=[],env={})=>{

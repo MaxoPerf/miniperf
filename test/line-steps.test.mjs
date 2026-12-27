@@ -35,6 +35,8 @@ test('a sentence with one reading compiles to a step without a model',()=>{
   assert.deepEqual(localStep('Ensure the page contains the text order confirmed, ignoring case'),{assertPageContains:{text:'order confirmed',ignoreCase:true}});
   assert.deepEqual(localStep('Check the page matches the regex ORD-\\d{5}'),{assertPageContains:{text:'ORD-\\d{5}',match:'regex'}});
   assert.equal(localStep('Check that the URL contains /checkout').assertEval.expression,'location.href.includes("/checkout")');
+  for(const words of ['does not contain','should not contain',"doesn't contain"])
+    assert.equal(localStep('Check that the URL '+words+' /login').assertEval.expression,'!location.href.includes("/login")');
 });
 
 test('a sentence with another meaning is not taken for one of these',()=>{
@@ -70,6 +72,9 @@ test('a value that goes into a script cannot break out of its string',async()=>{
   assert.equal(counted.assertEval.expression.replace(/"(?:[^"\\]|\\.)*"/,'STRING'),'document.querySelectorAll(STRING).length === 3');
   const address=await ownStep({assertUrl:{contains:hostile[3]}},'Check the URL contains '+hostile[3],noTarget);
   assert.ok(ownScript(address));
+  const absent=await ownStep({assertUrl:{notContains:hostile[3]}},'Check the URL has no '+hostile[3],noTarget);
+  assert.ok(ownScript(absent));
+  assert.match(absent.assertEval.expression,/^!location\.href\.includes\(/);
 });
 
 test('the answer of a model becomes a step only with what the line says',async()=>{
