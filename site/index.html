@@ -151,6 +151,20 @@ nav [aria-current]{color:var(--acid)}
 @media(max-width:1120px){.bar{flex-wrap:wrap;gap:4px;padding-block:12px 4px}nav{width:100%;order:3;justify-content:center;gap:0 20px}}
 @media(max-width:600px){[data-build]{display:none}nav{gap:0 15px;text-align:center;border-top:1px solid var(--line);margin-top:8px}nav a{font-size:13px;padding:7px 0;min-width:20%}}
 @media(max-width:360px){nav{column-gap:9px}nav a{font-size:12px}}
+/* The full headline is the page's text. The typed one is a picture of it. */
+h1 i{font-style:normal}
+.typed,.typing .full+.typed+br{display:none}
+.typing .full{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.typing .typed{display:table;margin:auto;white-space:nowrap}
+.kind{color:var(--ctp-sapphire)}
+.caret{display:inline-block;width:.05em;height:.8em;margin:0 -.02em 0 .17em;vertical-align:-.07em;background:var(--ctp-teal);border-radius:.02em}
+.caret.blink{animation:caret 1s steps(1) infinite}
+@keyframes caret{50%{opacity:0}}
+@media(min-width:801px){h1.typing{font-size:clamp(42px,6vw,98px)}}
+@media(max-width:800px){.typing .row-end{display:table;margin:auto}}
+.motion:not([hidden]){display:grid;place-items:center;width:28px;height:28px;margin:-8px 0;border-radius:6px;color:var(--ctp-overlay2)}
+.motion:hover{background:var(--ctp-surface0)}
+.motion svg{width:14px;height:14px;fill:currentColor;stroke:none}
 </style>
 <script src="assets/common.js" defer></script>
 <script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"MiniPerf","url":"https://miniperf.io/"}</script>
@@ -188,8 +202,51 @@ nav [aria-current]{color:var(--acid)}
 <g id="traces" stroke="url(#glow)" stroke-width="1" fill="none"></g>
 </svg>
 </div>
-<p class="eyebrow">AI-powered performance and functional testing</p>
-<h1 id="headline">AI intent-driven API and browser tests.<br><span><b class="draw">Deterministic</b> replay.</span></h1>
+<p class="eyebrow">AI-powered performance and functional testing<button class="motion" type="button" aria-label="Pause headline animation" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button></p>
+<h1 id="headline"><i class="full">AI intent-driven API, browser and load tests.</i><i class="typed" aria-hidden="true">AI intent-driven <i class="row-end"><i class="kind">API</i><i class="caret"></i> tests.</i></i><br><span><b class="draw">Deterministic</b> replay.</span></h1>
+<script>
+{// Runs before the first paint, so the headline never changes size on screen.
+  const headline=document.querySelector('#headline'),button=document.querySelector('.motion')
+  const [typed,rowEnd,kind,caret]=['.typed','.row-end','.kind','.caret'].map(name=>headline.querySelector(name))
+  const kinds=['API','browser','load'],still=matchMedia('(prefers-reduced-motion: reduce)'),phone=matchMedia('(max-width: 800px)')
+  let index=0,erasing=true,paused=false,timer
+  function draw(text){
+    // The centered line glides to its new place instead of jumping with every letter.
+    const line=phone.matches?rowEnd:typed,from=line.getBoundingClientRect().left
+    line.getAnimations().forEach(glide=>glide.cancel())
+    kind.textContent=text
+    line.animate([{transform:'translateX('+(from-line.getBoundingClientRect().left)+'px)'},{transform:'none'}],90)
+  }
+  function step(){
+    let length=kind.textContent.length
+    if(!length){erasing=false;index=(index+1)%kinds.length}
+    draw(kinds[index].slice(0,length+(erasing?-1:1)))
+    if(kind.textContent===kinds[index])rest()
+    else timer=setTimeout(step,erasing?45:85)
+  }
+  function rest(){
+    erasing=true
+    caret.classList.toggle('blink',!paused)
+    if(!paused)timer=setTimeout(()=>{caret.classList.remove('blink');step()},1700)
+  }
+  button.addEventListener('click',()=>{
+    paused=!paused
+    button.setAttribute('aria-label',(paused?'Play':'Pause')+' headline animation')
+    button.querySelector('path').setAttribute('d',paused?'M7 4v16l13-8z':'M6 4h4v16H6zM14 4h4v16h-4z')
+    // A word in progress is finished first.
+    if(kind.textContent===kinds[index]){clearTimeout(timer);rest()}
+  })
+  function start(){
+    clearTimeout(timer)
+    button.hidden=still.matches
+    headline.classList.toggle('typing',!still.matches)
+    kind.textContent=kinds[index=0]
+    if(!still.matches)rest()
+  }
+  still.addEventListener('change',start)
+  start()
+}
+</script>
 <p class="lede">Describe a browser or API test in plain English. Compile it once with your AI agent, review the steps and replay them under load.</p>
 <div class="actions">
 <a class="start" href="#lab">Try the Lab <svg aria-hidden="true"><use href="#arrow"/></svg></a>
