@@ -96,10 +96,37 @@ export function renderFields(catalog) {
   return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
 }
 
+const groups = { navigation: 'Navigation', interaction: 'Interaction', wait: 'Wait', assertion: 'Assertions', store: 'Store', output: 'Output',
+  control: 'Control flow', requests: 'Requests', ai: 'AI' };
+// Every field with its path: the fields of a group, of each variant and of one item.
+const fieldNames = (fields, prefix = '') => fields.flatMap(field => {
+  const path = prefix + field.name;
+  const inside = [...field.fields ?? [], ...field.item ?? [], ...(field.variants ?? []).flatMap(variant => variant.fields)];
+  return ['`' + path + '` ' + field.label, ...fieldNames(inside.filter(child => child.name !== field.name), path + '.')];
+});
+
+/** `page` with its "All steps" section, which ends the page, written from the step catalog. */
+export function renderSteps(catalog, page) {
+  const lines = ['## All steps', '',
+    'Generated from `@maxoperf/miniperf/steps` by `node scripts/schema-fields.mjs --write`. Do not edit. Editors draw their menus and forms from the same list.'];
+  for (const [group, title] of Object.entries(groups)) {
+    lines.push('', '### ' + title, '', '| Step | Key | Runs in | Fields |', '| --- | --- | --- | --- |');
+    for (const step of catalog.filter(entry => entry.group === group))
+      lines.push('| ' + step.label + ' | `' + step.key + '` | ' + step.runsIn.join(', ') + ' | '
+        + cell(step.form === false ? 'written as YAML' : [...new Set(fieldNames(step.fields))].join(', ') || 'none') + ' |');
+  }
+  return page.split('\n## All steps\n')[0].trimEnd() + '\n\n' + lines.join('\n') + '\n';
+}
+
 if (process.argv[1]?.endsWith('schema-fields.mjs')) {
   const { readFileSync, writeFileSync } = await import('node:fs');
   const catalog = JSON.parse(readFileSync(new URL('../schemas/catalog.json', import.meta.url), 'utf8'));
   const out = renderFields(catalog);
-  if (process.argv.includes('--write')) writeFileSync(new URL('../docs/schema-fields.md', import.meta.url), out);
-  else process.stdout.write(out);
+  if (process.argv.includes('--write')) {
+    writeFileSync(new URL('../docs/schema-fields.md', import.meta.url), out);
+    // The step list comes from the built package.
+    const { stepCatalog } = await import('../dist/steps/index.js');
+    const page = new URL('../site/ref/modules/steps.md', import.meta.url);
+    writeFileSync(page, renderSteps(stepCatalog, readFileSync(page, 'utf8')));
+  } else process.stdout.write(out);
 }

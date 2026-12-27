@@ -4,6 +4,8 @@ A journey combines named scenarios, a schedule and ordered steps in one YAML fil
 
 Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). Follow [API requests and variables](guide-api-data.html) or open the [runnable Books lookup](examples-journey-lookup-yaml.html).
 
+See [all steps and their fields](ref-steps.html).
+
 ## Smallest useful API journey
 
 Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/api/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.

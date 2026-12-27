@@ -25,31 +25,68 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
-      "import": "./dist/index.js"
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
     },
     "./editor": {
       "types": "./dist/editor/service.d.ts",
-      "import": "./dist/editor/service.js"
+      "import": "./dist/editor/service.js",
+      "default": "./dist/editor/service.js"
     },
     "./compiler": {
       "types": "./dist/compiler/index.d.ts",
-      "import": "./dist/compiler/index.js"
+      "import": "./dist/compiler/index.js",
+      "default": "./dist/compiler/index.js"
     },
     "./compiler/server": {
       "types": "./dist/compiler/server.d.ts",
-      "import": "./dist/compiler/server.js"
+      "import": "./dist/compiler/server.js",
+      "default": "./dist/compiler/server.js"
+    },
+    "./steps": {
+      "types": "./dist/steps/index.d.ts",
+      "import": "./dist/steps/index.js",
+      "default": "./dist/steps/index.js"
     },
     "./schemas": {
       "types": "./dist/schemas/index.d.ts",
-      "import": "./dist/schemas/index.js"
+      "import": "./dist/schemas/index.js",
+      "default": "./dist/schemas/index.js"
     },
     "./reader-conformance": {
       "types": "./dist/reader-conformance.d.ts",
-      "import": "./dist/reader-conformance.js"
+      "import": "./dist/reader-conformance.js",
+      "default": "./dist/reader-conformance.js"
     },
     "./sdk": {
       "types": "./dist/sdk.d.ts",
-      "import": "./dist/sdk.js"
+      "import": "./dist/sdk.js",
+      "default": "./dist/sdk.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "editor": [
+        "dist/editor/service.d.ts"
+      ],
+      "compiler": [
+        "dist/compiler/index.d.ts"
+      ],
+      "compiler/server": [
+        "dist/compiler/server.d.ts"
+      ],
+      "steps": [
+        "dist/steps/index.d.ts"
+      ],
+      "schemas": [
+        "dist/schemas/index.d.ts"
+      ],
+      "reader-conformance": [
+        "dist/reader-conformance.d.ts"
+      ],
+      "sdk": [
+        "dist/sdk.d.ts"
+      ]
     }
   },
   "files": [

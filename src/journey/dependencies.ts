@@ -6,6 +6,14 @@ import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
 import {toolPins,isPluginFile} from './tool-pins.js';
 import {projectBaseURL} from './yaml-keys.js';
+import {uploadFiles as stepUploads,protoFiles,namedFiles,unnamedFile,sentenceFiles} from '../steps/files.js';
+export {protoFiles,namedFiles,unnamedFile};
+
+export function uploadFiles(step:Record<string,unknown>) {
+  // The message of a journey error, safe to show to an assistant.
+  if(step.action!=='upload'&&Object.hasOwn(step,'upload'))fields(step.upload,'upload');
+  return stepUploads(step);
+}
 
 export function localFile(root:string,name:string) {
   const base=realpathSync(root);
@@ -36,33 +44,6 @@ function filePin(root:string,name:string) {
     if(stat.size!==after.size||stat.mtimeMs!==after.mtimeMs) throw Error('Dependency changed during hashing');
     return [key.split(sep).join('/'),hash.digest('hex')] as const;
   } finally {closeSync(fd);}
-}
-
-export function uploadFiles(step:Record<string,unknown>) {
-  if(step.action!=='upload' && !Object.hasOwn(step,'upload')) return;
-  const spec=step.action==='upload'?step:fields(step.upload,'upload');
-  const files=spec.files??[spec.file??spec.path];
-  if(!Array.isArray(files)||files.some(file=>typeof file!=='string'||!file||file.includes('${')))
-    throw Error('Use literal project file names for uploads');
-  return files as string[];
-}
-
-/** File names in a sentence, such as "upload avatar.png as my picture". */
-export const namedFiles=(line:string)=>[...new Set([...line.match(/(?<![\p{L}\p{N}_./:@-])[\p{L}\p{N}_-][\p{L}\p{N}_./-]*\.[a-z]\w{0,11}(?![\p{L}\p{N}_/@-]|\.[\p{L}\p{N}_])/giu)??[],
-  ...[...line.matchAll(/(["'`])((?:(?!\1)[^\n\\]){1,200})\1|[\u201c\u201e]([^\n\u201c\u201d\\]{1,200})[\u201c\u201d]/gu)].map(row=>(row[2]??row[3]).trim()).filter(name=>/^[\p{L}\p{N}_][^:]*\.\w{1,12}$/u.test(name))])];
-export const unnamedFile='The line has to name the file with its ending. A name with spaces needs quotes, such as "my photo.png"';
-function sentenceFiles(step:Record<string,unknown>) {
-  const line=typeof step.ai==='string'?step.ai:(step.ai as {instruction?:unknown}|null|undefined)?.instruction;
-  return typeof line==='string'&&line.length<=2000?namedFiles(line):[];
-}
-
-export function protoFiles(step:Record<string,unknown>):string[]|undefined {
-  if(!Object.hasOwn(step,'grpc'))return;
-  const proto=(step.grpc as {proto?:unknown}|null)?.proto;
-  const files=Array.isArray(proto)?proto:[proto];
-  if(!files.length||files.some(file=>typeof file!=='string'||!file||file.includes('${')))
-    throw Error('Use literal project file names for grpc proto');
-  return files as string[];
 }
 
 export function dependencyHashes(bundle:Project,plan:Journey,use?:(key:string,path:string)=>void) {
