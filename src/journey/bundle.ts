@@ -27,16 +27,34 @@ const sensitive=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)[ \t]+(?!\$
 
 function reject(name:string):never {throw Error('Possible private material in '+name+'. Use a named binding.');}
 
-// A step that remembers a cookie names it under `cookie:`, and a name is no credential. A cookie that
-// is set carries a value: only a reference or a short plain word for an ordinary cookie is let through.
-const sessionName=/(?:sess|sid$|auth|jwt|login|user)/i;
-const openCookie=(name:string,value:string)=>/^\$\{[^{}]+\}$/.test(value)||
-  !privateField.test(name)&&!sessionName.test(name)&&/^(?:[a-z]{1,12}(?:-[a-z]{1,4})?|\d{1,3})$/i.test(value);
-function dropCookieNames(text:string) {
-  return text.replace(/\bstore-cookie\b/g,'storeCookie')
-    .replace(/\bstoreCookie["']?:\s*\{?\s*(["']?)cookie\1:/g,'step:')
-    .replace(/\bset-?[Cc]ookie["']?:\s*\{?\s*(["']?)cookie\1:[ \t]*(["']?)([^\s"',{}]+)\2[ \t]*(?:,|\r?\n)\s*(["']?)value\4:[ \t]*(["']?)(\$\{[^{}\n]+\}|[^\s"',{}$]+)\5(?=[ \t]*(?:[,}\r\n]|$))/g,
-      (all,_key,_open,name:string,_valueKey,_valueOpen,value:string)=>openCookie(name,value)?'step:':all);
+// A step that remembers a cookie holds its name and nothing else, and a name is no credential. A cookie
+// that is set carries a value: only a reference or a short plain word for an ordinary cookie is let through.
+const sessionName = /(?:sess|sid$|auth|jwt|login|user)/i;
+const cookieName = (name: string) =>
+  /^[\w.$-]{1,64}$/.test(name) && !name.split(/[._-]/).some((part) => part.length >= 12 && (part.match(/\d/g)?.length ?? 0) >= 2);
+const openCookie = (name: string, value: string) =>
+  cookieName(name) &&
+  (/^\$\{[^{}]+\}$/.test(value) ||
+    (!privateField.test(name) && !sessionName.test(name) && /^(?:[a-z]{1,12}(?:-[a-z]{1,4})?|\d{1,3})$/i.test(value)));
+/** Whether the mapping that starts after `gap` ends here: a closing brace, or a next line that is indented less. */
+function mappingEnds(rest: string, flow: boolean, gap: string) {
+  if (flow) return /^\s*\}/.test(rest);
+  const [same, ...lines] = rest.split('\n');
+  const next = lines.find((line) => line.trim() && !line.trim().startsWith('#'));
+  return !same!.trim() && gap.includes('\n') && (next === undefined || next.search(/\S/) < gap.length - gap.lastIndexOf('\n') - 1);
+}
+function dropCookieNames(text: string) {
+  return text
+    .replace(/\bstore-cookie["']?:[ \t]*(?:true|false)(?=[ \t]*(?:[,}\r\n]|$))/g, 'option: true')
+    .replace(
+      /\bstoreCookie["']?:(\s*)(\{?)\s*(["']?)cookie\3:[ \t]*(["']?)([^\s"',{}]+)\4(?:[ \t]*(?:,|\r?\n)\s*(["']?)required\6:[ \t]*(?:true|false)\b)?/g,
+      (all, gap: string, flow: string, _key, _open, name: string, _required, at: number, whole: string) =>
+        cookieName(name) && mappingEnds(whole.slice(at + all.length), !!flow, gap) ? 'step:' : all,
+    )
+    .replace(
+      /\bsetCookie["']?:\s*\{?\s*(["']?)cookie\1:[ \t]*(["']?)([^\s"',{}]+)\2[ \t]*(?:,|\r?\n)\s*(["']?)value\4:[ \t]*(["']?)(\$\{[^{}\n]+\}|[^\s"',{}$]+)\5(?=[ \t]*(?:[,}\r\n]|$))/g,
+      (all, _key, _open, name: string, _valueKey, _valueOpen, value: string) => (openCookie(name, value) ? 'step:' : all),
+    );
 }
 
 // Exempt only whole, unquoted secret references in YAML Use arguments.
@@ -530,11 +548,16 @@ export function bundleJourney(file:string) {
     if(value&&typeof value==='object'&&!visited.has(value)) {
       visited.add(value);
       for(const [key,field] of Object.entries(value)) {
-        const step=/^(store|set)-?cookie$/i.exec(key)?.[1];
-        // As in dropCookieNames: the name of the cookie is no credential.
-        if(step&&(step==='store'||isObject(field))) {
-          if(step==='set'&&isObject(field)&&!openCookie(String(field.cookie),String(field.value))) reject(entry);
-          collect(isObject(field)?Object.values(field):field);
+        // As in dropCookieNames: the name of a cookie is no credential.
+        if(key==='store-cookie'&&typeof field==='boolean') continue;
+        if(key==='storeCookie') {
+          const name=isObject(field)?Object.keys(field).every(item=>item==='cookie'||item==='required')?field.cookie:undefined:field;
+          if(typeof name!=='string'||!cookieName(name)) reject(entry);
+          continue;
+        }
+        if(key==='setCookie'&&isObject(field)) {
+          if(!openCookie(String(field.cookie),String(field.value))) reject(entry);
+          collect(Object.values(field));
           continue;
         }
         checkField(key,field);

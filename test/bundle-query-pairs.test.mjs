@@ -91,7 +91,7 @@ test('a cookie step may name any cookie, and only a plain value of a private coo
   for(const step of [
     {storeCookie:{cookie:'e2e_session'},save:'visit'},
     {storeCookie:{cookie:'auth_token',required:true},save:'visit'},
-    {'store-cookie':'auth_token',save:'visit'},
+    {storeCookie:'auth_token',save:'visit'},
     {setCookie:{cookie:'theme',value:'dark'}},
     {setCookie:{cookie:'auth_token',value:'${secret.LOGIN}'}},
   ]) {
@@ -106,4 +106,10 @@ test('a cookie step may name any cookie, and only a plain value of a private coo
     write([{go:url},{setCookie:cookie}]);
     assert.throws(()=>previewJourneyBundle(file),error=>/Possible private material/.test(error.message)&&!error.message.includes(cookie.value),JSON.stringify(cookie));
   }
+  for(const field of [{cookie:'theme',value:'Zk39dkQpLmN4xYz8'},{cookie:'Zk39dkQpLmN4xYz8'},'Zk39dkQpLmN4xYz8']) {
+    write([{go:url},{storeCookie:field,save:'visit'}]);
+    assert.throws(()=>previewJourneyBundle(file),undefined,JSON.stringify(field));
+  }
+  write([{go:url},{setCookie:{cookie:'Zk39dkQpLmN4xYz8',value:'dark'}}]);
+  assert.throws(()=>previewJourneyBundle(file),/Possible private material/);
 });

@@ -456,8 +456,9 @@ function plainCookie(text:string){
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
-    // "Show cookies" may be the words of a button. Without a click before it, it asks for the values.
-    !/(?<!\b(?:click|press|tap|choose|select|push|hit)(?: on)?(?: the)? )\b(?:print|show|display|dump|output|echo|reveal|copy|read|log(?! (?:in|out|on|off)\b))\s+(?:(?:me|all|every|the|my|our|these|browser|page|session|document)[\s.]+){0,4}cookies?(?=\s*(?:[.,;:!?]|$)|\s+(?:to|in|into|on|and|then|from|with)\b)/i.test(text)&&
+    // "Show cookies" may be the words of a button. These ask for the values.
+    !/\bdocument\s*\.\s*cookie/i.test(text)&&!/\bvalues? of (?:(?:all|every|the|my|our|these|browser|page|session) ){0,4}cookies?\b/i.test(text)&&
+    !/(?<!\b(?:click|press|tap|choose|select|push|hit)(?: on)?(?: the)? )\b(?:print|dump|output|echo|reveal|copy|log(?! (?:in|out|on|off)\b))\s+(?:(?:all|every|the|my|our|these|browser|page|session) ){0,4}cookies?(?=\s*(?:[.,;:!?]|$)|\s+(?:to|in|into|on|and|then|from|with)\b)/i.test(text)&&
     !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
     [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>next.toLowerCase()==='banner'||plainWords.has(next.toLowerCase()));
 }
