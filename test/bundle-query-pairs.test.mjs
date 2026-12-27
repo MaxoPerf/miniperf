@@ -85,3 +85,19 @@ test('packing validates ordered query pairs in an expanded switch case',async t=
     assert.equal(existsSync(archive),false);
   }
 });
+
+test('a cookie step may name any cookie, and only a plain value of a private cookie is refused',t=>{
+  const {file,write}=fixture(t);
+  for(const step of [
+    {storeCookie:{cookie:'e2e_session'},save:'visit'},
+    {storeCookie:{cookie:'auth_token',required:true},save:'visit'},
+    {'store-cookie':'auth_token',save:'visit'},
+    {setCookie:{cookie:'theme',value:'dark'}},
+    {setCookie:{cookie:'auth_token',value:'${secret.LOGIN}'}},
+  ]) {
+    write([{go:url},step]);
+    assert.doesNotThrow(()=>previewJourneyBundle(file),JSON.stringify(step));
+  }
+  write([{go:url},{setCookie:{cookie:'auth_token',value:'PRIVATE'}}]);
+  assert.throws(()=>previewJourneyBundle(file),error=>/Possible private material/.test(error.message)&&!error.message.includes('PRIVATE'));
+});

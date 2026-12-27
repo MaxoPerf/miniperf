@@ -27,6 +27,14 @@ const sensitive=/-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)[ \t]+(?!\$
 
 function reject(name:string):never {throw Error('Possible private material in '+name+'. Use a named binding.');}
 
+// A cookie step names its cookie under `cookie:`. The name is no credential; the value of a
+// cookie that is set still is, unless it is a reference or the name is an ordinary one.
+function dropCookieNames(text:string) {
+  return text.replace(/\bstore-cookie\b/g,'storeCookie').replace(/\b(store|set)-?[Cc]ookie["']?:(\s*\{?\s*)(["']?)cookie\3:[ \t]*(["']?)([^\s"',{}]+)\4(?:([,\s]+)(["']?)value\7:[ \t]*(["']?\$\{)?)?/g,
+    (all,kind:string,_gap,_quote,_open,name:string,_next,_valueQuote,reference?:string)=>
+      kind==='store'||reference||!privateField.test(name)?'step: ':all);
+}
+
 // Exempt only whole, unquoted secret references in YAML Use arguments.
 // Keep the original text for high-confidence credential and digest checks.
 function scanUseBindings(text:string,allowed:(name:string)=>boolean) {
@@ -60,7 +68,7 @@ export function checkContent(text:string,name:string,uses?:Set<string>) {
       if(privateField.test(field.trim().replaceAll('"',''))) reject(name);
     }
   }
-  const scan=/\.ya?ml$/i.test(name)||name.startsWith('flow-snapshots/')?scanUseBindings(text,ref=>{uses?.add(ref);return true;}):text;
+  const scan=/\.ya?ml$/i.test(name)||name.startsWith('flow-snapshots/')?scanUseBindings(dropCookieNames(text),ref=>{uses?.add(ref);return true;}):text;
   for(const match of scan.matchAll(credential)) {
     // A .proto field number such as `string password = 2;` is not a value.
     if(/\.proto$/.test(name)&&/^\d+;$/.test(match[1]))continue;
@@ -518,6 +526,13 @@ export function bundleJourney(file:string) {
     if(value&&typeof value==='object'&&!visited.has(value)) {
       visited.add(value);
       for(const [key,field] of Object.entries(value)) {
+        const step=/^(store|set)-?cookie$/i.exec(key)?.[1];
+        // As in dropCookieNames: the name of the cookie is no credential.
+        if(step&&(step==='store'||isObject(field))) {
+          if(step==='set'&&isObject(field)&&privateField.test(String(field.cookie))) checkField('cookie',field.value);
+          collect(isObject(field)?Object.values(field):field);
+          continue;
+        }
         checkField(key,field);
         collect(field);
       }

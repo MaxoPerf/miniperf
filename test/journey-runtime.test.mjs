@@ -375,6 +375,17 @@ test('hook time inside a decision is neither inference nor driver time, and hook
   assert.equal(receipts[1].reasonCode,'RUNTIME_AI_HOOK_FAILED');
 });
 
+test('fields and texts that touch on a part of a pixel can all be chosen',native,async t=>{
+  const page=await shop(t);
+  await page.setContent('<style>*{margin:0;padding:0;border:0;font:13px monospace}</style><label style="display:inline-block;width:80.3px">Order</label><input aria-label="Order" style="width:144.7px"><select aria-label="Choice" style="width:99.4px"><option>One</option></select>');
+  const edges=await page.evaluate(()=>[...document.querySelectorAll('label,input,select')].map(el=>el.getBoundingClientRect()).flatMap(box=>[box.left,box.right]));
+  assert.equal(edges[1],edges[2]);assert.equal(edges[3],edges[4]);
+  assert.notEqual(edges[3],Math.round(edges[3]));
+  let sent;
+  await assert.rejects(evaluateRuntime(step('read'),page,async(_instruction,e)=>{sent=e.elements;return decision(e,{kind:'action',op:'uncertain'});},new AbortController().signal),/TARGET_UNCERTAIN/);
+  assert.deepEqual(sent.map(item=>item.role+':'+item.name+':'+item.editable),['text:Order:false','textbox:Order:true','combobox:Choice:false']);
+});
+
 test('a dense page sends no more elements than the managed worker accepts',native,async t=>{
   const browser=await chromium.launch({executablePath});
   t.after(()=>browser.close());

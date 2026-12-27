@@ -12,7 +12,7 @@ import {promisify} from 'node:util';
 import {execFile,spawnSync} from 'node:child_process';
 import {brokerStep,takeBroker} from '../dist/journey/broker.js';
 import {chromium} from 'playwright-core';
-import {evaluateRuntime} from '../dist/journey/runtime.js';
+import {evaluateRuntime,snapshot} from '../dist/journey/runtime.js';
 
 const linux={skip:process.platform!=='linux'};
 const node={stepId:'mp-'+'3'.repeat(64),mode:'act',path:'steps[0]'};
@@ -172,6 +172,12 @@ test('broker checks the resolved origin of a managed public URL before receiving
   assert.deepEqual(frames[2].body.values,{});
   assert.equal(frames[3].body.outcome,'passed');
   assert.doesNotMatch(JSON.stringify(frames)+stdout,/private-sentinel/);
+  // The broker counts the decisions of the whole run and says itself when they are spent: this process asks for every one of them.
+  frames.length=0;
+  await writeFile(join(root,'shop.yaml'),source+'\nbrowser: '+JSON.stringify(browser)+'\nexecution: [{executor: journey, scenario: reserve, iterations: 32}]\n');
+  await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'compile','shop.yaml'],{cwd:root});
+  assert.equal(JSON.parse((await run('many')).stdout).completed,32);
+  assert.equal(frames.filter(f=>f.operation==='evaluate').length,32);
 });
 
 test('managed value operations require worker markers and exact approved origins',linux,async t=>{
@@ -202,6 +208,16 @@ async function shop(t){
   await page.goto(origin+'/');
   return page;
 }
+test('only what the picture shows counts towards the limit of hidden places',nativeLinux,async t=>{
+  const page=await shop(t);
+  const fill=(rows,top)=>page.evaluate(([count,offset])=>{document.body.innerHTML='<div style="height:'+offset+'px"></div>'+'<input>'.repeat(count);},[rows,top]);
+  const look=()=>page.evaluate(snapshot,{maskSelector:'input',secrets:[]});
+  await fill(200,5000);
+  assert.ok(await look(),'fields below the window are not in the picture');
+  await fill(200,0);
+  await assert.rejects(look(),/Too many masks/);
+});
+
 // The real runtime classifies the interrupted decision, as it does in a managed run.
 const managed=(broker,page,mode,signal,records,clock)=>brokerStep(broker,'run','worker',{...node,mode},page,signal,
   r=>records.push(r),(provider,options)=>evaluateRuntime({action:mode,instruction:'Buy'},page,

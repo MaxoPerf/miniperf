@@ -104,7 +104,8 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
       for(const element of root.querySelectorAll('*'))if(element.shadowRoot)roots.push(element.shadowRoot);
     }
   }
-  if (masks.length>128||hidden.size>128) throw Error('Too many masks');
+  // The picture shows only the window, so only what is in it is painted over and counts.
+  if (masks.filter(({box})=>box.width>0&&box.height>0&&box.right>0&&box.bottom>0&&box.left<innerWidth&&box.top<innerHeight).length>128||hidden.size>128) throw Error('Too many masks');
   // Use only positional selectors. Page-authored names and secret values must
   // never enter a stylesheet. Screenshot styles also apply inside shadow roots.
   const secretPaintSelectors=Array.from(hidden,element=>{
@@ -153,8 +154,9 @@ export function snapshot({maskSelector,maxBytes,secrets}:{maskSelector:string;ma
     if(w<=0 || h<=0 || !node.checkVisibility({opacityProperty:true,visibilityProperty:true})) continue;
     const hit=document.elementFromPoint(x+w/2,y+h/2);
     if(!hit || !node.contains(hit)) continue;
+    // The box as it is on the page: whole pixels would make two fields that touch overlap, and neither could be chosen.
     if(masks.some(({node:other,box})=>other!==node && box.width && box.height &&
-      box.right>x && box.left<x+w && box.bottom>y && box.top<y+h)) continue;
+      box.right>rect.left && box.left<rect.right && box.bottom>rect.top && box.top<rect.bottom)) continue;
     const editable=node.matches('textarea,input:not([type]),input[type=text],input[type=email],input[type=search],input[type=tel],input[type=url],input[type=number]') &&
       !node.matches(':disabled,[readonly],[aria-disabled=true]');
     const link=node.closest('a[href]');

@@ -257,6 +257,7 @@ Add `save: variableName` beside the action to retain its result. Reference it as
 | `storeStorage: {area: local, key: cart}` | Value or null from `local` or `session` storage. |
 | `setCookie: {cookie: theme, value: dark}` | Add a cookie for the current page. Optional `url` sets a different destination explicitly. |
 | `storeCookie: theme` | First matching cookie value for the current URL. An absent cookie returns no value. |
+| `storeCookie: {cookie: theme, required: true}` | The same, but the step fails with `Cookie "theme" was not found` when it is absent. `storeUrl` with `queryParam`, `storeStorage` and `storeAttribute` also take `required: true`. |
 | `clearCookies: true` | Clear cookies across this user's browser context. |
 | `storeString: {value: Ready}`, `echoString: Ready` | Return a string for use with `save`. |
 

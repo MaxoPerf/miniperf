@@ -31,6 +31,8 @@ test('a sentence with one reading compiles to a step without a model',()=>{
   assert.deepEqual(localStep('Switch to the second window'),{switchWindow:{target:'1'}});
   assert.deepEqual(localStep('Close the current window'),{closeWindow:true});
   assert.deepEqual(localStep('Check that the page title is Acme Shop - Home'),{assertTitle:{expected:'Acme Shop - Home'}});
+  for(const text of ['the remembered PAGE_TITLE','@PAGE_TITLE','the saved ${PAGE_TITLE}'])
+    assert.deepEqual(localStep('Check the page title is '+text),{assertTitle:{expected:'${PAGE_TITLE}'}},text);
   assert.deepEqual(localStep('Check that the page does not contain "Out of stock"'),{assertPageContains:{text:'Out of stock',negate:true}});
   assert.deepEqual(localStep('Ensure the page contains the text order confirmed, ignoring case'),{assertPageContains:{text:'order confirmed',ignoreCase:true}});
   assert.deepEqual(localStep('Check the page matches the regex ORD-\\d{5}'),{assertPageContains:{text:'ORD-\\d{5}',match:'regex'}});
@@ -144,6 +146,14 @@ test('a pause is read from the words of the line, and a scroll check from a fixe
   assert.equal(localStep('Scroll down until the footer is visible').scriptEval.code,'window.scrollTo(0, document.documentElement.scrollHeight);');
   assert.deepEqual(await ownStep({pause:'1500 ms'},'Wait a moment',noTarget),{pauseFor:'1500ms'});
   assert.ok(ownScript(await ownStep({assertScroll:'down'},'Check that the page has scrolled down',noTarget)));
+  const bottom='Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1';
+  for(const [text,code] of [['Ensure the page is scrolled to the bottom',bottom],['Check that the screen is scrolled all the way to the bottom of the page',bottom],
+    ['Ensure the page is scrolled to the top','window.scrollY === 0'],['Ensure the page is scrolled down from the top','window.scrollY > 0']]){
+    assert.equal(localStep(text)?.assertEval.expression,code,text);
+    assert.ok(ownScript(localStep(text)),text);
+  }
+  assert.equal(localStep('Ensure the list is scrolled to the bottom'),undefined,'a part of the page is not the page');
+  assert.equal((await ownStep({assertScroll:'bottom'},'Check that the page is at its end',noTarget)).assertEval.expression,bottom);
 });
 
 test('variables are reset by name, and an address after a verb of going is https',async()=>{
@@ -240,4 +250,16 @@ test('a text check and a count refuse a selector that the page cannot read',asyn
   await assert.rejects(ownStep({checkText:{ref:1,startsWith:'Order'}},'Check that the heading starts with Order',async()=>({hover:{css}})),/plain css selector/);
   await assert.rejects(ownStep({assertCount:{css:'li:has-text("Sold")',expected:3}},'Check there are 3 Sold rows',async()=>({})),/plain css selector/);
   assert.ok(ownScript(await ownStep({checkText:{css:'h1',startsWith:'Order'}},'Check that the heading starts with Order',async()=>({hover:{css:'h1'}}))));
+});
+
+test('a check of the browser by its user agent has a fixed reading that only this file writes',()=>{
+  const code=text=>localStep(text)?.assertEval?.expression;
+  assert.equal(code('Check that the user agent contains Edg'),'navigator.userAgent.includes("Edg")');
+  assert.equal(code('check that the user agent does not contain Firefox'),'!navigator.userAgent.includes("Firefox")');
+  assert.equal(code('Make sure the browser is Edge'),'navigator.userAgent.includes("Edg/")');
+  assert.equal(code('Make sure the browser is Firefox'),'navigator.userAgent.includes("Firefox/")');
+  assert.equal(code('Verify the browser is not Edge'),'!navigator.userAgent.includes("Edg/")');
+  assert.equal(code('Make sure the browser is Chrome'),'navigator.userAgent.includes("Chrome/") && !navigator.userAgent.includes("Edg/")');
+  assert.equal(localStep('Make sure the browser is not Chrome'),undefined);
+  for(const text of ['Check that the user agent contains Edg','Make sure the browser is Chrome','Make sure the browser is not Firefox'])assert.ok(ownScript(localStep(text)),text);
 });
