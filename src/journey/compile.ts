@@ -7,7 +7,7 @@ import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
 import {buildEvidence,markedSample,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
 import {LookRefused,maxLooks,questionLooks} from './question-look.js';
-import {choosable,liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
+import {answerOn,choosable,liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
@@ -1403,9 +1403,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   // input and output chain. Write the new v1 hashes even for cached entries.
   let oldPrefix=previous&&affected.size&&!affected.has('')?
     sourceBase(name,options.mode,options.dependencies,oldHashes):undefined;
-  function extend(value:unknown){
+  // What the chain did, step by step, so the hashes can be made again offline when a rule is replaced (the final choice).
+  const journal:Array<(before:string)=>string>=[];
+  function extend(value:unknown,again?:(before:string)=>string){
     prefix=hash([prefix,value]);
     if(oldPrefix)oldPrefix=hash([oldPrefix,value]);
+    journal.push(again??(before=>hash([before,value])));
   }
   let hasAi = false;
 
@@ -1433,6 +1436,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const selectedPaths=new Set<string>();
 
   let seedIndex=0;
+  const finals:Array<()=>Promise<boolean>>=[];
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
@@ -1581,8 +1585,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(!record&&early)seal(early);
             if(!record)return false;
             controls.push(record);
+            const row=record;
+            const again=(before:string)=>{row.sourceHash=hash([before,pathId,control,mode,domain]);row.outputHash=controlDigest(row);return mode==='runtime'?before:hash([before,row.outputHash]);};
             // Legacy runtime questions had no generated output in the source prefix.
-            if(mode!=='runtime')extend(record.outputHash);
+            if(mode!=='runtime')extend(row.outputHash,again);
+            else journal.push(again);
             return true;
           });
           const local=mode==='runtime'?undefined:localPredicate({domain,...protocol&&{protocol},question:control.question,
@@ -1635,7 +1642,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(body.length)request.body=body;
                 signal.throwIfAborted();
               }
-              let view:QuestionView|undefined,evidence:QuestionEvidence|undefined;
+              let view:QuestionView|undefined,evidence:QuestionEvidence|undefined,marked:TapeEntry|undefined;
               if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
                 if(visit){
                   view=await options.live!.sample?.();
@@ -1646,6 +1653,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     throw Error(where+': the plugin call at '+last.path+' returned neither text nor a JSON object, so there is nothing for this question to read');
                   if(tape?.length&&last?.protocol===expected){
                     evidence=buildEvidence(control.question,tape,writtenLater(list.slice(index+1),redactor(options.hide??[])));
+                    marked=last;
                     // The sample of an earlier HTTP response is not the reply that the question reads.
                     const reply=own?markedSample(evidence):undefined;
                     if(reply)view={seen:reply,shown:reply};
@@ -1661,6 +1669,29 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let looked:Awaited<ReturnType<typeof resolveRule>>['looked'];
               ({binding,provenance,live,looked}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
               lookedAt=looked;
+              if(marked&&evidence&&view&&binding.mode==='compiled'&&!candidate&&!pins&&!seeds){
+                const kept=evidence,seen=view,mark=marked,first=request;
+                // The final choice: the same question once more with what ran after it. One call; the rule stays only if it answers as the first one on the marked entry.
+                finals.push(async()=>{
+                  const full=options.live!.tape?.()??[],at=full.indexOf(mark),row=record;
+                  if(at<0||at===full.length-1||row?.mode!=='compiled')return false;
+                  const again:PredicateRequest={...first,sample:seen.shown,evidence:buildEvidence(control.question,full.slice(0,at+1),kept.later,full.slice(at+1)),looksLeft:0};
+                  let output:PredicateReply;
+                  try{output=await infer(()=>options.includeOwner?options.compilePredicate!(again,{scenario:name,path:pathId}):options.compilePredicate!(again),signal,where);}
+                  catch(error){signal.throwIfAborted();options.onWarning?.(where+': the final choice with the results of later steps was not made: '+(error as Error).message);return false;}
+                  if(output?.kind!=='compiled'||!output.predicate)return false;
+                  try{
+                    const rule=validatePredicate(output.predicate,first),answer=answerOn(row.predicate!,domain,seen.seen);
+                    if(isDeepStrictEqual(rule,row.predicate)||!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||
+                      output.now!==undefined&&output.now!==answer||output.now===undefined&&!ruleNamed(rule,first))return false;
+                    row.predicate=rule;
+                    const final:PreparedControl={mode:'compiled',predicate:rule};
+                    bindPreparedControl(copy,final);bindPreparedControl(step,final);
+                    options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,result:'compiled',...why(pathId,!!cached),predicate:rule});
+                    return true;
+                  }catch{return false;}
+                });
+              }
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
@@ -1725,7 +1756,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if (typeof id !== 'string' || !entry.shape.id.safeParse(id).success || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
       let inputHash:string|undefined,oldInputHash:string|undefined;
-      chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
+      const held:{input?:string}={};
+      // A step is signed with the chain in front of it and extends the chain with its output.
+      const chained=(row:Entry)=>(before:string)=>{
+        row.sourceHash=held.input!;row.outputHash=actionDigest(row);return hash([before,row.outputHash]);};
+      chain.push(()=>{extend(step,before=>held.input=hash([before,step]));inputHash=prefix;oldInputHash=oldPrefix;return true;});
       if(options.preparation&&ai.tools!==undefined)throw Error(where+': preparation does not permit tools');
       const lookupSpec=runtimeTools(ai.tools,mode);
       const lookups=mode==='runtime'?[]:lookupSpec.required;
@@ -1894,7 +1929,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         chain.push(()=>{
           if(!record)return false;
           entries.push(record);
-          extend(record.outputHash);
+          extend(record.outputHash,chained(record));
           return true;
         });
         const local=localHttpAssertion(request);
@@ -1980,8 +2015,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       let generatedAction=false;
       chain.push(()=>{
         if(!resolvedEntry)return false;
-        entries.push({...resolvedEntry,sourceHash:inputHash!});
-        extend(resolvedEntry.outputHash);
+        const row={...resolvedEntry,sourceHash:inputHash!};
+        entries.push(row);
+        extend(row.outputHash,chained(row));
         return true;
       });
       // Rule 2: both flags, before any browser launches. An exact click is resolved without a provider.
@@ -2862,6 +2898,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   if(pageLines.length)throw new NeedsPage(pageLines);
   advance();
   if(cursor!==chain.length&&!untakenFailed.size)throw Error('Incomplete compilation prefix');
+  if(finals.length&&cursor===chain.length&&options.live&&!frozen&&!options.preview&&!options.precheck){
+    let changed=false;
+    for(const refine of finals)changed=await refine()||changed;
+    signal.throwIfAborted();
+    session.checkSource();
+    // Same steps, final rules, recorded outputs: only the hashes are made again. Nothing is sent to the target and no step is asked again.
+    if(changed){let at=base;for(const again of journal)at=again(at);}
+  }
   for(const emit of materialize)emit();
   // One generated HTTP instruction may expand to several request rows. Keep
   // authored paths in the lock, but bind grants and receipts to the final tree.

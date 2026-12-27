@@ -83,3 +83,18 @@ test('with evidence a rule is checked against the marked entry, and without it n
   assert.equal(ruleHolds(rule('pending'),{...ask,evidence},false),false);
   assert.equal(ruleHolds(rule('confirmed'),ask,false),true);
 });
+
+// feature: stepActions/if
+test('the evidence of a final choice carries what ran after the question, within the limits, and stays a valid tape',()=>{
+  const ask={domain:'http',question:'q',guidance:[],mode:'auto',signal:AbortSignal.timeout(1000)};
+  const after=Array.from({length:evidenceLimits.later+10},(_,n)=>call(n+10,200));
+  const evidence=buildEvidence('Is it paid?',[call(0),call(1)],[],after);
+  assert.equal(evidence.after.length,evidenceLimits.later);
+  assert.equal(evidence.entries.at(-1).marked,true);
+  validatePredicateRequest({...ask,evidence});
+  // A huge result after the question is cut to a stub, and a tape without `after` is the one that it was.
+  const cut=buildEvidence('Is it paid?',[call(0)],[],[call(2,evidenceLimits.total*2)]);
+  assert.equal(cut.after[0].cut,true);
+  assert.equal(buildEvidence('Is it paid?',[call(0)],[]).after,undefined);
+  assert.equal(validEvidence({...evidence,after:Array(evidenceLimits.later+1).fill(after[0])}),false);
+});

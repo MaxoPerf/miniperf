@@ -12,7 +12,8 @@ export type TapeEntry={
   page?:{before?:PageSnapshot;after?:PageSnapshot;screenshot?:boolean;calls?:number[]};
   cut?:true;
 };
-export type QuestionEvidence={question:string;entries:TapeEntry[];later:string[];limits:{bytes:number;cut:number}};
+/** `after` is set only for the final choice: the entries that ran after the question, with their results. */
+export type QuestionEvidence={question:string;entries:TapeEntry[];later:string[];after?:TapeEntry[];limits:{bytes:number;cut:number}};
 export type LookReply={look:'dom'|'image'|'call'|'probe';ref?:number;css?:string;part?:number;probe?:{kind:'scroll'|'hover'|'open'|'get';target?:string}};
 
 const canonical=(value:unknown):string=>Array.isArray(value)?'['+value.map(canonical).join(',')+']':
@@ -35,7 +36,7 @@ function capped(entry:TapeEntry,limit:number):TapeEntry {
  * The tape for one question. The last entry is the one the question is about. It is kept whole up to its own limit and every
  * other entry is cut first, the farthest from the question before the nearest. A cut entry stays as a stub so the order shows.
  */
-export function buildEvidence(question:string,tape:readonly TapeEntry[],later:readonly string[]=[]):QuestionEvidence {
+export function buildEvidence(question:string,tape:readonly TapeEntry[],later:readonly string[]=[],after?:readonly TapeEntry[]):QuestionEvidence {
   const last=tape.length-1,kept=new Map<number,TapeEntry>();
   let room=evidenceLimits.total-bytes(question)-bytes(later);
   const marked={...capped(tape[last],evidenceLimits.marked),marked:true as const};
@@ -53,7 +54,13 @@ export function buildEvidence(question:string,tape:readonly TapeEntry[],later:re
     cut++;
     return {path:entry.path,protocol:entry.protocol,cut:true};
   });
-  return {question,entries,later:[...later],limits:{bytes:evidenceLimits.total,cut}};
+  // What ran after the question takes what is left, nearest first; a cut entry stays as a stub.
+  const ran=after?.slice(0,evidenceLimits.later).map((entry):TapeEntry=>{
+    const own=capped(entry,evidenceLimits.body),size=bytes(own);
+    if(size>room){cut++;return {path:entry.path,protocol:entry.protocol,cut:true};}
+    room-=size;return own;
+  });
+  return {question,entries,later:[...later],...ran&&{after:ran},limits:{bytes:evidenceLimits.total,cut}};
 }
 
 /** The entry that the question is about, as the sample that a rule is checked against. Masked: only for the provider. */
@@ -82,7 +89,7 @@ export function replyOf(kind:'websocket'|'grpc',status:number|undefined,body:str
 export function validEvidence(evidence:unknown):evidence is QuestionEvidence {
   const e=evidence as QuestionEvidence;
   return !!e&&typeof e==='object'&&typeof e.question==='string'&&Array.isArray(e.entries)&&e.entries.length>0&&e.entries.length<=evidenceLimits.entries&&
-    e.entries.filter(item=>item?.marked).length===1&&Array.isArray(e.later)&&e.later.length<=evidenceLimits.later&&bytes(e)<=evidenceLimits.total+4096;
+    e.entries.filter(item=>item?.marked).length===1&&Array.isArray(e.later)&&e.later.length<=evidenceLimits.later&&(e.after===undefined||Array.isArray(e.after)&&e.after.length<=evidenceLimits.later)&&bytes(e)<=evidenceLimits.total+4096;
 }
 
 // A field or a key that holds a credential, or a value that a person typed.

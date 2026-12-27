@@ -285,6 +285,11 @@ export function ruleNamed(rule:Predicate,request:PredicateRequest):boolean {
  * What is not there proves nothing: a wrong wording is not there either. Then the user has to have quoted it.
  * `seen` is the content before masking. It is read here and never sent.
  */
+/** What a rule answers on the content a question was made from, before masking. */
+export function answerOn(rule:Predicate,domain:PredicateRequest['domain'],seen:PredicateSample&{complete?:boolean}):boolean|string {
+  const {complete=true,...sample}=seen;
+  return evaluatePredicate(rule,{domain,observationId:'sample',fresh:true,complete,redacted:false,...sample},'sample');
+}
 export function ruleHolds(rule:Predicate,request:PredicateRequest,now?:boolean|string,seen:PredicateSample&{complete?:boolean}|undefined=request.sample??(request.evidence?markedSample(request.evidence):undefined)):boolean {
   const {domain,labels}=request;
   if(!seen)return true;

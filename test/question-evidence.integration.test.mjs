@@ -37,7 +37,10 @@ const steps=origin=>[{request:{url:origin+'/api/orders/6',headers:{authorization
 test('a visit of an HTTP project gives the question every call before it, the marked one last, and the steps after it as written',async t=>{
   const f=await project(t,'http',steps);
   await f.compile(confirmed);
-  assert.equal(f.asked.length,1);
+  // The question is asked once when it is reached and once more with what ran after it.
+  assert.equal(f.asked.length,2);
+  assert.equal(f.asked[0].evidence.after,undefined);
+  assert.match(f.asked[1].evidence.after[0].request.url,/orders\/8/);
   const [{evidence,sample}]=f.asked;
   // A provider that does not know the tape still reads the marked response as its sample.
   assert.match(sample.body,/confirmed/);
@@ -52,7 +55,7 @@ test('a visit of an HTTP project gives the question every call before it, the ma
   f.seen.length=0;
   await f.compile(()=>{throw Error('unexpected question');});
   await f.compile(()=>{throw Error('unexpected question');},{frozen:true,live:undefined,allowGenerated:undefined});
-  assert.equal(f.asked.length,1);
+  assert.equal(f.asked.length,2);
 });
 
 // feature: stepActions/if
