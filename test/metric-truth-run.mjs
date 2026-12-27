@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BODY, DELAY_MS, PATHS, SECRET, fill } from './metric-truth-check.mjs';
 
@@ -65,6 +65,8 @@ export async function run({ files: bundleFiles, refuses, closes, criteria = '', 
   // The test tools of the machine, under the names the engines read.
   for (const [name, from] of Object.entries({ MINIPERF_PYTEST_PATH: 'MINIPERF_TEST_PYTEST', MINIPERF_MOCHA_PATH: 'MINIPERF_TEST_MOCHA', MINIPERF_NEWMAN_PATH: 'MINIPERF_TEST_NEWMAN', MINIPERF_ROBOT_PATH: 'MINIPERF_TEST_ROBOT' }))
     if (!env[name] && env[from]) env[name] = env[from];
+  // The run gets a new home, so Playwright needs the browsers of the old one.
+  env.PLAYWRIGHT_BROWSERS_PATH ??= join(homedir(), '.cache/ms-playwright');
   const jar = env.MINIPERF_TEST_JUNIT_JAR ? ['-o', `modules.junit.consoleJar=${env.MINIPERF_TEST_JUNIT_JAR}`] : [];
   const done = await new Promise((finish) => execFile(process.execPath, [packedCli(), '-n', 'execution.yaml', ...jar],
     { cwd: bundle, env, timeout: 150_000, maxBuffer: 1 << 26 }, (error, stdout, stderr) => finish({ exitCode: error ? (error.code ?? 1) : 0, output: stdout + stderr })));

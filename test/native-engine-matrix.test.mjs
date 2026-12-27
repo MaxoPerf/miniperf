@@ -220,8 +220,8 @@ for (const engine of ['ab', 'siege', 'tsung', 'vegeta']) for (const [feature, fi
   });
 }
 
-// Vegeta and Tsung schedule by rate and arrivals, so a ramp or an iteration budget must be refused too.
-for (const engine of ['tsung', 'vegeta']) for (const [feature, fields] of Object.entries({ 'ramp-up': { 'ramp-up': '1s' }, 'iteration budget': { iterations: 2 } })) {
+// Vegeta and Tsung schedule by rate and arrivals, so an iteration budget must be refused too. Only Tsung takes a ramp-up.
+for (const [engine, feature, fields] of [['vegeta', 'ramp-up', { 'ramp-up': '1s' }], ['vegeta', 'iteration budget', { iterations: 2 }], ['tsung', 'iteration budget', { iterations: 2 }]]) {
   test('matrix ' + engine + ' x unsupported ' + feature, { skip: !process.env[engines[engine]] && engines[engine] + ' not set', timeout: 60000 }, async t => {
     const directory = await mkdtemp(join(tmpdir(), 'miniperf-matrix-'));
     let served = 0;

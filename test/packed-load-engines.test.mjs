@@ -6,7 +6,7 @@ import {join} from 'node:path';
 import test from 'node:test';
 import {installPackedCli,startLoggingServer} from './support/packed-cli.mjs';
 
-const {MINIPERF_K6_PATH:k6,MINIPERF_LOCUST_PATH:locust,MINIPERF_JMETER_PATH:jmeter,JAVA_HOME:java}=process.env;
+const {MINIPERF_K6_PATH:k6,MINIPERF_LOCUST_PATH:locust,MINIPERF_JMETER_PATH:jmeter,JAVA_HOME:java,MINIPERF_URL_PLUGIN_CACHE:plugins}=process.env;
 const body='x'.repeat(2000);
 
 async function setup(t,respond) {
@@ -65,6 +65,8 @@ test('packed JMeter applies ramp-up and hold-for to a Concurrency Thread Group',
   // The plan alone would run for 60 seconds.
   await writeFile(join(ctx.cwd,'plan.jmx'),group('<stringProp name="RampUp">30</stringProp><stringProp name="Hold">30</stringProp>').replace('PORT',new URL(ctx.server.url).port));
   const result=await execute(ctx,{execution:[{executor:'jmeter',scenario:'s','ramp-up':'1s','hold-for':'2s'}],
+    // A plain JMeter does not have this thread group.
+    modules:{jmeter:{plugins:['jpgc-casutg'],...(plugins && {'cache-dir':plugins})}},
     scenarios:{s:{script:'plan.jmx'}}},{MINIPERF_JMETER_PATH:jmeter,JAVA_HOME:java});
   assert.equal(result.code,0,result.output);
   const seconds=result.rows.filter(r=>r.label==='COMBINED'&&r.outcome==='all').map(r=>r.timestamp);
