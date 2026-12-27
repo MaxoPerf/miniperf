@@ -1,0 +1,107 @@
+[
+  {
+    "name": "plain-get",
+    "scenario": {
+      "requests": [
+        {
+          "url": "http://127.0.0.1:1/ok"
+        }
+      ]
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not False:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        variables = {}\n        apiritif.http.request(\"GET\", \"http://127.0.0.1:1/ok\", session=vu_session(), headers={}, data=None).assert_ok()\n",
+    "template": "import json\nimport os\nimport requests\nfrom apiritif import loadgen, thread\n\ndef run_user(worker, params):\n    if os.environ.get(\"MAXOPERF_APIRITIF_SESSION_REUSE\") == \"0\" and not False:\n        return original_user(worker, params)\n    with requests.Session() as session:\n        thread.put_into_thread_store(miniperf_session=session)\n        try:\n            return original_user(worker, params)\n        finally:\n            thread.put_into_thread_store(miniperf_session=None)\n\noriginal_user = loadgen.Worker.run_nose\noriginal_add = loadgen.LDJSONSampleWriter.add\n\ndef enqueue_case(writer, sample, test_count, success_count):\n    # Drop request and response trees before multiprocessing serializes the sample.\n    fields = {key: getattr(sample, key) for key in (\"test_case\", \"status\", \"start_time\", \"duration\", \"error_msg\")}\n    if False and fields[\"error_msg\"]:\n        missing = [key for key in [] if key not in os.environ and key in fields[\"error_msg\"]]\n        fields[\"error_msg\"] = \"Missing runtime variable \" + missing[0] if missing else \"Apiritif iteration failed\"\n    original_add(writer, fields, test_count, success_count)\n\ndef write_case(writer, fields, test_count, success_count):\n    writer.out_stream.write((json.dumps(fields) + \"\\n\").encode())\n    writer.out_stream.flush()\n\ndef test_requests(monkeypatch):\n    monkeypatch.setattr(loadgen.Worker, \"run_nose\", run_user)\n    monkeypatch.setattr(loadgen.LDJSONSampleWriter, \"add\", enqueue_case)\n    monkeypatch.setattr(loadgen.LDJSONSampleWriter, \"_write_sample\", write_case)\n    params = loadgen.Params()\n    params.concurrency = 2\n    params.iterations = 3\n    params.steps = 1\n    params.tests = [\"<DIR>/journey.py\"]\n    params.report = \"<DIR>/iterations.ldjson\"\n    thread.set_total(params.concurrency)\n    loadgen.spawn_worker(params)\n"
+  },
+  {
+    "name": "post-json-headers",
+    "scenario": {
+      "headers": {
+        "content-type": "application/json",
+        "x-a": "b"
+      },
+      "requests": [
+        {
+          "url": "http://127.0.0.1:1/p",
+          "method": "POST",
+          "body": {
+            "a": 1,
+            "b": [
+              "x",
+              "${id}"
+            ]
+          },
+          "headers": {
+            "x-c": "d"
+          }
+        }
+      ],
+      "variables": {
+        "id": "7"
+      }
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not False:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        variables = {\"id\": \"7\"}\n        apiritif.http.request(\"POST\", \"http://127.0.0.1:1/p\", session=vu_session(), headers={\"content-type\": \"application/json\", \"x-a\": \"b\", \"x-c\": \"d\"}, json={\"a\": 1, \"b\": [\"x\", variables[\"id\"]]}).assert_ok()\n"
+  },
+  {
+    "name": "assert-body-and-code",
+    "scenario": {
+      "requests": [
+        {
+          "url": "http://127.0.0.1:1/a",
+          "assert": [
+            "ready",
+            {
+              "subject": "http-code",
+              "contains": 404,
+              "regexp": false
+            }
+          ]
+        }
+      ]
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not False:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        variables = {}\n        expected_0_0 = str(\"ready\")\n        re.compile(expected_0_0)\n        expected_0_1 = str(\"404\")\n        response = apiritif.http.request(\"GET\", \"http://127.0.0.1:1/a\", session=vu_session(), headers={}, data=None)\n        response.assert_regex_in_body(expected_0_0)\n        response.assert_status_code(expected_0_1)\n"
+  },
+  {
+    "name": "auto-assert-off",
+    "scenario": {
+      "auto-assert-ok": false,
+      "requests": [
+        "http://127.0.0.1:1/a"
+      ]
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not False:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        variables = {}\n        apiritif.http.request(\"GET\", \"http://127.0.0.1:1/a\", session=vu_session(), headers={}, data=None)\n"
+  },
+  {
+    "name": "store-cookie",
+    "scenario": {
+      "store-cookie": true,
+      "requests": [
+        {
+          "url": "http://127.0.0.1:1/a"
+        },
+        {
+          "url": "http://127.0.0.1:1/b",
+          "method": "PUT",
+          "body": "raw"
+        }
+      ]
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not True:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        variables = {}\n        apiritif.http.request(\"GET\", \"http://127.0.0.1:1/a\", session=vu_session(), headers={}, data=None).assert_ok()\n        apiritif.http.request(\"PUT\", \"http://127.0.0.1:1/b\", session=vu_session(), headers={}, data=\"raw\").assert_ok()\n"
+  },
+  {
+    "name": "sensitive",
+    "scenario": {
+      "requests": [
+        {
+          "url": "http://127.0.0.1:1/x",
+          "headers": {
+            "authorization": "Bearer ${MAXOPERF_RUNTIME__TOKEN}"
+          },
+          "assert": [
+            "ok"
+          ]
+        }
+      ]
+    },
+    "script": "import apiritif\nimport os\nimport re\nimport unittest\n\nclass MissingRuntimeValue(KeyError):\n    pass\n\ndef runtime_value(name):\n    if name not in os.environ:\n        raise MissingRuntimeValue(name)\n    return os.environ[name]\n\ndef vu_session():\n    session = apiritif.get_from_thread_store(\"miniperf_session\")\n    if session is not None and not False:\n        session.cookies.clear()\n    return session\n\nclass Journey(unittest.TestCase):\n    def test_requests(self):\n        try:\n            variables = {}\n            expected_0_0 = str(\"ok\")\n            re.compile(expected_0_0)\n            response = apiritif.http.request(\"GET\", \"http://127.0.0.1:1/x\", session=vu_session(), headers={\"authorization\": (\"Bearer \" + str(runtime_value(\"MAXOPERF_RUNTIME__TOKEN\")) + \"\")}, data=None)\n            response.assert_ok()\n            response.assert_regex_in_body(expected_0_0)\n        except MissingRuntimeValue:\n            raise\n        except AssertionError:\n            raise AssertionError(\"Apiritif request assertion failed\") from None\n        except Exception as error:\n            raise RuntimeError(\"Apiritif request failed (\" + type(error).__name__ + \")\") from None\n",
+    "template": "import json\nimport os\nimport requests\nfrom apiritif import loadgen, thread\n\ndef run_user(worker, params):\n    if os.environ.get(\"MAXOPERF_APIRITIF_SESSION_REUSE\") == \"0\" and not False:\n        return original_user(worker, params)\n    with requests.Session() as session:\n        thread.put_into_thread_store(miniperf_session=session)\n        try:\n            return original_user(worker, params)\n        finally:\n            thread.put_into_thread_store(miniperf_session=None)\n\noriginal_user = loadgen.Worker.run_nose\noriginal_add = loadgen.LDJSONSampleWriter.add\n\ndef enqueue_case(writer, sample, test_count, success_count):\n    # Drop request and response trees before multiprocessing serializes the sample.\n    fields = {key: getattr(sample, key) for key in (\"test_case\", \"status\", \"start_time\", \"duration\", \"error_msg\")}\n    if True and fields[\"error_msg\"]:\n        missing = [key for key in [\"MAXOPERF_RUNTIME__TOKEN\"] if key not in os.environ and key in fields[\"error_msg\"]]\n        fields[\"error_msg\"] = \"Missing runtime variable \" + missing[0] if missing else \"Apiritif iteration failed\"\n    original_add(writer, fields, test_count, success_count)\n\ndef write_case(writer, fields, test_count, success_count):\n    writer.out_stream.write((json.dumps(fields) + \"\\n\").encode())\n    writer.out_stream.flush()\n\ndef test_requests(monkeypatch):\n    monkeypatch.setattr(loadgen.Worker, \"run_nose\", run_user)\n    monkeypatch.setattr(loadgen.LDJSONSampleWriter, \"add\", enqueue_case)\n    monkeypatch.setattr(loadgen.LDJSONSampleWriter, \"_write_sample\", write_case)\n    params = loadgen.Params()\n    params.concurrency = 2\n    params.iterations = 3\n    params.steps = 1\n    params.tests = [\"<DIR>/journey.py\"]\n    params.report = \"<DIR>/iterations.ldjson\"\n    thread.set_total(params.concurrency)\n    loadgen.spawn_worker(params)\n"
+  }
+]
