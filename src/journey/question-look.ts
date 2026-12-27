@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {Page,Route} from 'playwright-core';
+import type {BrowserContext,Page,Route} from 'playwright-core';
 import {pageDom,redactor} from './page-look.js';
 import {evidenceLimits,trim,type LookReply,type TapeEntry} from './question-evidence.js';
 
@@ -30,10 +30,18 @@ export class LookRefused extends Error {}
 /** A probe changed the visit. The compile stops. */
 export class ProbeChangedVisit extends Error {}
 
-// Paths of actions. A path with one of these words is never followed, whatever the page says about it.
-const actionPath=/logout|signout|sign-out|delete|remove|unsubscribe|cancel|confirm|checkout|pay|place-order|order\/new|reset/i;
+// Paths of actions. A path that names one of these is never followed, whatever the page says about it. The path is compared decoded, in lower case,
+// without separators (- _ . space /), so "sign_out", "Log-Out" and "/cart/add" are read as logout, signout and cartadd.
+const actionWords=['logout','logoff','signout','signoff','purchase','addto','cartadd','subscribe','approve','reject','decline','revoke','refund','archive','destroy',
+  'disable','deactivate','delete','remove','cancel','confirm','checkout','placeorder','ordernew','ordersnew'];
+// Short words: only a segment that is the word or starts with it, so "/display" and "/legend" stay readable.
+const actionStarts=['buy','pay','send','accept','clear','empty','trash','reset'];
 const decoded=(path:string)=>{try{return decodeURIComponent(path);}catch{return path;}};
-export const namesAction=(url:URL)=>actionPath.test(url.pathname)||actionPath.test(decoded(url.pathname));
+const plain=(text:string)=>text.toLowerCase().replace(/[-_.\s]+/g,'');
+export const namesAction=(url:URL)=>{
+  const segments=decoded(url.pathname).split('/').map(plain).filter(Boolean),joined=segments.join('');
+  return actionWords.some(word=>joined.includes(word))||segments.some(segment=>actionStarts.some(word=>segment.startsWith(word)));
+};
 
 /** The addresses that a DOM shows as links, without query and fragment (the DOM never shows them). */
 export function hrefsIn(dom:string,page:string):string[] {
@@ -56,8 +64,6 @@ export function probeTarget(target:string|undefined,seen:ReadonlySet<string>,pag
   return {url:plain};
 }
 
-/** Cookies that analytics scripts rewrite on their own. They say nothing about the visit, so a probe may change them. */
-const analyticsCookie=/^(?:_ga(?:_[A-Z0-9]+)?|_gid|_gat(?:_\w+)?|_fbp|_hj[A-Za-z]+(?:_\d+)?|ajs_(?:anonymous_id|user_id|group_id))$/;
 /** The address of a link as a probe target, and not a selector such as `a:nth-child(2)`. */
 export const looksLikeAddress=(target:string|undefined)=>/^(?:https?:\/\/|\/)/i.test(target??'');
 /** Largest reply that a `get` probe reads at all. */
@@ -65,44 +71,55 @@ const getLimit=1024*1024;
 
 export type ProbeEnv={main:Page;secrets:readonly string[];seen:Set<string>;approved:(origin:string)=>boolean;signal:AbortSignal};
 
+/** Visits whose browser cannot open a second context: they get one probe in their own context, with its cookies restored, and no more. */
+const withoutSecondContext=new WeakSet<BrowserContext>();
+
+/** A context of its own for a probe: the state of the visit as a copy and the same settings, so nothing that the probe does reaches the visit. */
+async function probeContext(main:Page):Promise<BrowserContext|undefined> {
+  const visit=main.context(),browser=visit.browser();
+  if(!browser)return undefined;
+  try{
+    // The settings of a context are not public, so what is not there is read from the page.
+    const set=(visit as unknown as {_options?:Record<string,unknown>})._options??{};
+    const headers=Array.isArray(set.extraHTTPHeaders)?Object.fromEntries((set.extraHTTPHeaders as {name:string;value:string}[]).map(({name,value})=>[name,value])):undefined;
+    const pick=Object.fromEntries(['viewport','deviceScaleFactor','isMobile','hasTouch','locale','timezoneId','colorScheme','httpCredentials','ignoreHTTPSErrors','bypassCSP','baseURL','offline','javaScriptEnabled']
+      .filter(key=>set[key]!==undefined).map(key=>[key,set[key]]));
+    return await browser.newContext({...pick,
+      userAgent:(set.userAgent as string|undefined)??await main.evaluate(()=>navigator.userAgent),
+      ...(pick.viewport===undefined&&main.viewportSize()&&{viewport:main.viewportSize()}),
+      ...(headers&&{extraHTTPHeaders:headers}),
+      storageState:await visit.storageState(),serviceWorkers:'block',acceptDownloads:false});
+  }catch{return undefined;}
+}
+
 /**
- * One probe, in a second tab of the same browser: no request but GET leaves a tab that the probe owns or a popup that it opens, no navigation
- * leaves the approved origins or names an action, and afterwards the tab of the visit and every cookie of the browser (but analytics cookies) are as they were.
+ * One probe, in a context of its own that starts as a copy of the visit (its cookies and local storage, the same settings): the visit cannot change.
+ * No request but GET leaves a tab of the probe or a popup that it opens, and no navigation leaves the approved origins or names an action.
+ * Afterwards the tab of the visit is where it was.
  */
 export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply['probe']>):Promise<ProbeResult> {
-  const {main,secrets}=env,context=main.context(),here=main.url();
+  const {main,secrets}=env,visit=main.context(),here=main.url();
   if(!/^https?:/.test(here))throw new LookRefused('The visit has no page open.');
-  const cookiesNow=async()=>new Map((await context.cookies()).filter(cookie=>!analyticsCookie.test(cookie.name)).map(cookie=>[cookie.name+'@'+cookie.domain+cookie.path,cookie.value]));
-  const before=await cookiesNow();
   const follow=kind==='get'||kind==='open'&&looksLikeAddress(target)?probeTarget(target,env.seen,here,env.approved):undefined;
   if(follow&&'refused' in follow)throw new LookRefused(follow.refused);
   if((kind==='hover'||kind==='open'&&!follow)&&!target)throw new LookRefused('The probe needs a target.');
-  let result:ProbeResult;
+  if(withoutSecondContext.has(visit))throw new LookRefused('Probes are off for this visit: the browser cannot open a second context for them.');
+  const own=await probeContext(main),context=own??visit,saved=own?undefined:await visit.cookies();
+  if(!own)withoutSecondContext.add(visit);
+  let result:ProbeResult|undefined,failure:unknown;
   let tab:Page|undefined,stop:(()=>void)|undefined;
   const entered=new URL(here),popups:Page[]=[];
-  // The guard sits on the browser context for the whole probe, so a popup that the page opens is under it too. The tab of the visit is left alone.
+  // The guard sits on the context of the probe for the whole probe, so a popup that the page opens is under it too.
   const owner=(request:ReturnType<Route['request']>)=>{try{return request.frame().page();}catch{return undefined;}};
   const guard=(route:Route)=>{
     const request=route.request(),url=URL.parse(request.url());
-    if(owner(request)===main)return route.fallback();
+    if(!own&&owner(request)===main)return route.fallback();
     // Only a read leaves a tab of the probe, and a navigation goes nowhere but to a page of an approved origin that names no action.
     if(request.method()!=='GET')return route.abort();
     if(request.isNavigationRequest()&&(!url||!/^https?:$/.test(url.protocol)||!env.approved(url.origin)||request.url()!==entered.href&&namesAction(url)))return route.abort();
     return route.fallback();
   };
   const opened=(page:Page)=>{if(page!==main)popups.push(page);};
-  const close=async()=>{
-    context.off('page',opened);
-    await context.unroute('**/*',guard).catch(()=>{});
-    await Promise.all(popups.map(page=>page.close().catch(()=>{})));
-  };
-  // What a probe must leave as it was: the tab of the visit and the cookies.
-  const unchanged=async()=>{
-    if(main.url()!==here)throw new ProbeChangedVisit('A probe changed the address of the page of the visit. The compile stops.');
-    const after=await cookiesNow();
-    for(const name of new Set([...before.keys(),...after.keys()]))
-      if(before.get(name)!==after.get(name))throw new ProbeChangedVisit('A probe changed the cookie "'+name.split('@')[0]+'". The compile stops, because a probe must not change the visit.');
-  };
   context.on('page',opened);
   await context.route('**/*',guard);
   try {
@@ -142,23 +159,25 @@ export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply[
       result={dom:shown.dom,part:shown.part,parts:shown.parts};
     }
   }catch(error){
-    if(error instanceof LookRefused||error instanceof ProbeChangedVisit){
-      await tab?.close().catch(()=>{});await close();
-      // A look that was refused after the tab went somewhere has still to leave the visit as it was.
-      await unchanged();
-      throw error;
-    }
-    // An abort leaves nothing of the probe behind: no tab, no guard, no listener.
-    if(stop)env.signal.removeEventListener('abort',stop);
-    await tab?.close().catch(()=>{});await close();
-    env.signal.throwIfAborted();
-    result={text:'The probe failed: '+redactor(secrets)(String((error as Error).message).split('\n')[0])};
+    failure=error;
+    if(!(error instanceof LookRefused||error instanceof ProbeChangedVisit)&&!env.signal.aborted)
+      {failure=undefined;result={text:'The probe failed: '+redactor(secrets)(String((error as Error).message).split('\n')[0])};}
   }
+  // Nothing of the probe stays: no listener, no guard, no tab, and the context is closed (or, in the visit's own, its cookies are put back).
   if(stop)env.signal.removeEventListener('abort',stop);
-  await tab?.close().catch(()=>{});
-  await close();
-  await unchanged();
-  return result;
+  context.off('page',opened);
+  if(own)await own.close().catch(()=>{});
+  else{
+    await tab?.close().catch(()=>{});
+    await context.unroute('**/*',guard).catch(()=>{});
+    await Promise.all(popups.map(page=>page.close().catch(()=>{})));
+    await visit.clearCookies().catch(()=>{});
+    await visit.addCookies(saved!).catch(()=>{});
+  }
+  env.signal.throwIfAborted();
+  if(main.url()!==here)throw new ProbeChangedVisit('A probe changed the address of the page of the visit. The compile stops.');
+  if(failure)throw failure;
+  return result!;
 }
 
 /** The looks of one question: refuses what is not allowed, counts what is asked, and keeps the results for the next request. */
@@ -182,7 +201,8 @@ export function questionLooks(env:{share:boolean;vision:boolean;driver:LookDrive
           if(!env.vision)throw new LookRefused('Screenshots are not available.');
           result.image=await env.driver.image(false);
         }else if(ask.look==='call'){
-          const entry=ask.ref===undefined?undefined:env.driver.tape()[ask.ref];
+          // The number is the one of the entries that the question showed: a tape longer than the limit is shown from its nearest entries.
+          const tape=env.driver.tape(),shown=tape.slice(Math.max(0,tape.length-evidenceLimits.entries)),entry=ask.ref===undefined?undefined:shown[ask.ref];
           if(!entry)throw new LookRefused('There is no call with this number in the visit.');
           const call=structuredClone(entry);
           if(call.response?.body!==undefined)call.response.body=trim(call.response.body,evidenceLimits.marked);

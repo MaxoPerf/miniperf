@@ -1683,7 +1683,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   let output:PredicateReply;
                   try{output=await infer(()=>options.includeOwner?options.compilePredicate!(again,{scenario:name,path:pathId}):options.compilePredicate!(again),signal,where);}
                   catch(error){signal.throwIfAborted();options.onWarning?.(where+': the final choice with the results of later steps was not made: '+(error as Error).message);return false;}
-                  if(output?.kind!=='compiled'||!output.predicate)return false;
+                  if(output?.kind!=='compiled'||!output.predicate){options.onWarning?.((options.locate?.(pathId)??where)+': the first rule was kept: the later results gave no rule');return false;}
                   try{
                     const rule=validatePredicate(output.predicate,first),answer=answerOn(row.predicate!,domain,seen.seen);
                     if(isDeepStrictEqual(rule,row.predicate)||!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||

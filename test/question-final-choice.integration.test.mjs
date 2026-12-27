@@ -103,3 +103,12 @@ test('a question gives one line, with the final rule when the final choice repla
   assert.equal(same.length,1);
   assert.deepEqual(same[0].predicate,provisional);
 });
+
+// feature: stepActions/if
+test('a final choice that answers with something that is not a rule keeps the first rule and says so on the line of the question',async t=>{
+  const f=await journey(t),warnings=[];
+  await f.compile(request=>request.evidence.after?{kind:'needs-runtime',type:'unclear'}:{predicate:provisional,now:true},{onWarning:w=>warnings.push(w)});
+  assert.equal(f.asked.length,2);
+  assert.match(warnings.join('\n'),/the first rule was kept: the later results gave no rule/);
+  assert.deepEqual((await f.lock()).controls[0].predicate,provisional);
+});

@@ -1,7 +1,7 @@
 // tier: unit
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {maxLooks,probeTarget,questionLooks,lookReply} from '../dist/journey/question-look.js';
+import {maxLooks,namesAction,probeTarget,questionLooks,lookReply} from '../dist/journey/question-look.js';
 
 const spy=()=>{
   const calls=[];
@@ -71,4 +71,28 @@ test('a probe may only follow a link of a seen DOM, on an approved origin, whose
   assert.deepEqual(probeTarget('orders/123?id=7#top',seen,page,approved),{url:'http://shop.test/orders/123'},'query and fragment are not part of a link that the DOM shows');
   for(const bad of ['/logout','/items/delete','http://other.test/x','/pay-now','/order/new','/checkout/step','/unseen','mailto:a@b.c',undefined])
     assert.ok('refused' in probeTarget(bad,seen,page,approved),String(bad));
+});
+
+// feature: stepActions/if
+test('a path that names an action is never followed, whatever the separators and the case',()=>{
+  for(const path of ['/users/sign_out','/log-out','/log_out','/account/logoff','/sign-off','/buy/12','/cart/add/3','/purchase','/orders/12/refund','/subscribe','/invite/accept','/approve/9',
+    '/signout','/logout','/delete/3','/Log.Out','/sign%20out','/sign%5Fout','/send/1','/reject/2','/decline/2','/revoke/3','/archive/4','/destroy/5','/disable/6','/deactivate','/clear','/empty','/trash/7',
+    '/add-to-cart/3','/unsubscribe','/cancel','/confirm/1','/checkout','/pay/1','/place-order','/order/new','/reset','/remove/1','/CART/ADD'])
+    assert.equal(namesAction(new URL('https://x.test'+path)),true,path);
+});
+
+// feature: stepActions/if
+test('an ordinary read path is followed',()=>{
+  for(const path of ['/orders/123','/products/7','/account/orders','/display/3','/legend','/orders','/api/orders/123','/items?id=1','/'])
+    assert.equal(namesAction(new URL('https://x.test'+path)),false,path);
+});
+
+// feature: stepActions/if
+test('the ref of a call is the number in the tape that the question showed, also when the tape is longer than the limit',async()=>{
+  const tape=Array.from({length:300},(_,at)=>({path:'steps['+at+']',protocol:'http',response:{body:'body '+at}}));
+  const looks=questionLooks({share:true,vision:true,driver:{...spy().driver,tape:()=>tape},clean:text=>text,signal:AbortSignal.timeout(5000)});
+  // The displayed entries are the last 256: entry 0 of the display is entry 44 of the tape.
+  assert.equal((await looks.answer({look:'call',ref:0})).call.path,'steps[44]');
+  assert.equal((await looks.answer({look:'call',ref:255})).call.path,'steps[299]');
+  assert.match((await looks.answer({look:'call',ref:255})).call.path,/299/);
 });

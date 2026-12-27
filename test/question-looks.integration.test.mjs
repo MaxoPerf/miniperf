@@ -12,13 +12,15 @@ const rule={kind:'compiled',predicate:{version:1,domain:'browser',cases:[{test:{
 const listen=async handler=>{const server=createServer(handler);await new Promise(done=>server.listen(0,'127.0.0.1',done));return server;};
 
 // The hostile page: every way a probe could change the target if it were not guarded.
-async function fixture(t,{sharePage,start='/'}={}){
+async function fixture(t,{sharePage,start='/',rolling=false}={}){
   const dir=await mkdtemp(join(tmpdir(),'question-looks-'));
   const seen=[],away=[];let rotation=0;
   const other=await listen((request,response)=>{away.push(request.method+' '+request.url);response.writeHead(200,{'content-type':'text/html'}).end('<p>away</p>');});
   const otherOrigin='http://127.0.0.1:'+other.address().port;
   const server=await listen((request,response)=>{
     seen.push(request.method+' '+request.url);
+    // A site that renews its session cookie with every response.
+    if(rolling)response.setHeader('set-cookie','sid='+(++rotation)+'; Path=/');
     const html=body=>response.writeHead(200,{'content-type':'text/html'}).end(body);
     if(request.url==='/')return response.writeHead(200,{'content-type':'text/html','set-cookie':'session=abc; Path=/'}).end(`<h1>Orders</h1><p>Order 123 Paid</p>
       <form method="post" action="/post-form"><button>Submit</button></form>
@@ -32,6 +34,7 @@ async function fixture(t,{sharePage,start='/'}={}){
       <button aria-expanded="false" onclick="fetch('/api/disclose',{method:'DELETE'});this.setAttribute('aria-expanded','true')">Details</button>
       <div style="height:3000px"></div><p id="bottom">Bottom</p>`);
     if(request.url==='/popup')return html('<p>Popup</p><script>fetch(\'/api/popup-post\',{method:\'POST\'});fetch(\'/api/popup-put\',{method:\'PUT\'})</script>');
+    if(request.url==='/storage')return html('<p>Order 123 Paid</p><p id="v"></p><script>localStorage.k=(localStorage.k||"")+"x";v.textContent="store:"+localStorage.k</script>');
     if(request.url==='/rotating')return response.writeHead(200,{'content-type':'text/html','set-cookie':'rot='+(++rotation)+'; Path=/'}).end('<h1>Orders</h1><p>Order 123 Paid</p><a id="plain" href="/orders/123">Order 123</a>');
     if(request.url==='/orders/125')return response.writeHead(200,{'content-type':'text/html','set-cookie':'cart=filled; Path=/'}).end('<p>Order 125</p>');
     if(request.url==='/orders/126')return response.writeHead(200,{'content-type':'text/html','set-cookie':['_ga=GA1.'+Math.random()+'; Path=/','_hjSession=1; Path=/']}).end('<p>Order 126</p>');
@@ -117,12 +120,6 @@ test('an off-origin link of the DOM is refused',{timeout:90000},async t=>{
 });
 
 // feature: stepActions/if
-test('a probe that changes the session cookie stops the compile',{timeout:90000},async t=>{
-  const f=await fixture(t);
-  await assert.rejects(f.compile([look('dom'),probe('open','/orders/124')]),/cookie "session"/);
-});
-
-// feature: stepActions/if
 test('a question that keeps asking is live after six looks',{timeout:90000},async t=>{
   const f=await fixture(t);
   await assert.rejects(f.compile(Array.from({length:20},()=>look('dom'))),/cannot be written as a fixed rule/);
@@ -177,31 +174,32 @@ test('a popup that a probe opens is under the same guard and is closed again',{t
 });
 
 // feature: stepActions/if
-test('a probe that changes any cookie stops the compile, but an analytics cookie may change',{timeout:90000},async t=>{
-  const f=await fixture(t);
-  await assert.rejects(f.compile([look('dom'),probe('open','/orders/125')]),/cookie "cart"/);
-  const g=await fixture(t);
-  await g.compile([look('dom'),probe('open','/orders/126'),probe('get','/orders/126')]);
-  assert.equal(g.asked.at(-1).looked.length,3);
-});
-
-// feature: stepActions/if
-test('a cookie that only starts like an analytics name is not exempt',{timeout:90000},async t=>{
-  const f=await fixture(t);
-  await assert.rejects(f.compile([look('dom'),probe('open','/orders/127')]),/cookie "_gateway_session"/);
-});
-
-// feature: stepActions/if
-test('a refused look after the tab has loaded the page still checks the cookies',{timeout:90000},async t=>{
-  const f=await fixture(t,{start:'/rotating'});
-  await assert.rejects(f.compile([look('dom'),probe('open','#plain')]),/cookie "rot"/);
-});
-
-// feature: stepActions/if
 test('a selector with a colon is a selector and not an address',{timeout:90000},async t=>{
   const f=await fixture(t);
   await f.compile([look('dom'),probe('open','a:nth-child(2)')]);
   assert.doesNotMatch(f.asked.at(-1).looked[1].refused??'',/address of a link|link of a DOM/);
   assert.match(f.asked.at(-1).looked[1].text??'',/probe failed/);
+  f.clean();
+});
+
+// feature: stepActions/if
+test('a site that renews its session cookie with every response answers every kind of probe and the compile completes',{timeout:90000},async t=>{
+  const f=await fixture(t,{rolling:true});
+  await f.compile([look('dom'),probe('scroll'),probe('get','/orders/123'),probe('open','/orders/123'),probe('open','/orders/125'),probe('hover','#tip')]);
+  const looked=f.asked.at(-1).looked;
+  assert.equal(looked.length,6);
+  assert.deepEqual(looked.slice(1).map(row=>row.refused),[undefined,undefined,undefined,undefined,undefined]);
+  assert.match(looked[2].text,/GET \/orders\/123 -> 200/);
+  f.clean();
+});
+
+// feature: stepActions/if
+test('a probe that writes local storage or sets cookies leaves the storage and the cookies of the visit as they were',{timeout:90000},async t=>{
+  const f=await fixture(t,{start:'/storage'});
+  await f.compile([look('dom'),probe('scroll'),probe('scroll'),probe('open','/orders/125'),probe('open','/orders/125')]);
+  const looked=f.asked.at(-1).looked;
+  assert.match(looked[1].dom,/store:xx/);
+  assert.equal(looked[2].dom,looked[1].dom,'the second copy of the visit starts from the same storage: the probe wrote nowhere that the visit has');
+  assert.doesNotMatch(looked[0].dom,/store:xx/);
   f.clean();
 });
