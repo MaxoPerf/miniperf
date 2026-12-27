@@ -1,7 +1,7 @@
 # Share tools through a Git repository
 <!-- navigation {"testType":"Extension","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js","Git"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Install Git first. Review [login.mjs](./library/login.mjs). The verifier creates a temporary local repository and executes its pinned code.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Install Git first. Review [login.mjs](./library/login.mjs). The verifier creates a temporary local repository and executes its pinned code.
 
 ```sh
 node --test examples/extensions/git-library/verify.test.mjs

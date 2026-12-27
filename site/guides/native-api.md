@@ -4,7 +4,7 @@ Plan a two-user test, inspect the files for k6, JMeter, Locust and Gatling, then
 
 ## Describe the response you need
 
-Use Node.js 22.12 or later and npm in a new directory. Install the CLI globally with `npm install -g @maxoperf/miniperf` or replace `miniperf` with `npx @maxoperf/miniperf`. Save this as `api.yaml`.
+Use Node.js 22.16 or later (not 23) and npm in a new directory. Install the CLI globally with `npm install -g @maxoperf/miniperf` or replace `miniperf` with `npx @maxoperf/miniperf`. Save this as `api.yaml`.
 
 <!-- file: api.yaml -->
 ```yaml
@@ -251,7 +251,7 @@ Check the direct URL, method, status and disabled redirects in `reviewed.yaml`. 
 
 ## Verify request headers and bodies on loopback
 
-Send a JSON order and a plain text note to a local receiver. It returns 422 if the method, path, headers or body differ from the expected values. You need Node.js 22.12+, a POSIX shell and k6 on your PATH. Install the CLI with `npm install -g @maxoperf/miniperf`. You can also substitute `npx @maxoperf/miniperf` for `miniperf`. No provider or account is required.
+Send a JSON order and a plain text note to a local receiver. It returns 422 if the method, path, headers or body differ from the expected values. You need Node.js 22.16 or later (not 23), a POSIX shell and k6 on your PATH. Install the CLI with `npm install -g @maxoperf/miniperf`. You can also substitute `npx @maxoperf/miniperf` for `miniperf`. No provider or account is required.
 
 Save this as `orders.yaml` in a new directory. Use synthetic values throughout. Generated files contain the literal headers and bodies.
 
@@ -350,7 +350,7 @@ Each run should report two requests and zero failures. Check for `POST /orders P
 
 ## Compile a shared API flow with scoped guidance
 
-Check two books with the same HTTP flow. These commands plan and compile offline. They make no requests to the bookstore or a model. Use Node.js 22.12+ with the MiniPerf CLI and the local `@maxoperf/miniperf` package installed.
+Check two books with the same HTTP flow. These commands plan and compile offline. They make no requests to the bookstore or a model. Use Node.js 22.16 or later (not 23) with the MiniPerf CLI and the local `@maxoperf/miniperf` package installed.
 
 In a new subdirectory of that project, save `stock.yaml`. Run all the commands below from this subdirectory. The caller supplies the item. The runtime assertion reads the response to the preceding request.
 

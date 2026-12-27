@@ -6,7 +6,7 @@ Use the same two book IDs to check HTTP responses or the page a browser displays
 
 ## Start the Books server
 
-With Node.js 22.12 or later and the MiniPerf CLI installed, start two terminals in the directory containing `examples/`. In the first, start the [Books server](server.mjs) and wait for `Books ready`.
+With Node.js 22.16 or later (not 23) and the MiniPerf CLI installed, start two terminals in the directory containing `examples/`. In the first, start the [Books server](server.mjs) and wait for `Books ready`.
 
 ```sh
 node examples/engines/load-lab/server.mjs

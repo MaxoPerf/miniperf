@@ -1,7 +1,7 @@
 # Share a counter between service instances
 <!-- navigation {"testType":"Extension","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. Two direct service calls share an in-memory namespace without network access.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. Two direct service calls share an in-memory namespace without network access.
 
 ```sh
 node --test examples/extensions/shared-state-provider/verify.test.mjs

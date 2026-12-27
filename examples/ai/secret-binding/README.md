@@ -1,6 +1,6 @@
 # Supply a bearer token without writing it into YAML
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. The verifier generates a disposable token and starts a loopback API. It checks project and result files for the token.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. The verifier generates a disposable token and starts a loopback API. It checks project and result files for the token.
 
 ```sh
 node --test examples/ai/secret-binding/verify.test.mjs

@@ -56,7 +56,7 @@ def add(id,section,title,desc,body):
         body=body.replace('examples/journey/',files.relative_to(mp).as_posix()+'/')
     pages[id]=dict(section=section,title=title,desc=desc,body=body)
 add('start','Getting started','Tutorial: your first browser journey','Combine an API lookup, a reusable flow and a browser assertion in a local test. The journey in steps 1 to 3 needs no model key.','''<!--hero-->
-<h2>1. Install MiniPerf</h2><p>Use Node.js 22.12 or later and Google Chrome. Run <code>npx @maxoperf/miniperf --help</code> for a one-off command or install the CLI globally.</p>'''+code('npm install -g @maxoperf/miniperf\nminiperf --version')+'''
+<h2>1. Install MiniPerf</h2><p>Use Node.js 22.16 or later (not 23) and Google Chrome. Run <code>npx @maxoperf/miniperf --help</code> for a one-off command or install the CLI globally.</p>'''+code('npm install -g @maxoperf/miniperf\nminiperf --version')+'''
 <h2>2. Start the library</h2><p><a href="assets/miniperf-examples.zip" download>Download the example projects ↓</a> and unpack them. Start the fixture in the folder containing <code>examples</code>. Leave this terminal open.</p>'''+code('node examples/journey/server.mjs')+'''
 <h2>Read the project</h2>'''+example('miniperf.yaml')+'''
 <h2>3. Compile, inspect and replay</h2><p>Open a second terminal in the same folder. Review <a href="library/examples-journey-catalog-mjs.html">catalog.mjs</a> before granting tool access. Inspect the new lock file before replay.</p>'''+code('miniperf plan examples/journey/miniperf.yaml\nminiperf compile examples/journey/miniperf.yaml\nminiperf run examples/journey/miniperf.yaml --frozen --trust-tools --json')+'''

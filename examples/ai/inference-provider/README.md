@@ -1,7 +1,7 @@
 # Route assistant text through a provider
 <!-- navigation {"testType":"AI","executor":"MiniPerf SDK","difficulty":"Advanced","requires":["Node.js"],"location":"Local","format":"JavaScript"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. The test exercises [the chat adapter](index.mjs) without a live credential. Separate qualification with [qualify.mjs](qualify.mjs) sends synthetic data to a configured provider and can incur charges.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. The test exercises [the chat adapter](index.mjs) without a live credential. Separate qualification with [qualify.mjs](qualify.mjs) sends synthetic data to a configured provider and can incur charges.
 
 ```sh
 node --test test/inference-example.test.mjs

@@ -1,7 +1,7 @@
 # Import a loopback Phantom workload
 <!-- navigation {"testType":"Replay","executor":"Phantom","difficulty":"Advanced","requires":["Node.js","Linux","Phantom"],"location":"Local","format":"Phantom config"} -->
 
-Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.12 or later. Run `npm ci` and `npm run build` in the root first. On Linux amd64, point `MINIPERF_TEST_PHANTOM_ROOT` at the extracted Phantom 0.14.0~pre65load5nmu package. The harness fills [loopback.conf](loopback.conf) with a local port, module path and generated schedule.
+Use a disposable [repository checkout](https://github.com/MaxoPerf/miniperf) with Node.js 22.16 or later (not 23). Run `npm ci` and `npm run build` in the root first. On Linux amd64, point `MINIPERF_TEST_PHANTOM_ROOT` at the extracted Phantom 0.14.0~pre65load5nmu package. The harness fills [loopback.conf](loopback.conf) with a local port, module path and generated schedule.
 
 ```sh
 node --test test/phantom-replay.test.mjs

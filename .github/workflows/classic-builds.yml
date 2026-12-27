@@ -37,7 +37,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.14.0
+          node-version: 22.16.0
       - name: Fetch the pinned sources
         run: node scripts/build-classic/fetch.mjs ${{ matrix.tool }} "$RUNNER_TEMP/src"
       - name: Build in Ubuntu 22.04 (Linux) or on the runner (macOS)
@@ -77,7 +77,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: 22.14.0
+          node-version: 22.16.0
       - uses: actions/download-artifact@v4
         with:
           name: tsung-ubuntu-24.04

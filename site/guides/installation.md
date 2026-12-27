@@ -1,6 +1,6 @@
 # Install MiniPerf
 
-Use Node.js 22.12 or later and npm. Local execution needs no MaxoPerf account.
+Use Node.js 22.16 or later (not 23) and npm. Local execution needs no MaxoPerf account.
 
 ## Install the matching CLI and SDK
 

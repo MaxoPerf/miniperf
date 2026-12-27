@@ -5,7 +5,7 @@ Check that the Books API returns book 17 first, then load a URL and turn the run
 
 ## Install MiniPerf and get the files
 
-You need Node.js 22.12 or later and npm. In **terminal A**, start in an empty directory. Install the CLI once.
+You need Node.js 22.16 or later (not 23) and npm. In **terminal A**, start in an empty directory. Install the CLI once.
 
 ```sh
 npm install -g @maxoperf/miniperf
