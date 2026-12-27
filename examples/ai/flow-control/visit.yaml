@@ -1,0 +1,12 @@
+# AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
+# Run it: a question without a rule in the lock makes a real visit first, so the two requests run once against the demo shop.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is the product from the second call in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing

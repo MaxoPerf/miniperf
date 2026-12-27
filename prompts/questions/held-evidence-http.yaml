@@ -1,0 +1,274 @@
+# Held-back questions about JSON and text replies that follow other calls, or whose reply is longer than the compiler first sees.
+# `before` lists the calls of the visit before the reply that the question is about. `shown` and `look` mark a reply that is cut when it is first
+# shown: `shown` is what the compiler sees, the entry itself is what it sees after it looks at the call.
+- id: h3-http-order-just-placed
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Is the order that was just placed confirmed?
+    - new order confirmed yet
+    - I expect the order from the step above to be confirmed by now.
+    - is the order i just made confrimed
+    - {text: "Är beställningen som lades nyss bekräftad?", lang: sv}
+  rule: {kind: json, path: $.status, equals: confirmed}
+  on:
+    - before: [{post: /orders, json: {id: 7, status: received}, status: 201}]
+      json: {id: 7, status: confirmed, lines: 2}
+      answer: true
+    - before: [{post: /orders, json: {id: 8, status: received}, status: 201}]
+      json: {id: 8, status: received, note: confirmation mail is queued}
+      answer: false
+    - before: [{post: /orders, json: {id: 9, status: received}, status: 201}]
+      json: {id: 9, status: cancelled, note: customer asked to confirm later}
+      answer: false
+- id: h3-http-signed-in-admin
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Is the signed-in user an administrator?
+    - logged in as admin?
+    - After the login above, the account should have the admin role.
+    - is the user an adminstrator now
+    - {text: "Ist der angemeldete Benutzer ein Administrator?", lang: de}
+  rule: {kind: json, path: $.role, equals: admin}
+  on:
+    - before: [{post: /login, json: {state: started}, status: 200}]
+      json: {name: Ana, role: admin}
+      answer: true
+    - before: [{post: /login, json: {state: started}, status: 200}]
+      json: {name: Ben, role: member, note: ask an admin for access}
+      answer: false
+    - before: [{post: /login, json: {state: started}, status: 200}]
+      json: {name: Cai, role: guest}
+      answer: false
+- id: h3-http-cart-empty-after-add
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Is the cart still empty after the add call?
+    - cart empty??
+    - The item should be in the cart now, so it must not be empty.
+    - is the cart emtpy
+    - {text: "Le panier est-il encore vide ?", lang: fr}
+  rule: {kind: json, path: $.items.length, equals: 0}
+  on:
+    - before: [{post: /cart/items, json: {sku: A-100}, status: 200}]
+      json: {items: [], total: 0}
+      answer: true
+    - before: [{post: /cart/items, json: {sku: A-100}, status: 200}]
+      json: {items: [{sku: A-100, qty: 1}], total: 12}
+      answer: false
+    - before: [{post: /cart/items, json: {sku: B-200}, status: 200}]
+      json: {items: [{sku: A-100, qty: 1}, {sku: B-200, qty: 2}], total: 40}
+      answer: false
+- id: h3-http-refund-accepted
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Did the server accept the refund request?
+    - refund accepted
+    - The refund call after the lookup must be accepted with 202.
+    - was the refnd accepted
+    - {text: "¿Aceptó el servidor la solicitud de reembolso?", lang: es}
+  rule: {kind: status, equals: 202}
+  on:
+    - before: [{get: /orders/9, json: {id: 9, paid: true}}]
+      json: {refund: R-1, state: pending}
+      status: 202
+      answer: true
+    - before: [{get: /orders/10, json: {id: 10, paid: false}}]
+      json: {error: Order was never paid}
+      status: 409
+      answer: false
+    - before: [{get: /orders/11, json: {id: 11, paid: true}}]
+      json: {refund: R-2, state: done}
+      status: 200
+      answer: false
+- id: h3-http-export-finished
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Has the export job finished?
+    - export done yet
+    - After starting the job the status check should say done.
+    - did the exprot finish
+    - {text: "Is de export klaar?", lang: nl}
+  rule: {kind: json, path: $.state, equals: done}
+  on:
+    - before: [{post: /exports, json: {job: 41}, status: 202}]
+      json: {job: 41, state: done, rows: 1200}
+      answer: true
+    - before: [{post: /exports, json: {job: 42}, status: 202}]
+      json: {job: 42, state: running, rows: 300}
+      answer: false
+    - before: [{post: /exports, json: {job: 43}, status: 202}]
+      json: {job: 43, state: failed, reason: disk is full, retry: done after cleanup}
+      answer: false
+- id: h3-http-coupon-applied
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Was the coupon applied to the cart?
+    - discount applied?
+    - Once the code is sent, the cart shows the discount as applied.
+    - was the coupn applied
+    - {text: "Czy kupon został zastosowany do koszyka?", lang: pl}
+  rule: {kind: json, path: $.discountApplied, equals: true}
+  on:
+    - before: [{post: /cart/coupon, json: {code: SPRING}, status: 200}]
+      json: {discountApplied: true, total: 36}
+      answer: true
+    - before: [{post: /cart/coupon, json: {code: OLD}, status: 200}]
+      json: {discountApplied: false, total: 40, note: the code expired}
+      answer: false
+    - before: [{post: /cart/coupon, json: {code: SPRING}, status: 200}]
+      json: {discountApplied: false, total: 40, note: applied discounts need a minimum basket}
+      answer: false
+- id: h3-http-report-paid-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Does the invoice report say PAID?
+    - invoice paid in the report?
+    - The long invoice report ends with the line STATUS PAID.
+    - does the invoce report say PAID
+    - {text: "Står det PAID i fakturarapporten?", lang: da}
+  rule: {kind: text, contains: STATUS PAID}
+  on:
+    - text: "invoice 2210\nline 1 ... 40 lines ...\nSTATUS PAID\n"
+      shown: {text: "invoice 2210\nline 1 ... 40 lines ..."}
+      look: call
+      answer: true
+    - text: "invoice 2211\nline 1 ... 38 lines ...\nSTATUS OPEN\n"
+      shown: {text: "invoice 2211\nline 1 ... 38 lines ..."}
+      look: call
+      answer: false
+    - text: "invoice 2212\nline 1 ... 12 lines ...\nSTATUS OVERDUE, PAID after reminder is not registered\n"
+      shown: {text: "invoice 2212\nline 1 ... 12 lines ..."}
+      look: call
+      answer: false
+- id: h3-http-batch-complete-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Is the batch complete?
+    - batch complete??
+    - The batch status in the last part of the reply should be complete.
+    - is the bach complete
+    - {text: "Je dávka dokončená?", lang: cs}
+  rule: {kind: json, path: $.summary.state, equals: complete}
+  on:
+    - json: {batch: 5, items: [{id: 1}, {id: 2}], summary: {state: complete, items: 2}}
+      shown: {json: {batch: 5, items: [{id: 1}, {id: 2}], more: summary}}
+      look: call
+      answer: true
+    - json: {batch: 6, items: [{id: 3}], summary: {state: partial, items: 1}}
+      shown: {json: {batch: 6, items: [{id: 3}], more: summary}}
+      look: call
+      answer: false
+    - json: {batch: 7, items: [], summary: {state: empty, items: 0}}
+      shown: {json: {batch: 7, items: [], more: summary}}
+      look: call
+      answer: false
+- id: h3-http-warning-in-log-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Does the deploy log contain the word ROLLBACK?
+    - rollback in the log?
+    - Somewhere in the long log there should be the word ROLLBACK.
+    - is ther a ROLLBACK in the deploy log
+    - {text: "Sisältääkö julkaisuloki sanan ROLLBACK?", lang: fi}
+  rule: {kind: text, contains: ROLLBACK}
+  on:
+    - text: "step 1 ok\nstep 2 ok\n... 200 lines ...\nROLLBACK started\n"
+      shown: {text: "step 1 ok\nstep 2 ok\n... 200 lines ..."}
+      look: call
+      answer: true
+    - text: "step 1 ok\nstep 2 ok\n... 190 lines ...\ndeploy finished\n"
+      shown: {text: "step 1 ok\nstep 2 ok\n... 190 lines ..."}
+      look: call
+      answer: false
+    - text: "step 1 ok\n... 20 lines ...\nroll back is not needed\n"
+      shown: {text: "step 1 ok\n... 20 lines ..."}
+      look: call
+      answer: false
+- id: h3-http-second-call-created
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Did the create call answer with 201?
+    - created (201)?
+    - The second call must come back as created, status 201.
+    - did the creat call give 201
+    - {text: "Svarade anropet för att skapa med 201?", lang: sv}
+  rule: {kind: status, equals: 201}
+  on:
+    - before: [{get: /widgets, json: {items: []}}]
+      json: {id: 1, name: first}
+      status: 201
+      answer: true
+    - before: [{get: /widgets, json: {items: [{id: 1}]}}]
+      json: {error: name is taken}
+      status: 409
+      answer: false
+    - before: [{get: /widgets, json: {items: []}}]
+      json: {id: 1, name: first}
+      status: 200
+      answer: false
+- id: h3-http-feature-flag-on
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - Is the beta flag switched on in this reply?
+    - beta flag on
+    - After the settings were read, the reply says beta is enabled.
+    - is the beta flg on
+    - {text: "Er beta-flagget slått på?", lang: nb}
+  rule: {kind: json, path: $.flags.beta, equals: true}
+  on:
+    - before: [{get: /settings, json: {version: 3}}]
+      json: {flags: {beta: true, dark: false}}
+      answer: true
+    - before: [{get: /settings, json: {version: 3}}]
+      json: {flags: {beta: false, dark: true}}
+      answer: false
+    - before: [{get: /settings, json: {version: 4}}]
+      json: {flags: {beta: false, betaNotes: enabled for staff}}
+      answer: false
+- id: h3-http-stock-label
+  type: fact
+  mode: compiled
+  held: true
+  labels: [in_stock, sold_out, preorder]
+  ask:
+    - Is the item in stock, sold out or on preorder?
+    - which stock state
+    - Tell me whether the product from the search above is in stock, sold out or a preorder.
+    - is it in stok or sold out or preorder
+    - {text: "Är varan i lager, slutsåld eller en förbeställning?", lang: sv}
+  rule:
+    in_stock: {kind: json, path: $.availability, equals: in_stock}
+    sold_out: {kind: json, path: $.availability, equals: sold_out}
+    preorder: {kind: json, path: $.availability, equals: preorder}
+  on:
+    - before: [{get: '/search/lamp', json: {hits: [{id: 3}]}}]
+      json: {id: 3, availability: in_stock}
+      answer: in_stock
+    - before: [{get: '/search/lamp', json: {hits: [{id: 4}]}}]
+      json: {id: 4, availability: sold_out}
+      answer: sold_out
+    - before: [{get: '/search/lamp', json: {hits: [{id: 5}]}}]
+      json: {id: 5, availability: preorder}
+      answer: preorder

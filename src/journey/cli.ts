@@ -36,7 +36,7 @@ import {profileValues} from './variables.js';
 import {countSteps,fields,isBrowserDriver,readProject,stepSources,summarizeControls,browserConfiguration} from './project.js';
 import {resolveSecrets} from './secret-defaults.js';
 import {nativeControlExport} from './native-control-export.js';
-import {planJourney,compileJourney,runJourney,frozenControlProject,requireControlDriver,openJourneyLines} from './api.js';
+import {planJourney,compileJourney,runJourney,frozenControlProject,requireControlDriver,openJourneyLines,visitOrigins} from './api.js';
 import {finishRun,loadRecordedResponses,newDeterministicRun,seedFor} from './deterministic-replay.js';
 import {describeDrift,fileStore} from './baseline-diff.js';
 import {readFile} from 'node:fs/promises';
@@ -865,6 +865,22 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const free=runtime?.provider==='maxoperf';
     if(free&&(runtime.key||runtime.model||runtime.stream)) throw Error('Free runtime does not accept a model or API key, or streaming');
     const source=shared??compiler;
+    // A question that no rule in the lock answers is shown the whole visit: its steps run once, then the AI chooses.
+    // Without a terminal --allow-generated is the consent; on one the question names the visit and is asked once.
+    let visitAsked=false;
+    if((command==='compile'||command==='run')&&source&&!assignment&&!v.live&&!v.preview&&!v.frozen&&!v['no-share-page']&&v.executor===undefined&&
+        !(tunnelOrigins||v.tunnel||v.expose||v['tunnel-token'])&&(v['allow-generated']||terminal)){
+      const origins=openLines.length?visitOrigins(file,{...selection,env:publicEnv??bindings(v.env)},openLines):undefined;
+      if(origins){
+        if(!v['allow-generated']){
+          visitAsked=true;
+          if(!await yes('MiniPerf runs the steps of '+safe(relative(process.cwd(),file)||file)+' once against '+safe(origins.join(', '))+' and sends what it sees to '+source.provider+'. Continue? [y/N] '))
+            throw new Declined('Nothing was run and the lock is unchanged. Write the question as one exact field, status or text, or run the command again and answer y.');
+          v['allow-generated']=true;
+        }
+        v.live=true;
+      }
+    }
     // Validate before the run so a bad value never reaches an error message or a log.
     let browserEndpoint:{wsEndpoint:string}|{cdp:string}|undefined;
     const variable=remote??cdp;
@@ -895,7 +911,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const warn=(message:string)=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message);
     const ask=async(from:string)=>{
       if(v['allow-generated']){
-        warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
+        if(!visitAsked)warn(providerName+' may read GET addresses of '+from+' and is sent the answers, without credentials. Turn this off with --no-share-page.');
         return true;
       }
       if(!terminal)return false;
@@ -1057,7 +1073,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         if(stepEvents)writeFileSync(stepEvents,'',{mode:0o600});
         const report=await runJourney(file,{...settings,...sharing,
           ...(stepEvents&&{stepEvents}),
-          confirmLive,liveQuestions,
+          confirmLive,liveQuestions,live:v.live?true:undefined,
           // A managed worker keeps one core and its output unchanged.
           cores:v.cores===undefined?assignment?undefined:'auto':v.cores==='auto'?'auto':Number(v.cores),...(v.plugin&&{plugins:v.plugin}),confirmActions,
           onProgress:event=>{

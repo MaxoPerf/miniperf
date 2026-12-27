@@ -6,7 +6,7 @@ import {managedOperations} from './managed-operations.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {formMasks} from './form-masks.js';
 import {controlReceiptIdentity,controlTerminal} from './control-receipt.js';
-import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion} from './control.js';
+import {controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,replyStep} from './control.js';
 import {captureGate,failurePreview,journeyEvidence,maskExchange,safeJourneyLabel,secretForms,watchFailedPages,type FailurePreview,type WireExchange} from './http-evidence.js';
 import {labelBook,labelValues,oneLine,renderLabel} from './labels.js';
 import {nativeProjection} from './native-projection.js';
@@ -52,7 +52,7 @@ import {supportsControlEvidence,checkBrowserKeys,checkStepAction,sharedAction,ty
 import {transactionOnly} from './criteria.js';
 import {assign,createVariables,DatasetExhausted,MissingVariable,prepareDatasets,interpolate,resetNames,resetVariables,resolvedDuration} from './variables.js';
 import {createTools} from './tools.js';
-import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
+import {checkQueryNames,checkedRequest,toolEvidence,type HttpRuntimeEvidence} from './http.js';
 import {prepareRequest} from './http-prepare.js';
 import {headerLayers,mergeRequestHeaders,ruleTarget} from './header-rules.js';
 import {BrowserSelectionError,launchBrowser,readyBrowser,validateBrowser} from './browser.js';
@@ -237,7 +237,8 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
           controlNodes.set(s,control);
           if(s.hooks)permissions.add('hooks');
           validateHooks(s.hooks,control.kind==='while'||control.kind==='until'?'loop':control.kind==='if'||control.kind==='switch'?'branch':'step');
-          if(plan.executor==='http'){
+          // A question reads the reply of the step before it, wherever the plan runs. The plan is not the whole answer.
+          if(plan.executor==='http'||replyStep(steps,index)!==undefined){
             if(!preparedControl(s)?.predicate&&!(options.controlEvaluator??options.evaluator))throw Error('HTTP AI control requires a runtime provider');
             apiUsers.add(plan);
           }else{
@@ -801,14 +802,16 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       });
       async function exchange(kind:ProtocolKind,s:Fields,position:string,label:string) {
         const {rest:spec,judge}=splitJudge(fields(resolve(s[kind]),kind));
+        const capture=captureEvidence();
         const response=await hooks.phase('Request',()=>measure(position,'request',transaction,label,async timing=>{
           const step=fields(scope.step,'step');
           const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
-            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,builtin,
+            signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,builtin,onEvidence:capture,
             parts:requestParts(stepPath(s)+'.'+kind,label)},step);
           if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
           return reply;
         })) as Awaited<ReturnType<typeof protocolRequest>>;
+        if(masks&&!evidence)unsafe=true;
         for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
         return response;
       }
@@ -899,6 +902,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             }
             // A transformed credential no longer contains the original text.
             if(derived)vars.mark(result);
+            // A question after the step reads what it returned. The values it was given are the ones that it could echo.
+            const capture=captureEvidence(),data=capture&&toolEvidence(args,result);
+            if(data)capture!(data);
             return result;
           });
         },
@@ -1186,6 +1192,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const skippedSlots:string[]=[];
           let visit:Awaited<ReturnType<typeof openControlVisit>>|undefined;
           let requiredOrigin:string|undefined;
+          // The question reads a reply, not a page, when the step before it left one. This is per question, not per plan.
+          const viaReply=plan.executor==='http'||replyStep(steps,index)!==undefined;
           const leaf=localScope==='step';
           if(leaf&&options.debug){
             if(options.debug.scripts)await browser?.settle();
@@ -1214,11 +1222,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(assignment?.broker&&!preparedControl(s)?.predicate){
               const node=plan.controls?.find(node=>node.path===control.path);
               const revision=assignment.broker.revision;
-              requiredOrigin=plan.executor==='http'?evidence?.origin??knownOrigin??(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
-              if(!node||!requiredOrigin||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
+              // The result of a plugin step came from no request, so it has no origin; the node must still be granted and approved.
+              const toolReply=viaReply&&evidence?.origin==='';
+              requiredOrigin=toolReply?undefined:viaReply?evidence?.origin||knownOrigin||(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
+              if(!node||!requiredOrigin&&!toolReply||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
               visit=await brokerTime(()=>openControlVisit(assignment.broker!,assignment.runId,assignment.runnerId,revision,node,{
                 nodeId:node.id,path:node.path,user:id,iteration:iterationNumber,loop:occurrence,attempt:1
-              },requiredOrigin!,deadline,name));
+              },requiredOrigin,deadline,name));
               controlVisitId=visit.visitId;
             }
             if(!visit&&!provider?.decideControl&&!preparedControl(s)?.predicate)throw Error('AI control requires a decision provider');
@@ -1227,7 +1237,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 if(receipt.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())receipt={...receipt,reasonCode:'RUNTIME_AI_TIMEOUT'};
                 charged ||= receipt.decisions>0;
                 lastObservationId=receipt.observationId??lastObservationId;
-                if(plan.executor!=='http'&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
+                if(!viaReply&&receipt.reasonCode==='RUNTIME_AI_TARGET_CHANGED')staleObservationId=receipt.observationId;
                 const row={...controlIdentity,event:'decision' as const,visitId:controlVisitId,chargeStatus:receipt.decisions?'unknown' as const:'unbilled' as const,attempt,...receipt};
                 overheadMs+=receipt.aiMs+(receipt.toolMs??0)+(receipt.driverMs??0);
                 receipts.push(JSON.stringify({...row,step:String(s.label??s.id??('Step '+position))}));
@@ -1242,7 +1252,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 },clock.off)};
               const evaluate=async (controlSignal:AbortSignal)=>measure(position,'step',transaction,named(String(s.label??s.id??('Step '+position))),()=>hooks.phase('Decision',async()=>{
                 attempt++;
-                if(plan.executor==='http'){
+                if(viaReply){
                   if(!evidence||unsafe||!masks)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
                   const result=await evaluateApiControl(preparedControl(s)?.predicate?control.question:controlInstruction(control),evidence.response,{provider:{...provider,...controlProvider} as ApiRuntimeProvider,signal:controlSignal,allowRuntime:true,budget,clock,predicate:preparedControl(s)?.predicate,labels:control.labels,secrets:[...masks,...vars.sensitive]});
                   if(result.reasonCode==='RUNTIME_AI_CANCELLED'&&timedOut())result.reasonCode='RUNTIME_AI_TIMEOUT';
@@ -1270,8 +1280,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 // HTTP polling always makes an explicit safe request; it never replays the initiating request.
                 const raw=control.kind==='waitFor'?fields(s.waitFor,'waitFor').refresh:s.refresh;
                 const refresh=raw===undefined?undefined:fields(raw,'refresh');
-                const sourceOrigin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
-                if(plan.executor==='http'&&(!sourceOrigin||!refresh))throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
+                const sourceOrigin=evidence?.origin||knownOrigin||(refresh?new URL(String(refresh.url)).origin:undefined);
+                if(viaReply&&(!sourceOrigin||!refresh))throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
                 const observe=async()=>{
                   currentSignal().throwIfAborted();
                   if(refresh){
