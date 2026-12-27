@@ -1,5 +1,5 @@
 import {histogramPercentiles} from './consolidator-percentiles.js';
-import { ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
+import { partialCodes, ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
 
 export interface Criterion {
   subject: string; condition: '=' | '==' | '!=' | '>' | '>=' | '<' | '<=';
@@ -14,7 +14,7 @@ export interface CriterionReport {
   label?: string; threshold?: number; written?: WrittenRule;
 }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; written: WrittenRule; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+interface Entry { criterion: Criterion; written: WrittenRule; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; low: number; high: number }[]; seconds: number; gaps: number }
 
 const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
@@ -150,14 +150,28 @@ function valueFor(entry: Entry, s: ResultSummary, data:ResultAggregator, second?
   if (subject.startsWith('succ')) count = s.outcomes.passed;
   else if (subject.startsWith('fail')) count = s.knownFailures;
   else if (subject.startsWith('rc')) {
-    if (!s.responseCodes) return null;
-    count = Object.entries(s.responseCodes).reduce((n,[code,num]) => n + (entry.matchesCode!(code) ? num : 0), 0);
+    const codes = s.responseCodes ?? s[partialCodes];
+    if (!codes) return null;
+    count = Object.entries(codes).reduce((n,[code,num]) => n + (entry.matchesCode!(code) ? num : 0), 0);
   } else {
     if (!s.rtHist) return null;
     const level=Number(subject.slice(1));
     return histogramPercentiles(s.rtHist,[level],c.tier==='transaction')[level] ?? null;
   }
   return c.percentage ? 100 * count / s.count : count;
+}
+/** How far the real value can lie above valueFor(): samples without a code could match a code rule. */
+function slackFor({criterion}: Entry, s: ResultSummary): number {
+  const known = s[partialCodes];
+  if (!criterion.subject.startsWith('rc') || s.responseCodes || !known) return 0;
+  const unknown = s.count - Object.values(known).reduce((n,num) => n + num, 0);
+  return criterion.percentage ? 100 * unknown / s.count : unknown;
+}
+/** Whether every value from low to high gives the rule the same answer. */
+function decided(low: number, high: number, {condition, threshold}: Criterion): boolean {
+  if (low === high) return true;
+  if (condition === '=' || condition === '==' || condition === '!=') return threshold < low || threshold > high;
+  return matches(low,condition,threshold) === matches(high,condition,threshold);
 }
 function matches(value: number, condition: Criterion['condition'], threshold: number): boolean {
   switch (condition) { case '=': case '==': return value === threshold; case '!=': return value !== threshold;
@@ -190,7 +204,7 @@ export class CriteriaEvaluator {
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
       const written = { subject: String(config.subject), condition: String(config.condition), threshold: String(config.threshold),
         ...Object.fromEntries((['label', 'logic', 'timeframe'] as const).filter(key => config[key] !== undefined).map(key => [key, String(config[key])])) } as WrittenRule;
-      return { criterion, written, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
+      return { criterion, written, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [], seconds: 0, gaps: 0 };
     });
     this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
@@ -207,21 +221,20 @@ export class CriteriaEvaluator {
       if (value === null) {
         entry.unavailable = true;
         // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
-        if (summary.count > 0 || summary.selectionUnavailable) {
-          entry.start = undefined;
-          if (!entry.triggered) entry.actual = null;
-        }
+        if (summary.count > 0 || summary.selectionUnavailable) this.gap(entry);
         continue;
       }
-      entry.unavailable = false;
-      let observed = value;
+      let observed = value, high = value + slackFor(entry, summary);
       if (c.logic !== 'for') {
-        entry.points.push({ timestamp: timestampMs, value });
+        entry.points.push({ timestamp: timestampMs, low: value, high });
         entry.points = entry.points.filter(p => p.timestamp > timestampMs - c.timeframeSeconds * 1000);
-        const sum = entry.points.reduce((n,p) => n+p.value,0);
-        const countMetric = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject);
-        observed = countMetric ? sum : sum / entry.points.length;
+        const share = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject) ? 1 : entry.points.length;
+        observed = entry.points.reduce((n,p) => n+p.low,0) / share;
+        high = entry.points.reduce((n,p) => n+p.high,0) / share;
       }
+      if (!decided(observed,high,c)) { this.gap(entry); continue; }
+      entry.unavailable = false;
+      entry.seconds++;
       // A triggered rule keeps the value it triggered with.
       if (!entry.triggered) entry.actual = observed;
       const state = matches(observed,c.condition,c.threshold);
@@ -234,6 +247,14 @@ export class CriteriaEvaluator {
     }
     return this.state();
   }
+  /** A second with samples that cannot be judged. It breaks a streak. */
+  private gap(entry: Entry): void {
+    entry.unavailable = true;
+    entry.seconds++;
+    entry.gaps++;
+    entry.start = undefined;
+    if (!entry.triggered) entry.actual = null;
+  }
   finish(data: ResultAggregator, cumulativeStartMs?:number): CriteriaState {
     if (this.finished) throw new Error('criteria already finished');
     this.finished = true;
@@ -245,10 +266,14 @@ export class CriteriaEvaluator {
         if (!whole.count && !whole.selectionUnavailable) entry.missingLabel = c.label;
       }
       if (c.timeframeSeconds) {
-        if (this.lastSecond < 0) entry.unavailable = true;
+        // One second that could not be judged is enough: the rule cannot be said to have held.
+        if (this.lastSecond < 0 || entry.gaps) entry.unavailable = true;
         continue;
       }
-      const value = valueFor(entry, data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined }),data,undefined,cumulativeStartMs);
+      const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined });
+      let value = valueFor(entry, summary,data,undefined,cumulativeStartMs);
+      if (value !== null && !decided(value, value + slackFor(entry, summary), c)) value = null;
+      if (value === null && summary.count > 0) entry.gaps++;
       entry.actual = value;
       entry.unavailable = value === null;
       if (value !== null && matches(value,c.condition,c.threshold)) {
@@ -270,17 +295,22 @@ export class CriteriaEvaluator {
   missingLabels(): { rule: number; criterion: Criterion }[] {
     return this.entries.flatMap(({criterion, missingLabel}, index) => missingLabel ? [{ rule: index + 1, criterion }] : []);
   }
+  /** Rules that had samples but could not be judged, for example because the tool reports no response codes. Filled by finish(). */
+  unjudged(): { rule: number; text: string; seconds: string }[] {
+    return this.entries.flatMap((entry, index) => entry.gaps && !entry.triggered ? [{ rule: index + 1, text: ruleText(entry),
+      seconds: entry.criterion.timeframeSeconds ? ` in ${entry.gaps} of ${entry.seconds} seconds` : '' }] : []);
+  }
   reports(): CriterionReport[] {
     return this.entries.map(entry => {
       const {criterion: c, triggered, unavailable, actual, missingLabel, written} = entry;
       return { rule: ruleText(entry), name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`,
-        triggered, fail: c.fail, unavailable, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c),
+        triggered, fail: c.fail, unavailable: unavailable && !triggered, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c),
         ...(c.label && { label: c.label }), threshold: c.threshold, written };
     });
   }
   state(): CriteriaState {
     const triggered = this.entries.filter(e => e.triggered).map(e => e.criterion);
     return { triggered, shouldStop: triggered.some(c => c.stop), failed: triggered.some(c => c.fail),
-      unavailable: this.entries.filter(e => e.unavailable).map(e => e.criterion) };
+      unavailable: this.entries.filter(e => e.unavailable && !e.triggered).map(e => e.criterion) };
   }
 }

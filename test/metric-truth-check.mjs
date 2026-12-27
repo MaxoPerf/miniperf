@@ -102,11 +102,10 @@ export function check({ tier: measured = 'transaction', fails, closes, empty, se
   if (quiet) assert.deepEqual(verdicts?.filter((_, index) => index !== varies), [...RULES.filter((_, index) => index !== varies).map((rule) => !quiet.has(rule)), true], `criteria ${RULES.join(' | ')} | label`);
 }
 
-/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run.
- *  A rule that must pass and found no data fails in the verdict file and shows `no-data` with `fail: true` in the results file. */
+/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run. */
 export function checkRuleResults(rules, verdicts) {
   assert.equal(rules.length, verdicts.length, 'one result for each rule');
-  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached' || (rule.outcome === 'no-data' && rule.fail), verdicts[index], `rule ${index + 1}: ${rule.text}`));
+  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached', verdicts[index], `rule ${index + 1}: ${rule.text}`));
 }
 
 /** A secret never reaches a file, the terminal, a label or an error message, in any spelling. It shows as ******** instead. */

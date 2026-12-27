@@ -211,11 +211,17 @@ The string form always uses transactions. It reads `>`, `>=`, `<`, `<=`, `=`, `=
 | `concurr`, `concurrency` | Measured concurrency. Transaction reports can use a consolidated peak, depending on the reader. |
 | `hits`, `bytes` | Sample count or measured bytes. Byte units are case-insensitive. `b` means bytes, `k`, `kb`, `kib` multiply by 1024, and `m`, `mb`, `mib` by 1048576. |
 | `succ`, `success`, `successes`, `fail`, `failure`, `failures` | Count or percentage of the selected population. Unknown verdicts make these comparisons unavailable. |
-| `rc503`, `rc5??`, `rc4*` | Count or percentage matching a whole native code. `?` matches one character and `*` any sequence. Use mappings for bracket classes such as `rc[45]??`. Codes can represent test verdicts on non-HTTP inputs. |
+| `rc503`, `rc5??`, `rc4*` | Count or percentage matching a whole native code. `?` matches one character and `*` any sequence. Use mappings for bracket classes such as `rc[45]??`. Codes can represent test verdicts on non-HTTP inputs. Gatling reports no code for a passed request, see [incomplete codes](#incomplete-response-codes). |
 
 ### Missing labels
 
 A rule whose label never appeared fails a local workload run with exit 3. The message names the label and up to five labels that were measured. Add `optional: true` when the label may be absent, such as an error page. A rule with `fail: false`, a run that another rule stopped early and a managed worker only warn.
+
+### Incomplete response codes
+
+Some tools name the code of a failed request only. Gatling is one of them. MiniPerf then knows the least number of matches, and every request without a code could be one more. It judges the rule when that range gives one answer and never guesses a code. `rc404>0` is breached as soon as one 404 is known. `rc2??>0` stays without data on Gatling. To check passed requests there, use `succ` or `fail`.
+
+A rule that had samples but could not be judged is reported as without data, and the run prints a warning that names the rule. It does not fail the run.
 
 ## Evaluation windows and missing data
 

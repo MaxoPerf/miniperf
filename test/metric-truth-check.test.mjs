@@ -47,6 +47,6 @@ test('rule results must agree with the verdicts rule by rule', () => {
   assert.throws(() => checkRuleResults(rules, [false, false]), /rule 1/);
   assert.throws(() => checkRuleResults(rules, [true]), /one result for each rule/);
   const silent = [{ outcome: 'no-data', fail: true, text: 'c' }, { outcome: 'no-data', fail: false, text: 'd' }];
-  checkRuleResults(silent, [true, false]);
-  assert.throws(() => checkRuleResults(silent, [false, false]), /rule 1/);
+  checkRuleResults(silent, [false, false]);
+  assert.throws(() => checkRuleResults(silent, [true, false]), /rule 1/, 'a rule without data did not fire');
 });

@@ -38,6 +38,7 @@ export interface ResultFilter {
   /** Inclusive/exclusive UTC epoch bounds, aligned to whole seconds. */
   fromMs?: number; toMs?: number;
 }
+export const partialCodes = Symbol('response codes of some samples');
 export interface ResultSummary extends GaugeState {
   selectionUnavailable?: boolean;
   count: number;
@@ -50,6 +51,8 @@ export interface ResultSummary extends GaugeState {
   rtHist: Record<string, number> | null; p95Ms: number | null; p99Ms: number | null;
   timingAvailable: boolean;
   responseCodes: Record<string, number> | null; bytes: number | null;
+  /** The codes that are known when some samples have none. A lower bound for each code, never serialized. */
+  [partialCodes]?: Record<string, number>;
   avgLatencySeconds: number | null; avgConnectSeconds: number | null; concurrency: number | null;
   errors: { code: string; message: string; count: number }[];
   runFailures: string[];
@@ -153,6 +156,7 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
   };
   return { count, outcomes: totals, knownFailures:totals.failed_assertion+totals.failed_error_code+unclassifiedFailures, unclassified, unknownVerdicts:unclassified-unclassifiedFailures, timingAvailable: available,
     responseCodes: count > 0 && codesCount === count ? Object.fromEntries([...codes].sort()) : null,
+    ...(codesCount > 0 && codesCount < count && {[partialCodes]:Object.fromEntries([...codes].sort())}),
     bytes: count > 0 && bytesCount === count ? bytesSum : null,
     avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
     avgConnectSeconds: count > 0 && connectCount === count ? connectSum / count / 1000 : null,

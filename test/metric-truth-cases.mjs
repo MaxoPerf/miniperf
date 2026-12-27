@@ -20,7 +20,8 @@ const script = (executor, settings, file, text) => load(executor, settings, `   
 const requests = (withCheck) => `    requests:\n      - url: $OK\n        label: open shop\n      - url: $MISSING\n${withCheck ? '      - url: $WRONG\n        assert: ["expected text"]\n' : ''}`;
 const STEADY = { users: 3, seconds: 4 }, PAIR = { users: 2, seconds: 4 }, ONCE = { users: 1, iterations: 1 };
 
-// One rule per KPI field, then one per label. `idle` are the rules that must stay quiet.
+// One rule per KPI field, then one per label. `idle` are the rules that must not fire.
+// A rule without data is an <error> in the criteria file too, but it did not fire.
 const judged = (spec, label, idle = []) => ({ ...spec, quiet: new Set(['avg-ct>5s', 'stdev-rt>5s', ...idle]), criteria: 'reporting:\n  - module: passfail\n    criteria:\n' +
   RULES.map((rule) => `      - "${rule} for 2s, continue as failed"\n`).join('') +
   `      - {subject: fail, label: "${label}", condition: ">", threshold: 0, timeframe: 2s, stop: false, fail: true}\n` +
@@ -95,7 +96,8 @@ import { sleep } from 'k6';
 import { Counter } from 'k6/metrics';
 const orders = new Counter('orders');
 export default function () { orders.add(1); sleep(1); if (__ENV.NEVER) http.get('$OK'); }`), empty: true, labels: {} },
-  gatling: { ...judged(load('gatling', STEADY, requests(true)), '$MISSING', ['bytes>10', 'avg-lt>1ms']), labels: {
+  // Its log has no code for a passed request, so rc2?? cannot be judged. The code of a failed one is enough for rc404>0.
+  gatling: { ...judged(load('gatling', STEADY, requests(true)), '$MISSING', ['rc2??>0', 'bytes>10', 'avg-lt>1ms']), labels: {
     'open shop': { path: '/ok' },
     $MISSING: { path: '/missing', fail: ['404', 'error', /^status\.find\.in\(\[200, 209\], 304\), found 404$/] },
     $WRONG: { path: '/wrong', fail: ['', 'assertion', /^substring\(expected text\)\.find\.exists, found nothing$/] } } },
