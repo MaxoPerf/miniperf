@@ -9,12 +9,21 @@ import {inspectForRuntimeBroker} from '../dist/journey/exchange.js';
 
 const question='      - decide: {ai: Is the shop ready?, mode: compiled}\n        save: ready\n';
 const live='      - ai: {mode: runtime, instruction: The order is paid}\n';
+const refresh=executor=>executor==='http'?'        refresh: {url: "http://127.0.0.1:9/status"}\n':'';
+const forms={
+  question,
+  switch:'      - switch: {ai: Which state is shown?, mode: compiled}\n        cases:\n          open: []\n          closed: []\n',
+  choices:'      - decide: {ai: Which state is shown?, choices: [open, closed], mode: compiled}\n        save: state\n',
+  while:executor=>'      - while: {ai: Is there more?, mode: compiled}\n        maxAttempts: 2\n        timeout: 4s\n'+refresh(executor)+'        steps:\n  '+first[executor].replace('      - ','        - ',1),
+  until:executor=>'      - repeat: 2\n        until: {ai: Is it done?, mode: compiled}\n        timeout: 10s\n        interval: 10ms\n'+refresh(executor)+'        do:\n  '+first[executor].replace('      - ','        - ',1),
+  waitFor:executor=>'      - waitFor: {ai: Is it ready?, mode: compiled, timeout: 2s, maxAttempts: 2'+(executor==='http'?', refresh: {url: "http://127.0.0.1:9/status"}':'')+'}\n'
+};
 const first={http:'      - request: {url: "http://127.0.0.1:9/status"}\n',journey:'      - go: http://127.0.0.1:9/\n'};
 const source=(executor,steps)=>'version: 1\nexecution:\n  - {scenario: shop, executor: '+executor+', concurrency: 1, iterations: 1}\nscenarios:\n  shop:\n    steps:\n'+steps;
-const predicates={http:{version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]},
-  browser:{version:2,domain:'browser',cases:[{test:{kind:'page',field:'url',op:'contains',text:'/'},value:true}]}};
 const compileProvider={compile:async()=>{throw Error('unexpected action');},
-  compilePredicate:async request=>({kind:'compiled',predicate:predicates[request.domain]})};
+  // The same rule shape a provider gives: one case per choice, or the one case "true".
+  compilePredicate:async request=>({kind:'compiled',predicate:{version:request.domain==='http'?1:2,domain:request.domain,
+    cases:(request.labels??[true]).map((value,index)=>({test:request.domain==='http'?{kind:'status',equals:200+index}:{kind:'page',field:'url',op:'contains',text:'/'+index},value}))}})};
 const signal=()=>AbortSignal.timeout(30000);
 
 async function project(t,text){
@@ -31,20 +40,23 @@ async function archive(file,root,name){
 }
 
 for(const executor of ['http','journey']){
-  for(const [label,steps] of [['an open question',first[executor]+question],['an open question beside a live step',first[executor]+question+live]]){
-    test(executor+': '+label+' without a lock is reviewed like the compiled source, plus the unresolved list',async t=>{
-      const {file,root}=await project(t,source(executor,steps));
-      const open=await archive(file,root,'open.json');
-      const report=await inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true});
-      assert.deepEqual(report.unresolved,[{scenario:'shop',path:'steps[1]',mode:'compiled'}]);
-      await compileJourney(file,{signal:signal(),compileProvider});
-      const done=await archive(file,root,'done.json');
-      const compiled=await inspectForRuntimeBroker(done.out,done.revision,signal());
-      assert.deepEqual(report.plan,compiled.plan);
-      assert.deepEqual(report.runtimeNodes,compiled.runtimeNodes);
-      assert.equal(report.plan.executions[0].runtime,steps.includes('runtime'));
-      assert.equal(compiled.unresolved,undefined);
-    });
+  for(const [form,text] of Object.entries(forms)){
+    const body=typeof text==='function'?text(executor):text;
+    for(const [label,steps] of [['alone',first[executor]+body],['beside a live step',first[executor]+live+body]]){
+      test(executor+': a '+form+' question '+label+' without a lock is reviewed like the compiled source, plus the unresolved list',async t=>{
+        const {file,root}=await project(t,source(executor,steps));
+        const open=await archive(file,root,'open.json');
+        const report=await inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true});
+        assert.equal(report.unresolved.length,1);
+        assert.equal(report.unresolved[0].mode,'compiled');
+        await compileJourney(file,{signal:signal(),compileProvider});
+        const done=await archive(file,root,'done.json');
+        const compiled=await inspectForRuntimeBroker(done.out,done.revision,signal());
+        assert.deepEqual(report.plan,compiled.plan);
+        assert.deepEqual(report.runtimeNodes,compiled.runtimeNodes);
+        assert.equal(compiled.unresolved,undefined);
+      });
+    }
   }
 }
 

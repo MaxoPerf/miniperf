@@ -777,10 +777,11 @@ export async function reviewOpenQuestions(file:string,signal:AbortSignal){
   const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
   const steps=open.filter(line=>!asks(line));
   if(steps.length)throw Error(gateMessage(steps,'Compile it in a terminal first: '+compileCommand(file)));
-  const stand={browser:{version:2,domain:'browser',cases:[{test:{kind:'page',field:'url',op:'contains',text:'/'},value:true}]},
-    http:{version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]}} as const;
-  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('An open step needs a provider');},
-    compilePredicate:async (request:{domain:string})=>({kind:'compiled',predicate:stand[request.domain as 'http'|'browser']})}} as unknown as CompileSettings);
+  // One distinct case per choice, as a rule must answer every label. A plain question has the one case "true".
+  const stand=(request:{domain:string;labels?:readonly string[]})=>({kind:'compiled' as const,predicate:{
+    version:request.domain==='http'?1 as const:2 as const,domain:request.domain,
+    cases:(request.labels??[true]).map((value,index)=>({test:request.domain==='http'?{kind:'status',equals:200+index}:{kind:'page',field:'url',op:'contains',text:'/'+index},value}))}});
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('An open step needs a provider');},compilePredicate:async (request:{domain:string;labels?:readonly string[]})=>stand(request)}} as unknown as CompileSettings);
   return open.map(({scenario,path})=>{
     const node=bundle.plans.find(plan=>plan.name===scenario)?.controls?.find(control=>control.path===path);
     return {scenario,path,mode:controlMode(node?.mode)};
