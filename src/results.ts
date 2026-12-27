@@ -156,7 +156,7 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
   };
   return { count, outcomes: totals, knownFailures:totals.failed_assertion+totals.failed_error_code+unclassifiedFailures, unclassified, unknownVerdicts:unclassified-unclassifiedFailures, timingAvailable: available,
     responseCodes: count > 0 && codesCount === count ? Object.fromEntries([...codes].sort()) : null,
-    ...(codesCount > 0 && codesCount < count && {[partialCodes]:Object.fromEntries([...codes].sort())}),
+    ...(codesCount < count && {[partialCodes]:Object.fromEntries([...codes].sort())}),
     bytes: count > 0 && bytesCount === count ? bytesSum : null,
     avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
     avgConnectSeconds: count > 0 && connectCount === count ? connectSum / count / 1000 : null,

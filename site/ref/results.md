@@ -221,7 +221,7 @@ A rule whose label never appeared fails a local workload run with exit 3. The me
 
 Some tools name the code of a failed request only. Gatling is one of them. MiniPerf then knows the least number of matches, and every request without a code could be one more. It judges the rule when that range gives one answer and never guesses a code. `rc404>0` is breached as soon as one 404 is known. `rc2??>0` stays without data on Gatling. To check passed requests there, use `succ` or `fail`.
 
-A rule that had samples but could not be judged is reported as without data, and the run prints a warning that names the rule. It does not fail the run.
+A rule that had samples but could not be judged is reported as without data, and the run prints a warning that names the rule. For a rule with a time window, one second that could not be judged is enough. A workload run does not fail on it. A native journey fails on such a rule when it has no time window. Saved rows leave out incomplete codes, so a replay reports a code rule as without data where the live run could judge it.
 
 ## Evaluation windows and missing data
 

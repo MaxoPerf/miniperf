@@ -268,6 +268,7 @@ export class CriteriaEvaluator {
       if (c.timeframeSeconds) {
         // One second that could not be judged is enough: the rule cannot be said to have held.
         if (this.lastSecond < 0 || entry.gaps) entry.unavailable = true;
+        if (entry.gaps && !entry.triggered) entry.actual = null;
         continue;
       }
       const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined });

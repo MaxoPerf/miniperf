@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { ResultAggregator } from '../dist/results.js';
 import { CriteriaEvaluator, criterionConfig, parseCriterion } from '../dist/criteria.js';
 import { RunCriteria } from '../dist/run-criteria.js';
+import { criterionLines } from '../dist/journey/failures.js';
 const sample=(outcome,elapsedMs=10)=>({timestampMs:1000,scenarioId:'s',executor:'x',label:'checkout',sampleKind:'transaction',outcome,elapsedMs});
 function population(outcomes, timestampMs=1000) { const result=new ResultAggregator(); for(const outcome of outcomes) result.add({...sample(outcome), timestampMs}); return result; }
 
@@ -290,6 +291,7 @@ test('a code rule is judged when the requests without a code cannot change the a
   ]) assert.equal(outcome(rule, codes, 3), expected, rule);
   assert.equal(outcome('rc404=2', codes, 0), 'breached', 'complete codes are judged as before');
   assert.equal(outcome('rc2??>0', [], 3), 'no data', 'no code at all');
+  assert.equal(outcome('rc500>5', [], 3), 'ok', 'three requests cannot give more than five');
 });
 
 test('a windowed code rule fires on known codes, and one second that cannot be judged leaves a rule without data', () => {
@@ -318,6 +320,19 @@ test('the run warns once for each rule that could not be judged', () => {
   criteria.add({...sample('passed'), scenarioRef: 'main'});
   criteria.add({...sample('failed_error_code'), scenarioRef: 'main', responseCode: '404'});
   criteria.closeSecond(1000);
+  criteria.scopes.push({ ...criteria.scopes[0], execution: 2, evaluator: new CriteriaEvaluator(['rc2??>0']) });
   assert.throws(() => criteria.finish(), /rc404>0/);
-  assert.deepEqual(warnings, ['Criterion 1 (rc2?? > 0) could not be judged: the tool did not report this value for every sample.']);
+  assert.deepEqual(warnings, ['Criterion 1 (rc2?? > 0) could not be judged: the tool did not report this value for every sample.',
+    'Criterion 1 of execution 2 (rc2?? > 0) could not be judged: the tool did not report this value for every sample.']);
+});
+
+test('one second without data shows as no data in every report, never as ok', () => {
+  const evaluator = new CriteriaEvaluator(['avg-lt>1s for 10s']);
+  evaluator.observeSecond(1000, population(['passed']));
+  for (const second of [2000, 3000]) { const data = new ResultAggregator(); data.add({...sample('passed'), timestampMs: second, latencyMs: 5}); evaluator.observeSecond(second, data); }
+  evaluator.finish(population(['passed']));
+  assert.deepEqual(evaluator.reports().map(({unavailable, actual}) => [unavailable, actual]), [[true, null]]);
+  for (const journey of [false, true]) assert.equal(criterionLines(evaluator.reports(), {journey})[0].status, 'no data', 'a windowed rule without data fails no run');
+  const whole = new CriteriaEvaluator(['avg-lt>1s']); whole.finish(population(['passed']));
+  assert.equal(criterionLines(whole.reports(), {journey: true})[0].status, 'failed', 'a journey fails on a rule for the whole run without data');
 });
