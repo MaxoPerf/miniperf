@@ -20,7 +20,7 @@ test('browser predicates read each page fresh and ignore a hidden element',async
   const {chromium}=await import('playwright-core');
   const {evaluateRuntime}=await import('../dist/journey/runtime.js');
   const server=createServer((req,res)=>res.end(req.url==='/yes'?'<button>Ready</button>':req.url==='/no'?'<button>Other</button>':'<button style="display:none">Ready</button>'));
-  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>{server.close(resolve);server.closeAllConnections();}));
   const browser=await chromium.launch({executablePath:process.env.MINIPERF_TEST_CHROME||'/usr/bin/google-chrome',headless:true});t.after(()=>browser.close());
   const page=await browser.newPage();
   const predicate={version:1,domain:'browser',cases:[{test:{kind:'element',role:'button',name:'Ready'},value:true}]};
