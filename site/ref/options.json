@@ -140,7 +140,7 @@
   "runtime-api-key-header": "HTTP header that carries the evaluator provider key.",
   "runtime-budget": "Highest number of runtime decisions this run is authorized to make.",
   "runtime-concurrency": "With run --executor, how many runtime decisions may call the provider at once.",
-  "runtime-queue-limit": "With --runtime-concurrency, how many decisions may wait for a free slot. A waiting decision spends its own deadline.",
+  "runtime-queue-limit": "With --runtime-concurrency, how many decisions may wait for a free slot, at most --runtime-budget. A waiting decision spends its own deadline.",
   "runtime-endpoint": "Endpoint of the evaluator provider.",
   "runtime-model": "Model used by the evaluator provider.",
   "runtime-only": "With ai use, save the provider for runtime decisions only.",

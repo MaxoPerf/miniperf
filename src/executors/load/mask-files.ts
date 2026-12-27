@@ -30,13 +30,17 @@ async function* masked(path: string, values: readonly string[], size: number): A
 /**
  * Hides the secrets named in MINIPERF_REDACT_ENV, in every spelling, in the files that an engine leaves behind.
  * Call it after the engine has ended and its files were read. Files can be many gigabytes, so none is read whole.
- * A file that fails does not keep the others from being masked. The first failure is thrown at the end.
+ * A file or folder that fails does not keep the others from being masked. The first failure is thrown at the end.
  */
 export async function maskFiles(directory: string, values: readonly string[] = redactValues(), size = 1024 * 1024): Promise<void> {
   if (!values.length || !directory) return;
   const failures: unknown[] = [];
-  for (const entry of await readdir(directory, { withFileTypes: true, recursive: true }).catch(() => []))
-    if (entry.isFile()) await maskFile(join(entry.parentPath, entry.name), values, size).catch(error => { if (error?.code !== 'ENOENT') failures.push(error); });
+  const failed = (error: NodeJS.ErrnoException) => { if (error?.code !== 'ENOENT') failures.push(error); };
+  for (const entry of await readdir(directory, { withFileTypes: true }).catch(error => { failed(error); return []; })) {
+    const path = join(directory, entry.name);
+    if (entry.isDirectory()) await maskFiles(path, values, size).catch(failed);
+    else if (entry.isFile()) await maskFile(path, values, size).catch(failed);
+  }
   if (failures.length) throw failures[0];
 }
 

@@ -64,12 +64,13 @@ test('an engine reads its results first, and its files are masked even when that
   assert.equal(saved.label_id, stableLabelCatalogId('open ********'));
 });
 
-test('a file that cannot be masked does not keep the others from being masked', async t => {
+test('a file or folder that cannot be masked does not keep the others from being masked', async t => {
   if (process.getuid?.() === 0) return t.skip('root can read every file');
   const dir = await folder(t);
   for (const name of ['a', 'b', 'c']) await writeFile(join(dir, name), 'x secret-1');
   await writeFile(join(dir, 'a.masking'), 'left by a stopped run');
   await chmod(join(dir, 'b'), 0);
+  await mkdir(join(dir, 'closed'), { mode: 0 });
   await assert.rejects(maskFiles(dir, ['secret-1']), { code: 'EACCES' });
   assert.equal(await readFile(join(dir, 'a'), 'utf8'), 'x ********');
   assert.equal(await readFile(join(dir, 'c'), 'utf8'), 'x ********');

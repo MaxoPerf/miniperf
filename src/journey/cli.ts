@@ -74,7 +74,7 @@ const help = `miniperf plan|compile|run [project.yaml]
   --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
   --runtime-budget N    Authorize N runtime decisions for driverless HTTP projects with run --executor (free maximum 30)
   --runtime-concurrency N  With run --executor, how many runtime decisions may call the provider at once
-  --runtime-queue-limit N  With --runtime-concurrency, how many decisions may wait for a free slot. A waiting decision spends its own deadline
+  --runtime-queue-limit N  With --runtime-concurrency, how many decisions may wait for a free slot, at most --runtime-budget. A waiting decision spends its own deadline
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
                         (journey plans ask your saved or env maxoperf endpoint; --executor plans do not read them. --runtime-provider maxoperf or a maxoperf profile selects it)
