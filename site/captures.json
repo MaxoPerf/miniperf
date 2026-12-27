@@ -351,6 +351,24 @@
     ],
     "view": "dashboard"
   },
+  "example-ai-flow-control-visit-yaml": {
+    "build": "90bcc004854016c43e428d515a9718695c12333c",
+    "caption": "The run asks once to visit the demo shop, shows the AI both calls and makes a fixed rule of the question, then runs the test. The inference is a loopback fixture.",
+    "command": "miniperf run examples/ai/flow-control/visit.yaml",
+    "consent": "y",
+    "exit": 0,
+    "expect": [
+      "0 failed"
+    ],
+    "gif": "e6ab1ed51c47a05722ed6e08c5438f722c0c63b4df9bb6423fd03d362b44b833",
+    "output": "MiniPerf runs the steps of examples/ai/flow-control/visit.yaml once against https://demo.maxoperf.co\nm and sends what it sees to local. Continue? [y/N] y\nCompiling 1 step with local…\nNew actions from AI:\n  10  Is the product from the second call in the Clothing category?  →  $.category equals \"Clothing\"\nminiperf · visit.yaml · 1 VU\n   time   VUs    tx/s       tx   p50 ms   p95 ms   p99 ms   failed  fail % tx/s         p95\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  00:01     1       1        1      371      371      371        0      0% █            █\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VU · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    max  failed  fail %\nshop            1    371    371       0      0%\nshop.steps[2] · user 1 · iteration 1 · decision · attempt 1 · passed · value true · decided · 0 live\n AI calls · 0 ms · charge unbilled · run 87bc84b0-aa8c-4cdc-879d-aea7590b7d3c · visit 74a0a370-386c-\n42aa-bfe9-3191699b3d9c · evidence 416b9bd8-a792-4012-a66d-97974d32d02e\nshop.steps[2] · user 1 · iteration 1 · terminal · attempt 1 · passed · RUNTIME_AI_CONTROL_PASSED · c\nharge unbilled · run 87bc84b0-aa8c-4cdc-879d-aea7590b7d3c · visit 74a0a370-386c-42aa-bfe9-3191699b3d\n9c · evidence 416b9bd8-a792-4012-a66d-97974d32d02e\nCores: 1 (AI steps)\nActions saved in visit.lock.yaml. Commit it, and use --frozen in CI.\nCompleted 1 iteration.\nResults: /tmp/mp/lab/examples/ai/flow-control/.miniperf/results/8c99ce56-64d3-4a0a-8065-2b8d10d8da73\nReport: miniperf inspect examples/ai/flow-control/.miniperf/results/8c99ce56-64d3-4a0a-8065-2b8d10d8\nda73 --html report-15b457c0.html",
+    "png": "9d91349df674df14aafb7aa68215d1613108d9e9b3fb29b8b12632960cb91116",
+    "size": [
+      1010,
+      468
+    ],
+    "view": "dashboard"
+  },
   "example-api-first-run-books-yaml": {
     "build": "c72abbef5ac463c5faf0fc1f5f7a79cc0ccb6043",
     "caption": "Run one local Books request and see one completed iteration with zero failures",

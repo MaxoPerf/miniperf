@@ -33,7 +33,8 @@ export function nativeProjection({project,plans}:Project,reviewedAssertions=new 
 
   if(plan.driver==='gatling'&&!Number.isSafeInteger(pacing.rampMs))throw Error('Gatling rampUp requires whole milliseconds');
 
-  const controls=controlTree(plan.steps,'http',plan.sources);
+  // A native driver reads the reply of an HTTP request. A WebSocket, gRPC or tool step before a question has none it can read.
+  const controls=controlTree(plan.steps,'http',plan.sources,(path,message)=>{throw Error(path+': '+plan.driver+' cannot answer this question. '+message);});
   if(!isDeepStrictEqual(controls,plan.controls??[]))throw Error('Native HTTP controls differ from the reviewed plan');
   const paths=new Set(controls.map(node=>node.path));
   let assertions=0;

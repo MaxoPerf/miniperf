@@ -234,7 +234,7 @@ function checkAuthoredDrivers(bundle:Project,trustTools?:boolean){
     }
     const steps=visit(plan.steps);
     try {
-      const prepared={...plan,steps,sources,runtimeNodes,controls:controlTree(steps,plan.executor,sources)};
+      const prepared={...plan,steps,sources,runtimeNodes,controls:controlTree(steps,plan.executor,sources,undefined,undefined,true)};
       if(prepared.driver){nativeProjection({...bundle,plans:[prepared]});nativeDemand(prepared);}
       else browserControlProgram(prepared,trustTools);
     }catch(error){
@@ -404,9 +404,19 @@ async function openInTargets(bundle:Project,targets:ReturnType<typeof compilatio
   for(const {plans:[plan],inputs} of targets.values()){
     const {signal,step,until,changed,trustTools,preview,liveQuestions}=options;
     open.push(...await compileSteps(plan.steps,{...inputs,written:writtenAddresses(bundle.project,plan,options.env),projectTools:bundle.project.tools,trustTools,signal,step,until,changed,preview,
-      api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,liveQuestions,resolution:plan.resolution},batch) as OpenLine[]);
+      api:plan.executor==='http',journey:plan.executor==='journey',file:bundle.file,scenario:plan.name,frozen:false,precheck:true,liveQuestions,resolution:plan.resolution},batch) as OpenLine[]);
   }
   return gateRows(bundle,open);
+}
+
+/** The origins a visit would run its steps against, when every open question is on an HTTP plan that can be visited. Otherwise nothing. */
+export function visitOrigins(path:string,options:{scenario?:string;browsers?:string[];directives?:string[];load?:LoadOverride;env?:Record<string,string>},open:OpenLine[]){
+  const bundle=readProject(resolve(path),options.scenario,options.browsers,options.directives,options.load);
+  const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
+  const names=new Set(open.filter(asks).map(line=>line.scenario)),asked=bundle.plans.filter(plan=>names.has(plan.name));
+  if(!asked.length||asked.some(plan=>plan.executor!=='http')||bundle.plans.some(plan=>plan.controls?.some(node=>controlMode(node.mode)==='runtime')||plan.resolution.some(row=>row.mode==='runtime')))return;
+  const origins=[...new Set(asked.flatMap(plan=>writtenAddresses(bundle.project,plan,options.env)?.origins??[]))];
+  return origins.length?origins:undefined;
 }
 
 /** The English lines that need an AI provider before this project can run. Reads only: no provider, browser or request. */
@@ -468,7 +478,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
       [bundle.project.headers,plan.scenario.headers,(step as {headers?:unknown}).headers],
       [...Object.values(secrets??{}),...Object.values(options.tunnel??{})],signal);
     return compileSteps(plan.steps,{projectTools:bundle.project.tools,trustTools:options.trustTools,pluginHooks:options.pluginHooks,
-      ...inputs,explicit,api:plan.executor==='http',sharePage:options.sharePage,allowGenerated:options.allowGenerated,runScripts:options.holdScripts===false,
+      ...inputs,explicit,api:plan.executor==='http',journey:plan.executor==='journey',sharePage:options.sharePage,allowGenerated:options.allowGenerated,runScripts:options.holdScripts===false,
       evaluateRuntime:options.evaluateRuntime,runtime:options.runtime,onWarning:options.onWarning,resolution:plan.resolution,precheck,...(options.pinOf&&{pinOf:options.pinOf}),
       onLegacy:path=>legacy.add(plan.name+'.'+path),
       onRuntimeStep:(step,path,mode)=>{
@@ -561,7 +571,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
         row.steps=steps;
         row.runtimeNodes=nodes;
         row.evidenceOrigins=new Map();
-        row.controls=controlTree(steps,row.executor,row.sources,undefined,row.evidenceOrigins);
+        row.controls=controlTree(steps,row.executor,row.sources,undefined,row.evidenceOrigins,true);
         for(const node of resolvedLiveControls(row))controlInstruction(node);
       }
     }
@@ -782,7 +792,7 @@ async function reviewedProject(path:string,options:{signal:AbortSignal;scenario?
   for(const {plans,inputs} of targets.values()){
     const plan=plans[0];
     const local=new Map<string,Fields[]>(),legacy=new Set<string>();
-    const settings={...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',file:bundle.file,
+    const settings={...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',journey:plan.executor==='journey',file:bundle.file,
       scenario:plan.name,signal:options.signal};
     await compileSteps(plan.steps,{...settings,frozen:false,preparation:()=>{},onLegacy:path=>legacy.add(path),localReview:(id,steps)=>local.set(id,steps)},batch);
     const pins=options.prepared?(await reviewedActions(plan.steps,settings)).pins:undefined;
@@ -820,7 +830,7 @@ export async function planJourneyPreparation(path:string,options:{signal:AbortSi
   const owners=new Set<string>();
   for(const {plans,inputs} of targets.values()){
     const plan=plans[0];
-    await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',file:bundle.file,scenario:plan.name,frozen:false,signal:options.signal,
+    await compileSteps(plan.steps,{...inputs,projectTools:bundle.project.tools,api:plan.executor==='http',journey:plan.executor==='journey',file:bundle.file,scenario:plan.name,frozen:false,signal:options.signal,
       preparation:(path,translation)=>{const owner=plan.name+'.'+path;if(owners.has(owner))throw Error('Duplicate preparation owner: '+owner);owners.add(owner);result.push({owner,translation});}},batch);
   }
   return result;
@@ -945,7 +955,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   /** Installed plugin packages whose `hooks` contributions run at project events. Local runs only. */
   plugins?:readonly string[];pluginDir?:string;pluginTimeoutMs?:number}
   & {/** After compilation, before anything runs. */ onPrepared?:()=>void}
-  & Pick<CompileSettings,'confirmActions'|'confirmPage'|'confirmLive'|'liveQuestions'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
+  & Pick<CompileSettings,'live'|'confirmActions'|'confirmPage'|'confirmLive'|'liveQuestions'|'onCompiledLines'|'onPageShare'|'sharePage'|'secretSource'|'askUser'|'confirmHttpLook'|'onProgress'|'onWarning'>) {
   if(options.strictReplay!==undefined&&typeof options.strictReplay!=='boolean')throw Error('strictReplay must be a boolean');
   if(options.strictReplay&&!options.frozen)throw Error('Strict replay requires --frozen');
   // Snapshot static bindings before the first await, so the caller cannot swap a
@@ -1123,7 +1133,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   // One readEnv of the source, for a browser pass and for the run.
   let readEnv:Promise<Record<string,string>>|undefined;
   const source=options.secretSource,secretSource=source&&(()=>readEnv??=source());
-  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,liveQuestions:options.liveQuestions,
+  const generated=await hooked('Compile',()=>prepare(bundle,{tunnel:compilerOrigins(bundle,tunnels),provider,compileProvider,providerId,signal,frozen,scenario:options.scenario,browsers:options.browsers,directives:options.directives,trustTools:options.trustTools,secrets:options.secrets,env:options.env,pluginHooks:options.pluginHooks,confirmActions:options.confirmActions,confirmPage:options.confirmPage,askUser:options.askUser,confirmHttpLook:options.confirmHttpLook,onProgress:options.onProgress,onWarning:options.onWarning,onCompiledLines:options.onCompiledLines,onPageShare:options.onPageShare,sharePage:options.sharePage,secretSource,liveQuestions:options.liveQuestions,...(options.live&&{live:true,allowGenerated:options.allowGenerated}),
     // A live question of the lock is checked again below, before any traffic. Without an evaluator the user is asked for one there.
     authorizeRuntimeControl:(request,action)=>action==='assert'?!options.strictReplay&&(!!assignment?.broker||typeof evaluator?.decideApi==='function'):
       frozen||!assignment&&!evaluator||canEvaluateControl(evaluator,request.domain)}));

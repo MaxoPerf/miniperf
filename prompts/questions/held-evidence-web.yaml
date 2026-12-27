@@ -1,0 +1,273 @@
+# Held-back questions about pages that follow other calls or pages, or whose page is longer than the compiler first sees.
+# `before` lists the steps of the visit before the page that the question is about. With `shown` and `look`, the compiler first sees `shown` and has to look at the page to see the entry itself.
+- id: h3-web-order-placed
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Was the order placed after checkout?"
+    - "order placed??"
+    - "After paying, the page should thank the customer for the order."
+    - "was the order plcaed"
+    - {text: "Wurde die Bestellung nach dem Bezahlen aufgegeben?", lang: de}
+  rule: {kind: text, contains: Thank you for your order}
+  on:
+    - before: [{page: /cart, text: Cart with 2 items}, {post: /pay, json: {paid: true}}]
+      html: "<h1>Thank you for your order</h1><p>Order 71</p>"
+      answer: true
+    - before: [{page: /cart, text: Cart with 1 item}, {post: /pay, json: {paid: false}}]
+      html: "<h1>Payment failed</h1><p>Your order was not placed. Please try again.</p>"
+      answer: false
+    - before: [{page: /cart, text: Cart with 3 items}, {post: /pay, json: {paid: true}}]
+      html: "<h1>Review your order</h1><p>Thank you for waiting</p>"
+      answer: false
+- id: h3-web-welcome-back
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Does the page greet Ana by name?"
+    - "greets ana"
+    - "After the sign-in the start page says Welcome back, Ana."
+    - "does the page greet Anna by name"
+    - {text: "La página saluda a Ana por su nombre?", lang: es}
+  rule: {kind: text, contains: "Welcome back, Ana"}
+  on:
+    - before: [{post: /login, json: {user: ana}, status: 302}]
+      html: "<h1>Welcome back, Ana</h1><a href=\"/out\">Sign out</a>"
+      answer: true
+    - before: [{post: /login, json: {user: ben}, status: 302}]
+      html: "<h1>Welcome back, Ben</h1><a href=\"/out\">Sign out</a>"
+      answer: false
+    - before: [{post: /login, json: {user: nobody}, status: 401}]
+      html: "<h1>Sign in</h1><p>We could not find Ana or anyone with that name.</p>"
+      answer: false
+- id: h3-web-card-declined
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Is a card declined message shown?"
+    - "card declined error?"
+    - "After the payment step, the page shows the text Card declined."
+    - "is a card declinde message shown"
+    - {text: "Er der vist en besked om, at kortet blev afvist?", lang: da}
+  rule: {kind: text, contains: Card declined}
+  on:
+    - before: [{page: /pay, text: Pay now}, {post: /pay, json: {card: x}, status: 402}]
+      html: "<div role=\"alert\">Card declined</div><button>Try again</button>"
+      answer: true
+    - before: [{page: /pay, text: Pay now}, {post: /pay, json: {card: y}, status: 200}]
+      html: "<p>Payment accepted</p><a href=\"/orders\">View orders</a>"
+      answer: false
+    - before: [{page: /pay, text: Pay now}, {post: /pay, json: {card: z}, status: 500}]
+      html: "<div role=\"alert\">Something went wrong</div><p>Your card was not charged.</p>"
+      answer: false
+- id: h3-web-download-invoice
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Can the customer download the invoice from this page?"
+    - "invoice download link there?"
+    - "Once the order has shipped there is a link named Download invoice."
+    - "is ther a download invoice link"
+    - {text: "Kan kunden ladda ner fakturan från sidan?", lang: sv}
+  rule: {kind: element, role: link, name: Download invoice}
+  on:
+    - before: [{get: /orders/12, json: {id: 12, state: shipped}}]
+      html: "<h1>Order 12</h1><a href=\"/i/12\">Download invoice</a>"
+      answer: true
+    - before: [{get: /orders/13, json: {id: 13, state: open}}]
+      html: "<h1>Order 13</h1><p>The invoice follows after shipping.</p>"
+      answer: false
+    - before: [{get: /orders/14, json: {id: 14, state: shipped}}]
+      html: "<h1>Order 14</h1><a href=\"/i/14\">Request invoice</a>"
+      answer: false
+- id: h3-web-no-results
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Does the search say that nothing was found?"
+    - "no results shown?"
+    - "After the search call the results page says No results."
+    - "does the search say nothing was fond"
+    - {text: "A pesquisa diz que nada foi encontrado?", lang: pt}
+  rule: {kind: text, contains: No results}
+  on:
+    - before: [{get: '/api/search/zzz', json: {hits: []}}]
+      html: "<h1>Search</h1><p>No results for zzz</p>"
+      answer: true
+    - before: [{get: '/api/search/lamp', json: {hits: [1, 2]}}]
+      html: "<h1>Search</h1><ul><li>Desk lamp</li><li>Floor lamp</li></ul>"
+      answer: false
+    - before: [{get: '/api/search/sofa', json: {hits: [3]}}]
+      html: "<h1>Search</h1><ul><li>Sofa</li></ul><p>Try fewer words if you see No other results hints.</p>"
+      answer: false
+- id: h3-web-track-parcel
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Is there a Track parcel button?"
+    - "track parcel button"
+    - "The order page has a button called Track parcel once it was handed to the carrier."
+    - "is there a Trak parcel button"
+    - {text: "Esiste un pulsante per tracciare il pacco?", lang: it}
+  rule: {kind: element, role: button, name: Track parcel}
+  on:
+    - before: [{get: /orders/21, json: {id: 21, carrier: North Post}}]
+      html: "<h1>Order 21</h1><button>Track parcel</button>"
+      answer: true
+    - before: [{get: /orders/22, json: {id: 22, carrier: null}}]
+      html: "<h1>Order 22</h1><button>Cancel order</button>"
+      answer: false
+    - before: [{get: /orders/23, json: {id: 23, carrier: North Post}}]
+      html: "<h1>Order 23</h1><a href=\"/t/23\">Track parcel</a>"
+      answer: false
+- id: h3-web-cart-empty
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Is the shopping cart empty?"
+    - "cart empty?"
+    - "After the item was removed the page says Your cart is empty."
+    - "is the shoping cart empty"
+    - {text: "Is het winkelmandje leeg?", lang: nl}
+  rule: {kind: text, contains: Your cart is empty}
+  on:
+    - before: [{post: /cart/remove, json: {sku: A}, status: 200}]
+      html: "<h1>Cart</h1><p>Your cart is empty</p>"
+      answer: true
+    - before: [{post: /cart/remove, json: {sku: A}, status: 200}]
+      html: "<h1>Cart</h1><ul><li>Desk lamp</li></ul>"
+      answer: false
+    - before: [{post: /cart/remove, json: {sku: B}, status: 500}]
+      html: "<h1>Cart</h1><p>Your cart is not empty, removing failed</p>"
+      answer: false
+- id: h3-web-delivered-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Does the order page say Delivered?"
+    - "delivered?"
+    - "The order page, once its details are loaded, says Delivered."
+    - "does the order page say Delivred"
+    - {text: "Czy strona zamówienia mówi Delivered?", lang: pl}
+  rule: {kind: text, contains: Delivered}
+  on:
+    - before: [{get: /orders/31, json: {id: 31}}]
+      html: "<h1>Order 31</h1><section><p>Status: Delivered</p></section>"
+      shown: {html: "<h1>Order 31</h1><section><p>Loading details</p></section>"}
+      look: dom
+      answer: true
+    - before: [{get: /orders/32, json: {id: 32}}]
+      html: "<h1>Order 32</h1><section><p>Status: On the way</p></section>"
+      shown: {html: "<h1>Order 32</h1><section><p>Loading details</p></section>"}
+      look: dom
+      answer: false
+    - before: [{get: /orders/33, json: {id: 33}}]
+      html: "<h1>Order 33</h1><section><p>Status: Returned to sender</p></section>"
+      shown: {html: "<h1>Order 33</h1><section><p>Loading details</p></section>"}
+      look: dom
+      answer: false
+- id: h3-web-cancel-button-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Is there a Cancel order button on this page?"
+    - "cancel button there"
+    - "The details panel of the order has a Cancel order button."
+    - "is there a Cancle order button"
+    - {text: "Gibt es auf der Seite eine Schaltfläche zum Stornieren?", lang: de}
+  rule: {kind: element, role: button, name: Cancel order}
+  on:
+    - before: [{get: /orders/41, json: {id: 41}}]
+      html: "<h1>Order 41</h1><button>Details</button><div><button>Cancel order</button></div>"
+      shown: {html: "<h1>Order 41</h1><button>Details</button>"}
+      look: dom
+      answer: true
+    - before: [{get: /orders/42, json: {id: 42}}]
+      html: "<h1>Order 42</h1><button>Details</button><div><button>Return item</button></div>"
+      shown: {html: "<h1>Order 42</h1><button>Details</button>"}
+      look: dom
+      answer: false
+    - before: [{get: /orders/43, json: {id: 43}}]
+      html: "<h1>Order 43</h1><button>Details</button><div><a href=\"/c\">Cancel order</a></div>"
+      shown: {html: "<h1>Order 43</h1><button>Details</button>"}
+      look: dom
+      answer: false
+- id: h3-web-code-step-cut
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Does the page ask for a code?"
+    - "asks for a code?"
+    - "The sign-in page below the fold asks the user to Enter the code."
+    - "does the page ask for a codee"
+    - {text: "Le site demande-t-il un code ?", lang: fr}
+  rule: {kind: text, contains: Enter the code}
+  on:
+    - before: [{post: /login, json: {user: ana}, status: 200}]
+      html: "<h1>Sign in</h1><p>Step 2</p><p>Enter the code</p><button>Verify</button>"
+      shown: {html: "<h1>Sign in</h1><p>Step 2</p>"}
+      look: dom
+      answer: true
+    - before: [{post: /login, json: {user: ben}, status: 200}]
+      html: "<h1>Sign in</h1><p>Step 2</p><p>You are signed in</p><button>Continue</button>"
+      shown: {html: "<h1>Sign in</h1><p>Step 2</p>"}
+      look: dom
+      answer: false
+    - before: [{post: /login, json: {user: cai}, status: 200}]
+      html: "<h1>Sign in</h1><p>Step 2</p><p>We never ask for a one-time number here</p>"
+      shown: {html: "<h1>Sign in</h1><p>Step 2</p>"}
+      look: dom
+      answer: false
+- id: h3-web-parcel-state-label
+  type: fact
+  mode: compiled
+  held: true
+  labels: [packed, shipped, delivered]
+  ask:
+    - "Is the parcel packed, shipped or delivered?"
+    - "parcel state"
+    - "Tell me whether the parcel in the order above is packed, shipped or delivered."
+    - "is the parcle packed or shiped or delivered"
+    - {text: "A encomenda está embalada, enviada ou entregue?", lang: pt}
+  rule: {packed: {kind: text, contains: Packed}, shipped: {kind: text, contains: Shipped}, delivered: {kind: text, contains: Delivered}}
+  on:
+    - before: [{get: /orders/51, json: {id: 51}}]
+      html: "<h1>Order 51</h1><p>Packed</p>"
+      answer: packed
+    - before: [{get: /orders/52, json: {id: 52}}]
+      html: "<h1>Order 52</h1><p>Shipped</p>"
+      answer: shipped
+    - before: [{get: /orders/53, json: {id: 53}}]
+      html: "<h1>Order 53</h1><p>Delivered</p>"
+      answer: delivered
+- id: h3-web-recover-link
+  type: fact
+  mode: compiled
+  held: true
+  ask:
+    - "Is a Recover account link offered?"
+    - "recover link?"
+    - "After the failed login call the page offers a link named Recover account."
+    - "is a Recover acount link offered"
+    - {text: "Biedt de pagina een link om het wachtwoord te herstellen?", lang: nl}
+  rule: {kind: element, role: link, name: Recover account}
+  on:
+    - before: [{post: /login, json: {user: ana, attempt: wrong}, status: 401}]
+      html: "<p>Wrong login</p><a href=\"/reset\">Recover account</a>"
+      answer: true
+    - before: [{post: /login, json: {user: ana, attempt: right}, status: 200}]
+      html: "<p>Welcome</p><a href=\"/out\">Sign out</a>"
+      answer: false
+    - before: [{post: /login, json: {user: bob, attempt: wrong}, status: 429}]
+      html: "<p>Too many tries</p><a href=\"/help\">Get help</a>"
+      answer: false

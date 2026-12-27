@@ -1,5 +1,7 @@
 import {failurePreview,type FailurePreview,type WireExchange} from './http-evidence.js';
 import {requestEchoes} from './api-request-echoes.js';
+import {replyOf} from './question-evidence.js';
+import type {ProtocolReply} from './predicate.js';
 import {privateField} from './api-native-payload.js';
 import {markupByteLimit,matches,nativeMarkup,pick,selectorMarkup,type MarkupSelector} from './http-extract.js';
 import {parseStrictJson} from './strict-json.js';
@@ -434,9 +436,30 @@ export function expectsStatus(spec:Record<string,unknown>):boolean {
 
 export type HttpRuntimeEvidence = {
   origin:string;
-  response:{method?:string;status:number;body:string;headers:Record<string,string>};
+  response:{method?:string;status:number;body:string;headers:Record<string,string>;
+    /** The reply of a WebSocket or gRPC step, as a rule reads it. `status` is then only a placeholder and no rule reads it. */
+    reply?:ProtocolReply;statusless?:true};
   secrets:string[];
 };
+
+/** What a question after a WebSocket or gRPC step reads: the reply, and every value of the step that the reply could echo. */
+export function protocolEvidence(kind:'websocket'|'grpc',url:string,payload:unknown,sent:ReadonlyMap<string,string|null>,
+  reply:{status:number;body:string;headers:Headers}):HttpRuntimeEvidence {
+  const target=new URL(url.replace(/^ws/,'http').replace(/^grpc/,'http'));
+  const secrets=new Set<string>(),list:HeaderList=new Map();
+  for(const [key,value] of sent)if(value!==null)list.set(key,{name:key,value});
+  const authored=typeof payload==='string'?{body:payload}:payload===undefined?undefined:{json:payload};
+  collectEchoes(secrets,target,list,reply.headers,authored as Spec|undefined);
+  return {origin:target.origin,secrets:[...secrets],
+    response:{status:200,statusless:true,body:reply.body,headers:{},reply:replyOf(kind,reply.status,reply.body)}};
+}
+
+/** What a question after a plugin step reads: the result as text, and the values of its arguments that it could echo. */
+export function toolEvidence(args:unknown,result:unknown):HttpRuntimeEvidence|undefined {
+  if(result===undefined)return;
+  return {origin:'',secrets:[...requestEchoes([{body:JSON.stringify(args)}],128)],
+    response:{status:200,statusless:true,body:typeof result==='string'?result:JSON.stringify(result),headers:{}}};
+}
 
 type Capture = {origin:string; method?:string; secrets?:Set<string>};
 
@@ -531,7 +554,8 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fal
   const plugin=parts?.transport;
   let handed=false;
   try{
-    if(badPorts.has(url.port))throw Error('bad port');
+    // The same code as in a browser, which refuses the same ports.
+    if(badPorts.has(url.port))throw Object.assign(Error('bad port'),{code:'ERR_UNSAFE_PORT'});
     handed=true;
     const response=plugin?await pluginSend(plugin,request):await fallback.send(request);
     const {status}=response;

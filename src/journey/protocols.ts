@@ -9,7 +9,7 @@ import {z} from 'zod';
 import {isDefaultPart} from './builtin-parts.js';
 import {localFile,protoFiles} from './dependencies.js';
 import {bounded} from './part-limits.js';
-import {builtinResponseParts,cookieHeader,extracts,inspect,pluginExtracts,responseChecks,value,requestDeadline} from './http.js';
+import {builtinResponseParts,cookieHeader,extracts,inspect,pluginExtracts,protocolEvidence,responseChecks,value,requestDeadline,type HttpRuntimeEvidence} from './http.js';
 import {pluginError,until,type RequestParts,type RunInspector} from './http-transport.js';
 import type {EngineContext,PluginRef,RequestHook,RequestHookFactory,StepType,Transport,TransportFactory} from '@maxoperf/miniperf-sdk';
 import type {EngineParts} from './engine-parts.js';
@@ -22,6 +22,8 @@ type Context={
   root:string; headers:Record<string,string|null>; layers?:HeaderLayer[]; headerOverrides?:unknown; signal:AbortSignal;
   cookies:Map<string,string>; timing?:{latencyMs?:number}; maxResponseBytes?:number;
   onSensitive?:(value:unknown,explicit:boolean)=>void;
+  /** Asked for by a run that may answer a question on the reply. Not called when the reply cannot be protected. */
+  onEvidence?:(data:HttpRuntimeEvidence)=>void;
   /** Extractor and check plugins of this step. */
   parts?:{inspect?:RunInspector};
 };
@@ -96,11 +98,13 @@ const timedOut=()=>new DOMException('Step timed out','TimeoutError');
 const failure=(message:string,responseCode:number)=>Object.assign(Error(message),{responseCode:String(responseCode)});
 
 function finish(spec:Common,status:number,headers:Headers,body:string,kind:ProtocolKind,expected:number|undefined,
-  ctx:Context,url:string,shortfall?:string) {
+  ctx:Context,url:string,sent:ReadonlyMap<string,string|null>,shortfall?:string) {
   try {
     if(shortfall)throw new AssertionError({message:shortfall});
     const extracted=inspect({...spec,status:expected},status,headers,body,url,false,
       {protocol:kind==='grpc'?'gRPC':'WebSocket',mark:ctx.onSensitive,plugin:ctx.parts?.inspect,builtin:ctx.builtin?.response});
+    // A reply that cannot be protected gives no evidence, and the step goes on as it would without a question.
+    if(ctx.onEvidence)try{ctx.onEvidence(protocolEvidence(kind,url,kind==='websocket'?(spec as Spec<'websocket'>).send:(spec as Spec<'grpc'>).message,sent,{status,body,headers}));}catch{/* No evidence. */}
     return {status,body,headers:Object.fromEntries(headers),extracted};
   } catch(error) {
     if(error instanceof Error)Object.assign(error,{responseCode:String(status)});
@@ -186,7 +190,7 @@ async function websocket(input:Record<string,unknown>,ctx:Context) {
   if(code===1006&&sent&&(missing||!wanted))throw uncertain();
   if(spec.status===undefined&&(missing||!normal))
     throw failure('WebSocket closed with code '+code+(missing?' before '+wanted+' messages':''),code);
-  return finish(spec,code,new Headers(),JSON.stringify(messages),'websocket',spec.status,ctx,spec.url,
+  return finish(spec,code,new Headers(),JSON.stringify(messages),'websocket',spec.status,ctx,spec.url,headers,
     missing?'WebSocket received '+messages.length+' of '+wanted+' messages':undefined);
 }
 
@@ -275,7 +279,8 @@ async function grpcCall(input:Record<string,unknown>,ctx:Context) {
   checkMessage(request,spec.message,'message');
   const payload=Buffer.from(request.encode(request.fromObject(spec.message)).finish());
   const metadata=new grpc.Metadata();
-  for(const [key,v] of mergedHeaders(spec,ctx,url)){
+  const sentHeaders=mergedHeaders(spec,ctx,url);
+  for(const [key,v] of sentHeaders){
     // HTTP defaults shared with request steps must not replace the gRPC framing.
     if(v===null||['content-type','content-length','connection','host','transfer-encoding','te','user-agent','accept'].includes(key))continue;
     try{metadata.set(key,key.endsWith('-bin')?Buffer.from(v,'base64'):v);}
@@ -334,7 +339,7 @@ async function grpcCall(input:Record<string,unknown>,ctx:Context) {
     }
     if(status===grpc.status.OK&&!method.responseStream&&messages.length!==1)
       throw failure('gRPC unary call returned '+messages.length+' messages',status);
-    return finish(spec,status,headers,method.responseStream?JSON.stringify(messages):JSON.stringify(messages[0]??null),'grpc',expected,ctx,spec.url);
+    return finish(spec,status,headers,method.responseStream?JSON.stringify(messages):JSON.stringify(messages[0]??null),'grpc',expected,ctx,spec.url,sentHeaders);
   } finally {client.close();}
 }
 

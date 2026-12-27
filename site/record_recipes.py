@@ -73,6 +73,8 @@ def base_recipe(key, row):
     if key in ('example-journey-checkout-yaml', 'example-hero-checkout-ai-yaml'):   # the public demo store, one user; the stand-in answers the photo check
         setup = ['cp "$MINIPERF_ROOT/site/assets/checkout.lock.yaml" examples/api/journey/checkout.lock.yaml'] if 'journey' in key else []
         return dict(lab=dict(setup=setup, servers=[['node', str(SITE / 'record-inference.mjs')]]), timeout=180)
+    if key == 'example-ai-flow-control-visit-yaml':   # the compile asks the loopback fixture model; the run replays the lock
+        return dict(lab=dict(servers=[['node', str(SITE / 'record-inference.mjs')]]), timeout=180)
     if key == 'example-ai-flow-control-branch-yaml':
         return dict(lab=dict(servers=[['node', 'examples/ai/flow-control/shop.mjs']],
                              setup=['miniperf compile examples/ai/flow-control/branch.yaml']))

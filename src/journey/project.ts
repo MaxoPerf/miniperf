@@ -290,7 +290,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
       // The advice stays at the end, behind the position.
       const hint=message.endsWith(askHint)?askHint:'';
       throw new InvalidJourney(name+'.'+message.slice(0,message.length-hint.length)+(where?' ('+where+')':'')+hint);
-    },evidenceOrigins);
+    },evidenceOrigins,true);
     const invalid=(path:string,reason:string):never=>{
       const [where]=stepLocations({name,sources,flowPins:pins},file,text,new Set([path]));
       throw new InvalidJourney((where??name+'.'+path)+': '+reason);

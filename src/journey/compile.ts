@@ -2,10 +2,12 @@ import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
 import {sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
-import {childSlots,controlMode,controlNode,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
+import {childSlots,controlMode,controlNode,replyStep,type ReplyStep,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
-import {liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
+import {buildEvidence,markedSample,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
+import {LookRefused,maxLooks,questionLooks} from './question-look.js';
+import {answerOn,choosable,liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
 export {deterministic};
@@ -57,12 +59,16 @@ export interface LiveDriver{
   forced:boolean;
   /** What the question at the current step is asked about. Only a driver that opens the page itself has it. */
   sample?():Promise<QuestionView|undefined>;
+  /** Every step that the visit ran so far, masked, in order. Only a driver that runs the steps itself keeps one, and only with page sharing on. */
+  tape?():readonly TapeEntry[];
   looks:{
     hide(values:readonly string[]):void;
     view(maxBytes:number,hidden?:boolean):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
     gone():Promise<string[]>;
     dom(css?:string,part?:number):Promise<{dom:string;part:number;parts:number}>;
     image(full:boolean):Promise<string>;
+    /** One scroll, hover, open or GET in a second tab that cannot change the visit. Only a driver with a real page has it. */
+    probe?(probe:{kind:'scroll'|'hover'|'open'|'get';target?:string}):Promise<{dom?:string;part?:number;parts?:number;text?:string}>;
     frame:string[]|undefined;
     disarm():Promise<number>;
     onlyKnown(only:boolean):Promise<void>;
@@ -101,6 +107,8 @@ export type CompiledLine=OpenLine&{/** The id of the step, as the lock keeps it.
   answer?:SelectionAnswer;
   /** Why the AI answers this question during the run. */
   live?:LiveType;
+  /** How many looks the compiler took at the visit before it chose, and how many of its probes were refused. */
+  looks?:number;refusedProbes?:number;
   /** Positions of actions that were used to find the target. */
   explored?:number[];
   /** A write method the sentence does not name. A terminal always asks before it runs. */
@@ -150,6 +158,8 @@ export interface CompileOptions {
   preparation?: (path:string, translation:MiniPerfTranslation)=>void;
   /** HTTP scenarios compile steps with ai.allow into requests. */
   api?:boolean;
+  /** A browser journey, whose questions after a request, WebSocket, gRPC or plugin step read that reply. */
+  journey?:boolean;
   onRuntimeStep?:(step:object,path:string,mode:string)=>void;
   live?:LiveDriver;
   onProgress?:(event:CompileProgress)=>void;
@@ -1174,12 +1184,20 @@ export function reviewedPlanEntries(bundle:Project,plan:Project['plans'][number]
   if(previous.sourceHash===scenarioHash(base,plan.steps,stepInputs))return previous.steps;
 }
 
+/**
+ * Which rules a question can have, from the kind of the step before it and the executor. Nothing a visit saw takes part, so a frozen run and an uploaded lock agree.
+ * A step list of a browser journey that has no reply before the question keeps the page rules, as an HTTP plan keeps the HTTP rules.
+ */
+function ruleSite(options:{api?:boolean;journey?:boolean},before:ReplyStep|undefined):{domain:'http'|'browser';protocol?:'websocket'|'grpc'} {
+  const protocol=(options.api||options.journey)&&(before==='websocket'||before==='grpc')?before:undefined;
+  return {domain:options.api||options.journey&&before?'http':'browser',...protocol&&{protocol}};
+}
+
 // Projection uses the same authored/output prefix as compilation. Never expose a
 // projected rule to execution or to a new snapshot as a verified binding.
 function projectReviewedControls(plan:Project['plans'][number],previous:Lock['scenarios'][string],
   inputs:ReturnType<typeof compilationInputs>){
   if(!previous.controls?.length)return;
-  const domain=plan.executor==='http'?'http':'browser';
   const actions=new Map(previous.steps.map(item=>[item.id,item]));
   const controls=new Map(previous.controls.map(item=>[item.path,item]));
   let prefix=sourceBase(plan.name,undefined,inputs.dependencies,inputs.dependencyHashes);
@@ -1207,8 +1225,9 @@ function projectReviewedControls(plan:Project['plans'][number],previous:Lock['sc
       if(control&&(control.mode?control.mode!=='runtime':controls.has(path))){
         const mode=controlMode(control.mode) as 'auto'|'compiled'|'compile-on-run',{question,labels,guidance=[]}=control;
         const item=controls.get(path);
+        const {domain,protocol}=ruleSite({api:plan.executor==='http',journey:plan.executor==='journey'},replyStep(steps,index));
         if(!item||item.id!==control.id||item.sourceHash!==hash([prefix,path,control,mode,domain]))return false;
-        const request={mode,question,labels,guidance,domain,signal:new AbortController().signal} as const;
+        const request={mode,question,labels,guidance,domain,...protocol&&{protocol},signal:new AbortController().signal} as const;
         if(item.mode==='runtime'){
           if(mode!=='auto')return false;
           projectControl(row,{mode:'runtime'});
@@ -1285,10 +1304,10 @@ export async function compileSteps(steps:unknown[], options:CompileOptions, batc
 
 // Materialize reviewed lock entries for a separate authoring snapshot only.
 // Never pass this path through runtime options, including untyped SDK input.
-export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'written'>){
+export async function reviewedActions(steps:unknown[],options:Pick<CompileOptions,'file'|'scenario'|'signal'|'dependencyHashes'|'dependencies'|'stepInputs'|'projectTools'|'api'|'journey'|'written'>){
   const pins=new Map<object,Record<string,unknown>[]>();
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
-  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:true,stampPolicy:true},undefined,pins);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written}=options;
+  const resolved=await resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written,frozen:true,stampPolicy:true},undefined,pins);
   return {pins,resolved};
 }
 
@@ -1315,8 +1334,8 @@ export async function compileReviewedSnapshot(steps:unknown[],options:Parameters
     }
   }
   collect(reviewed);
-  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written}=options;
-  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,written,frozen:false,explicit:true},undefined,undefined,seeds);
+  const {file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written}=options;
+  return resolveCompilation(steps,{file,scenario,signal,dependencyHashes,dependencies,stepInputs,projectTools,api,journey,written,frozen:false,explicit:true},undefined,undefined,seeds);
 }
 
 async function resolveCompilation(steps:unknown[], options:CompileOptions, batch?:ReturnType<typeof beginCompilation>,pins?:Map<object,Record<string,unknown>[]>,seeds?:ReviewedControl[]): Promise<unknown[]> {
@@ -1392,9 +1411,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   // input and output chain. Write the new v1 hashes even for cached entries.
   let oldPrefix=previous&&affected.size&&!affected.has('')?
     sourceBase(name,options.mode,options.dependencies,oldHashes):undefined;
-  function extend(value:unknown){
+  // What the chain did, step by step, so the hashes can be made again offline when a rule is replaced (the final choice).
+  const journal:Array<(before:string)=>string>=[];
+  function extend(value:unknown,again?:(before:string)=>string){
     prefix=hash([prefix,value]);
     if(oldPrefix)oldPrefix=hash([oldPrefix,value]);
+    journal.push(again??(before=>hash([before,value])));
   }
   let hasAi = false;
 
@@ -1422,12 +1444,15 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   const selectedPaths=new Set<string>();
 
   let seedIndex=0;
+  const finals:Array<()=>Promise<boolean>>=[];
+  // The line of a question whose final choice may still change its rule is held back, so that one question gives one line.
+  const heldLines=new Map<string,CompiledLine>();
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
-    candidate?:ReviewedRule,action?:'assert',view?:QuestionView){
+    candidate?:ReviewedRule,action?:'assert',view?:QuestionView,evidence?:QuestionEvidence){
     const {mode}=request;
-    let binding:PreparedControl,provenance='native',live:LiveType|undefined;
+    let binding:PreparedControl,provenance='native',live:LiveType|undefined,looked:{count:number;refusedProbes:number}|undefined;
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
@@ -1454,8 +1479,23 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const compiler=options.compilePredicate;
         // A condition with one clear reading is a fixed rule without the provider.
         const read=!view&&!request.labels&&request.domain==='browser'?readCondition(request.question,request.page):undefined;
-        const asked=view?{...request,sample:view.shown}:request;
-        let output:PredicateReply=read?{kind:'compiled',predicate:read}:await infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
+        // A provider that does not know the tape still gets the sample of the marked entry.
+        let asked:PredicateRequest=view?{...request,sample:view.shown,...evidence&&{evidence},...evidence&&{looksLeft:maxLooks}}:request;
+        const ask=()=>infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
+        let output:PredicateReply=read?{kind:'compiled',predicate:read}:await ask();
+        // The compiler may ask for more of the visit before it answers. Each look is served from the driver, masked like the page, and counts.
+        const looking=questionLooks({share:options.sharePage!==false,vision:options.vision!==false,clean:redactor(options.hide??[]),signal,driver:{
+          dom:async(css,part)=>{if(options.api||!options.live)throw new LookRefused('This visit has no page.');return options.live.looks.dom(css,part);},
+          image:async()=>{if(options.api||!options.live)throw new LookRefused('This visit has no page.');return options.live.looks.image(false);},
+          probe:async probe=>{if(options.api||!options.live?.looks.probe)throw new LookRefused('This visit has no page.');return options.live.looks.probe(probe);},
+          tape:()=>options.live?.tape?.()??[]}});
+        while(output.kind==='look'){
+          if(!looking.left){output={kind:'needs-runtime',type:'unclear'};break;}
+          await looking.answer(output.look);
+          asked={...asked,looked:[...looking.results],looksLeft:looking.left};
+          output=await ask();
+        }
+        if(looking.count)looked={count:looking.count,refusedProbes:looking.refusedProbes};
         if(read)provenance='miniperf-reader';
         signal.throwIfAborted();
         session.checkSource();
@@ -1464,7 +1504,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         if(mode==='auto'&&!action&&!read&&!options.liveControls&&output?.kind==='compiled'&&has('kind','predicate','now')){
           const predicate=validatePredicate(output.predicate,request);
           // Without its own answer for the sample the compiler did not see it.
-          if(predicate.version!==1||(!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
+          if(!choosable(predicate,asked)||(!view||output.now===undefined)&&!ruleNamed(predicate,request)||view&&!ruleHolds(predicate,request,output.now,view.seen))output={kind:'needs-runtime',type:'unclear'};
         }
         if(output?.kind==='needs-runtime'&&has('kind','type')){
           live=liveTypes.find(type=>type===(output as {type?:unknown}).type);
@@ -1487,7 +1527,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if(provenance!=='native'&&binding.mode==='compiled')options.onProviderActions?.(id,provenance);
     signal.throwIfAborted();
     session.checkSource();
-    return {binding,provenance,live};
+    return {binding,provenance,live,looked};
   }
 
   /** Questions before this one that leave the last response as it is. */
@@ -1534,9 +1574,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             (frozen||sameSource||options.liveQuestions||!options.compilePredicate&&!options.precheck&&!options.preparation);
           if(legacy)options.onLegacy?.(pathId);
           const mode=legacy?'runtime':controlMode(control.mode,options.mode as ControlMode|undefined);
-          const domain=options.api?'http' as const:'browser' as const;
+          const before=replyStep(list,index),{domain,protocol}=ruleSite(options,before);
           if(options.preparation&&mode!=='runtime'){
-            const request:PredicateRequest={domain:options.api?'http':'browser',question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
+            const request:PredicateRequest={domain,...protocol&&{protocol},question:control.question,guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
             validatePredicateRequest(request);
             assertSafePrompt([...request.guidance,request.question].join('\n'),where);
             const rule=localPredicate(request),old=oldControls.get(pathId);
@@ -1555,11 +1595,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(!record&&early)seal(early);
             if(!record)return false;
             controls.push(record);
+            const row=record;
+            const again=(before:string)=>{row.sourceHash=hash([before,pathId,control,mode,domain]);row.outputHash=controlDigest(row);return mode==='runtime'?before:hash([before,row.outputHash]);};
             // Legacy runtime questions had no generated output in the source prefix.
-            if(mode!=='runtime')extend(record.outputHash);
+            if(mode!=='runtime')extend(row.outputHash,again);
+            else journal.push(again);
             return true;
           });
-          const local=mode==='runtime'?undefined:localPredicate({domain:options.api?'http':'browser',question:control.question,
+          const local=mode==='runtime'?undefined:localPredicate({domain,...protocol&&{protocol},question:control.question,
             guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal});
           const matches=(item:ControlEntry)=>item.mode==='compiled'&&isDeepStrictEqual(item.predicate,local);
           const carriable=()=>!frozen&&mode!=='compile-on-run'&&!!local&&!!carry(spareControls,oldControls.get(pathId),matches,false);
@@ -1591,13 +1634,14 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
               candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
-            let provenance='native',live:LiveType|undefined;
+            let provenance='native',live:LiveType|undefined,lookedAt:{count:number;refusedProbes:number}|undefined;
+            let holdLine=false;
             if(mode==='runtime'){
               binding={mode:'runtime'};
               if(candidate?.mode==='runtime')provenance=candidate.provider;
             }
             else {
-              const request:PredicateRequest={domain,question:control.question,
+              const request:PredicateRequest={domain,...protocol&&{protocol},question:control.question,
                 guidance:control.guidance??[],...(control.labels&&{labels:control.labels}),mode,signal};
               // A new rule for a browser condition looks at the page, as a line does, and at the lines that the condition guards.
               if(domain==='browser'&&!candidate&&!frozen&&!chooses&&options.live&&options.compilePredicate&&!options.preview){
@@ -1609,9 +1653,23 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(body.length)request.body=body;
                 signal.throwIfAborted();
               }
-              let view:QuestionView|undefined;
+              let view:QuestionView|undefined,evidence:QuestionEvidence|undefined,marked:TapeEntry|undefined;
               if(chooses&&!candidate&&!seed&&!frozen&&!options.preview&&!options.precheck&&options.compilePredicate){
-                if(visit)view=await options.live!.sample?.();
+                if(visit){
+                  view=await options.live!.sample?.();
+                  // The whole visit up to the question, when the driver kept one for the entry that the question is about.
+                  // An HTTP plan reads the response of its last request. Any other reply is the marked entry of the visit.
+                  const expected=protocol??(before==='call'?'plugin':domain==='browser'?'browser':'http'),own=expected!=='browser'&&!(options.api&&expected==='http'),tape=view||own?options.live!.tape?.():undefined,last=tape?.at(-1);
+                  if(own&&tape?.length&&last?.protocol==='plugin'&&last.response?.body===undefined)
+                    throw Error(where+': the plugin call at '+last.path+' returned neither text nor a JSON object, so there is nothing for this question to read');
+                  if(tape?.length&&last?.protocol===expected){
+                    evidence=buildEvidence(control.question,tape,writtenLater(list.slice(index+1),redactor(options.hide??[])));
+                    marked=last;
+                    // The sample of an earlier HTTP response is not the reply that the question reads.
+                    const reply=own?markedSample(evidence):undefined;
+                    if(reply)view={seen:reply,shown:reply};
+                  }
+                }
                 else if(options.api)view=await viewResponse(step,list.slice(0,index));
                 else if(!options.live&&options.needsPage){
                   options.needsPage({scenario:name,path:pathId,instruction:control.question});
@@ -1619,7 +1677,39 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   return;
                 }
               }
-              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view));
+              let looked:Awaited<ReturnType<typeof resolveRule>>['looked'];
+              ({binding,provenance,live,looked}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
+              lookedAt=looked;
+              if(marked&&evidence&&view&&binding.mode==='compiled'&&!candidate&&!pins&&!seeds){
+                holdLine=true;
+                const kept=evidence,seen=view,mark=marked,first=request;
+                // The final choice: the same question once more with what ran after it. One call; the rule stays only if it answers as the first one on the marked entry.
+                finals.push(async()=>{
+                  const full=options.live!.tape?.()??[],at=full.indexOf(mark),row=record;
+                  if(at<0||at===full.length-1||row?.mode!=='compiled')return false;
+                  const again:PredicateRequest={...first,sample:seen.shown,evidence:buildEvidence(control.question,full.slice(0,at+1),kept.later,full.slice(at+1)),looksLeft:0};
+                  let output:PredicateReply;
+                  try{output=await infer(()=>options.includeOwner?options.compilePredicate!(again,{scenario:name,path:pathId}):options.compilePredicate!(again),signal,where);}
+                  catch(error){signal.throwIfAborted();options.onWarning?.(where+': the final choice with the results of later steps was not made: '+(error as Error).message);return false;}
+                  if(output?.kind!=='compiled'||!output.predicate){options.onWarning?.((options.locate?.(pathId)??where)+': the first rule was kept: the later results gave no rule');return false;}
+                  const kept1=(why:string)=>options.onWarning?.((options.locate?.(pathId)??where)+': the first rule was kept: '+why);
+                  let rule:ReturnType<typeof validatePredicate>;
+                  try{rule=validatePredicate(output.predicate,first);}
+                  catch(error){kept1('the later rule is not valid ('+String((error as Error).message).split('\n')[0]+')');return false;}
+                  try{
+                    const answer=answerOn(row.predicate!,domain,seen.seen);
+                    if(isDeepStrictEqual(rule,row.predicate))return false;
+                    if(!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||
+                      output.now!==undefined&&output.now!==answer||output.now===undefined&&!ruleNamed(rule,first)){kept1('the later rule does not give the same answer as the first one on the reply of the question');return false;}
+                    row.predicate=rule;
+                    const final:PreparedControl={mode:'compiled',predicate:rule};
+                    bindPreparedControl(copy,final);bindPreparedControl(step,final);
+                    const line=heldLines.get(pathId);
+                    if(line)line.predicate=rule;
+                    return true;
+                  }catch{return false;}
+                });
+              }
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
@@ -1628,9 +1718,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const sealed=seal({binding,provenance});
               if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(sealed)});
             }
-            if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
-              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
-              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})});
+            if(mode!=='runtime'){
+              const line:CompiledLine={scenario:name,path:pathId,instruction:control.question,provider:provenance,
+                ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+                ...(lookedAt&&{looks:lookedAt.count,refusedProbes:lookedAt.refusedProbes}),
+                ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})};
+              if(holdLine)heldLines.set(pathId,line);else options.onLine?.(line);
+            }
             advance();
           };
           // Without an entry in the lock it waits for its visit.
@@ -1683,7 +1777,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if (typeof id !== 'string' || !entry.shape.id.safeParse(id).success || ids.has(id)) throw Error(where+': invalid or duplicate AI step id');
       ids.add(id);
       let inputHash:string|undefined,oldInputHash:string|undefined;
-      chain.push(()=>{extend(step);inputHash=prefix;oldInputHash=oldPrefix;return true;});
+      const held:{input?:string}={};
+      // A step is signed with the chain in front of it and extends the chain with its output.
+      const chained=(row:Entry)=>(before:string)=>{
+        row.sourceHash=held.input!;row.outputHash=actionDigest(row);return hash([before,row.outputHash]);};
+      chain.push(()=>{extend(step,before=>held.input=hash([before,step]));inputHash=prefix;oldInputHash=oldPrefix;return true;});
       if(options.preparation&&ai.tools!==undefined)throw Error(where+': preparation does not permit tools');
       const lookupSpec=runtimeTools(ai.tools,mode);
       const lookups=mode==='runtime'?[]:lookupSpec.required;
@@ -1856,7 +1954,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         chain.push(()=>{
           if(!record)return false;
           entries.push(record);
-          extend(record.outputHash);
+          extend(record.outputHash,chained(record));
           return true;
         });
         const local=localHttpAssertion(request);
@@ -1942,8 +2040,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       let generatedAction=false;
       chain.push(()=>{
         if(!resolvedEntry)return false;
-        entries.push({...resolvedEntry,sourceHash:inputHash!});
-        extend(resolvedEntry.outputHash);
+        const row={...resolvedEntry,sourceHash:inputHash!};
+        entries.push(row);
+        extend(row.outputHash,chained(row));
         return true;
       });
       // Rule 2: both flags, before any browser launches. An exact click is resolved without a provider.
@@ -2840,6 +2939,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   if(pageLines.length)throw new NeedsPage(pageLines);
   advance();
   if(cursor!==chain.length&&!untakenFailed.size)throw Error('Incomplete compilation prefix');
+  if(finals.length&&cursor===chain.length&&options.live&&!frozen&&!options.preview&&!options.precheck){
+    let changed=false;
+    for(const refine of finals)changed=await refine()||changed;
+    signal.throwIfAborted();
+    session.checkSource();
+    // Same steps, final rules, recorded outputs: only the hashes are made again. Nothing is sent to the target and no step is asked again.
+    if(changed){let at=base;for(const again of journal)at=again(at);}
+  }
+  for(const line of heldLines.values())options.onLine?.(line);
+  heldLines.clear();
   for(const emit of materialize)emit();
   // One generated HTTP instruction may expand to several request rows. Keep
   // authored paths in the lock, but bind grants and receipts to the final tree.

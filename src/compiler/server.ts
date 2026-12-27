@@ -16,7 +16,7 @@ import {importAIEditorLines,type AIEditorLine} from '../journey/import-ai.js';
 import {checkedSession,type PageSession} from '../journey/page-session.js';
 import type {CompileQuestion,QuestionHandler} from '../journey/questions.js';
 import {redactor} from '../journey/page-look.js';
-import {failureOf} from '../journey/failures.js';
+import {failureOf,rowMessage} from '../journey/failures.js';
 import {interruption} from '../journey/outcomes.js';
 import type {Predicate} from '../journey/predicate.js';
 
@@ -780,9 +780,12 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     }catch(error){
       if(signal.aborted)throw signal.reason??error;
       if(error instanceof Held)return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
-      const message=wording(String((error as Error)?.message??error));
-      const path=(error as {stepPath?:string}|undefined)?.stepPath??/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(String((error as Error)?.message))?.[1];
+      const raw=String((error as Error)?.message??error);
+      const path=(error as {stepPath?:string}|undefined)?.stepPath??/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(raw)?.[1];
       const at=error instanceof Asked?error.lineId:path===undefined?undefined:ownerOf(lineAt(path));
+      // A check that MiniPerf read on its own ran on the page and was not true there.
+      const checked=raw==='browser assertion did not match'&&at!==undefined?parts.get(at)?.steps.at(-1):undefined;
+      const message=checked?rowMessage(error,wording,checked):wording(raw);
       flush(at);
       const lineId=at??order.find(id=>!results.has(id));
       if(lineId===undefined)throw error;
@@ -792,7 +795,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         emit({lineId,status:'question',steps:[],question:{id:question.id,text:wording(question.prompt),
           choices:question.options.filter(option=>option.id!=='text').map(option=>({id:option.id,label:wording(option.label)}))}});
       }else{
-        const reason=spent?'budget':reasonOf(error,message,providerFailed===undefined?undefined:clean(providerFailed));
+        const reason=spent?'budget':checked?'assertion':reasonOf(error,message,providerFailed===undefined?undefined:clean(providerFailed));
         emit({lineId,status:'failed',steps:[],...(reason?{reason}:{}),error:message});
       }
     }
