@@ -154,7 +154,7 @@ test('every subject passes and fails a run',async t=>{
 
 test('refused rules say what to do',()=>{
   const refused=(rule,message)=>assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[rule]}]),message,JSON.stringify(rule));
-  refused('concurrency > 1',/journey rules use p0 to p100/);
+  refused('concurr > 1',/journey rules use p0 to p100/);
   refused('p95 > 1s for soon',/invalid/);
   refused({subject:'hits',condition:'>',threshold:1,tier:'step'},/tier transaction or request/);
   for(const rule of ['fail > 1%','fail > 1%, continue',{subject:'fail',condition:'>',threshold:'1%'},
@@ -175,13 +175,13 @@ reporting:
       - {subject: p95, label: Home, condition: '>', threshold: 1s, optional: true}
       - p95 of Home > 1s
       - {subject: p96x, condition: '>', threshold: 1s}
-      - concurrency > 1
+      - concurr > 1
 `;
   assert.throws(()=>parseProject(text,'shop.yaml'),error=>{
     assert.deepEqual(error.problems.map(({line,code,message})=>[line,code,message.replace(/ See https\S+$/,'')]),[
       [9,'invalid_criterion','Journey criterion 1: optional works only in workload files. Remove it.'],
-      [11,'invalid_criterion','Journey criterion 3: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.'],
-      [12,'invalid_criterion','Journey criterion 4: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.'],
+      [11,'invalid_criterion','Journey criterion 3: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, throughput, concurrency, succ, fail or rc.'],
+      [12,'invalid_criterion','Journey criterion 4: journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, throughput, concurrency, succ, fail or rc.'],
     ]);
     return true;
   });
@@ -255,4 +255,60 @@ test('only a new condition can gain a stricter threshold without changing old cr
   delete added.else;
   guards.shift();
   assert.ok(check().some(error=>error.includes('allOf changed')));
+});
+
+test('throughput and concurrency read the same as text and as a mapping',()=>{
+  const read=rule=>journeyCriteria([{module:'passfail',criteria:[rule]}]);
+  const data=new ResultAggregator();
+  for(const [second,users] of [[1,2],[2,5],[3,1]])for(let i=0;i<4;i++)data.add({timestampMs:second*1000,scenarioId:'x',executor:'journey',
+    label:'shop',sampleKind:'transaction',elapsedMs:10,outcome:'passed',concurrency:users,partitionId:'p0'});
+  for(const [subject,limit,actual] of [['throughput','5/s',4],['concurrency',50,5]])
+    for(const logic of [undefined,'for','within','over']){
+      const text=subject+' < '+limit+(logic?` ${logic} 2s`:'');
+      const mapping={subject,condition:'<',threshold:limit,...(logic&&{logic,timeframe:'2s'})};
+      for(const rule of [text,mapping]){
+        const evaluator=new CriteriaEvaluator(read(rule));
+        for(const second of [1000,2000,3000])evaluator.observeSecond(second,data);
+        evaluator.finish(data);
+        assert.equal(evaluator.state().triggered.length,1,JSON.stringify(rule));
+        if(!logic)assert.equal(evaluator.reports()[0].actual,actual,JSON.stringify(rule));
+      }
+    }
+  // The peak is of the whole run, also when the closed seconds have been folded into one total.
+  const folded=new CriteriaEvaluator(read('concurrency >= 5'));
+  for(const second of [1000,2000,3000]){folded.observeSecond(second,data);}
+  data.compactBefore(4000);
+  folded.finish(data);
+  assert.equal(folded.reports()[0].actual,5);
+});
+
+test('a wrong unit names the right one',()=>{
+  const refused=(rule,message)=>assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[rule]}]),{message},JSON.stringify(rule));
+  refused({subject:'throughput',condition:'<',threshold:'20ms'},'Journey criterion 1: throughput takes a number or a rate such as 20/s.');
+  refused('throughput < 20%','Journey criterion 1: throughput takes a number or a rate such as 20/s.');
+  for(const threshold of ['50s','50%','50/s'])
+    refused({subject:'concurrency',condition:'<',threshold},'Journey criterion 1: concurrency takes a number of users such as 50.');
+});
+
+test('a real run with 5 users fails on throughput and reports the peak of the users',async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.criteria-test-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const server=createServer((req,res)=>setTimeout(()=>res.end('ok'),200));
+  server.listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const file=join(dir,'project.yaml');
+  const run=async(rule,name)=>{
+    await writeFile(file,stringify({version:1,execution:[{scenario:'shop',executor:'http',concurrency:5,duration:'3s'}],
+      reporting:[{module:'passfail',criteria:[rule]}],
+      scenarios:{shop:{steps:[{request:`http://127.0.0.1:${server.address().port}/`}]}}}));
+    return promisify(execFile)(process.execPath,[join(process.cwd(),'dist/cli.js'),'run','--output',join(dir,name),file])
+      .then(({stdout,stderr})=>({code:0,text:stdout+stderr}),e=>({code:e.code,text:e.stdout+e.stderr}));
+  };
+  const slow=await run('throughput < 1000/s','slow');
+  assert.equal(slow.code,3,slow.text);
+  assert.match(slow.text,/throughput ?< ?1000\/s/);
+  const peak=await run('concurrency >= 5','peak');
+  assert.equal(peak.code,3,peak.text);
+  assert.equal((await run('concurrency > 5','over')).code,0);
 });

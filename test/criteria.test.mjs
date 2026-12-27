@@ -338,3 +338,50 @@ test('one second without data shows as no data in every report, never as ok', ()
     assert.equal(criterionLines(whole.reports(), {journey: true})[0].status, 'failed', 'a journey fails on a rule for the whole run without data');
   }
 });
+
+function traffic(rates){ // requests per second, from second 1
+ const data=new ResultAggregator();
+ rates.forEach((count,i)=>{for(let n=0;n<count;n++)data.add({...sample('passed'),timestampMs:1000*(i+1)});});
+ return data;
+}
+const judge=(rule,rates,seconds=rates.map((_,i)=>i))=>{
+ const data=traffic(rates),c=new CriteriaEvaluator([rule]);
+ for(const i of seconds)if(rates[i])c.observeSecond(1000*(i+1),data);
+ c.finish(data);
+ return c;
+};
+
+test('throughput is requests per second in a window, and a second without requests counts as zero',()=>{
+ const low=(rate,n)=>Array(n).fill(rate);
+ const rule='throughput < 20/s for 30s';
+ assert.equal(judge(rule,[...low(19,30),25]).state().triggered.length,1);
+ assert.equal(judge(rule,[...low(19,20),...low(25,20)]).state().triggered.length,0);
+ // A stall has no samples, so no second of it is ever closed on its own.
+ assert.equal(judge('throughput < 1 for 3s',[5,0,0,0,5]).state().triggered.length,1);
+ assert.equal(judge('throughput > 4 for 3s',[5,0,0,0,5]).state().triggered.length,0);
+ assert.equal(judge('throughput < 3 over 4s',[6,0,0,0,0,6]).state().triggered.length,1);
+ assert.equal(judge('throughput >= 6 within 2s',[6,0,6]).state().triggered.length,1);
+});
+
+test('throughput without a window is the average of the whole run, ramp included',()=>{
+ const rates=[2,0,10];
+ assert.equal(judge('throughput == 4/s',rates).reports()[0].actual,4);
+ assert.equal(judge({subject:'throughput',condition:'<',threshold:4},rates).state().triggered.length,0);
+ const data=traffic(rates);data.rampDurationMs=2000;
+ const c=new CriteriaEvaluator(['throughput == 4']);c.finish(data,data.cumulativeStartMs);
+ assert.equal(c.state().triggered.length,1);
+ const empty=new CriteriaEvaluator(['throughput < 1']);empty.finish(new ResultAggregator());
+ assert.equal(empty.state().unavailable.length,1);
+});
+
+test('throughput takes a number or a rate per second, and concurrency in a workload file is unchanged',()=>{
+ assert.equal(parseCriterion('throughput < 20/s').threshold,20);
+ assert.equal(parseCriterion({subject:'throughput',condition:'<',threshold:20.5}).threshold,20.5);
+ for(const threshold of ['20ms','20%','20/m','/s',-1])
+  assert.throws(()=>parseCriterion({subject:'throughput',condition:'<',threshold}),/throughput takes a number or a rate such as 20\/s\./,String(threshold));
+ const data=new ResultAggregator();
+ for(const [second,concurrency] of [[1,5],[2,1]])data.add({...sample('passed'),timestampMs:second*1000,concurrency,partitionId:'p'});
+ const c=new CriteriaEvaluator(['concurr >= 5','concurrency >= 5']);
+ c.observeSecond(1000,data);c.observeSecond(2000,data);c.finish(data);
+ assert.deepEqual(c.reports().map(row=>row.actual),[1,1]);
+});

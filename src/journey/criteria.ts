@@ -1,11 +1,11 @@
-import {criterionConfig,parseCriterion,type CriterionConfig} from '../criteria.js';
+import {criterionConfig,parseCriterion,peakOfRun,type CriterionConfig} from '../criteria.js';
 import {isObject} from '../plan.js';
 import {countSteps,fields as record,list,type Journey} from './project.js';
 import {labelPattern} from './labels.js';
 import {isQuestion} from './control.js';
 
 const fields=new Set(['subject','condition','threshold','tier','label','logic','timeframe','stop','fail','message']);
-const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
+const subjects=/^(p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?)|avg-rt|avg-lt|avg-ct|stdev-rt|bytes|hits|throughput|concurrency|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|rc.+)$/;
 
 export interface RefusedRule {at:(string|number)[];message:string}
 
@@ -43,10 +43,12 @@ function journeyCriterion(rule:unknown,where:string):CriterionConfig {
       (config.message!==undefined&&typeof config.message!=='string'))
     throw Error(where+' requires a numeric or unit-bearing threshold and an optional text message');
   if(typeof config.subject!=='string'||!subjects.test(config.subject))
-    throw Error(where+': journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, succ, fail or rc.');
+    throw Error(where+': journey rules use p0 to p100, avg-rt, avg-lt, avg-ct, stdev-rt, bytes, hits, throughput, concurrency, succ, fail or rc.');
+  if(config.subject==='concurrency'&&!/^\d+(\.\d+)?$/.test(String(config.threshold)))
+    throw Error(where+': concurrency takes a number of users such as 50.');
   const c=parseCriterion(config);
   if(c.tier==='step')throw Error(where+': use tier transaction or request.');
-  return config;
+  return config.subject==='concurrency'?{...config,[peakOfRun]:true}:config;
 }
 
 /** In text, a rule without an action means "stop" to the parser. Only a written action asks a steps run to stop early. */
