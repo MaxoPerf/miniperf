@@ -1880,6 +1880,10 @@
      "doc": "site/ref/workload.md",
      "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
+    "generate-failed-transactions": {
+     "doc": "site/ref/modules/reporters/maxoperf.md",
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
+    },
     "generate-flow-markers": {
      "doc": "site/ref/workload.md",
      "test": "test/tier-workload-keys-modules-unit.test.mjs"
@@ -2216,6 +2220,10 @@
      "doc": "site/ref/workload.md",
      "test": "test/tier-workload-keys-scenario-unit.test.mjs"
     },
+    "report-name": {
+     "doc": "site/ref/modules/reporters/maxoperf.md",
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
+    },
     "report-tests": {
      "doc": "site/ref/modules.md",
      "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
@@ -2415,6 +2423,10 @@
     "upload-artifacts": {
      "doc": "site/ref/workload.md",
      "test": "test/tier-workload-keys-services-unit.test.mjs"
+    },
+    "upload-evidence": {
+     "doc": "site/ref/modules/reporters/maxoperf.md",
+     "test": "test/tier-workload-keys-modules-unit.test.mjs"
     },
     "upload-files": {
      "doc": "site/ref/workload.md",

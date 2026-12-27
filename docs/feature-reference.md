@@ -549,6 +549,7 @@ Failure recovery: `docs/errors.md`.
 | `gatling` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the settings of an executor come from its own section only |
 | `gatling-groups` | `site/ref/workload.md` | `test/gatling-text-replay.test.mjs` | transaction mode uses outer cumulative time, deduplicates child failures and preserves direct requests |
 | `geckodriverPath` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
+| `generate-failed-transactions` | `site/ref/modules/reporters/maxoperf.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the report settings of MaxoPerf work in either spelling, and an unknown key is refused by name |
 | `generate-flow-markers` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
 | `group-by` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `hold-for` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
@@ -633,6 +634,7 @@ Failure recovery: `docs/errors.md`.
 | `remoteUrl` | `docs/cloud-providers.md` | `test/tier-workload-keys-modules-unit.test.mjs` | Selenium settings end in the generated journey |
 | `report-exclude-prefix` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | report-granularity and report-exclude-prefix choose the Playwright steps that count |
 | `report-granularity` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | report-granularity and report-exclude-prefix choose the Playwright steps that count |
+| `report-name` | `site/ref/modules/reporters/maxoperf.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the report settings of MaxoPerf work in either spelling, and an unknown key is refused by name |
 | `report-tests` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
 | `reporting` | `site/ref/workload.md` | `test/tier-workload-keys-modules-unit.test.mjs` | each section of a workload lands in its part of the plan |
 | `requests` | `site/ref/workload.md` | `test/tier-engines-input-unit.test.mjs` | <name> turns its workload into native input and refuses a wrong one |
@@ -683,6 +685,7 @@ Failure recovery: `docs/errors.md`.
 | `time-field` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `token-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
 | `upload-artifacts` | `site/ref/workload.md` | `test/tier-workload-keys-services-unit.test.mjs` | upload-artifacts says that only results are uploaded |
+| `upload-evidence` | `site/ref/modules/reporters/maxoperf.md` | `test/tier-workload-keys-modules-unit.test.mjs` | the report settings of MaxoPerf work in either spelling, and an unknown key is refused by name |
 | `upload-files` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `use-dns-cache-mgr` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `username-env` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | monitoring reads  |
