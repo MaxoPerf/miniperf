@@ -138,3 +138,42 @@ Measured on 2026-12-26 with 200 wordings of the held questions, 110 of them with
 On 200 wordings of the open questions Codex made 5 wrong rules (2.5%). `not shown` was split from `too live` after the first results were read, so compare the sum of both with other measurements.
 
 `test/questions.test.mjs` runs `check`, `prove` and `judge questions/replies.jsonl`.
+
+## Questions that follow other steps
+
+A question is asked after a visit, not only about one response. An entry of `on` can list the steps before the one the question is about, name a look, and the record can name the kind of step before the question:
+
+```yaml
+- id: order-just-placed
+  type: fact
+  mode: compiled
+  held: true
+  step: request                 # request (default) | plugin | websocket | grpc | page (html)
+  later: [Open the order page]  # steps after the question, as the project writes them (optional)
+  ask: [Is the order that was just placed confirmed?, new order confirmed yet, I expect the order from the step above to be confirmed by now., is the order i just made confrimed]
+  rule: {kind: json, path: $.status, equals: confirmed}
+  on:
+    - before: [{post: /orders, json: {id: 7, status: received}, status: 201}]   # get | post | put | patch | delete | websocket | grpc | call | page
+      json: {id: 7, status: confirmed}
+      answer: true
+    - before: [{post: /orders, json: {id: 8, status: received}, status: 201}]
+      json: {id: 8, status: received}
+      answer: false
+```
+
+- `before` lists earlier steps: `{get: /path, json|text, status}` (and `post`, `put`, `patch`, `delete`), `{websocket: URL, messages: [...], closeCode}`, `{grpc: NAME, messages: [...], status}`, `{call: tool.name, json|text}` and `{page: /path, text, elements: [{role, name}]}`. The entry itself is the step of the question and is marked in the tape.
+- A WebSocket or gRPC step has `messages` (a string or an object each) with `closeCode` or `status`, and its rule is of version 3. A plugin step has `json` or `text`. A page step has `html`.
+- `shown` and `look` mark a reply that is cut when it is first seen. `shown` holds what the compiler sees first, the entry holds what a look (`dom` for a page, `call` for a cut call, `probe` for another page that a look opens) shows. A record with `mode: runtime` needs no rule: the entries are reviewed by hand.
+- A step of a visit never holds a secret, a query string or a word that names a credential: the tape is not masked again, and the AI input refuses such words.
+
+The question set has four categories: `rule/http`, `rule/browser`, `rule/protocol` (WebSocket, gRPC and plugin steps) and `live`. `check` counts wordings by category, by what a question needs (more than one call, a look) and by step. The held part is `held-evidence-*.yaml`: 60 wordings in each category.
+
+```sh
+node scripts/questions.mjs check held-evidence-http
+node scripts/questions.mjs prove                       # every rule gives every answer, and every visit builds a valid, repeatable tape; no AI
+node scripts/questions.mjs run --held --evidence [--looked] --provider NAME [--model M] --send --out DIR
+```
+
+`prove` and the reference compiler test (`test/question-evidence-run.integration.test.mjs`) run in CI. They check the database and the way a question reaches the compiler: the tape, the rule family and the judging. They do not measure a model. `run --evidence` does: it gives the compiler the tape of the visit as `compile --live` builds it and counts the same results as above. Without `--looked` the compiler sees a cut reply first and has to decide; with `--looked` it sees the reply after its look. Run it by hand before a release and write the counts in the table below, with the number of wordings. Do not read the held results while changing the prompt. Move them to the open questions after they were read.
+
+Measured results for the evidence tape: not yet measured. Run the command above with an installed and signed-in provider, once with and once without `--looked`, and record the counts here.

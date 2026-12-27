@@ -47,6 +47,62 @@ The first command prints what AI chose. `live: judgement` marks the question tha
 
 A live answer costs one AI call per visit of each user, so a run never starts one silently. On a terminal, `miniperf run auto.yaml --frozen` lists the live questions and asks you. In CI, name the provider with `--runtime-provider`. Use `codex` instead of `claude` for an installed, signed-in Codex CLI. To avoid live answers, ask about one exact field, or set `mode: compiled` to refuse them.
 
+## Show the AI the whole visit
+
+A question often depends on a call that came before it. `miniperf compile --live` makes a real visit to your target and gives the AI that visit as it happened: every step before the question with its request and its result, and the steps after the question as you wrote them. On a page it also gets the page before and after each step. The question is about the step right before it. A fixed rule reads that step alone, and the earlier steps only tell the AI what you mean.
+
+Save this as `visit.yaml`:
+
+<!-- file: visit.yaml -->
+```yaml
+# AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
+# Compile it with --live: that makes a real visit, so the two requests run once against the demo shop.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is the product from the second call in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+```
+
+```sh
+miniperf compile visit.yaml --live --allow-generated
+miniperf run visit.yaml --frozen
+```
+
+The first command makes the visit and writes `visit.lock.yaml`. The question becomes the rule `$.category` equals `Clothing` on the second reply. The second command replays the lock with no AI and no visit. Without `--live` the compile does not visit: the AI sees one masked response, as in the section above.
+
+| The step before the question | What the rule reads |
+| --- | --- |
+| A request or a plugin call that returns text or a JSON object | Status, a JSON field or text of the reply |
+| A page step | Text, an element or the address of the page |
+| A WebSocket step | The messages, a JSON field of one message or the close code |
+| A gRPC step | The status, or a JSON field or text of the messages |
+
+A step that returns nothing readable, such as a plugin call that returns a number, is refused with the step named. A native executor (JMeter, k6, Gatling, Locust, Selenium or Playwright) cannot read the reply and refuses the question at plan time, naming the executor.
+
+What the AI gets is masked before it leaves your machine: passwords, project secrets, cookies, authorization headers and typed values never reach it. The visit is bounded to 96 KiB. The step of the question keeps up to 24 KiB, every other step 4 KiB of body, and the steps farthest from the question are cut first. A cut step stays in the list without its content. With page sharing off nothing of the visit is sent and the choice stays as described above.
+
+### Let the AI look closer
+
+When the visit is not enough to be sure, the AI may ask to see more: a part of a page, a screenshot or a call that was cut. It may also ask for a probe, which brings more of the target into view without changing your visit:
+
+- scroll or hover on the page,
+- open a disclosure, a tab or a link that the page already showed,
+- repeat a `GET` that the visit already made.
+
+A probe runs in a second tab of the same session, on an origin you approved, and never in the tab of your visit. MiniPerf aborts every request in that tab that is not a `GET`, and refuses a link whose address names an action that signs out, deletes, cancels, confirms, pays or resets, such as `logout` or `delete`. After each probe it compares the address of your tab and the cookies of the session with what they were before. If anything differs, the compile stops. At most six looks are allowed for one question, and the receipt counts them.
+
+**Residual risk.** A probe cannot know what your server does with a `GET`. A `GET` can still have a side effect on the server that the address does not name, such as a link that marks a message as read or starts a job. Compile against a target where that is harmless, such as a test environment. The visit itself runs your steps as written, so a request that changes data there changes it during the compile too.
+
+### Make the same visit in the cloud
+
+MaxoPerf makes the same visit with the same engine on a runner machine in the location of the test, before the load starts. Private locations and tunnels work as they do for a run. The start names the visit before it is made, because the requests of your steps run once against the target. Choose to start without the visit to keep the answers that need no evidence. A frozen rerun, an uploaded lock and a test whose questions all have a mode make no visit. See [run on MaxoPerf](../../docs/maxoperf.md).
+
 ## Choose a branch with AI
 
 This example requires AI flow control. Check for `--strict-replay` in `miniperf run --help`. Use the [downloadable shop](../../examples/ai/flow-control/README.md) to try the decision without a model key. Its local evaluator reads the synthetic status and answers this one question deterministically. `mode: runtime` asks on every visit. Without a mode, AI turns a question like this one into a [fixed rule](#compile-a-reusable-decision) when you compile, because one field answers it.
