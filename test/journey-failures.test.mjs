@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AssertionError} from 'node:assert';
 import {inspect} from 'node:util';
+import {interpolate} from '../dist/journey/variables.js';
 import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,masker,networkReason,noteFailure,rowMessage,shellQuote} from '../dist/journey/failures.js';
 
 const where=()=>({path:'scenarios.a.steps[0]',file:'a.yaml',line:3});
@@ -101,6 +102,14 @@ test('a missing text of a page is named as the file has it, never with a value t
   assert.equal(rowMessage(missed('expected text not found'),masker([])),'Expected text not found');
 });
 
+test('a variable that no step has set is named, and nothing else about it',()=>{
+  const missing=(text,scope={})=>{try{interpolate(text,scope);}catch(error){return error;}};
+  assert.equal(rowMessage(missing('/orders?id=${order}'),masker([]),{go:'/orders?id=${order}'}),'Unknown variable: order');
+  assert.equal(rowMessage(missing('${user.token}',{user:{name:'ann-7781'}}),masker(['ann-7781'])),'Unknown variable: user.token');
+  assert.equal(rowMessage(missing('${note}',{note:undefined}),masker([])),'Missing variable: note');
+  // Any other error stays without its text, which can hold a value.
+  assert.equal(rowMessage(Error('Unknown variable: s3cret-value'),masker([])),'Step failed');
+});
 test('a text that differs names what was expected and never what was found',()=>{
   const differs=extra=>noteFailure(new AssertionError({message:'x'}),{reason:'text differs',field:'browser',expected:'Cart',actual:'FOUND-ON-PAGE',...extra});
   const mask=value=>value.replaceAll('hidden','[redacted]');
