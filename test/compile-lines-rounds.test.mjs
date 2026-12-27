@@ -135,6 +135,11 @@ test('a picked element is the target of every action of the line on an element',
   assert.match(JSON.stringify(check.out.lines[0].steps),/#c/);
   const hover=await run('Hover over the info button','h',{hover:{ref:1}});
   assert.match(JSON.stringify(hover.out.lines[0].steps),/#h/,hover.out.lines[0].error);
+  // A pick may also be an XPath or the words of the element. Words that fit two elements pick none.
+  for(const [by,value] of [['xpath','//*[@id="h"]'],['text','Info']]){
+    const picked=await compile(w,[line('a','Hover over the info button',{pin:[{by,value}]})],scripted([input=>{assert.ok(input.pinned>0,by);return [{hover:{ref:1}},end];}]));
+    assert.match(JSON.stringify(picked.lines[0].steps),/#h/,by+' '+picked.lines[0].error);
+  }
   // A pick that is not on the page now stops the line.
   const gone=await compile(w,[line('a','Type Ada into the field',{pin:pin('missing')})],scripted([]));
   assert.equal(gone.lines[0].status,'failed');
@@ -303,4 +308,13 @@ test('a scroll to an element that has only its words runs on the page, by ref an
   out=await compile(w,[line('b','Scroll to the Reviews heading')],scripted([[{scroll:{css:'h2:has-text("reviews")'}},end]]));
   assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
   assert.ok(await seen('Reviews'));
+});
+
+test('a repeated action later in a line gets its own note after the line went on',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button id="add">Add</button><button id="pay">Check out</button>');
+  const add=click(/button "Add"/),pay=click(/button "Check out"/);
+  const out=await compile(w,[line('a','Add a product to the basket and check out')],scripted([
+    input=>[add(input),{continue:true}],input=>[add(input),{continue:true}],input=>[pay(input),{continue:true}],input=>[pay(input),{continue:true}],input=>[{done:true,left:[]}]]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.equal(out.lines[0].steps.length,2);
 });

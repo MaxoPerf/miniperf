@@ -40,6 +40,16 @@ export interface HealOptions extends HealPolicy {
 }
 
 class BrowserInputError extends Error {}
+/** What a read found nothing of, in words, or undefined for a step that always finds something. */
+export function absentRead(step:Record<string,unknown>):string|undefined{
+  const kind=['storeCookie','storeUrl','storeStorage','storeAttribute'].find(name=>step.action===name||Object.hasOwn(step,name));
+  if(kind===undefined)return;
+  const body=step.action===kind?step:step[kind],spec=isObject(body)?body:{};
+  if(kind==='storeCookie')return 'Cookie "'+(spec.cookie??spec.value??body)+'" was not found';
+  if(kind==='storeStorage')return spec.area+'Storage key "'+spec.key+'" was not found';
+  if(kind==='storeAttribute')return 'Attribute "'+spec.attribute+'" was not found on the element';
+  return spec.queryParam===undefined?undefined:'Query parameter "'+spec.queryParam+'" is not in the URL';
+}
 function requireInput(condition: unknown, detail: string): asserts condition {
   if (!condition) throw new BrowserInputError(detail);
 }
@@ -91,7 +101,11 @@ function alternatives(frame:Frame,target:unknown[]) {
   return target.map(s=>locator(frame,s));
 }
 
-async function pick(frame: Frame, target: unknown, timeout: number, wait?:string): Promise<Locator> {
+/** The target did not get ready in time and nothing was sent to the page: the message says why, and that a second try is safe. */
+const missed=(action:string,limit:number,reason:string)=>Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
+  action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true,targetState:reason});
+
+async function pick(frame: Frame, target: unknown, timeout: number, action:string, wait?:string): Promise<Locator> {
   if (!Array.isArray(target)) return locator(frame,target);
   const choices = alternatives(frame,target);
   const any = choices.reduce((first,other) => first.or(other));
@@ -99,12 +113,12 @@ async function pick(frame: Frame, target: unknown, timeout: number, wait?:string
   if (wait==='visible'||wait==='notvisible') return any.filter({visible:true}).first();
   if (wait!==undefined) return any.first();
   // A slow browser can spend the whole wait on a match that is present. Gate it (ready() names why)
-  // instead of reporting a generic timeout; only an array with no match at all keeps that timeout.
-  let late:unknown;
+  // instead of reporting a generic timeout; only an array with no match at all is not found.
+  let late=false;
   try {await any.first().waitFor({state:'attached',timeout});}
-  catch(error) {if(!(timedOut(error))) throw error; late=error;}
+  catch(error) {if(!(timedOut(error))) throw error; late=true;}
   for (const choice of choices) if (await choice.count()) return choice.first();
-  if(late) throw late;
+  if(late) throw missed(action,timeout,'not found');
   throw new BrowserInputError('selector detached before action');
 }
 
@@ -825,8 +839,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       await delay(Math.max(1,Math.min(50,deadline-Date.now())),undefined,{signal});
     }
     const reason=await diagnose(el,fill);
-    throw Object.assign(new DOMException('Browser '+action+': timed out after '+limit+'ms waiting for the target ('+reason+'). The '+
-      action+' was not sent; safe to run again. Raise browser.timeout or fix the target.','TimeoutError'),{safeMessage:true,targetState:reason});
+    throw missed(action,limit,reason);
   }
 
   async function perform(action:string, raw:unknown, spec:Spec, limit:number, dispatch:()=>void, heal?:HealOptions) {
@@ -834,6 +847,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     const opts = {timeout:limit};
     const stepDeadline=Date.now()+limit;
     const evaluate = (source:unknown) => frame.evaluate(string(source));
+    // `required: true` makes a read of something that is not there fail by its name. Without it the step saves no value.
+    const found = <T>(read:T):T => {
+      requireInput(spec.required===undefined||typeof spec.required==='boolean','"required" is true or false');
+      const absent=spec.required===true&&(read===null||read===undefined)?absentRead({[action]:isObject(raw)?spec:value}):undefined;
+      if(absent!==undefined)throw noteFailure(new BrowserInputError(absent),{reason:absent});
+      return read;
+    };
     switch (action) {
       case 'go': {
         const url = address(spec.url ?? value, config.baseURL);
@@ -923,14 +943,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         dialogs.push({mode,prompt});
         return;
       }
-      case 'storeCookie': return (await session.cookies(page.url())).find(c => c.name === (spec.cookie ?? value))?.value;
+      case 'storeCookie': return found((await session.cookies(page.url())).find(c => c.name === (spec.cookie ?? value))?.value);
       case 'setCookie': return session.addCookies([{name:string(spec.cookie),value:string(spec.value),url:address(spec.url ?? page.url())}]);
       case 'clearCookies': return session.clearCookies();
-      case 'storeUrl': return spec.queryParam === undefined ? page.url() : new URL(page.url()).searchParams.get(string(spec.queryParam));
+      case 'storeUrl': return spec.queryParam === undefined ? page.url() : found(new URL(page.url()).searchParams.get(string(spec.queryParam)));
       case 'storeTitle': return page.title();
       case 'storeStorage': {
         requireInput(spec.area === 'local' || spec.area === 'session','expected local or session storage');
-        return frame.evaluate(({area,key}) => (area === 'local' ? localStorage : sessionStorage).getItem(key),{area:spec.area,key:string(spec.key)});
+        return found(await frame.evaluate(({area,key}) => (area === 'local' ? localStorage : sessionStorage).getItem(key),{area:spec.area,key:string(spec.key)}));
       }
       case 'echoString': return string(spec.text ?? value);
       case 'storeString': return string(spec.value ?? value);
@@ -953,8 +973,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           ()=>({reason:spec.negate===true?'unwanted text found':'expected text not found',field:'browser',expected:input.text}));
       }
       case 'drag': {
-        const source = await pick(frame,spec.source,limit);
-        const target=await pick(frame,spec.target,limit);
+        const source = await pick(frame,spec.source,limit,action);
+        const target=await pick(frame,spec.target,limit,action);
         const point=(position:unknown)=>{
           if(position===undefined) return undefined;
           requireInput(isObject(position)&&Number.isFinite(position.x)&&Number.isFinite(position.y),'expected a drag position with x and y');
@@ -1020,6 +1040,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           await readyAlternative(frame,target,mode,deadline,signal);
           return;
         }
+        // A list where nothing gets ready says why, as one selector does. Nothing was sent.
+        const why=async(error:unknown)=>{
+          if(!timedOut(error)||signal.aborted)throw error;
+          for(const choice of alternatives(frame,target))if(await choice.count().catch(()=>0))throw missed(action,limit,await diagnose(choice.first(),fill));
+          throw missed(action,limit,'not found');
+        };
         // The first locator is the intent; later ones are semantic alternatives. A step without a
         // policy keeps today's behaviour: any pinned alternative resolves silently.
         const ladder={targets:target,narrow:heal?.narrow,full:heal?.full,pinned:async()=>{
@@ -1030,7 +1056,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           } catch(error) {
             // Without a provider rung, exhaustion keeps its deadline error.
             if(timedOut(error)&&!signal.aborted&&(heal?.narrow||heal?.full)) return;
-            throw error;
+            return why(error);
           }
         }};
         let element:Locator|ElementHandle;
@@ -1040,7 +1066,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
           if(found.performed) return;
           element=found.element!;
         } else {
-          const ready=await readyAlternative(frame,target,mode,deadline,signal);
+          const ready=await readyAlternative(frame,target,mode,deadline,signal).catch(why);
           requireInput(ready,'missing actionable target');
           element=ready;
         }
@@ -1048,7 +1074,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         opts.timeout=Date.now()<deadline?remaining(deadline):limit;
         checked=true;
         el=element;
-      } else el=await pick(frame,target,limit,condition);
+      } else el=await pick(frame,target,limit,action,condition);
     }
     // A selector probe can safely time out. Once handed to Playwright a
     // mutation may have succeeded even if its acknowledgement never arrives.
@@ -1119,7 +1145,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       }
       case 'storeValue': return el.inputValue(opts);
       case 'storeText': return el.innerText(opts);
-      case 'storeAttribute': return el.getAttribute(string(spec.attribute),opts);
+      case 'storeAttribute': return found(await el.getAttribute(string(spec.attribute),opts));
       case 'read': return spec.attribute ? el.getAttribute(string(spec.attribute),opts) : el.innerText(opts);
       case 'assertText': case 'assertValue': {
         const normalize = (s:string) => s.replace(/\s+/g,' ').trim();

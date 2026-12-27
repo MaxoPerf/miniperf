@@ -614,7 +614,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
           // A block header has no steps of its own. It is over once the compile has gone on to a line in its block, or after it.
           if(!deeper(input.lines.findIndex(line=>line.lineId===id)))return;
           begin(id);
-          emit(mark({lineId:id,status:'compiled',steps:[]}));
+          const condition=conditions.get(id);
+          emit(mark({lineId:id,status:'compiled',steps:[],...(condition&&{condition})}));
           continue;
         }
         begin(id);
@@ -634,6 +635,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       calls++;
     };
     const parts=new Map<string,{steps:Row[];needsReview?:boolean}>();
+    // The rule of each block header, known before the header is reached.
+    const conditions=new Map<string,NonNullable<LineResult['condition']>>();
     const lineIds=new Set(scope.map(line=>line.lineId));
     /** The line of the caller that a step belongs to: itself, or the `Use` line whose flow it comes from. */
     const ownerOf=(id?:string)=>id===undefined?undefined:lineIds.has(id)?id:[...lineIds].filter(line=>id.startsWith(line+'.')).sort((a,b)=>b.length-a.length)[0];
@@ -705,16 +708,24 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         },
         onProgress:event=>{
           const lineId=lineAt(event.path);
-          if(lineId===undefined)return;
+          // What needs no provider is read ahead of the page: its turn comes with `onStep`.
+          if(lineId===undefined||event.decision==='native')return;
           flush(lineId);
           begin(lineId);
           if(event.activity)input.onEvent({lineId,type:'activity',activity:clean(event.activity)});
+        },
+        onStep:path=>{
+          const lineId=ownerOf(lineAt(path));
+          // A skipped line and one that the caller applied already are no news.
+          if(lineId===undefined||results.has(lineId)||!work.has(lineId))return;
+          flush(lineId);
+          begin(lineId);
         },
         onLine:line=>{
           // The rule of an If or While belongs to its header. It has no step of its own.
           if(line.predicate&&!line.actions){
             const header=lineAt(line.path);
-            if(header!==undefined&&!results.has(header))ended(header,{lineId:header,status:'compiled',steps:[],condition:line.predicate});
+            if(header!==undefined&&!results.has(header))conditions.set(header,line.predicate);
             return;
           }
           const lineId=ownerOf(line.id);
@@ -745,6 +756,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
             flush(lineId);begin(lineId);emit({lineId,status:'compiled',steps,needsReview:true});
             throw new Held();
           }
+          // A step that MiniPerf reads on its own runs after this: the line is over when the compile goes on (see `flush`).
+          if(line.provider==='native'){parts.set(lineId,{steps});return;}
           ended(lineId,{lineId,status:'compiled',steps,...(script?{needsReview:true}:{}),...(line.runtimeHint?{runtimeHint:line.runtimeHint}:{})});
         },
       };
@@ -760,7 +773,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         if(results.has(id))continue;
         const at=scope.findIndex(line=>line.lineId===id);
         const header=deeper(input.lines.indexOf(scope[at]));
-        emit(header?{lineId:id,status:'compiled',steps:[]}:{lineId:id,status:'failed',steps:[],error:'This line was not reached'});
+        const condition=conditions.get(id);
+        emit(header?{lineId:id,status:'compiled',steps:[],...(condition&&{condition})}:{lineId:id,status:'failed',steps:[],error:'This line was not reached'});
       }
       refuse();
     }catch(error){

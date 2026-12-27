@@ -119,6 +119,8 @@ export type CompiledLine=OpenLine&{/** The id of the step, as the lock keeps it.
 export type QuestionView={seen:PredicateSample&{complete?:boolean};shown:PredicateSample};
 export interface CompileOptions {
   onLine?:(line:CompiledLine)=>void;
+  /** A live compile is about to run the step at this path. Steps that need no provider are read, and reported to `onLine`, before that. */
+  onStep?:(path:string)=>void;
   /** Asks the user what an unclear sentence means. */
   askUser?:QuestionHandler;
   /** "file:line" of a step, for messages. */
@@ -454,6 +456,9 @@ function wordsAfterSecret(text:string){
   return (!next||plainWords.has(next)||/^\d$/.test(next))&&!/\b(?:or|else|otherwise|alternatively|type|enter|fill|write|put|change|new|be|bearer|basic|key|session|header)\b/.test(rest)&&!/[=:]\s*\S/.test(rest)&&
     !sensitiveField.test(rest)&&!authScheme(rest)&&lettersOnly(rest.replace(/(?<!\S)(?:\/[a-z][a-z\/_-]*(?:\/?\d{1,3})?|→|->)(?!\S)/g,' '));
 }
+/** A standing directive that asks to print the cookies and holds no value. */
+const printsCookies=(text:string)=>/^[^.;:\n]*\b(?:print|show|log|display|output|echo|dump|read|reveal)\s+(?:(?:all|every|the|my|our|these|browser|page|session)\s+){0,4}cookies\b[^.;:\n]*\.?$/i.test(text.trim())&&
+  !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&lettersOnly(text);
 /** A sentence about cookies that names no cookie to set. */
 function plainCookie(text:string){
   // Only a plain address right behind the verb that signs it up, and an arrow behind the button that opens the choices. Both can stand for a value elsewhere.
@@ -461,6 +466,9 @@ function plainCookie(text:string){
   return !sensitiveField.test(text.replace(/cookies?/gi,'it'))&&!authScheme(text)&&lettersOnly(text)&&
     !/\b(?:send|set|add|use|put|with|include|pass|give)\s+(?:[\w-]+\s+){0,2}cookies?\b/i.test(text)&&
     !/cookies?\W*(?:to|was|with|value|named|called|as|of|header|equals?|contains?)\b/i.test(text)&&
+    // "Show cookies" may be the words of a button. These ask for the values.
+    !/\bdocument\s*\.\s*cookie/i.test(text)&&!/\bvalues? of (?:(?:all|every|the|my|our|these|browser|page|session) ){0,4}cookies?\b/i.test(text)&&
+    !/(?<!\b(?:click|press|tap|choose|select|push|hit)(?: on)?(?: the)? )\b(?:print|dump|output|echo|reveal|copy|log(?! (?:in|out|on|off)\b))\s+(?:(?:all|every|the|my|our|these|browser|page|session) ){0,4}cookies?(?=\s*(?:[.,;:!?]|$)|\s+(?:to|in|into|on|and|then|from|with)\b)/i.test(text)&&
     !/cookies? is (?!(?:not )?(?:remembered|set|saved|kept|stored|gone|there|present)\b)/i.test(text)&&
     [...text.matchAll(/\bcookie(?: |: ?|, )([\p{L}]+)/giu)].every(([,next])=>next.toLowerCase()==='banner'||plainWords.has(next.toLowerCase()));
 }
@@ -1879,8 +1887,12 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       // A mode switch must never dispatch the old action. Keep it only for exact
       // source, prefix and dependency matches when the author restores that mode.
       if(cached&&(mode==='runtime'||pinnedAction)) inactive.push(cached);
-      const directives = ai.directives ?? [];
-      if (!Array.isArray(directives) || directives.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+      const given = ai.directives ?? [];
+      if (!Array.isArray(given) || given.some(d=>typeof d!=='string')) throw Error(where+': invalid directives');
+      // A standing directive is no part of the line. One that asks for the cookies is not followed and never sent; a line that asks for them is refused below.
+      const standing=options.resolution?.find(item=>item.path===pathId)?.guidance.filter(item=>item.scope!=='step'&&item.scope!=='ai'||item.file!==undefined).map(item=>item.text)??[];
+      const directives=runtimeKind?given:given.filter(text=>!(standing.includes(text)&&printsCookies(text)));
+      if(directives.length<given.length)options.onWarning?.(where+': a directive that asks for the cookies is not followed');
       const guidance=[...directives,instruction].join('\n');
       if(runtimeKind||!pinnedAction)assertSafePrompt(guidance,where);
       if (runtimeKind) {
@@ -2219,6 +2231,17 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const clean=(text:unknown)=>redactor(options.hide??[])(String(text??'')).slice(0,300);
             const invalid=()=>Error(where+': compile provider failed (invalid_response)');
             const single=(reply:unknown)=>Array.isArray(reply)&&reply.length===1&&isMap(reply[0])?reply[0]:undefined;
+            // A standing directive that does not fit this line is no open part of it: the answer may echo it into "left".
+            const wordsIn=(text:string)=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
+            const directiveWords=new Set([...(directives as string[]),...ownDirectives].flatMap(wordsIn));
+            const lineWords=new Set(wordsIn(instruction));
+            const replaced=ownDirectives.some(text=>/\binstead\b/i.test(text));
+            const open=(left:unknown[])=>left.filter(item=>{
+              const words=wordsIn(String(item??''));
+              // Guidance of the line that says what to do instead takes the place of the words of the line.
+              if(replaced&&words.length&&words.every(word=>lineWords.has(word)))return false;
+              return !words.length||!words.every(word=>directiveWords.has(word))||words.every(word=>lineWords.has(word));
+            });
             const notDone=(left:unknown[])=>Error(where+': not done: '+left.slice(0,8).map(clean).join('; ')+'. Answer of the AI.');
             const show=(activity:string)=>{
               options.onProgress?.({scenario:name,path:pathId,mode:mode as CompileProgress['mode'],decision:'inferring',activity});
@@ -2385,7 +2408,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
                 const last=reply.at(-1);
                 const more=isDeepStrictEqual(last,{continue:true});
-                const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?last.left:undefined;
+                const left=isMap(last)&&last.done===true&&Array.isArray(last.left)?open(last.left):undefined;
                 let fresh=reply.slice(0,-1);
                 if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
                 // AI judges the whole line at the end, so waits and checks beside that add nothing.
@@ -2579,6 +2602,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   note='That action was done already, see "done": the line asks for it once. When nothing else is left, answer {"steps":[{"done":true,"left":[]}]}';
                   broken=true;
                 }
+                // An answer that went on with something new has used up the note: the next repeat gets its own.
+                if(done.length>began)repeated=0;
                 if(broken){
                   answers=[];
                   if(++round>20)throw Error(where+': the line is not finished after 20 answers');
@@ -2720,7 +2745,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(!isMap(last)||last.done!==true||!Array.isArray(last.left))throw invalid();
                   output=output.slice(0,-1);
                   kind=last.line;
-                  if(last.left.length&&((output as unknown[]).length||!pageLater))throw notDone(last.left);
+                  const rest=open(last.left);
+                  if(rest.length&&((output as unknown[]).length||!pageLater))throw notDone(rest);
                 }
               }
               if(!allow&&!script&&Array.isArray(output)&&!output.length){
@@ -2877,17 +2903,19 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     await live.traverse(async(path,step)=>{
       if(target&&!selectedPaths.has(path))throw Error('Live compilation did not reach '+target.path+' before leaving the selected range.');
       session.checkSource();
+      options.onStep?.(path);
+      // The caller can tell which step failed, whatever its message says.
+      const at=(error:unknown)=>{
+        if(error&&typeof error==='object'&&!('stepPath' in error))Object.defineProperty(error,'stepPath',{value:path,configurable:true});
+        return error;
+      };
       const job=jobs.get(path);
       if(job){
-        await line(path,()=>job(true));
+        await line(path,()=>job(true)).catch(error=>{throw at(error);});
         await primeAvailable();
       }
       else if(step.ai!==undefined)throw Error(path+': live prerequisite was outside the selected source range');
-      else try{await live.execute(step,path);}catch(error){
-        // The caller can tell which step failed, whatever its message says.
-        if(error&&typeof error==='object'&&!('stepPath' in error))Object.defineProperty(error,'stepPath',{value:path,configurable:true});
-        throw locateFailure(error,options.locate?.(path),step);
-      }
+      else try{await live.execute(step,path);}catch(error){throw locateFailure(at(error),options.locate?.(path),step);}
     },target?.path,target?selectedPaths:undefined,options.untaken&&(async(path,step)=>{
       const job=jobs.get(path);
       if(!job)return void options.untaken!(path);
