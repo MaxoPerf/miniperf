@@ -55,14 +55,22 @@ const maskLimit=131072;
 
 /** A secret as an address spells it: encoded by a form, or by the browser, which leaves signs such as "/" and "&" as they are. */
 function addressForms(secret:string){
-  const url=new URL('http://a/');
-  url.search=url.pathname=secret;
-  return [encodeURIComponent(secret),String(new URLSearchParams([['',secret]])).slice(1),url.search.replace(/^\?/,''),url.pathname.replace(/^\//,'')];
+  const url=new URL('http://a/'),forms=[encodeURIComponent(secret),String(new URLSearchParams([['',secret]])).slice(1)];
+  // The "x" on both sides keeps the parser from trimming a part of the secret. A path with ".." loses it, and has no spelling.
+  url.search=url.pathname='x'+secret+'x';
+  for(const part of [url.search.slice(1),url.pathname.slice(1)])if(/^x[^]+x$/.test(part))forms.push(part.slice(1,-1));
+  // The end of an address is trimmed.
+  const end=secret.trim();
+  if(end!==secret&&end.length>=4)forms.push(end,...addressForms(end));
+  // A host name is written in small letters. A short one is an ordinary word.
+  if(/^[^\s/?#@:\\]{8,}$/.test(secret))forms.push(URL.parse('http://'+secret)?.hostname??'');
+  return forms;
 }
 
 /** Every spelling of a secret that a request or an answer may hold. */
 export function secretForms(secrets:readonly string[]){
-  return [...new Set(secrets.filter(Boolean).flatMap(secret=>[secret,...addressForms(secret),JSON.stringify(secret).slice(1,-1),Buffer.from(secret).toString('base64')]))].filter(Boolean);
+  // `Buffer` replaces half a character, which `encodeURIComponent` refuses.
+  return [...new Set(secrets.filter(Boolean).flatMap(secret=>[secret,...addressForms(Buffer.from(secret).toString()),JSON.stringify(secret).slice(1,-1),Buffer.from(secret).toString('base64')]))].filter(Boolean);
 }
 
 function shownBody(body:Uint8Array|null|undefined,mask:(text:string)=>string,longest:number):Shown{
