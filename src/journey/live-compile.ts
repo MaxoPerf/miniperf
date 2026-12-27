@@ -40,7 +40,8 @@ import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
 import {basedURL,projectBaseURL,requestValue,withBaseURL} from './yaml-keys.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
-import {secretField,secretFits} from './secret-field.js';
+import {inventedField,secretField,secretFits,takesInvented} from './secret-field.js';
+import {asksMadeUp} from './form-fixture.js';
 
 type Target={role:'button'|'link';name:string};
 // The one page identity every live-target comparison uses: a hash-only change is the same page, a new query, path or origin is not.
@@ -758,6 +759,17 @@ export function liveDriver(bundle:Project,options:Settings){
           words:[node.name,node.id,node.autocomplete,node.placeholder,node.ariaLabel,...[...node.labels??[]].map(label=>label.textContent)].join(' ')}:undefined));
         if(fields.some(field=>!field||!secretFits(field,String(rest.value),sentence)))throw Error(secretField);
       };
+      // A line that asks for made-up values fills no field that looks like one for a secret. A selector may say nothing about that, so the field itself is read.
+      const invented=kind==='type'&&!String(rest.value).includes('${')&&asksMadeUp.test(sentence);
+      const plain=async(selector:string)=>{
+        const fields=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>{
+          const el=node as HTMLInputElement,root=el.getRootNode() as Document|ShadowRoot;
+          return {type:el.type,autocomplete:el.getAttribute('autocomplete'),
+            words:[...[...el.labels??[]].map(label=>label.textContent),...(el.getAttribute('aria-labelledby')??'').split(/\s+/).filter(Boolean).map(id=>root.getElementById(id)?.textContent),
+              ...['aria-label','placeholder','title','name','id'].map(name=>el.getAttribute(name))]};
+        }));
+        if(!fields.length||!fields.every(takesInvented))throw Error(inventedField);
+      };
       const absent=kind==='wait'&&['notvisible','notpresent','hidden','detached'].includes(String(rest.condition));
       const one=async(locator:ReturnType<Page['locator']>,what:string)=>{
         const count=await locator.count().catch(()=>-1);
@@ -790,6 +802,10 @@ export function liveDriver(bundle:Project,options:Settings){
           // A replay may take any of them, so each has to be a one-line field now.
           if(named.length!==locators.length||counts.includes(0))throw Error(secretField);
           for(const css of named)await oneLine('css='+css);
+        }
+        if(invented){
+          if(named.length!==locators.length)throw Error('a made-up value needs a field that the page shows: name it by ref, id or css');
+          for(const css of named)await plain('css='+css);
         }
         return action;
       }
@@ -843,10 +859,7 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       // A secret belongs in a one-line field. Longer text is there to be read by others.
       if(kind==='type'&&String(rest.value).includes('${secret.'))await oneLine('css='+String(found.css));
-      // The selector may say nothing about the field, so a value that the line does not write is kept out of a password field here.
-      if(kind==='type'&&typeof rest.value==='string'&&rest.value&&!rest.value.includes('${')&&!sentence.includes(rest.value)&&
-        await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLInputElement&&node.type==='password',undefined,{timeout:2000}))
-        throw Error('a password is never made up. Name a secret for this field in the line');
+      if(invented)await plain('css='+String(found.css));
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});

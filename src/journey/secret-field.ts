@@ -1,3 +1,4 @@
+import {sensitiveField} from './form-fixture.js';
 export const secretField='a secret may only be typed into a one-line field, and a password only into a field for one, not into a text that others can read. Write this step yourself if it is meant';
 
 const parts=(value:string):string[]=>(value.replace(/([a-z])([A-Z])/g,'$1 $2').toLowerCase().match(/[\p{L}]+/gu)??[]);
@@ -27,3 +28,9 @@ export function secretFits(field:{hidden:boolean;words:string},text:string,sente
   const refs=sentence.match(/\$\{secret\.\w+\}/g)??[];
   return /\b(?:log|sign)\s?in\b/i.test(sentence)&&refs.length===2&&refs[0]===text&&refs[1]!==text&&words.some(word=>loginWord.test(word));
 }
+
+export const inventedField='a made-up value never goes into a field for a password, a code or a key. Name a secret for this field in the line';
+
+/** Whether a made-up value may go into a field: its type, its purpose and all words that name it are read, because a selector may say nothing. */
+export const takesInvented=(field:{type?:string|null;autocomplete?:string|null;words:readonly (string|null|undefined)[]}):boolean=>
+  field.type?.toLowerCase()!=='password'&&!/\b(?:current-password|new-password|one-time-code)\b/i.test(field.autocomplete??'')&&!field.words.some(text=>sensitiveField.test(text??''));

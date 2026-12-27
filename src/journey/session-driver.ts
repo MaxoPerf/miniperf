@@ -17,7 +17,8 @@ import {chooseTarget,type QuestionHandler} from './questions.js';
 import {runsScript,scriptAccess} from './script-vars.js';
 import {assign,createVariables,interpolate,resetNames,resetVariables} from './variables.js';
 import {projectBaseURL,withBaseURL} from './yaml-keys.js';
-import {secretField,secretFits} from './secret-field.js';
+import {inventedField,secretField,secretFits,takesInvented} from './secret-field.js';
+import {asksMadeUp} from './form-fixture.js';
 
 type Settings={
   session:PageSession;signal:AbortSignal;checkSource:()=>void;
@@ -153,6 +154,11 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       words:[item.element.attributes.name,item.element.attributes.id,item.element.attributes.autocomplete,item.element.attributes.placeholder,item.element.attributes['aria-label'],item.element.accessibleName].join(' ')}:undefined;
     if(!field||!secretFits(field,text,sentence))throw Error(secretField);
   }
+  /** The same for a value that the line asked to make up. A field that the page did not list was never looked at. */
+  function plain(item:SnapshotElement|undefined){
+    const a=item?.element.attributes;
+    if(!item||!takesInvented({type:a!.type,autocomplete:a!.autocomplete,words:[item.element.accessibleName,a!['aria-label'],a!.placeholder,a!.title,a!.name,a!.id]}))throw Error(inventedField);
+  }
   const hasCss=(item:SnapshotElement,css:string)=>item.element.locators.some(locator=>'css' in locator&&locator.css===css);
 
   const looks:LiveDriver['looks']={
@@ -239,6 +245,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
         if(total!==1)throw Error(what+' matches '+total+' elements, not one');
       };
       const secretTyping=kind==='type'&&String(rest.value).includes('${secret.');
+      const invented=kind==='type'&&!String(rest.value).includes('${')&&asksMadeUp.test(sentence);
       if(secretTyping&&anywhere&&!origins.has(URL.parse((await look()).url)?.origin??''))
         throw Error('a secret is only typed on a page of an origin that a line or the caller names, not on any address');
       // The elements of the page now, for the checks that need to know what an element is.
@@ -256,6 +263,11 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
           if(named.length!==locators.length||counts.includes(0))throw Error(secretField);
           const all=await rows();
           for(const css of named)oneLine(all.find(item=>hasCss(item,css)),sentence,String(rest.value));
+        }
+        if(invented){
+          if(named.length!==locators.length)throw Error('a made-up value needs a field that the page shows: name it by ref, id or css');
+          const all=await rows();
+          for(const css of named)plain(all.find(item=>hasCss(item,css)));
         }
         return action;
       }
@@ -293,6 +305,7 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
       }
       const at=async()=>element??(await rows()).find(item=>hasCss(item,String(found.css)));
       if(secretTyping)oneLine(await at(),sentence,String(rest.value));
+      if(invented)plain(await at());
       if(kind==='assertValue'){
         const item=await at();
         if(!item||!['input','textarea','select'].includes(item.element.tag)||item.element.attributes.type==='password')

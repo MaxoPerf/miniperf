@@ -38,7 +38,7 @@ The line still says `needsReview: true`, so you can show the code to the person 
 
 A line such as "fill in the city" fails, because it names no value: the AI never invents one. Write the value, or ask for made-up ones with
 "test values", "sample data" or similar words: "fill in the shipping address with test values". The AI then types short plain values, which the
-lock and the saved step hold as text. A card is `DEMO-1234`, its expiry `12/30` and its code `000`. A password field is never filled this way: name a secret for it.
+lock and the saved step hold as text. A card is `DEMO-1234`, its expiry `12/30` and its code `000`. A field for a password, a code or a key is never filled this way, whether its type, label, hint or purpose says so: name a secret for it. The values need a look at the page, so a compile without a page asks for one.
 
 ## Guidance that corrects a line
 

@@ -1,6 +1,6 @@
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {NeedsPage,ProviderRequired,type OpenLine} from './gate.js';
-import {sensitiveField,publicFixture} from './form-fixture.js';
+import {asksMadeUp,sensitiveField,publicFixture} from './form-fixture.js';
 import {locateFailure} from './failures.js';
 import {childSlots,controlMode,controlNode,replyStep,type ReplyStep,isControlDestination,bindPreparedControl,bindHttpAssertion,preparedHttpAssertion,projectControl,type ControlMode,type PreparedControl} from './control.js';
 import {isPromptQuestion} from './prompt-source.js';
@@ -590,9 +590,6 @@ type Form = ReadonlyMap<string,string> | 'synthetic';
 
 /** Guidance of a line that says what to do in place of the line. */
 const correction=/\binstead\b/i;
-/** "fill in the address with test values": the line asks for made-up values. Only plain public ones pass (madeUp). */
-const asksMadeUp=/\b(?:test|sample|dummy|fake|random|example|made[- ]up)\s+(?:values?|data|details|information)\b/i;
-
 const syntheticFixture=(css:string,value:string)=>publicFixture(css,value)&&plainFixture(css,value);
 function plainFixture(css:string,value:string) {
   // Reject long digit sequences even when grouped with spaces or punctuation.
@@ -713,7 +710,9 @@ export function modelScript(raw:Fields,checking:boolean):Entry['actions'][number
   if(secretReference.test(text)||literalCredential(text))throw Error('a script never holds a secret');
   return (kind==='script'?{scriptEval:{vars:{},code:text}}:{assertEval:{expression:text}}) as Entry['actions'][number];
 }
-function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean,modelled?:ReadonlySet<string>): Entry['actions'] {
+function validate(output:unknown, instruction:string, where:string,form?:Form,input?:string,partial?:boolean,modelled?:ReadonlySet<string>,
+  /** The field was looked at on the page when the value was typed. Only then a made-up value is taken. */
+  looked?:boolean): Entry['actions'] {
   const parsed = compiledActions.safeParse(output);
   const invalid = () => Error(where+': invalid or unsafe compiled action');
   if (!parsed.success) throw invalid();
@@ -763,8 +762,8 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
       }else if(!step.type.value&&input===undefined){
         if(!empties.test(instruction))throw Error(invalid().message+'. The line does not ask to empty a field');
       }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!namesVariable(instruction,step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value)&&
-          !(asksMadeUp.test(instruction)&&madeUp(step.type)))
-        throw Error(invalid().message+(asksMadeUp.test(instruction)?'. A made-up value is short and plain, and never a password or a real number. For a card use DEMO-1234, for its expiry 12/30, for its code 000':
+          !(looked&&asksMadeUp.test(instruction)&&madeUp(step.type)))
+        throw Error(invalid().message+(looked&&asksMadeUp.test(instruction)?'. A made-up value is short and plain, and never a password or a real number. For a card use DEMO-1234, for its expiry 12/30, for its code 000':
           /^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
     }
   }
@@ -2097,7 +2096,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
         // The page named the year of a day without one when this was compiled.
         const dates=!locked||!Array.isArray(output)?[]:output.flatMap(row=>datedDays(String((row as {type?:{value?:unknown}}).type?.value)));
-        return validate(output,[withYears(instruction,dates.map(day=>day.slice(0,4))),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined);
+        return validate(output,[withYears(instruction,dates.map(day=>day.slice(0,4))),...sameDay.test(instruction)?dates:[]].join(' '),where,form,typeof localInput==='string'?localInput:undefined,undefined,undefined,locked);
       };
       const reusable=()=>(pins!==undefined||mode !== 'compile-on-run') && inputHash!==undefined && cached &&
         (cached.sourceHash===inputHash||cached.sourceHash===oldInputHash);
@@ -2509,7 +2508,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(checking&&acting.some(kind=>kind in found))throw Error('a check line may only assert or wait');
                     missed=false;
                     const [bound]=bindLocalInputs([found],form,input);
-                    action=validate([...done,bound],dated(),where,form,input,true,modelled).at(-1)!;
+                    action=validate([...done,bound],dated(),where,form,input,true,modelled,true).at(-1)!;
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(told)alerts.add(action);
@@ -2660,7 +2659,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(late.length)throw Error((options.locate?.(pathId)??where)+': the page asked "'+late[0]+'" some time after this step and MiniPerf answered no. Write - dialog: accept or - dialog: dismiss before it');
               await looking.forget?.();
               if(!done.length)throw empty();
-              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input,undefined,modelled);
+              resolved='runtime' in done[0]?done as Entry['actions']:validate(done,dated(),where,form,input,undefined,modelled,true);
               checkSecretTyping(guidance,resolved,where,instruction);
               checkIntent(resolved);
               verify(resolved);
@@ -2762,6 +2761,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   kind=last.line;
                   const rest=open(last.left);
                   if(rest.length&&((output as unknown[]).length||!pageLater))throw notDone(rest);
+                  // Which field a made-up value goes into is only known with the page.
+                  if(pageLater&&asksMadeUp.test(instruction))output=[];
                 }
               }
               if(!allow&&!script&&Array.isArray(output)&&!output.length){
@@ -2787,7 +2788,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               }
             }
           }
-          resolved ??= scheduledActions?lockedActions.parse(scheduledActions):validateResult(output);
+          resolved ??= scheduledActions?lockedActions.parse(scheduledActions):validateResult(output,!!carried);
           checkIntent(resolved);
           progress(answer?'answered':provenance==='native'?'native':provenance==='live'?'live':'generated');
           const output_={id,sourceHash:inputHash??'',provider:provenance,actions:resolved,...(answer?{answer}:{})};
