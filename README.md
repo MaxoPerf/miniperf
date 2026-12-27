@@ -54,9 +54,9 @@ scenarios:
     directives: [{file: maxomart.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
-      - ai: Open Eco Handbook
-      - ai: Check the title and wait up to 15s for the photo
-      - ai: Verify the photo shows a person facing a mountain lake.
+      - Open Eco Handbook
+      - Check the title and wait up to 15s for the photo
+      - Verify the photo shows a person facing a mountain lake.
       - ai:
           instruction: Perform checkout
           data: synthetic

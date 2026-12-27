@@ -5,5 +5,5 @@ scenarios:
   checkout:
     steps:
       - go: __BASE__/cart
-      - ai: click the Continue button
-      - ai: check the page says Payment
+      - click the Continue button
+      - check the page says Payment

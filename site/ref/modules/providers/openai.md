@@ -12,7 +12,7 @@ scenarios:
   library:
     steps:
       - go: http://127.0.0.1:41417/forest
-      - ai: Click button "Reserve book"
+      - Click button "Reserve book"
       - assertText: {css: "#status", expected: Reserved}
       - ai:
           mode: runtime

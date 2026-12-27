@@ -24,7 +24,9 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     schema,
   );
   // Examples that use a newer feature validate against the release that introduced it.
-  const newer = {'judge.yaml':'1.26.0','cloud-provider.yaml':'1.31.0','miniperf.yaml':'1.35.0'};
+  const newer = {'judge.yaml':'1.26.0','miniperf.yaml':'1.35.0','tunnel.yaml':'1.35.0',
+    // A sentence as a whole step needs 1.33.0.
+    ...Object.fromEntries(['browse','checkout','cloud-provider','forest-agent','providers','sign-in'].map(name=>[name+'.yaml','1.33.0']))};
   let count = 0;
   for (const name of await readdir('examples/api/journey')) {
     if (!name.endsWith('.yaml') || name.endsWith('.lock.yaml')) continue;
@@ -33,7 +35,7 @@ test('editor and CLI expose the registered schema offline and all standalone pro
     count++;
     const found = validate(id, newer[name] ?? '1.14.0', project);
     assert.deepEqual(found, [], name + ': ' + found.slice(0, 4).join(', '));
-    assert.equal(inferVersion(id, project), newer[name] ?? (name==='mcp-tunnel.yaml'?'1.13.0':name==='resource.yaml'?'1.12.0':name==='runtime-lookup.yaml'?'1.11.0':['forest.yaml','debug-ai.yaml','browse.yaml'].includes(name)?'1.10.0':name==='retry.yaml'?'1.9.0':['guidance.yaml','checkout.yaml','sign-in.yaml'].includes(name)?'1.8.0':name==='reviewed-form.yaml'?'1.14.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0'),name);
+    assert.equal(inferVersion(id, project), newer[name] ?? (name==='mcp-tunnel.yaml'?'1.13.0':name==='resource.yaml'?'1.12.0':name==='runtime-lookup.yaml'?'1.11.0':['forest.yaml','debug-ai.yaml'].includes(name)?'1.10.0':name==='retry.yaml'?'1.9.0':name==='guidance.yaml'?'1.8.0':name==='reviewed-form.yaml'?'1.14.0':name==='compile-on-run.yaml'?'1.4.0':['resize.yaml','cities.yaml','mixed.yaml','live-loop.yaml','loop-hooks.yaml','sdk-hooks.yaml','elements.yaml'].includes(name)?'1.3.0':['debug.yaml','twins.yaml','named-twins.yaml','managed-reservation.yaml'].includes(name)?'1.1.0':'1.0.0'),name);
   }
   assert.ok(count >= 20);
 });

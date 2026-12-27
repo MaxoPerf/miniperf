@@ -53,6 +53,10 @@ test('long forms fail on an ordinary page and pass on an allowed one',()=>{
     '```yaml\nreporting:\n- module: passfail\n  criteria:\n  - subject: fail\n    condition: ">"\n```\n',
     '```yaml\nsteps:\n- ai: {instruction: Buy a book}\n```\n',
     '```yaml\nsteps:\n- request:\n    url: /books\n```\n',
+    '```yaml\nsteps:\n- ai: Buy a book\n```\n',
+    '```yaml\n- if: {ai: "Is it paid?"}\n  then: []\n```\n',
+    '```yaml\n- waitFor:\n    ai: Is it paid?\n    maxAttempts: 2\n    timeout: 5s\n```\n',
+    '```yaml\n- decide: {ai: "Which state?", choices: [paid, open]}\n  save: state\n```\n',
   ];
   for(const text of long){
     assert.equal(run(text).errors.length,1,text);
@@ -62,6 +66,11 @@ test('long forms fail on an ordinary page and pass on an allowed one',()=>{
     '```yaml\ncriteria:\n- {subject: fail, condition: ">", threshold: 0, tier: request}\n- {subject: p95, label: a, optional: true}\n```\n').errors,[]);
   assert.deepEqual(run('```yaml\nsteps:\n- ai: {instruction: Buy, directives: [Guest]}\n- request: {url: /a, status: 200}\ncriteria: [fail>0]\n'+
     'monitor:\n  criteria:\n  - {source: q, metric: lag, above: 1}\n```\n```bash\nminiperf ai probe --provider codex --check compile\nminiperf run URL --runtime-provider codex\n```\n').errors,[]);
+});
+
+test('an ai mapping that says more than its sentence or question passes',()=>{
+  assert.deepEqual(run('```yaml\nai: {mode: auto}\nsteps:\n- {id: buy, ai: Buy a book}\n- if: {ai: "Is it paid?", mode: runtime}\n  then: []\n'+
+    '- decide: {ai: Classify the order, choices: [paid, open]}\n  save: state\n```\n').errors,[]);
 });
 
 test('the repository passes',()=>{

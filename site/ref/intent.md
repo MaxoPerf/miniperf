@@ -315,7 +315,7 @@ scenarios:
   books:
     steps:
       # One compile call fixes the request before any load starts.
-      - ai: GET https://example.org/books and expect 200
+      - GET https://example.org/books and expect 200
       # Each response needs its own evaluation during execution.
       - mode: runtime
         ai: Is the catalog available?

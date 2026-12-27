@@ -21,7 +21,8 @@ scenarios:
   shop:
     steps:
       - request: {url: 'http://127.0.0.1:41421/orders/17/status', status: 200}
-      - if: {ai: 'Is the order confirmed?', mode: runtime}
+      - if: 'Is the order confirmed?'
+        mode: runtime
         then: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/receipt', status: 204}}]
         else: [{request: {method: POST, url: 'http://127.0.0.1:41421/orders/17/notify', status: 204}}]
 ```
@@ -106,33 +107,33 @@ scenarios:
   shop:
     steps:
       - request: 'http://127.0.0.1:41421/orders/17/status'
-      - decide: {ai: 'Is the order confirmed?'}
+      - decide: 'Is the order confirmed?'
         save: confirmed
       - if: '${confirmed}'
         then: [{request: 'http://127.0.0.1:41421/orders/17/status'}]
         else:
-          - waitFor:
-              ai: 'Is the order confirmed?'
-              refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
-              maxAttempts: 4
-              timeout: 12s
+          - waitFor: 'Is the order confirmed?'
+            refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
+            maxAttempts: 4
+            timeout: 12s
       - request: 'http://127.0.0.1:41421/orders/17/status'
-      - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
+      - decide: 'What is the order status?'
+        choices: [confirmed, pending, cancelled]
         save: status
       - request: 'http://127.0.0.1:41421/orders/17/status'
-      - switch: {ai: 'What is the order status?'}
+      - switch: 'What is the order status?'
         cases:
           confirmed: [{request: {url: 'http://127.0.0.1:41421/orders/17/receipt', method: POST}}]
           pending: [{request: {url: 'http://127.0.0.1:41421/orders/17/notify', method: POST}}]
           cancelled: [{request: {url: 'http://127.0.0.1:41421/orders/17/return', method: POST}}]
-      - while: {ai: 'Is the order pending?'}
+      - while: 'Is the order pending?'
         refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
         maxAttempts: 2
         timeout: 10s
         steps: [{request: 'http://127.0.0.1:41421/orders/17/status'}]
       - use: ./nested-v1.yaml
       - repeat: 2
-        until: {ai: 'Is the order confirmed?'}
+        until: 'Is the order confirmed?'
         refresh: {url: 'http://127.0.0.1:41421/orders/17/status', method: GET}
         timeout: 10s
         steps: [{request: 'http://127.0.0.1:41421/orders/17/status'}]
@@ -150,25 +151,26 @@ scenarios:
   shop:
     steps:
       - go: 'http://127.0.0.1:41421/orders/17'
-      - decide: {ai: 'Is the order confirmed?'}
+      - decide: 'Is the order confirmed?'
         save: confirmed
       - if: '${confirmed}'
         then: [{click: {css: '#next'}}]
-        else: [{waitFor: {ai: 'Is the order confirmed?', maxAttempts: 4, timeout: 12s}}]
-      - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
+        else: [{waitFor: 'Is the order confirmed?', maxAttempts: 4, timeout: 12s}]
+      - decide: 'What is the order status?'
+        choices: [confirmed, pending, cancelled]
         save: status
-      - switch: {ai: 'What is the order status?'}
+      - switch: 'What is the order status?'
         cases:
           confirmed: [{click: {css: '#receipt'}}]
           pending: [{click: {css: '#notify'}}]
           cancelled: [{click: {css: '#return'}}]
-      - while: {ai: 'Is the status pending?'}
+      - while: 'Is the status pending?'
         maxAttempts: 2
         timeout: 10s
         steps: [{click: {css: '#next'}}]
       - use: ./browser-nested-v1.yaml
       - repeat: 2
-        until: {ai: 'Is the status confirmed?'}
+        until: 'Is the status confirmed?'
         timeout: 10s
         steps: [{click: {css: '#next'}}]
 ```

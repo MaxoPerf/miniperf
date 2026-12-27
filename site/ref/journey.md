@@ -391,9 +391,11 @@ Expressions are limited to 8,192 characters and 512 tokens. Use the mapping form
 
 Use a **static question** when a response or page needs interpretation. MiniPerf resolves it to a reusable rule or evaluates it at runtime, returning a boolean or one of your labels. The evaluator cannot add a step or invoke a tool. MiniPerf executes the selected steps in order. [Try a complete order example](../guides/http-decisions.md#choose-a-branch-with-ai).
 
-A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. Without a mode, AI [decides for each question](../guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer) when you compile. A question about one exact field, status or text becomes a fixed rule that needs no AI during the run. A question that needs judgement, such as `Is this reply polite?`, is answered live on every visit. `compile` marks those lines with `live:` and the reason. Before a run sends the first request it needs your consent for live answers: a terminal asks, and CI needs `--runtime-provider NAME`. Set `mode: compiled` to refuse live answers, or `mode: runtime` to always ask. `compile-on-run` also works, and a mode on the control overrides an inherited one. `run` with `--runtime-provider` and no provider to compile answers every question without a mode live. A lock written by an older version keeps its live questions until you change the file. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
+A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. With the short form, write any options such as `mode`, `choices` or `maxAttempts` beside the key. Without a mode, AI [decides for each question](../guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer) when you compile. A question about one exact field, status or text becomes a fixed rule that needs no AI during the run. A question that needs judgement, such as `Is this reply polite?`, is answered live on every visit. `compile` marks those lines with `live:` and the reason. Before a run sends the first request it needs your consent for live answers: a terminal asks, and CI needs `--runtime-provider NAME`. Set `mode: compiled` to refuse live answers, or `mode: runtime` to always ask. `compile-on-run` also works, and a mode on the control overrides an inherited one. `run` with `--runtime-provider` and no provider to compile answers every question without a mode live. A lock written by an older version keeps its live questions until you change the file. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution).
 
 ### Fields in AI conditions
+
+These names use the mapping form. After a plain question, the same fields go beside `if` or `waitFor`.
 
 | Field | Where to use it |
 | --- | --- |
@@ -411,14 +413,15 @@ A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {
 These are independent browser step examples after navigation. For HTTP, place a one-shot question directly after a request in the same step list. A `decide` can keep that response available for another question. A different step, flow, transaction, branch or iteration cannot supply it.
 
 ```yaml
-- if: {ai: "Is there a delivery warning?"}
+- if: "Is there a delivery warning?"
   then: [{click: {css: "#details"}}]
-- switch: {ai: "Which order state is shown?"}
+- switch: "Which order state is shown?"
   cases:
     confirmed: [{click: {css: "#receipt"}}]
     pending: [{click: {css: "#notify"}}]
     cancelled: [{click: {css: "#return"}}]
-- decide: {ai: "Which order state is shown?", choices: [confirmed, pending, cancelled]}
+- decide: "Which order state is shown?"
+  choices: [confirmed, pending, cancelled]
   save: state
 - if: '${state} == "confirmed"'
   then: [{click: {css: "#receipt"}}]
@@ -434,7 +437,7 @@ Return a typed value from a [flow](#shared-flow-files-and-calls) by declaring it
 ```yaml
 outputs: [answer]
 steps:
-  - decide: {ai: "Is the receipt ready?"}
+  - decide: "Is the receipt ready?"
     save: answer
 ```
 
@@ -454,31 +457,32 @@ Call it after browser navigation. Both checks use the same answer, including a s
 A browser check uses a fresh masked viewport and matching element evidence. A page change during evaluation can invalidate the answer. Wait for a stable view before asking. Use a [selector wait](browser.md#waits-and-assertions) when an element alone is sufficient.
 
 ```yaml
-- waitFor: {ai: "Is the order list visible?", maxAttempts: 3, timeout: 15s}
-- while: {ai: "Is another results page available?"}
+- waitFor: "Is the order list visible?"
+  maxAttempts: 3
+  timeout: 15s
+- while: "Is another results page available?"
   maxAttempts: 4
   timeout: 20s
   steps: [{click: {css: "#next"}}]
 - repeat: 2
-  until: {ai: "Is the summary visible?"}
+  until: "Is the summary visible?"
   timeout: 12s
   steps: [{click: {css: "#expand"}}]
 ```
 
-For HTTP, supply `refresh` inside `waitFor`, or beside `while` or `until`. Every observation sends a new same-origin, bodyless GET (default) or HEAD. Use a static absolute HTTP(S) URL without credentials, fragments or `${...}` substitutions. Redirects are disabled. The refresh counts as an application request. Keep the initiating POST outside the loop.
+For HTTP, supply `refresh` beside `waitFor`, `while` or `until`. Every observation sends a new same-origin, bodyless GET (default) or HEAD. Use a static absolute HTTP(S) URL without credentials, fragments or `${...}` substitutions. Redirects are disabled. The refresh counts as an application request. Keep the initiating POST outside the loop.
 
 ```yaml
-- waitFor:
-    ai: "Is delivery confirmed?"
-    refresh: {url: "https://shop.example/orders/17/status", method: GET}
-    maxAttempts: 4
-    timeout: 12s
-    interval: 1s
+- waitFor: "Is delivery confirmed?"
+  refresh: {url: "https://shop.example/orders/17/status", method: GET}
+  maxAttempts: 4
+  timeout: 12s
+  interval: 1s
 ```
 
 | Form | Check order and stopping condition |
 | --- | --- |
-| `waitFor` with `ai` | Check immediately. Stop on true, including the last allowed check. |
+| `waitFor` with a question | Check immediately. Stop on true, including the last allowed check. |
 | `while` | Check before each body. False permits zero passes. True on the final check runs the last body, then fails on exhaustion without another check. |
 | `repeat` with `until` | Run the body before each check, at least once. True on the last check succeeds. |
 

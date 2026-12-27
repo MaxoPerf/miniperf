@@ -101,7 +101,7 @@ The resolver appends guidance in order. Workspace settings come from the portabl
 
 The most specific explicit mode wins in the same scope order. The default is auto. Workspace, project and scenario settings use `ai.mode`. Flows, calls and steps use `mode`. An explicit mode inside a step's AI object takes precedence over its outer step.
 
-For a generated step like `- ai: Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
+For a generated step like `- Open Eco Handbook`, omit both `mode` and `action`. Add `action` if you want to constrain the generated actions. In runtime mode, omitting `action` means `assert`. This also applies when a step inherits runtime mode. Older readers before journey schema 1.10.0 need an explicit `action: assert`. When you write a `compiled` list, you can omit `action` too. MiniPerf runs each entry in order. An explicit `action` adds a constraint, such as allowing only assertions. A generated lock needs no change to the original step.
 
 For a provider-generated text check in a browser pass (`compile --live` or `--allow-generated`), set `action: assert` or specify an all-`assertText` action sequence. That route generates checks without sharing page evidence. Other provider steps need permission to execute generated actions, and their selectors must come from the page or be written in the instruction. Runtime visual checks still default to `assert`.
 
@@ -117,7 +117,7 @@ scenarios:
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
       - ai: {instruction: 'Click CSS [data-testid="product-card-eco-handbook"] a:not([aria-hidden])', mode: auto}
-      - ai: Verify the product photo
+      - Verify the product photo
 ```
 
 If the planner points to a guidance key, check its scope. The `ai` settings on a workspace, project or scenario set the default mode. Put shared `directives` alongside those settings. Inside an AI step, use `instruction` for one goal and a list for `directives`. See [the complete example](../../examples/api/journey/guidance.yaml).
@@ -189,7 +189,7 @@ Put `Read with identity.yaml` in the project's `flows` directory as shown in the
 scenarios:
   browse:
     steps:
-      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
+      - Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
 ```
 
 The first `with` belongs to the name. The next one introduces the arguments. Quote a value containing a comma with double quotes. Keep `secret:READER` unquoted so MiniPerf binds it at execution. The parameter `PASSWORD` must accept a secret. Use `var:NAME` to refer to a variable instead. The flow expands before compilation and this example requires no model.
@@ -208,7 +208,7 @@ version: 1
 scenarios:
   browse:
     steps:
-      - ai: Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
+      - Use Read with identity with TITLE="New, with notes", PASSWORD=secret:READER
 ```
 
 ```bash
