@@ -1,5 +1,5 @@
 import {httpSample} from './api-runtime.js';
-import {redactUrl,redactor} from './page-look.js';
+import {redactUrl,redactor,secretSegment} from './page-look.js';
 import {evidenceLimits,maskText,type TapeEntry} from './question-evidence.js';
 
 // Names of headers that say nothing about a person and do not change from visit to visit. Any other value is never sent.
@@ -14,8 +14,14 @@ const headersOf=(headers:Record<string,unknown>|undefined,clean:(text:string)=>s
   return Object.keys(out).length?out:undefined;
 };
 
+// A WebSocket or gRPC address has no query, fragment or user name, and the same secret-looking path segments are hidden as in an HTTP one.
+const otherAddress=(url:string,secrets:readonly string[],clean:(text:string)=>string)=>{
+  const parts=/^([a-z][\w+.-]*:\/\/)(?:[^@/?#]*@)?([^/?#]*)([^?#]*)/i.exec(url);
+  if(!parts)return clean(url.replace(/[?#].*$/,'').replace(/\/\/[^@/]*@/,'//'));
+  return clean(parts[1]+parts[2]+parts[3].split('/').map(part=>secretSegment(part,secrets)?':redacted':part).join('/'));
+};
 const address=(url:string,secrets:readonly string[],clean:(text:string)=>string,base?:string)=>
-  /^https?:/i.test(url)||base&&!/^[a-z][\w+.-]*:/i.test(url)?redactUrl(url,base??url,secrets):clean(url.replace(/[?#].*$/,'').replace(/\/\/[^@/]*@/,'//'));
+  /^https?:/i.test(url)||base&&!/^[a-z][\w+.-]*:/i.test(url)?redactUrl(url,base??url,secrets):otherAddress(url,secrets,clean);
 
 /** One executed step of the visit. `secrets` are the values of the project that must never appear. */
 export function tapeEntry(path:string,protocol:TapeEntry['protocol'],secrets:readonly string[],

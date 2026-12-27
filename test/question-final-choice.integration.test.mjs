@@ -88,3 +88,18 @@ test('a provider that fails the final choice keeps the first rule and the lock v
   assert.deepEqual((await f.lock()).controls[0].predicate,provisional);
   await f.compile(()=>{throw Error('unexpected question');},{frozen:true,live:undefined,allowGenerated:undefined});
 });
+
+// feature: stepActions/if
+test('a question gives one line, with the final rule when the final choice replaced it, and with the first rule when it did not',async t=>{
+  const f=await journey(t),lines=[];
+  await f.compile(fromSecond,{onLine:line=>lines.push(line)});
+  const own=lines.filter(line=>line.path===lines.find(item=>item.instruction==='Is the order confirmed?').path&&line.instruction==='Is the order confirmed?');
+  assert.equal(own.length,1);
+  assert.equal(own[0].result,'compiled');
+  assert.deepEqual(own[0].predicate.cases[0].test,{kind:'json',path:'$.state',equals:'confirmed'});
+  const kept=await journey(t),keptLines=[];
+  await kept.compile(()=>({predicate:rule({kind:'json',path:'$.state',equals:'pending'}),now:true}),{onLine:line=>keptLines.push(line)});
+  const same=keptLines.filter(line=>line.instruction==='Is the order confirmed?');
+  assert.equal(same.length,1);
+  assert.deepEqual(same[0].predicate,provisional);
+});

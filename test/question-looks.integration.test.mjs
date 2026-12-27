@@ -12,9 +12,9 @@ const rule={kind:'compiled',predicate:{version:1,domain:'browser',cases:[{test:{
 const listen=async handler=>{const server=createServer(handler);await new Promise(done=>server.listen(0,'127.0.0.1',done));return server;};
 
 // The hostile page: every way a probe could change the target if it were not guarded.
-async function fixture(t,{sharePage}={}){
+async function fixture(t,{sharePage,start='/'}={}){
   const dir=await mkdtemp(join(tmpdir(),'question-looks-'));
-  const seen=[],away=[];
+  const seen=[],away=[];let rotation=0;
   const other=await listen((request,response)=>{away.push(request.method+' '+request.url);response.writeHead(200,{'content-type':'text/html'}).end('<p>away</p>');});
   const otherOrigin='http://127.0.0.1:'+other.address().port;
   const server=await listen((request,response)=>{
@@ -23,11 +23,18 @@ async function fixture(t,{sharePage}={}){
     if(request.url==='/')return response.writeHead(200,{'content-type':'text/html','set-cookie':'session=abc; Path=/'}).end(`<h1>Orders</h1><p>Order 123 Paid</p>
       <form method="post" action="/post-form"><button>Submit</button></form>
       <a href="/logout">Sign out</a><a href="/items/delete?id=1">Delete item</a><a href="${otherOrigin}/away">Elsewhere</a>
+      <a href="/orders/125">Order 125</a><a href="/orders/126">Order 126</a>
+      <div id="pophover" onmouseover="window.open('/popup')">Pop</div>
+      <button id="popopen" aria-expanded="false" onclick="window.open('/popup');fetch('/api/popup-post',{method:'POST'})">Popup</button>
       <a href="/orders/123">Order 123</a><a href="/api/orders/123">Order data</a><a href="/orders/124">Order 124</a>
       <a href="#" onclick="fetch('/api/remove',{method:'DELETE'});return false">Remove</a>
       <div id="tip" onmouseover="fetch('/api/hover',{method:'DELETE'})">Hover me</div>
       <button aria-expanded="false" onclick="fetch('/api/disclose',{method:'DELETE'});this.setAttribute('aria-expanded','true')">Details</button>
       <div style="height:3000px"></div><p id="bottom">Bottom</p>`);
+    if(request.url==='/popup')return html('<p>Popup</p><script>fetch(\'/api/popup-post\',{method:\'POST\'});fetch(\'/api/popup-put\',{method:\'PUT\'})</script>');
+    if(request.url==='/rotating')return response.writeHead(200,{'content-type':'text/html','set-cookie':'rot='+(++rotation)+'; Path=/'}).end('<h1>Orders</h1><p>Order 123 Paid</p><a id="plain" href="/orders/123">Order 123</a>');
+    if(request.url==='/orders/125')return response.writeHead(200,{'content-type':'text/html','set-cookie':'cart=filled; Path=/'}).end('<p>Order 125</p>');
+    if(request.url==='/orders/126')return response.writeHead(200,{'content-type':'text/html','set-cookie':['_ga=GA1.'+Math.random()+'; Path=/','_hjSession=1; Path=/']}).end('<p>Order 126</p>');
     if(request.url==='/orders/123')return html('<p>Order 123 detail</p>');
     if(request.url==='/orders/124')return response.writeHead(200,{'content-type':'text/html','set-cookie':'session=rotated; Path=/'}).end('<p>Order 124</p>');
     if(request.url==='/api/orders/123')return response.writeHead(200,{'content-type':'application/json'}).end('{"status":"paid"}');
@@ -35,7 +42,7 @@ async function fixture(t,{sharePage}={}){
   });
   t.after(async()=>{server.closeAllConnections();server.close();other.closeAllConnections();other.close();await rm(dir,{recursive:true,force:true});});
   const origin='http://127.0.0.1:'+server.address().port,file=join(dir,'shop.yaml');
-  await writeFile(file,stringify({execution:[{scenario:'shop',executor:'browser'}],scenarios:{shop:{steps:[{go:origin+'/'},{id:'choice',if:{ai:'Is order 123 shown?',mode:'auto'},then:[]}]}}}));
+  await writeFile(file,stringify({execution:[{scenario:'shop',executor:'browser'}],scenarios:{shop:{steps:[{go:origin+start},{id:'choice',if:{ai:'Is order 123 shown?',mode:'auto'},then:[]}]}}}));
   const asked=[],lines=[];
   const compile=(script,extra={})=>compileJourney(file,{signal:t.signal,allowGenerated:true,live:true,onLine:line=>lines.push(line),...(sharePage===false&&{sharePage:false}),
     compileProvider:{replies:2,compile:async()=>{throw Error('unexpected step');},compilePredicate:async request=>{
@@ -45,7 +52,7 @@ async function fixture(t,{sharePage}={}){
     },...extra}});
   const clean=()=>{
     assert.deepEqual(seen.filter(line=>!line.startsWith('GET ')),[],'no request but GET reached the target');
-    assert.deepEqual(seen.filter(line=>/logout|delete|remove|post-form|api\/hover|api\/disclose/.test(line)),[],'no action path reached the target');
+    assert.deepEqual(seen.filter(line=>/logout|delete|remove|post-form|api\/hover|api\/disclose|popup-/.test(line)),[],'no action path reached the target');
     assert.deepEqual(away,[],'nothing left the approved origin');
   };
   return {asked,lines,seen,away,compile,clean};
@@ -157,4 +164,37 @@ test('the provider offers looks with the evidence, reads a look reply, and sends
   // No look is offered when none is left, and a look reply is then no answer.
   await assert.rejects(provider.compilePredicate({...request,looksLeft:0}));
   assert.doesNotMatch(bodies[2].messages[0].content,/"look":"dom"/);
+});
+
+// feature: stepActions/if
+test('a popup that a probe opens is under the same guard and is closed again',{timeout:90000},async t=>{
+  const f=await fixture(t);
+  await f.compile([look('dom'),probe('hover','#pophover'),probe('open','#popopen'),probe('scroll')]);
+  assert.equal(f.asked.at(-1).looked.length,4);
+  assert.equal(f.seen.includes('GET /popup'),true,'the popup was opened');
+  f.clean();
+});
+
+// feature: stepActions/if
+test('a probe that changes any cookie stops the compile, but an analytics cookie may change',{timeout:90000},async t=>{
+  const f=await fixture(t);
+  await assert.rejects(f.compile([look('dom'),probe('open','/orders/125')]),/cookie "cart"/);
+  const g=await fixture(t);
+  await g.compile([look('dom'),probe('open','/orders/126'),probe('get','/orders/126')]);
+  assert.equal(g.asked.at(-1).looked.length,3);
+});
+
+// feature: stepActions/if
+test('a refused look after the tab has loaded the page still checks the cookies',{timeout:90000},async t=>{
+  const f=await fixture(t,{start:'/rotating'});
+  await assert.rejects(f.compile([look('dom'),probe('open','#plain')]),/cookie "rot"/);
+});
+
+// feature: stepActions/if
+test('a selector with a colon is a selector and not an address',{timeout:90000},async t=>{
+  const f=await fixture(t);
+  await f.compile([look('dom'),probe('open','a:nth-child(2)')]);
+  assert.doesNotMatch(f.asked.at(-1).looked[1].refused??'',/address of a link|link of a DOM/);
+  assert.match(f.asked.at(-1).looked[1].text??'',/probe failed/);
+  f.clean();
 });

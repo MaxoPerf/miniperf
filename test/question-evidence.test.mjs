@@ -33,6 +33,50 @@ test('the tape holds no password, secret, cookie, authorization header or field 
 });
 
 // feature: stepActions/if
+test('a credential key hides its whole subtree and a step that has not run shows only its outline',()=>{
+  const shapes=[{token:{value:'abc123'}},{session:{id:'S3CRETvalue'}},{api_keys:['sk-live-1']},{password:['hunter2']},{pwd:'hunter2'},{jwt:'eyJhb'},{bearer:{x:'tk9'}}];
+  for(const shape of shapes){
+    const ws=tapeEntry('steps[0]','websocket',[],{method:'websocket',url:'ws://x/y',body:shape},{status:1000,body:JSON.stringify({ok:true,...shape})});
+    assert.doesNotMatch(sent(ws),/abc123|S3CRETvalue|sk-live-1|hunter2|eyJhb|tk9/,JSON.stringify(shape));
+    assert.match(sent(ws),/\[hidden\]|\[REDACTED\]/);
+  }
+  const later=writtenLater([{request:{method:'post',url:'http://shop.test/x?t=zz9',json:{pwd:'hunter2',email:'a@b.c',nested:{note:'literal-9'}}}},{type:{css:'#n',text:'typed-text'}}],redactor([])).join();
+  assert.doesNotMatch(later,/hunter2|a@b\.c|literal-9|typed-text|zz9/);
+  assert.match(later,/shop\.test\/x/);
+  assert.match(later,/"method":"post"/);
+});
+
+// feature: stepActions/if
+test('a WebSocket or gRPC address shows no secret-looking path segment, query or user name',()=>{
+  for(const [protocol,url] of [['websocket','wss://user:pw1@shop.test/live/proj-secret-9/room?token=zz'],['grpc','grpc://shop.test:50051/tenants/abcdef0123456789abcd/Orders?x=1#f']]){
+    const entry=tapeEntry('steps[0]',protocol,secrets,{method:protocol,url},{status:1000,body:'{}'});
+    assert.doesNotMatch(entry.request.url,/proj-secret-9|abcdef0123456789abcd|token|pw1|user|zz|x=1|#/);
+    assert.match(entry.request.url,/^(?:wss|grpc):\/\/shop\.test/);
+  }
+});
+
+// feature: stepActions/if
+test('a tape of many entries, tiny or large, is cut nearest-first to a valid tape',()=>{
+  const tiny=Array.from({length:300},(_,n)=>tapeEntry('steps['+n+']','http',[],{method:'get',url:'http://x/'+n},{status:200,body:'{}'}));
+  const a=buildEvidence('Q?',tiny,[]);
+  assert.equal(validEvidence(a),true);
+  assert.equal(a.entries.length,evidenceLimits.entries);
+  assert.equal(a.entries.at(-1).path,'steps[299]');
+  assert.equal(a.entries[0].path,'steps[44]');
+  assert.equal(a.limits.cut>=44,true);
+  const large=Array.from({length:200},(_,n)=>call(n,3900));
+  const b=buildEvidence('Q?',large,[]);
+  assert.equal(validEvidence(b),true);
+  assert.equal(b.entries.length,200);
+  assert.equal(JSON.stringify(b).length<=evidenceLimits.total,true);
+  const kept=b.entries.map(entry=>!entry.cut);
+  assert.equal(kept.at(-1),true);
+  assert.equal(kept.indexOf(false)>kept.lastIndexOf(true)||kept.lastIndexOf(false)<kept.indexOf(true,kept.lastIndexOf(false)),true,'whole entries are the nearest ones');
+  const stubs=Array.from({length:256},(_,n)=>call(n,3900)),c=buildEvidence('Q?',stubs,[],stubs.slice(0,32));
+  assert.equal(validEvidence(c),true);
+});
+
+// feature: stepActions/if
 test('a tape has no timings or volatile headers, so a fixed target gives one digest',()=>{
   const visit=(date,etag,cookie)=>buildEvidence('Is it paid?',[call(1,10,{headers:{date,etag,'set-cookie':cookie,'content-type':'application/json'}}),call(2)],['{"go":"/x"}']);
   assert.equal(evidenceDigest(visit('a','"1"','s=1')),evidenceDigest(visit('b','"2"','s=2')));

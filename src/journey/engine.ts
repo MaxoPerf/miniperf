@@ -1221,11 +1221,13 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             if(assignment?.broker&&!preparedControl(s)?.predicate){
               const node=plan.controls?.find(node=>node.path===control.path);
               const revision=assignment.broker.revision;
-              requiredOrigin=viaReply?evidence?.origin||knownOrigin||(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
-              if(!node||!requiredOrigin||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
+              // The result of a plugin step came from no request, so it has no origin; the node must still be granted and approved.
+              const toolReply=viaReply&&evidence?.origin==='';
+              requiredOrigin=toolReply?undefined:viaReply?evidence?.origin||knownOrigin||(node?.refresh?new URL(node.refresh.url).origin:undefined):URL.parse((await session()).page.url())?.origin;
+              if(!node||!requiredOrigin&&!toolReply||!revision)throw new RuntimeFailure('NOT_AUTHORIZED');
               visit=await brokerTime(()=>openControlVisit(assignment.broker!,assignment.runId,assignment.runnerId,revision,node,{
                 nodeId:node.id,path:node.path,user:id,iteration:iterationNumber,loop:occurrence,attempt:1
-              },requiredOrigin!,deadline,name));
+              },requiredOrigin,deadline,name));
               controlVisitId=visit.visitId;
             }
             if(!visit&&!provider?.decideControl&&!preparedControl(s)?.predicate)throw Error('AI control requires a decision provider');

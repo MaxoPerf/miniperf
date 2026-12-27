@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import type {Page} from 'playwright-core';
+import type {Page,Route} from 'playwright-core';
 import {pageDom,redactor} from './page-look.js';
 import {evidenceLimits,trim,type LookReply,type TapeEntry} from './question-evidence.js';
 
@@ -56,42 +56,73 @@ export function probeTarget(target:string|undefined,seen:ReadonlySet<string>,pag
   return {url:plain};
 }
 
-/** The cookies that a probe must not change: the ones that the steps of the project set or read, and any that looks like a login. */
-const loginCookie=/sess|auth|token|sid$|jwt|login|csrf|xsrf|remember|secret/i;
+/** Cookies that analytics scripts rewrite on their own. They say nothing about the visit, so a probe may change them. */
+const analyticsCookie=/^(?:_ga|_gid|_gat|_fbp|_hj|ajs_)/i;
+/** The address of a link as a probe target, and not a selector such as `a:nth-child(2)`. */
+export const looksLikeAddress=(target:string|undefined)=>/^(?:https?:\/\/|\/)/i.test(target??'');
+/** Largest reply that a `get` probe reads at all. */
+const getLimit=1024*1024;
 
-export type ProbeEnv={main:Page;secrets:readonly string[];seen:Set<string>;approved:(origin:string)=>boolean;cookies:ReadonlySet<string>;signal:AbortSignal};
+export type ProbeEnv={main:Page;secrets:readonly string[];seen:Set<string>;approved:(origin:string)=>boolean;signal:AbortSignal};
 
 /**
- * One probe, in a second tab of the same browser: no request but GET leaves the tab, no navigation leaves the approved origins
- * or names an action, and afterwards the tab of the visit and the cookies that matter are as they were.
+ * One probe, in a second tab of the same browser: no request but GET leaves a tab that the probe owns or a popup that it opens, no navigation
+ * leaves the approved origins or names an action, and afterwards the tab of the visit and every cookie of the browser (but analytics cookies) are as they were.
  */
 export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply['probe']>):Promise<ProbeResult> {
   const {main,secrets}=env,context=main.context(),here=main.url();
   if(!/^https?:/.test(here))throw new LookRefused('The visit has no page open.');
-  const cookiesNow=async()=>new Map((await context.cookies()).filter(cookie=>env.cookies.has(cookie.name)||loginCookie.test(cookie.name)).map(cookie=>[cookie.name+'@'+cookie.domain+cookie.path,cookie.value]));
+  const cookiesNow=async()=>new Map((await context.cookies()).filter(cookie=>!analyticsCookie.test(cookie.name)).map(cookie=>[cookie.name+'@'+cookie.domain+cookie.path,cookie.value]));
   const before=await cookiesNow();
-  const follow=kind==='get'||kind==='open'&&target&&(/^[a-z][\w+.-]*:|^\//i.test(target))?probeTarget(target,env.seen,here,env.approved):undefined;
+  const follow=kind==='get'||kind==='open'&&looksLikeAddress(target)?probeTarget(target,env.seen,here,env.approved):undefined;
   if(follow&&'refused' in follow)throw new LookRefused(follow.refused);
   if((kind==='hover'||kind==='open'&&!follow)&&!target)throw new LookRefused('The probe needs a target.');
   let result:ProbeResult;
   let tab:Page|undefined;
+  const entered=new URL(here),popups:Page[]=[];
+  // The guard sits on the browser context for the whole probe, so a popup that the page opens is under it too. The tab of the visit is left alone.
+  const owner=(request:ReturnType<Route['request']>)=>{try{return request.frame().page();}catch{return undefined;}};
+  const guard=(route:Route)=>{
+    const request=route.request(),url=URL.parse(request.url());
+    if(owner(request)===main)return route.fallback();
+    // Only a read leaves a tab of the probe, and a navigation goes nowhere but to a page of an approved origin that names no action.
+    if(request.method()!=='GET')return route.abort();
+    if(request.isNavigationRequest()&&(!url||!/^https?:$/.test(url.protocol)||!env.approved(url.origin)||request.url()!==entered.href&&namesAction(url)))return route.abort();
+    return route.fallback();
+  };
+  const opened=(page:Page)=>{if(page!==main)popups.push(page);};
+  const close=async()=>{
+    context.off('page',opened);
+    await context.unroute('**/*',guard).catch(()=>{});
+    await Promise.all(popups.map(page=>page.close().catch(()=>{})));
+  };
+  // What a probe must leave as it was: the tab of the visit and the cookies.
+  const unchanged=async()=>{
+    if(main.url()!==here)throw new ProbeChangedVisit('A probe changed the address of the page of the visit. The compile stops.');
+    const after=await cookiesNow();
+    for(const name of new Set([...before.keys(),...after.keys()]))
+      if(before.get(name)!==after.get(name))throw new ProbeChangedVisit('A probe changed the cookie "'+name.split('@')[0]+'". The compile stops, because a probe must not change the visit.');
+  };
+  context.on('page',opened);
+  await context.route('**/*',guard);
   try {
     if(kind==='get'){
-      const response=await context.request.get((follow as {url:string}).url,{maxRedirects:0,failOnStatusCode:false,timeout:8000});
-      const clean=redactor(secrets),type=response.headers()['content-type']??'';
-      const location=response.headers().location;
-      const body=/^(?:text\/|application\/(?:json|xml))/.test(type)?trim(clean((await response.text()).slice(0,8192)),evidenceLimits.body):'[not text]';
-      result={text:'GET '+clean(new URL(response.url()).pathname)+' -> '+response.status()+(location?' location '+clean(URL.parse(location,here)?.pathname??'')+'':'')+'\n'+body};
+      const aborted=new Promise<never>((_,reject)=>{
+        const stop=()=>reject(env.signal.reason??new Error('aborted'));
+        if(env.signal.aborted)stop();else env.signal.addEventListener('abort',stop,{once:true});
+      });
+      aborted.catch(()=>{});
+      const response=await Promise.race([context.request.get((follow as {url:string}).url,{maxRedirects:0,failOnStatusCode:false,timeout:8000}),aborted]);
+      try{
+        const clean=redactor(secrets),type=response.headers()['content-type']??'';
+        const location=response.headers().location,length=Number(response.headers()['content-length']);
+        // A reply that says it is large is not read at all, and no more than the cap is looked at of one that is read.
+        const body=/^(?:text\/|application\/(?:json|xml))/.test(type)?length>getLimit?'[too large]':
+          trim(clean((await Promise.race([response.body(),aborted])).subarray(0,8192).toString('utf8')),evidenceLimits.body):'[not text]';
+        result={text:'GET '+clean(new URL(response.url()).pathname)+' -> '+response.status()+(location?' location '+clean(URL.parse(location,here)?.pathname??'')+'':'')+'\n'+body};
+      }finally{await response.dispose().catch(()=>{});}
     }else{
       const page=tab=await context.newPage();
-      const entered=new URL(here);
-      await page.route('**/*',route=>{
-        const request=route.request(),url=URL.parse(request.url());
-        // Only a read leaves the tab, and a navigation goes nowhere but to a page of an approved origin that names no action.
-        if(request.method()!=='GET')return route.abort();
-        if(request.isNavigationRequest()&&(!url||!/^https?:$/.test(url.protocol)||!env.approved(url.origin)||request.url()!==entered.href&&namesAction(url)))return route.abort();
-        return route.fallback();
-      });
       await page.goto(here,{waitUntil:'domcontentloaded',timeout:10000});
       if(kind==='scroll')await (target?page.locator(target).first().scrollIntoViewIfNeeded({timeout:3000}):page.evaluate(()=>window.scrollBy(0,innerHeight)));
       else if(kind==='hover')await page.locator(target!).first().hover({timeout:3000});
@@ -111,16 +142,18 @@ export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply[
       result={dom:shown.dom,part:shown.part,parts:shown.parts};
     }
   }catch(error){
-    if(error instanceof LookRefused||error instanceof ProbeChangedVisit)throw error;
+    if(error instanceof LookRefused||error instanceof ProbeChangedVisit){
+      await tab?.close().catch(()=>{});await close();
+      // A look that was refused after the tab went somewhere has still to leave the visit as it was.
+      await unchanged();
+      throw error;
+    }
     env.signal.throwIfAborted();
     result={text:'The probe failed: '+redactor(secrets)(String((error as Error).message).split('\n')[0])};
-  }finally{
-    await tab?.close().catch(()=>{});
   }
-  if(main.url()!==here)throw new ProbeChangedVisit('A probe changed the address of the page of the visit. The compile stops.');
-  const after=await cookiesNow();
-  for(const name of new Set([...before.keys(),...after.keys()]))
-    if(before.get(name)!==after.get(name))throw new ProbeChangedVisit('A probe changed the cookie "'+name.split('@')[0]+'". The compile stops, because a probe must not change the visit.');
+  await tab?.close().catch(()=>{});
+  await close();
+  await unchanged();
   return result;
 }
 

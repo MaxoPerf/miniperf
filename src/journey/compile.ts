@@ -1437,6 +1437,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
 
   let seedIndex=0;
   const finals:Array<()=>Promise<boolean>>=[];
+  // The line of a question whose final choice may still change its rule is held back, so that one question gives one line.
+  const heldLines=new Map<string,CompiledLine>();
   // HTTP assertions and controls share deterministic translation, provider
   // validation, replay and the explicit Auto fallback policy.
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
@@ -1625,6 +1627,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
             let provenance='native',live:LiveType|undefined,lookedAt:{count:number;refusedProbes:number}|undefined;
+            let holdLine=false;
             if(mode==='runtime'){
               binding={mode:'runtime'};
               if(candidate?.mode==='runtime')provenance=candidate.provider;
@@ -1670,6 +1673,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               ({binding,provenance,live,looked}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
               lookedAt=looked;
               if(marked&&evidence&&view&&binding.mode==='compiled'&&!candidate&&!pins&&!seeds){
+                holdLine=true;
                 const kept=evidence,seen=view,mark=marked,first=request;
                 // The final choice: the same question once more with what ran after it. One call; the rule stays only if it answers as the first one on the marked entry.
                 finals.push(async()=>{
@@ -1687,7 +1691,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     row.predicate=rule;
                     const final:PreparedControl={mode:'compiled',predicate:rule};
                     bindPreparedControl(copy,final);bindPreparedControl(step,final);
-                    options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,result:'compiled',...why(pathId,!!cached),predicate:rule});
+                    const line=heldLines.get(pathId);
+                    if(line)line.predicate=rule;
                     return true;
                   }catch{return false;}
                 });
@@ -1700,10 +1705,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               const sealed=seal({binding,provenance});
               if(pins)verifiedControls.set(copy,{semantics,entry:structuredClone(sealed)});
             }
-            if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
-              ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
-              ...(lookedAt&&{looks:lookedAt.count,refusedProbes:lookedAt.refusedProbes}),
-              ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})});
+            if(mode!=='runtime'){
+              const line:CompiledLine={scenario:name,path:pathId,instruction:control.question,provider:provenance,
+                ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+                ...(lookedAt&&{looks:lookedAt.count,refusedProbes:lookedAt.refusedProbes}),
+                ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})};
+              if(holdLine)heldLines.set(pathId,line);else options.onLine?.(line);
+            }
             advance();
           };
           // Without an entry in the lock it waits for its visit.
@@ -2906,6 +2914,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     // Same steps, final rules, recorded outputs: only the hashes are made again. Nothing is sent to the target and no step is asked again.
     if(changed){let at=base;for(const again of journal)at=again(at);}
   }
+  for(const line of heldLines.values())options.onLine?.(line);
+  heldLines.clear();
   for(const emit of materialize)emit();
   // One generated HTTP instruction may expand to several request rows. Keep
   // authored paths in the lock, but bind grants and receipts to the final tree.

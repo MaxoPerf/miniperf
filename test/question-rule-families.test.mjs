@@ -97,14 +97,14 @@ test('a rule of version 1 is not kept for a question after a WebSocket step',asy
   await assert.rejects(f.compile(()=>({kind:'compiled',predicate:{version:1,domain:'http',cases:[{test:{kind:'text',contains:'confirmed'},value:true}]},now:true})),/explicitly authorized runtime resolution/);
 });
 
-async function plugin(t,answer){
+async function plugin(t,answer,executor='http'){
   const dir=await mkdtemp(join(tmpdir(),'rule-families-')),file=join(dir,'shop.yaml');
   t.after(()=>rm(dir,{recursive:true,force:true}));
   await writeFile(join(dir,'shop.mjs'),'export async function order(){return '+answer+';}\n');
-  await writeFile(file,stringify({tools:{shop:'./shop.mjs'},execution:[{scenario:'shop',executor:'http'}],scenarios:{shop:{steps:[{call:'shop.order'},question]}}}));
+  await writeFile(file,stringify({tools:{shop:'./shop.mjs'},execution:[{scenario:'shop',executor}],scenarios:{shop:{steps:[{call:'shop.order'},question]}}}));
   const asked=[];
-  const compile=reply=>compileJourney(file,{signal:t.signal,allowGenerated:true,live:true,trustTools:true,
-    compileProvider:{replies:2,compile:async()=>{throw Error('unexpected step');},compilePredicate:async request=>{asked.push(request);return reply(request);}}});
+  const compile=(reply,extra={})=>compileJourney(file,{signal:t.signal,allowGenerated:true,live:true,trustTools:true,
+    compileProvider:{replies:2,compile:async()=>{throw Error('unexpected step');},compilePredicate:async request=>{asked.push(request);return reply(request);}},...extra});
   return {compile,asked};
 }
 
@@ -115,6 +115,21 @@ test('a question after a plugin call that returns a JSON object reads that objec
   assert.equal(f.asked[0].protocol,undefined);
   assert.equal(f.asked[0].domain,'http');
   assert.deepEqual(f.asked[0].evidence.entries.map(entry=>[entry.protocol,!!entry.marked]),[['plugin',true]]);
+});
+
+// feature: stepActions/if
+test('a fixed rule after a WebSocket or plugin step compiles with the page not shared, over the reply as captured',async t=>{
+  const kept=rule('websocket',{kind:'json',path:'$.state',equals:'confirmed'});
+  const f=await visit(t,'journey',far=>[socket(far),question]);
+  await f.compile(()=>({kind:'compiled',predicate:kept,now:true}));
+  await f.compile(()=>{throw Error('unexpected question');},{sharePage:false});
+  assert.equal(f.asked.length,1);
+  assert.deepEqual((await f.controls())[0].predicate,kept);
+  const p=await plugin(t,"{state:'confirmed'}",'journey');
+  const http={version:1,domain:'http',cases:[{test:{kind:'json',path:'$.state',equals:'confirmed'},value:true}]};
+  await p.compile(()=>({kind:'compiled',predicate:http,now:true}));
+  await p.compile(()=>{throw Error('unexpected question');},{sharePage:false});
+  assert.equal(p.asked.length,1);
 });
 
 // feature: stepActions/if
