@@ -9,7 +9,7 @@ type UniformOutcome = 'passed' | 'failed_error_code';
 export function uniformResponseClass(output: string, expected: number): UniformOutcome | undefined {
   if (
     !Number.isSafeInteger(expected) ||
-    expected < 2 ||
+    expected < 1 ||
     // httpd 2.4.66 prints a source revision; newer releases (Debian's 2.4.72) print the bare version.
     !/^This is ApacheBench, Version 2\.3(?: <\$Revision: 1923142 \$>)?\r?\n/.test(output)
   )

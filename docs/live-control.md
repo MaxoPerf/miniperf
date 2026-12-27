@@ -72,6 +72,8 @@ Grow admits additional cases. Shrink, pause and graceful stop let an admitted ca
 
 Set `modules.selenium.caseIsolation` or `modules.apiritif.caseIsolation` to `true` for an authored Python test file with independent cases. Each framework uses the pytest executable from its `command` setting and the dependencies installed in that Python environment. A Selenium test can open a fresh local browser through a function-scoped fixture. An Apiritif test can use a separate HTTP client for each case.
 
+`caseIsolation` is read only from `modules.<executor>`. The same key on an execution entry has no effect.
+
 ```yaml
 execution:
   executor: selenium

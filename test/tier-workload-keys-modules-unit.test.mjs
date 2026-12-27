@@ -16,7 +16,8 @@ import {resolveLoadPython} from '../dist/prerequisites/load-python.js';
 import {runCli} from '../dist/run-cli.js';
 import {createRunOutput} from '../dist/run-output.js';
 import {createBuiltinService} from '../dist/services.js';
-import {createMaxoPerfCloudProvisioner} from '../dist/services/maxoperf-provider.js';
+import {createMaxoPerfCloudProvisioner,createMaxoPerfReporter,hostedSettings} from '../dist/services/maxoperf-provider.js';
+import {cloudOptions} from '../dist/workload-keys.js';
 import {harPath} from '../dist/services/proxy-recorder.js';
 import {runSession} from '../dist/session.js';
 
@@ -120,6 +121,20 @@ test('the settings of a provider, the recorder and shell commands come from thei
     assert.equal(await run(dir,{...config,modules:{...rest,[name]:bad}}),refusal);
     assert.match(await run(dir,{...config,modules:rest}),accepted);
   });
+});
+
+// feature: workloadKeys/report-name workloadKeys/generate-failed-transactions workloadKeys/upload-evidence
+test('the report settings of MaxoPerf work in either spelling, and an unknown key is refused by name',async()=>{
+  const kebab={'report-name':'nightly','generate-failed-transactions':true,'upload-evidence':true};
+  const camel={reportName:'nightly',generateFailedTransactions:true,uploadEvidence:true};
+  assert.deepEqual(cloudOptions(camel),kebab);
+  assert.deepEqual(hostedSettings({maxoperf:camel},[]),hostedSettings({maxoperf:kebab},[]));
+  assert.deepEqual(hostedSettings({cloud:camel},['cloud']),hostedSettings({cloud:kebab},['cloud']));
+  assert.throws(()=>cloudOptions({reportName:'a','report-name':'b'}),/reportName|report-name/);
+  // A reporting entry of the module reads the same names, and the key check reads them after the rename.
+  assert.equal(await message(()=>createMaxoPerfReporter({uploadEvidence:true},{},{artifactsDir:tmpdir()})),'Setting upload-evidence needs an API key. Set MAXOPERF_API_KEY.');
+  assert.equal(await message(()=>hostedSettings({maxoperf:{reportnme:'x'}},[])),'Setting reportnme is not supported with MaxoPerf. Remove it to continue.');
+  assert.equal(await message(()=>hostedSettings({maxoperf:{assets:[],'api-origin':'http://x','project-id':'p',class:'maxoperf','send-interval':1,'dedicated-ips':true,token:'t'}},[])),'accepted');
 });
 
 // feature: workloadKeys/prepare workloadKeys/startup workloadKeys/check workloadKeys/shutdown workloadKeys/post-process
@@ -273,7 +288,8 @@ test('Selenium settings end in the generated journey',async t=>{
     ['remoteCapabilities',async key=>(await journey({[key]:{browserVersion:'131'}})).capabilities,{browserVersion:'131'}],
     ['provider',async key=>(await journey({[key]:'appium',credentialsRef:'env:MODULE_KEYS_GRID'})).remoteUrl,'https://grid.test'],
   ]);
-  assert.deepEqual(calls.map(call=>call.key),['POST /session','DELETE /session/grid-1']);
+  // The driver opens the only session on an Appium server, so preparing the journey must not open another.
+  assert.deepEqual(calls.map(call=>call.key),[]);
   for(const [settings,reason] of [[{chromeBinary:7},/Invalid chromeBinary/],[{noSandbox:'yes'},/Invalid noSandbox/],[{'generate-flow-markers':'yes'},/generate-flow-markers must be a boolean/],
     [{remoteUrl:'remote.test'},/Invalid remoteUrl/],[{provider:'nowhere'},/No session provider nowhere/]])
     await assert.rejects(journey(settings),reason);

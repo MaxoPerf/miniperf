@@ -123,6 +123,31 @@ describe('AI steps of an HTTP scenario',()=>{
     assert.deepEqual([models(),paths().length],[['reader: Is it paid?'],3]);
     assert.deepEqual([report.aiDecisions.sampled,report.aiDecisions.sampledOut],[1,2]);
   });
+  // Two scenarios of two users each. Each scenario judges its own runtimeAi block, and `a` has none.
+  const two=(first={},second={})=>({execution:[{scenario:'a',executor:'http',concurrency:2},{scenario:'b',executor:'http',concurrency:2}],
+    scenarios:{a:{...first,steps:[get,{ai:{instruction:'Is it paid?',mode:'runtime'}}]},b:{...second,steps:[get,{ai:{instruction:'Is it paid?',mode:'runtime'}}]}}});
+  // feature: scenarioKeys/runtimeAi
+  test('runtimeAi of one scenario samples only that scenario',async()=>{
+    reset();
+    const report=await run(two({},{runtimeAi:{sampling:{strategy:'cohort',users:1}}}));
+    assert.deepEqual([models().length,report.aiDecisions.sampled,report.aiDecisions.sampledOut],[3,3,1]);
+  });
+  // feature: scenarioKeys/runtimeAi
+  test('runtimeAi of the first scenario does not sample the second',async()=>{
+    reset();
+    const report=await run(two({runtimeAi:{sampling:{strategy:'cohort',users:1}}}));
+    assert.deepEqual([models().length,report.aiDecisions.sampled,report.aiDecisions.sampledOut],[3,3,1]);
+  });
+  // feature: scenarioKeys/runtimeAi
+  test('different runtimeAi budgets warn once, and the first applies to the run',async()=>{
+    reset();
+    await writeFile(join(cwd,'shop.yaml'),stringify({version:1,...two({runtimeAi:{budget:{max_decisions:9}}},{runtimeAi:{budget:{max_decisions:8}}})}));
+    const {stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'run','shop.yaml','--allow-generated','--json','--output','out-budget',
+      '--compile-provider','local','--compile-model','writer','--compile-endpoint',url+'v1',
+      '--runtime-provider','local','--runtime-model','reader','--runtime-endpoint',url+'v1'],{cwd,timeout:60000,env:{...process.env,HOME:cwd,XDG_CONFIG_HOME:cwd}});
+    assert.equal(stderr.match(/Scenarios give different runtimeAi budgets/g)?.length,1,stderr);
+    assert.match(stderr,/budget of scenario "a" applies to the whole run/);
+  });
   // feature: executionKeys/driver executionKeys/executor
   test('executor http sends the requests itself or lets the driver send them',{skip:!k6&&'needs MINIPERF_K6_PATH'},async()=>{
     for(const [row,agent] of [[{},/^(?!k6)/],[{driver:'k6',iterations:1},/k6\//]]){

@@ -29,6 +29,7 @@ public class MiniPerfJUnit {
             int code = ConsoleLauncher.run(new PrintWriter(System.out, true),
                 new PrintWriter(System.err, true), options).getExitCode();
             if (code != 0 && code != 1) System.exit(code);
+            Files.createFile(Files.createDirectories(dir.resolve(Long.toString(done))).resolve(".complete"));
             exit = Math.max(exit, code);
             done++;
         } while ((iterations == 0 || done < iterations)
@@ -96,11 +97,11 @@ async function tree(root:string, signal:AbortSignal) {
   return {compiled,sources:sources.sort(),jars:jars.sort()};
 }
 
-async function reports(dir:string, repeated:boolean) {
+async function reports(dir:string, repeated:boolean, start=0) {
   const cases:FunctionalCase[]=[];
   const total=repeated ? Number(await readFile(join(dir,'complete'),'ascii')) : 1;
   if (!Number.isSafeInteger(total) || total < 1) throw Error('Incomplete JUnit run');
-  for (let i=0;i<total;i++) {
+  for (let i=start;i<total+start;i++) {
     const root=join(dir,String(i));
     const before=cases.length;
     for (const file of (await readdir(root)).sort()) {
@@ -199,5 +200,20 @@ export async function prepareJunit(dir:string, script:string, cwd:string, java:s
     await build([source],helper,[jar],'1.8');
     args=[...properties,'-cp',[helper,jar].join(delimiter),'MiniPerfJUnit',output,String(iterations),String(hold),...consoleArgs];
   }
-  return {args,readCases:()=>reports(output,repeated)};
+  return {args,next:0,sent:0,readCases:()=>reports(output,repeated),
+    // The cases of every iteration that has finished, once.
+    async drain():Promise<FunctionalCase[]> {
+      const batch:FunctionalCase[]=[];
+      while (repeated) {
+        const marker=await lstat(join(output,String(this.next),'.complete')).catch(error=>{
+          if ((error as NodeJS.ErrnoException).code!=='ENOENT') throw error;
+        });
+        if (!marker) break;
+        if (!marker.isFile()) throw Error('Invalid JUnit completion marker');
+        batch.push(...await reports(output,false,this.next));
+        this.next++;
+      }
+      this.sent+=batch.length;
+      return batch;
+    }};
 }

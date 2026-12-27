@@ -43,7 +43,10 @@ function resourcePaths(plan:RunPlan,config:Row,anyExecutor=false) {
   for(const entry of plan.executions) {
     if(entry.settings.executor!==undefined && entry.settings.executor!==entry.executor) throw Error('Cloud workload upload requires canonical executor names');
     if(!anyExecutor && !['k6','jmeter'].includes(entry.executor)) throw Error('Cloud workload upload supports k6 and JMeter scenarios');
-    if(entry.executor==='k6') add(entry.scenario.script);
+    if(entry.executor==='k6') {
+      if(entry.scenario.script===undefined) throw Error('A k6 scenario in the cloud needs a script file. Add script: file.js to the scenario. A requests list runs locally only.');
+      add(entry.scenario.script);
+    }
     else if(entry.executor!=='jmeter') {
       if(entry.scenario.script!==undefined) add(entry.scenario.script);
       visit(entry.scenario);

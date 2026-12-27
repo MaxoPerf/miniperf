@@ -146,11 +146,10 @@ def flags(command,options,glossary,items):
         journey['executor']+=' See [AI control exports](ref-cli.html#native-ai-control-exports) for engine requirements and a local example.'
         journey['strict-replay']+=' Refuses [AI flow control](ref-journey.html#ai-flow-control) and live assertions before traffic.'
         journey['secret']+=' In MiniPerf 0.1.1 or later, scope stored values with `miniperf secret set NAME --for PROJECT.yaml`. If `miniperf.yaml` is missing from the current directory, omitting `--for` grants access to every project.'
-        saving=' To save new probes, use bare `--correlate` with `--save-recordings FILE`. Saving is incompatible with `--correlate FILE` and `--no-correlate`.'
+        saving=' To save new probes, use bare `--correlate` with `--save-recordings FILE`. Saving is incompatible with `--correlate FILE`.'
         journey['correlate']+=(' On compile, the bare form takes no value and requires two dashes. It forces linking even for an existing lock. '
                                'Probes are off by default and send real GET and POST requests. Review the target, provider data sharing and costs first.'+saving)
         journey['save-recordings']+=saving+' Choose a new path. URLs and response data can remain in the file. [Review recording privacy](guide-correlation.html#review-traffic-and-data-sharing-before-compiling).'
-        journey['no-correlate']=glossary['no-correlate']+' Omit both `--correlate` forms and `--save-recordings`. Compilation may still use a provider.'
         glossary=glossary|journey
         # Help rows that name no option are shown as printed.
         notes=[block for block in re.split(r'\n(?!   )',usage) if re.match(r'  [^ -]',block)]
@@ -168,6 +167,7 @@ def flags(command,options,glossary,items):
             'with `compile --frozen` and use the frozen decision limit. '
             'See [Automatic correlation](guide-correlation.html) for recording comparison, AI review and approval. '
             'See [Export API tests](guide-native-api.html) for the runtime host and launch commands.')
+        body.append(marker('no-correlate')+'The opt-out flag for probes was removed. Leave out `--correlate` and compile sends no probe.')
         body.insert(3,'Start the library server in a separate terminal with `node examples/api/journey/server.mjs` before replay. Planning prints the intended workload. Compilation can write a lock or use a provider. Running sends traffic.')
     heading='## Command syntax'
     if ' ' in command and command!='plan compile run':

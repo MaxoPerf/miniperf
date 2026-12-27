@@ -15,7 +15,9 @@ A whole expression keeps its native type in JSON. An expression embedded in text
 
 `settings.env` substitutions follow the normal configuration rules. Reserved `${MAXOPERF_RUNTIME__NAME}` placeholders read the generated worker’s environment at execution time. A missing value fails the iteration. For sensitive values, inherit the variable from the invoking process and keep the placeholder in the configuration.
 
-The generated subset accepts absolute HTTP(S) URLs, scenario and request headers, string bodies, JSON objects or arrays with `Content-Type: application/json`, GET query mappings and form mappings. The native worker reports one timed case for each executed iteration. Nested function expressions, response extractors, scriptless ramps and duration-based scheduling are outside this subset.
+The generated subset accepts absolute HTTP(S) URLs, scenario and request headers, string bodies, JSON objects or arrays with `Content-Type: application/json`, GET query mappings and form mappings. The native worker reports one timed case for each executed iteration. Nested function expressions are outside this subset.
+
+A generated test also accepts execution `ramp-up` and `hold-for`. With either one and no `iterations`, users repeat until the time ends. A scenario accepts `timeout`, `think-time` and CSV `data-sources`. A request accepts `label`, `think-time`, `follow-redirects`, `params`, `assert-jsonpath` and `extract-jsonpath`. A `timeout` on one request is not accepted.
 
 ## Reuse connections per virtual user
 

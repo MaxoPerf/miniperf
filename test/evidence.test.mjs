@@ -131,3 +131,20 @@ for (const [cap, options, pattern] of [['key cap', {maxKeys:1}, /distinct errors
     assert.match(messages[1],cap === 'key cap' ? /3 past the distinct-error limit, 0 past the size limit/ : /0 past the distinct-error limit, 3 past the size limit/);
   });
 }
+
+test('a secret named in MINIPERF_REDACT_ENV is hidden for every producer, and the identities follow the hidden text', t => {
+  process.env.MINIPERF_REDACT_ENV='EVIDENCE_HOOK'; process.env.EVIDENCE_HOOK='hook/7 x';
+  t.after(()=>{delete process.env.MINIPERF_REDACT_ENV;delete process.env.EVIDENCE_HOOK;});
+  const store=createEvidenceStore({path:temp(t),runnerId:'r',enabled:true}), raw='hook/7 x', sent='hook%2F7%20x';
+  const input={...sample(),label_id:stableLabelCatalogId('call '+raw),sample_label:'call '+raw,step_label:'type '+raw,sample_kind:'step',
+    response_message:'no '+raw,error_key:errorSignature('500','no '+raw),response_code:'500',
+    request:{method:'POST',url:'http://x/'+sent+'/a',headers:{'x-hook':raw,['n-'+raw]:'1'},body:Buffer.concat([Buffer.from([0,1]),Buffer.from(raw)])},
+    response:{status:500,headers:{},body:'{"echo":"hook\\/7 x"}'}};
+  assert.equal(store.record(input),'accepted');
+  const [item]=store.items();
+  assert.doesNotMatch(JSON.stringify(item)+Buffer.from(item.request.body_text,'base64').toString(),/hook(?:\/|%2F|\\+\/)7/);
+  assert.equal(item.label_id,stableLabelCatalogId('call ********'));
+  assert.equal(item.error_key,errorSignature('500',item.response_message));
+  assert.equal(item.request.body_bytes,10);
+  assert.equal(item.request.url,'http://x/********/a');
+});

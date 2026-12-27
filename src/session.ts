@@ -30,6 +30,7 @@ import { withPythonPackageScope } from './prerequisites/python-environment.js';
 import { exposeExistingPythonPackages } from './services/pip-install.js';
 import { ToolCheckComplete } from './services.js';
 import type { ResultSource } from './result-watermarks.js';
+import { platformResults } from './result-profile.js';
 import { CriteriaExit, localScenarioId, RunCriteria } from './run-criteria.js';
 import type {HistoricalKpiRow} from './kpi-rows.js';
 import { liveWindowMs, ResultAggregator, type HistoricalErrorRow, type SampleObservation } from './results.js';
@@ -141,16 +142,22 @@ function resultPolicy(executor: string, settings:Record<string,unknown>): Result
   if (executor==='external-results-loader' && settings.tail===true) return 'reader';
   if (loadIds.has(executor)) return 'stream';
   if (remoteIds.has(executor)) return 'event-time';
+  if (platformResults() && (executor === 'gatling' || executor === 'junit' || executor === 'playwright')) return 'event-time';
   if (executor === 'robot' || usesDotnetLoad(executor,settings)) return 'ordered';
   if (functionalIds.has(executor) || classicIds.has(executor)) return 'final';
   return 'unrestricted';
 }
 
+// A timed Selenium run through Apiritif reports results while it runs.
+const timedSelenium = (entry: {executor:string; scenario:Record<string,unknown>; settings:Record<string,unknown>}) =>
+  entry.executor === 'selenium' && durationMs(entry.settings['hold-for'] ?? 0) > 0 &&
+  (!entry.scenario?.script || String(entry.scenario.script).toLowerCase().endsWith('.py') || entry.settings.runner === 'apiritif');
+
 export function resultSources(plan: RunPlan): ResultSource[] {
   return plan.executions.map((entry, index) => ({
     executor:entry.executor,
     scenarioId:localScenarioId(entry.settings.scenario, entry.settings, index),
-    policy:resultPolicy(entry.executor,entry.settings),
+    policy:platformResults() && (entry.executor === 'apiritif' || timedSelenium(entry)) ? 'reader' : resultPolicy(entry.executor,entry.settings),
   }));
 }
 
@@ -537,8 +544,10 @@ async function executeSession(plan: RunPlan, config: Record<string, unknown>, op
             onJtlWatermark:(before:number)=>options.onSourceWatermark?.(index,before)} : {}),
           ...(remoteIds.has(execution.executor) && execution.settings['bridge-url']===undefined && settings['bridge-url']!==undefined ? {'bridge-url':settings['bridge-url']} : {}),
           ...(execution.executor==='pytest' && {functionalMode}),
+          ...(execution.executor==='apiritif' && platformResults() && {functionalMode,onApiritifWatermark:async (before:number)=>{await options.onSourceWatermark?.(index,before);}}),
           ...(execution.executor==='selenium' && {
             publishUrl:settings.master_publish_url,functionalMode,fileSearchPaths:options.fileSearchPaths ?? [],
+            ...(platformResults() && {onSeleniumWatermark:async (before:number)=>{await options.onSourceWatermark?.(index,before);}}),
             [seleniumRunnerSettings]:(runner:SeleniumRunner)=>mapping(moduleSettings[runner],runner),
           }),
           ...(execution.executor === 'jmeter' || execution.executor === 'gatling' ? {fileSearchPaths:options.fileSearchPaths ?? []} : {}),

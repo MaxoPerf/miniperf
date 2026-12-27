@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 import {promisify} from 'node:util';
-import {seleniumDataRows} from '../dist/executors/functional/selenium-feeders.js';
+import {seleniumDataRows,seleniumFeederRun} from '../dist/executors/functional/selenium-feeders.js';
 
 const exec = promisify(execFile);
 const cli = fileURLToPath(new URL('../dist/cli.js',import.meta.url));
@@ -33,6 +33,62 @@ test('local Selenium feeders partition rows and merge variables in authored orde
   assert.deepEqual(looping(1,1,2).variables,{name:'one',which:'base'});
   for(const bad of [{path:'no-file'}, {path:'first.csv',loop:'false'}, {path:'first.csv',delimiter:'x,y'}, {path:'first.csv',unknown:true}])
     await assert.rejects(seleniumDataRows([bad],opts));
+});
+
+// feature: workloadKeys/data-sources
+test('CSV recycle and stop-thread-at-eof decide whether rows loop',async t=>{
+  const dir=await mkdtemp(join(tmpdir(),'miniperf-selenium-csv-'));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  await writeFile(join(dir,'a.csv'),'name\none\ntwo\n');
+  const opts={projectDir:dir,searchPaths:[],functionalMode:false};
+  const rows=async spec=>(await seleniumDataRows([spec],opts));
+  assert.equal((await rows({path:'a.csv',recycle:true}))(0,2,1).variables.name,'one');
+  assert.equal((await rows({path:'a.csv','stop-thread-at-eof':true}))(0,2,1),undefined);
+  assert.equal((await rows({path:'a.csv',recycle:'False'}))(0,2,1),undefined);
+  assert.equal((await rows({path:'a.csv',recycle:'True'}))(0,2,1).variables.name,'one');
+  await assert.rejects(rows({path:'a.csv',recycle:1}),/Invalid Selenium CSV exhaustion option/);
+  await assert.rejects(rows({path:'a.csv',recycle:true,loop:false}),/Conflicting Selenium CSV loop settings/);
+  assert.equal((await rows({path:'a.csv',recycle:true,loop:true}))(0,2,1).variables.name,'one');
+});
+
+// A controllable clock and children that finish at chosen times.
+async function drive(t,{concurrency,finishAt,advance}) {
+  const real=Date.now;let clock=10000;
+  Date.now=()=>clock;
+  t.after(()=>{Date.now=real;});
+  const events=[];
+  const ctx={signal:new AbortController().signal,emit:async event=>{events.push(event);}};
+  const run=seleniumFeederRun(undefined,{projectDir:'.',searchPaths:[],functionalMode:true,...(advance&&{advance})},{concurrency,iterations:1,holdMs:0,rampMs:0},
+    async row=>{
+      const id=created.push(0)-1;
+      return {async check(context){
+        if(clock<finishAt[id]) return false;
+        await context.emit({kind:'observation',sampleKind:'transaction',timestampMs:finishAt[id]-100,label:'w'+id});
+        return true;
+      }};
+    });
+  const created=[];
+  await run.prepare(ctx);await run.startup(ctx);
+  const times=[...new Set(finishAt)].sort((a,b)=>a-b);
+  for(const time of [10500,...times]){clock=time;if(await run.check(ctx)) break;}
+  await run.shutdown(ctx);
+  return events;
+}
+
+// feature: executors/selenium
+test('every Selenium sample carries the users present in its own second',async t=>{
+  const events=await drive(t,{concurrency:3,finishAt:[11500,12000,13000]});
+  assert.deepEqual(events.map(event=>[event.label,event.concurrency,event.partitionId]),[['w0',3,'users'],['w1',2,'users'],['w2',1,'users']]);
+});
+
+// feature: executors/selenium
+test('advance is told a whole second no later than the oldest running worker start',async t=>{
+  const calls=[];
+  await drive(t,{concurrency:2,finishAt:[11500,12000],advance:async before=>{calls.push(before);}});
+  assert.ok(calls.length>=2);
+  assert.ok(calls.every(value=>value%1000===0&&value<=12000));
+  assert.equal(calls[0],10000);
+  assert.equal(calls.at(-1),12000);
 });
 
 test('native Chrome reads a finite YAML data source once per assigned row; a missing file sends zero requests',{

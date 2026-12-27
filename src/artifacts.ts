@@ -3,6 +3,7 @@ import { resolve, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { stringify } from 'yaml';
 import { defaults } from './defaults.js';
+import { redact } from './result-profile.js';
 
 export type LogLevel = 'debug' | 'info' | 'warning' | 'error';
 export type DumpPhase = 'effective' | 'merged';
@@ -18,7 +19,7 @@ function formatDirectory(pattern: string, date: Date, env: NodeJS.ProcessEnv): s
 }
 const sensitive = /(?:password|passwd|secret|token|authorization|cookie|api[-_]?key|credential)$|^signature$/i;
 function scrubText(input: string): string {
-  return input.replace(/https?:\/\/[^\s"'<>]+/gi, match => {
+  return redact(input).replace(/https?:\/\/[^\s"'<>]+/gi, match => {
     try {
       const url = new URL(match);
       if (!url.username && !url.password && url.pathname === '/' && !url.search && !url.hash) return match; // nothing to redact: keep the author's spelling and ${templates}

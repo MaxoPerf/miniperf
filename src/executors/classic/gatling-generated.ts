@@ -6,6 +6,7 @@ import { durationMs, isObject, mapping } from '../../plan.js';
 import { sessionKey, type GatlingFeeder } from './gatling-feeders.js';
 import { needsBodyFile, readGatlingBody, type GatlingBodyFiles } from './gatling-body.js';
 import { parseHttpRequest } from '../load/http-requests.js';
+import { platformResults } from '../../result-profile.js';
 
 type Obj = Record<string, unknown>;
 // Gatling includes a check's name in its native KO message. Only generated checks carry this marker.
@@ -13,7 +14,7 @@ const generatedAssertion = 'miniperf authored assertion';
 export function generatedFailure(message: string) {
   if (message.startsWith(generatedAssertion + ' ')) {
     const status = /\(http-code\), (?:but actually )?found ([1-5]\d{2})$/.exec(message)?.[1];
-    return {outcome:'failed_assertion' as const, ...(status && {responseCode:status}), error:{code:status ?? '',message}};
+    return {outcome:'failed_assertion' as const, ...(status && {responseCode:status}), error:{code:status ?? '',message:message.replace(/^miniperf authored assertion \d+ \(body\): /,'')}};
   }
   // The implicit HTTP status check. 3.9.5 and 3.13.5 name it "in([200, 209], 304)";
   // older text logs list the same codes in hash order. Any other list was authored.
@@ -137,7 +138,11 @@ function checks(specs: unknown, keys: Set<string>, used: Set<string>) {
       } else if (subject === 'body' && (typeof value === 'string' || typeof value === 'number' && Number.isFinite(value))) {
         check = `${regexp ? 'regex' : 'substring'}(${expression(String(value),keys,used)}).${negated ? 'notExists' : 'exists'}()`;
       } else throw new Error('Unsupported Gatling assertion subject or value');
-      result.push(`${check}.name("${generatedAssertion} ${result.length + 1} (${subject})")`);
+      // On the platform the failure message names the text that was expected.
+      const name = subject === 'body' && platformResults()
+        ? encoded(`${generatedAssertion} ${result.length + 1} (body): ${regexp ? 'regex' : 'substring'}(${value}).find.${negated ? 'notExists' : 'exists'}`)
+        : `"${generatedAssertion} ${result.length + 1} (${subject})"`;
+      result.push(`${check}.name(${name})`);
     }
   }
   return result.length ? `.check(${result.join(', ')})` : '';

@@ -41,7 +41,9 @@ export function appiumProvider(env:NodeJS.ProcessEnv=process.env):BrowserSession
         endpoint=raw.replace(/\/+$/,'');
       } catch {throw new SessionError('auth-failed',`${name} must be an http(s) URL`);}
       const webdriver={browserName:target.browserName,platformName:target.platformName};
-      const alwaysMatch={...webdriver,'appium:automationName':target.os==='android'?'UiAutomator2':'XCUITest',...caps.device?{'appium:deviceName':caps.device}:{}};
+      const options={'appium:automationName':target.os==='android'?'UiAutomator2':'XCUITest',...caps.device?{'appium:deviceName':caps.device}:{}};
+      const alwaysMatch={...webdriver,...options};
+      if(request.deferSession) return {id:'deferred-'+crypto.randomUUID(),browser:request.browser,webdriver:{endpoint,capabilities:alwaysMatch},protocols:{playwright:false,cdp:false,webdriver:true}};
       const body=await (await call(endpoint+'/session',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({capabilities:{alwaysMatch}})},signal)).json() as {value?:{sessionId?:string}};
       const id=body.value?.sessionId;
       if(typeof id!=='string') throw mapVendorFailure(502);

@@ -721,6 +721,23 @@ test('S17 a managed run refuses every engine part before loading it',{skip,timeo
   assert.ok(!existsSync(join(directory,'imported.txt')));
 });
 
+test('S17 the plan report of a project bundle lists plugins and loads none',{skip,timeout:60000},async t=>{
+  const server=await target(t,found);
+  const directory=await project({'p.mjs':refusing,'miniperf.yaml':journey(server.url)});
+  const compiled=await miniperf(directory,['compile','miniperf.yaml']);
+  assert.equal(compiled.code,0,compiled.output);
+  const preview=await miniperf(directory,['project','pack','--json']);
+  assert.equal(preview.code,0,preview.output);
+  const {revision}=JSON.parse(preview.stdout.trim().split('\n').at(-1));
+  const packed=await miniperf(directory,['project','pack','--output','bundle.zip','--revision',revision]);
+  assert.equal(packed.code,0,packed.output);
+  const inspected=await miniperf(directory,['project','inspect','bundle.zip','--frozen','--json']);
+  assert.equal(inspected.code,0,inspected.output);
+  assert.deepEqual(JSON.parse(inspected.stdout.trim().split('\n').at(-1)).plan.permissions,['plugins']);
+  assert.equal(server.requests().length,0);
+  assert.ok(!existsSync(join(directory,'imported.txt')));
+});
+
 for(const key of ['transport','requestHooks'])test('S17 a browser scenario refuses '+key,{skip,timeout:30000},async t=>{
   const server=await target(t,found);
   const directory=await project({'p.mjs':refusing,

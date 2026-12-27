@@ -109,7 +109,7 @@ export function parseKoDump(line: string) {
     responseBody = textBody(text,headers);
   }
   const [, label, reason] = failure;
-  return {timestamp:event.timestamp as number, duration:null, source:'gatling-log', label, message:reason,
+  return {timestamp:event.timestamp as number, duration:null, source:'gatling-log', label, message:generatedFailure(reason)?.error.message ?? reason,
     code:generatedFailure(reason)?.error.code ?? '', method:request[1], url:request[2], status,
     requestHeaders:reqHeaders, requestBody:textBody(reqBody,reqHeaders), responseHeaders, responseBody};
 }

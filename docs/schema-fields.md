@@ -139,6 +139,19 @@ Changes:
 
 - 1.0.0: Initial SDK contract
 
+## `criteria-results`
+
+Version 1.0.0, owner miniperf. Unknown fields are rejected.
+
+| Field | Type | Required | Default | Notes |
+| --- | --- | --- | --- | --- |
+| `schema_version` | `"1.0.0"` | yes | none |  |
+| `criteria` | array of object | yes | none |  |
+
+Changes:
+
+- 1.0.0: Initial file with the outcome of every pass or fail rule of a run.
+
 ## `doctor-report`
 
 Version 1.0.0, owner miniperf. Extra fields are allowed.

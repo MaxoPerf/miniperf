@@ -1,9 +1,10 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import {gatlingGroups, type GatlingGroups} from './gatling-groups.js';
 import {ensureRuntime,managedMaven} from '../../installers/runtimes.js';
 import {downloadsDisabled} from '../../native-tools.js';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {closeSync,existsSync,openSync,writeFileSync} from 'node:fs';
-import {mkdir,mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {closeSync,constants,existsSync,openSync,writeFileSync} from 'node:fs';
+import {mkdir,mkdtemp,open,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {basename,dirname,join,relative,resolve,sep} from 'node:path';
 import type {LifecycleContext,LifecycleInstance,LifecycleModule} from '@maxoperf/miniperf-sdk';
@@ -14,7 +15,8 @@ import {legacyArgs,parseGatling395} from './gatling-legacy.js';
 import {stageJars,nativeInputFailure,nativeInputPom,selectedSimulation} from './gatling-classpath.js';
 import {GatlingEvidence,stageKoLogging} from './gatling-evidence.js';
 import {portableGatling,stagePortableGatling,emitPortableGatling,type GatlingBudget} from './gatling-portable.js';
-import {gatlingBinaryReader} from './gatling-log.js';
+import {GatlingTextLog,gatlingBinaryReader,type GatlingRequest} from './gatling-log.js';
+import {platformResults} from '../../result-profile.js';
 type Obj=Record<string,unknown>;
 class Gatling implements LifecycleInstance {
   private child?:ChildProcess; private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private childError?:Error;private drained=false;
@@ -29,12 +31,55 @@ class Gatling implements LifecycleInstance {
   private bufferSize?:number;
   private interrupted=false;
   private maven?:string[];private online=false;
+  private liveRows=0;private offset=0;private livePath?:string;private nextRead=0;
+  private textReader?:GatlingTextLog;private binaryReader?:ReturnType<typeof gatlingBinaryReader>;
+  private async emitRows(context:LifecycleContext,rows:GatlingRequest[]){
+    for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated||this.groups==='transactions'?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups,...(row.users!==undefined&&row.users>0&&{concurrency:row.users,partitionId:'users'})};
+      if(row.passed) await context.emit({...base,kind:'observation',outcome:'passed'});
+      else await context.emit({...base,kind:'observation',failureObserved:true,...koFailure(row.message)});
+    }
+  }
+  /** Rows the tool has finished writing are reported while it runs, once each. */
+  private async stream(context:LifecycleContext){
+    if(!this.livePath){
+      const root=join(this.dir,'results');
+      const dirs=(await readdir(root,{withFileTypes:true}).catch(e=>{if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;return [];})).filter(entry=>entry.isDirectory());
+      if(dirs.length!==1)return;
+      this.livePath=join(root,dirs[0].name,'simulation.log');
+    }
+    const file=await open(this.livePath,constants.O_RDONLY|constants.O_NOFOLLOW|constants.O_NONBLOCK).catch(e=>{if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;});
+    if(!file)return;
+    try{
+      const info=await file.stat();
+      if(!info.isFile()||info.size<this.offset||info.size>64*1024*1024)throw new Error('Invalid live Gatling simulation log');
+      if(this.legacy){
+        this.textReader??=new GatlingTextLog('3.9.5',this.groups);
+        if(info.size===this.offset)return;
+        const buffer=Buffer.alloc(info.size-this.offset);
+        const {bytesRead}=await file.read(buffer,0,buffer.length,this.offset);
+        const end=buffer.subarray(0,bytesRead).lastIndexOf(10)+1;
+        if(!end)return;
+        for(const line of new TextDecoder('utf-8',{fatal:true}).decode(buffer.subarray(0,end)).split(/\r?\n/)){
+          const row=line?this.textReader.read(line):undefined;
+          if(row){await this.emitRows(context,[row]);this.liveRows++;}
+        }
+        this.offset+=end;
+      }else{
+        if(Date.now()<this.nextRead||!info.size)return;
+        this.nextRead=Date.now()+1000;
+        this.binaryReader??=gatlingBinaryReader(this.groups);
+        const rows=this.binaryReader(await file.readFile(),true);
+        await this.emitRows(context,rows);
+        this.liveRows+=rows.length;
+      }
+    }finally{await file.close();}
+  }
   async prepare(context: LifecycleContext) {
     if (typeof this.config.scenarioId !== 'string' || !this.config.scenarioId) throw new Error('Gatling requires scenarioId');
     const scenario = mapping(this.config.scenario, 'scenario');
     const generated = scenario.script === undefined;
     this.generated = generated;
-    this.groups = gatlingGroups(scenario);
+    this.groups = gatlingGroups(scenario) ?? (generated || !platformResults() ? undefined : 'transactions');
     if (generated && this.groups) throw Error('gatling-groups requires an authored simulation');
     const accepted = ['executor','scenario','scenarioId','scenario-id','scenario-ref','scenarioName','scenarioCatalog','fileSearchPaths','projectDir','artifactsDir','moduleSettings','captureErrorBodies','env','delay','start-at'];
     const requests = this.config['load-source'] === 'yaml';
@@ -140,7 +185,7 @@ class Gatling implements LifecycleInstance {
         }
       } else if (legacy && standaloneInput) {
         const jars=await stageJars([standaloneInput],project,this.stagedProject,scenario,settings,context.signal);
-        this.legacy=await legacyArgs(project,settings.path ?? process.env.MINIPERF_GATLING_PATH,this.stagedProject,jars,this.className,join(this.dir,'results'),this.bufferSize);
+        this.legacy=await legacyArgs(project,settings.path ?? process.env.MINIPERF_GATLING_PATH,this.stagedProject,jars,this.className,join(this.dir,'results'),this.bufferSize ?? 128);
         this.binary=java ? resolve(project,java,'bin','java') : 'java';
       } else if (standaloneInput !== undefined) {
         pom = await nativeInputPom(standaloneInput, project, this.stagedProject, scenario, settings, context.signal);
@@ -199,6 +244,7 @@ class Gatling implements LifecycleInstance {
   }
   async check(context:LifecycleContext){
     await this.evidence?.drain(context);
+    if(!this.budget&&!this.done)await this.stream(context);
     if(!this.done)return false;if(this.childError)throw new Error(`Failed to start Gatling: ${this.childError.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'results');let children:string[]=[];try{children=(await readdir(root,{withFileTypes:true})).filter(entry=>entry.isDirectory()).map(entry=>entry.name);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
       const logs:string[]=[];for(const child of children){const path=join(root,child,'simulation.log');try{if((await stat(path)).isFile())logs.push(path);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}}
@@ -206,13 +252,11 @@ class Gatling implements LifecycleInstance {
       else {const size=(await stat(logs[0])).size;if(size>64*1024*1024)throw new Error('Gatling log exceeds 64 MiB limit');const rows=this.legacy ? parseGatling395(await readFile(logs[0]), this.groups)
           // A killed JVM leaves its last buffered record half written.
           : gatlingBinaryReader(this.groups)(await readFile(logs[0]), this.interrupted);
+        if(this.liveRows>rows.length||(this.liveRows&&this.livePath!==logs[0]))throw new Error('Gatling simulation log changed during execution');
         if(!rows.length&&this.generated)throw new Error('Generated Gatling simulation produced no request measurements');
         if(!rows.length)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'gatling',message:'Gatling completed without request observations'});
         if(this.budget) await emitPortableGatling(context,String(this.config.scenarioId),this.budget,rows);
-        else for(const row of rows){const base={timestamp:row.timestampMs,timestampMs:row.timestampMs,scenarioId:this.config.scenarioId,...(typeof this.config.scenarioName==='string'&&{scenarioRef:this.config.scenarioName}),executor:'gatling',label:row.label,sampleKind:this.generated||this.groups==='transactions'?'transaction':'request',elapsedMs:row.elapsedMs,evidenceAvailability:'unavailable',groups:row.groups};
-          if(row.passed) await context.emit({...base,kind:'observation',outcome:'passed'});
-          else await context.emit({...base,kind:'observation',failureObserved:true,...koFailure(row.message)});
-        }
+        else await this.emitRows(context,rows.slice(this.liveRows));
       }
     }
     if(this.code!==0) {
@@ -234,4 +278,4 @@ class Gatling implements LifecycleInstance {
   }
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGTERM');else child.kill('SIGTERM');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const gatlingExecutor:LifecycleModule={create(config){return new Gatling(mapping(config,'Gatling execution'));}};
+export const gatlingExecutor:LifecycleModule={create(config){const engine=new Gatling(mapping(config,'Gatling execution'));return masksItsFiles(engine,()=>engine['dir']);}};

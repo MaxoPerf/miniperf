@@ -126,3 +126,18 @@ test('score_regression fails the run whose judge score fell below the last one',
   assert.equal(worse.code,1);
   assert.match(worse.text,/score_regression: score dropped by 0\.200/);
 });
+
+test('a wrong status on a judged step fails as an HTTP assertion and never reaches the judge',async()=>{
+  await writeFile(join(dir,'judge-status.yaml'),project(`request:
+          url: ${origin}/order
+          status: 201
+          judge:
+            rubric: Names the order
+            threshold: 0.5
+            judges: [{provider: local, model: m}]`,'name: judged-status\n'));
+  seen.length=0;
+  const run=await miniperf('run','judge-status.yaml','--judge-endpoint',origin+'/judge','--output','judge-status-out');
+  assert.notEqual(run.code,0);
+  assert.match(run.text,/HTTP assertion failed: status 200/);
+  assert.deepEqual(seen.filter(path=>path.startsWith('/judge')),[]);
+});

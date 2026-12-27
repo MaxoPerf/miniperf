@@ -83,6 +83,21 @@ describe('options of a journey',{concurrency:2},()=>{
     await refused(/provider/,'run','shop.yaml','--frozen');
   });
 
+  // feature: cliFlags/correlate
+  test('compile sends no probe unless --correlate is given',{timeout:90000},async t=>{
+    const {base,hits,run,write}=await setup(t);
+    await write('shop.yaml',[{ai:'GET '+base+'/order and expect 200'},{ai:'GET '+base+'/cart and expect 200'}]);
+    const provider=['--compile-provider','local','--compile-model','m','--compile-endpoint',base+'/v1'];
+    const plain=await run('compile','shop.yaml',...provider);
+    assert.equal(plain.code,0,plain.stderr);
+    assert.deepEqual(hits,[]);
+    assert.doesNotMatch(plain.stderr,/Probing/);
+    const probed=await run('compile','shop.yaml','--correlate',...provider);
+    assert.equal(probed.code,0,probed.stderr);
+    assert.match(probed.stderr,/to link responses\. Omit --correlate to skip\.\n/);
+    assert.ok(hits.includes('/order')&&hits.includes('/cart'),hits.join());
+  });
+
   // feature: cliFlags/judge-api-key-env cliFlags/env cliFlags/frozen cliFlags/baseline
   test('a run takes only the values that its options name, and ci compares it with the named baseline',{timeout:90000},async t=>{
     const {dir,base,env,hits,calls,json,refused,run,write}=await setup(t);

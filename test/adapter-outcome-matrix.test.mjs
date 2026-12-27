@@ -129,7 +129,7 @@ async def run_${label}(session):
       return out;
     }},
   // Tsung has no labels or assertions. A native plan fixes the user count. Its protocol dump is the record.
-  tsung:{skip:!env.MINIPERF_TSUNG_PATH,noAssert:true,sampleKind:'request',exit:0,key:(base,label)=>`${new URL(base).hostname}/${label}`, // the dump names the host without its port
+  tsung:{skip:!env.MINIPERF_TSUNG_PATH,noAssert:true,sampleKind:'transaction',exit:0,key:(base,label)=>`${new URL(base).hostname}/${label}`, // the dump names the host without its port
     async config(base,cwd){
       const {hostname,port}=new URL(base);
       await writeFile(join(cwd,'t.xml'),`<?xml version="1.0"?><!DOCTYPE tsung SYSTEM "${env.MINIPERF_TSUNG_DTD??'/usr/share/tsung/tsung-1.0.dtd'}"><tsung loglevel="notice" version="1.0" dumptraffic="protocol_local" backend="text"><clients><client host="localhost" use_controller_vm="true"/></clients><servers><server host="${hostname}" port="${port}" type="tcp"/></servers><load><arrivalphase phase="1" duration="60" unit="second"><users maxnumber="${N}" interarrival="0.2" unit="second"/></arrivalphase></load><sessions><session name="s" probability="100" type="ts_http">${labels.map(label=>`<request><http url="/${label}" method="GET" version="1.1"/></request>`).join('')}</session></sessions></tsung>`);

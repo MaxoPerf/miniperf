@@ -604,3 +604,13 @@ modules:`);
   assert.match(output,/is a single test/);
   assert.equal(f.calls.some(c=>/^(POST|PATCH|PUT|DELETE) /.test(c.key)),false);
 });
+
+test('settings of either spelling give the same result and an unknown key is refused',async()=>{
+  const {hostedSettings}=await import('../dist/services/maxoperf-provider.js');
+  const kebab={'report-name':'n','generate-failed-transactions':true,'upload-evidence':true},camel={reportName:'n',generateFailedTransactions:true,uploadEvidence:true};
+  assert.deepEqual(hostedSettings({maxoperf:camel},[]),hostedSettings({maxoperf:kebab},[]));
+  assert.throws(()=>hostedSettings({maxoperf:{bogus:1}},[]),/Setting bogus is not supported with MaxoPerf\. Remove it to continue\./);
+  // Provisioner keys and the keys that are dropped instead of refused still pass.
+  const own={assets:[],'api-origin':'http://x','token':'t',class:'maxoperf','send-interval':1,'dedicated-ips':true};
+  assert.deepEqual(hostedSettings({maxoperf:own},[]),{token:'t'});
+});

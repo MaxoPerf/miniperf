@@ -2402,6 +2402,135 @@
     "changes": "Initial summary of a local run: criteria rows and failed steps without values from responses."
   },
   {
+    "id": "criteria-results",
+    "version": "1.0.0",
+    "owner": "miniperf",
+    "producers": [
+      "run CLI",
+      "journey run"
+    ],
+    "consumers": [
+      "local automation",
+      "hosted runner"
+    ],
+    "schema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "$id": "urn:miniperf:criteria-results:1.0.0",
+      "title": "Outcome of every pass or fail rule of a run",
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "criteria": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "execution": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "threshold": {
+                "type": "number"
+              },
+              "written": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "subject",
+                  "condition",
+                  "threshold"
+                ],
+                "properties": {
+                  "subject": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "condition": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "threshold": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "logic": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "timeframe": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
+              },
+              "label": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "outcome": {
+                "enum": [
+                  "breached",
+                  "ok",
+                  "no-data",
+                  "skipped"
+                ]
+              },
+              "fail": {
+                "type": "boolean"
+              },
+              "actual": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "unit": {
+                "enum": [
+                  "s",
+                  "%",
+                  "bytes",
+                  "count"
+                ]
+              }
+            },
+            "required": [
+              "rule",
+              "text",
+              "outcome",
+              "fail",
+              "actual",
+              "unit",
+              "threshold"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "criteria"
+      ],
+      "additionalProperties": false
+    },
+    "digest": "sha256:e196c3e86dfa6060a3bd4de9d9a1009e01f1c9ddedc05b2232a2ed5b67087a14",
+    "changes": "Initial file with the outcome of every pass or fail rule of a run."
+  },
+  {
     "id": "scenario-kpi",
     "version": "1.0.0",
     "owner": "miniperf",

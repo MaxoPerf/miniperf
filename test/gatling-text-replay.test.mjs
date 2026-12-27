@@ -30,7 +30,7 @@ test('auto-detected Gatling text counts every native request once and ignores gr
   assert.equal(events.length, 3);
   assert.deepEqual(events.map(({ label, groups, timestampMs, elapsedMs, outcome }) =>
     ({ label, groups, timestampMs, elapsedMs, passed: outcome === 'passed' })),
-  native.map(({ message, ...row }) => row));
+  native.map(({ message, users, ...row }) => row));
   assert.ok(events.every(e => e.sampleKind === 'transaction' && countsUnmeasuredReplayConnect(e)));
   assert.equal(events[1].failureObserved, true);
   assert.equal(events[1].responseCode, '503');

@@ -36,6 +36,20 @@ test('generated JMeter assertions remain local to the sampler and preserve liter
   assert.doesNotMatch(generate(undefined), /ResponseAssertion/);
 });
 
+// feature: executors/jmeter
+test('generated JMeter assertion messages follow the result profile', () => {
+  const before = process.env.MINIPERF_RESULT_PROFILE;
+  try {
+    delete process.env.MINIPERF_RESULT_PROFILE;
+    assert.match(generate(['ready']), /Assertion\.custom_message/);
+    process.env.MINIPERF_RESULT_PROFILE = 'platform';
+    assert.doesNotMatch(generate(['ready']), /Assertion\.custom_message/);
+  } finally {
+    if (before === undefined) delete process.env.MINIPERF_RESULT_PROFILE;
+    else process.env.MINIPERF_RESULT_PROFILE = before;
+  }
+});
+
 test('generated JMeter rejects malformed assertions before launching the engine', () => {
   for (const checks of [
     null, 'ready', [[]], [null], [true], [{}], [{ contains: [] }], [{ contains: '' }],

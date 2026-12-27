@@ -253,6 +253,38 @@ test('--save-recordings keeps the two visits that linked the responses',async t=
   await assert.rejects(cli('compile','--correlate','--save-recordings','kept.json',...provider('compile-')),/already exists/);
   await assert.rejects(cli('compile','--save-recordings','other.json',...provider('compile-')),/--save-recordings/);
   await assert.rejects(cli('run','--save-recordings','other.json'),/with compile/);
+  // The flag that skipped probing is gone: probing happens only with --correlate.
+  await assert.rejects(cli('compile','--no-correlate'),/no-correlate/);
+});
+
+// feature: cliFlags/runtime-concurrency cliFlags/runtime-queue-limit
+test('the runtime queue flags reach the run, and every bad use is refused before any traffic',async t=>{
+  const {cli,write,hits,calls}=await setup(t);
+  await write([request('order'),paid]);
+  const path=process.env.MINIPERF_K6_PATH;
+  process.env.MINIPERF_K6_PATH=join(process.cwd(),'no-k6');
+  t.after(()=>{if(path===undefined)delete process.env.MINIPERF_K6_PATH;else process.env.MINIPERF_K6_PATH=path;});
+  const run=(...more)=>cli('run','--executor','k6','--allow-generated',...more);
+  const local=[...provider('runtime-'),'--runtime-budget','2'];
+  // Accepted values get as far as the k6 path, which is wrong on purpose.
+  for(const flags of [['--runtime-concurrency','1'],['--runtime-concurrency','2','--runtime-queue-limit','0'],['--runtime-concurrency','1','--runtime-queue-limit','2']])
+    await assert.rejects(run(...local,...flags),error=>!/runtime-(concurrency|queue-limit)/.test(error.message));
+  for(const [flags,message] of [
+    [[...local,'--runtime-concurrency','0'],/--runtime-concurrency must be a whole number of 1 or more/],
+    [[...local,'--runtime-concurrency','1.5'],/--runtime-concurrency must be a whole number of 1 or more/],
+    [[...local,'--runtime-concurrency','abc'],/--runtime-concurrency must be a whole number of 1 or more/],
+    [[...local,'--runtime-concurrency','1','--runtime-queue-limit=-1'],/--runtime-queue-limit must be a whole number of 0 or more/],
+    [[...local,'--runtime-concurrency','1','--runtime-queue-limit','1.5'],/--runtime-queue-limit must be a whole number of 0 or more/],
+    [[...local,'--runtime-concurrency','1','--runtime-queue-limit','abc'],/--runtime-queue-limit must be a whole number of 0 or more/],
+    [[...local,'--runtime-concurrency','1','--runtime-queue-limit','3'],/--runtime-queue-limit must not be larger than --runtime-budget/],
+    [[...local,'--runtime-queue-limit','1'],/Use --runtime-queue-limit with --runtime-concurrency/],
+    [['--runtime-concurrency','1'],/with --runtime-provider and --runtime-budget/],
+    [['--runtime-provider','maxoperf','--runtime-budget','2','--runtime-concurrency','1'],/do not apply to the free runtime/],
+  ]){
+    await assert.rejects(run(...flags),message,flags.join(' '));
+    assert.deepEqual([hits,calls],[[],[]]);
+  }
+  await assert.rejects(cli('run','--runtime-concurrency','1'),/with run --executor/);
 });
 
 // feature: cliFlags/executor cliFlags/portable cliFlags/only cliFlags/allow-generated cliFlags/runtime-budget

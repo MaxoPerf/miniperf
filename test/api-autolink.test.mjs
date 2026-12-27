@@ -102,8 +102,7 @@ test('ordinary compilation of fresh HTTP instructions sends no target traffic or
   assert.ok(f.asked.every(call=>!call.evidence));
 });
 
-// integration feature: cliFlags/no-correlate
-test('--no-correlate sends nothing while compiling',async t=>{
+test('the library option correlation.off sends nothing while compiling',async t=>{
   const f=await fixture(t);
   await f.compile({provider:f.provider(good),correlation:{off:true}});
   assert.equal(f.hits.length,0);
@@ -185,8 +184,6 @@ test('the CLI compiles sentences against a chat endpoint, links them and saves t
   const again=await cli('compile',f.file,'--correlate',recordings);
   assert.equal(f.hits.length,hits);
   assert.match(again.stdout,/Linked steps\[0\] → steps\[1\]/);
-  await assert.rejects(cli(...base,'--no-correlate','--correlate'),/--save-recordings with a bare --correlate|not with --no-correlate/);
-  await assert.rejects(cli('run',f.file,'--no-correlate'),/with compile/);
   assert.equal((await f.run()).failed,0);
 });
 
@@ -233,7 +230,7 @@ test('probing names its targets on stderr first and never touches a metadata or 
   const send=async(url,init)=>{sent.push([url,init.redirect]);return new Response('{}',{status:302,headers:{location:'http://169.254.169.254/'}});};
   try{
     const ok=await linkResponses([req('a1','POST','http://127.0.0.1:8787/orders'),req('a2','GET','http://127.0.0.1:8787/lookup')],{},t.signal,{send});
-    assert.match(lines.join(''),/^Probing POST http:\/\/127\.0\.0\.1:8787\/orders and GET http:\/\/127\.0\.0\.1:8787\/lookup to link responses\. Skip with --no-correlate\.\n$/);
+    assert.match(lines.join(''),/^Probing POST http:\/\/127\.0\.0\.1:8787\/orders and GET http:\/\/127\.0\.0\.1:8787\/lookup to link responses\. Omit --correlate to skip\.\n$/);
     assert.ok(sent.length>0&&sent.every(([,redirect])=>redirect==='manual'));
     assert.match(ok.warnings[0],/answered 302/);
     sent.length=0;

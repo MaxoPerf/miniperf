@@ -21,7 +21,9 @@ export interface LaunchRequest {browser:string;version?:string;headless?:boolean
   /** Provider-specific session capabilities from `browser.capabilities`. */
   capabilities?:Readonly<Record<string,string>>;
   /** `env:NAME` reference to the credential. The adapter resolves the value; errors name only NAME. */
-  credentialsRef?:string}
+  credentialsRef?:string;
+  /** The caller opens its own WebDriver session. Provide the endpoint and capabilities, create no session. */
+  deferSession?:boolean}
 /** Which automation protocols the session's endpoint speaks. */
 export interface SessionProtocols {playwright:boolean;cdp:boolean;webdriver:boolean}
 /** A WebDriver server for the session's browser. A client creates its WebDriver session with these capabilities. */

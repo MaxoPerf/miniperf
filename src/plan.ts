@@ -122,6 +122,7 @@ export function compilePlan(config: ObjectConfig, findScript?:FindScript): RunPl
       source = scenarios[source];
     }
     const startAt = entry['start-at'];
+    if (startAt !== undefined && startAt !== null && typeof startAt !== 'string') throw new Error('start-at must be quoted text such as "10:30" or "2026-12-31 10:30". YAML reads an unquoted time as a number.');
     return {executor, scenario: mapping(source, 'scenario'), settings: runtime,
       delayMs: durationMs(entry.delay), ...(typeof startAt === 'string' && startAt && {startAt})};
   });

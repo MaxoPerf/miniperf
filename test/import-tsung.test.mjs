@@ -28,7 +28,7 @@ test('Tsung protocol dump preserves individual request measurements, statuses an
     scenarioId: 'store',
     scenarioRef: 'Shop',
     executor: 'tsung',
-    sampleKind: 'request',
+    sampleKind: 'transaction',
     evidenceAvailability: 'unavailable',
   };
   assert.deepEqual(events, [
@@ -56,7 +56,7 @@ test('Tsung protocol dump preserves individual request measurements, statuses an
   ]);
   const agg = new ResultAggregator();
   for (const sample of events) agg.add(sample);
-  const stats = agg.snapshot({ sampleKind: 'request' });
+  const stats = agg.snapshot({ sampleKind: 'transaction' });
   assert.equal(stats.count, 2);
   assert.equal(stats.bytes, 265);
   assert.deepEqual(stats.responseCodes, { 200: 1, 503: 1 });
@@ -109,7 +109,6 @@ test('missing samples, wrong formats, truncated or malformed records never manuf
       { 5: '/bad\u0000private' },
       { 6: '' },
       { 6: '599.1' },
-      { 6: '600' },
       { 7: '' },
       { 7: '-1' },
       { 7: '1.1' },

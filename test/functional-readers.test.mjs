@@ -25,7 +25,7 @@ test('functional adapters reject unsupported load rather than ignoring it', asyn
 
 test('generated HTTP scenarios reject unimplemented semantics', async()=>{
  const {functionalExecutors}=await import('../dist/executors/functional.js'); const ctx={signal:new AbortController().signal,emit:async()=>{},reportFailure:()=>{}};
- const instance=await functionalExecutors.apiritif.create({scenario:{requests:['https://example.test/'],'think-time':'5s'}},ctx);
+ const instance=await functionalExecutors.apiritif.create({scenario:{requests:['https://example.test/'],'bogus-option':1}},ctx);
  try{await assert.rejects(instance.prepare(ctx),/unsupported/i);}finally{await instance.postProcess(ctx);}
 });
 

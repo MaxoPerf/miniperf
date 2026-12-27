@@ -36,7 +36,7 @@ async function folder(t,files={}){
     for(const item of rows.filter(item=>item.label!=='COMBINED'&&item.outcome==='all'))totals[item.label]=(totals[item.label]??0)+item.count;
     return {...result,out,totals,ms:Date.now()-started,read:name=>readFile(join(cwd,name),'utf8'),files:()=>readdir(join(cwd,out)).catch(()=>[])};
   };
-  return {cwd,run};
+  return {cwd,run,command};
 }
 const replay=(settings={},scenario={})=>({executor:'external-results-loader',...settings,scenario:{...scenario}});
 
@@ -139,6 +139,16 @@ test('a start time holds the work back and a past one does not',async t=>{
   assert.ok(future.ended>=start.getTime(),'the run ended before '+clock);
   assert.ok(past.ended<start.getTime(),'a past time was awaited');
   assert.match(wrong.text,/Invalid start-at time: 25:00/);
+});
+
+// feature: workloadKeys/start-at
+test('an unquoted start time stops the run before any work',async t=>{
+  const {cwd,command}=await folder(t);
+  await writeFile(join(cwd,'raw.yml'),'settings:\n  artifacts-dir: raw-out\nexecution:\n- executor: external-results-loader\n  start-at: 10:30\n  scenario:\n    data-file: data.jtl\n');
+  const result=await command('-n','raw.yml');
+  assert.equal(result.code,1,result.text);
+  assert.match(result.text,/start-at must be quoted text such as "10:30"/);
+  assert.equal((await readdir(join(cwd,'raw-out')).catch(()=>[])).includes('maxoperf-kpis.ldjson'),false);
 });
 
 const gatling=['RUN\torders.Check\tcheck\t1735905845000\t\t3.9.5',

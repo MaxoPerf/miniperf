@@ -204,6 +204,9 @@ export async function ensureBrowser(name: BrowserName, opts: { binary?: string; 
   return { binary, driver: await get(tool) };
 }
 
+/** Playwright removes browsers that no registered Playwright version uses unless told not to; another version's browsers are not ours to remove. */
+export const playwrightInstallEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env, PLAYWRIGHT_SKIP_BROWSER_GC: '1' });
+
 export type PlaywrightProgram = 'chromium' | 'chromium-headless-shell' | 'firefox' | 'webkit' | 'chrome' | 'msedge' | 'ffmpeg';
 /** Playwright browsers for the engine and for Playwright tests. Playwright's own cache is used, so a present install is reused. */
 export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env?: NodeJS.ProcessEnv; signal?: AbortSignal } = {}): Promise<string | undefined> {
@@ -219,7 +222,7 @@ export async function ensurePlaywrightBrowser(id: PlaywrightProgram, opts: { env
   // Another Playwright release would install revisions that this one does not start.
   const { version } = require('playwright-core/package.json') as { version: string };
   if (downloadsDisabled(env)) throw new PrerequisiteError(`${id} is not installed and downloads are disabled; unset MINIPERF_DISABLE_DOWNLOADS or run: npx playwright-core@${version} install ${id}`);
-  await exec(process.execPath, [join(core, 'cli.js'), 'install', id], { env, signal: opts.signal, timeout: 600_000 })
+  await exec(process.execPath, [join(core, 'cli.js'), 'install', id], { env: playwrightInstallEnv(env), signal: opts.signal, timeout: 600_000 })
     .catch(error => { throw new PrerequisiteError(`Could not install ${id}: ${installFailure(error)}`, { cause: error }); });
   path = found();
   if (!path) throw new PrerequisiteError(`${id} is still missing after its install`);

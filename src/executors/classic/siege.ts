@@ -1,3 +1,4 @@
+import {masksItsFiles} from '../load/mask-files.js';
 import {randomUUID} from 'node:crypto';
 import {ensureClassic} from '../../installers/runtimes.js';
 import {spawn,type ChildProcess} from 'node:child_process';
@@ -62,7 +63,7 @@ class Siege implements LifecycleInstance {
       if(typeof path!=='string'||!path.trim())throw new Error('Invalid siege rc-file');
       rc=resolve(project,path);
       if(!(await stat(rc)).isFile())throw new Error('siege rc-file must be a file');
-    }else await writeFile(rc,'verbose = true\ncsv = true\ntimestamp = false\nfullurl = true\ndisplay-id = true\nshow-logfile = false\nlogging = false\n',{mode:0o600});
+    }else await writeFile(rc,'verbose = true\nprotocol = HTTP/1.1\ncsv = true\ntimestamp = false\nfullurl = true\ndisplay-id = true\nshow-logfile = false\nlogging = false\n',{mode:0o600});
     let file:string;
     if(typeof scenario.script==='string'){file=resolve(project,scenario.script);if(!(await stat(file)).isFile())throw new Error('siege URL file must be a file');}
     else {
@@ -114,4 +115,4 @@ class Siege implements LifecycleInstance {
   // Siege flushes its buffered result rows on SIGINT; SIGTERM discards them.
   async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGINT');else child.kill('SIGINT');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
-export const siegeExecutor:LifecycleModule={create(config){return new Siege(mapping(config,'siege execution'));}};
+export const siegeExecutor:LifecycleModule={create(config){const engine=new Siege(mapping(config,'siege execution'));return masksItsFiles(engine,()=>engine['dir']);}};

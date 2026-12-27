@@ -198,6 +198,8 @@ def _exit_code(environment, **kw):
     # The failure stays in the results, so failure criteria can still fail the run.
     # Real request errors and task exceptions keep a non-zero exit.
     runner = environment.runner
+    if runner is not None and runner.exceptions:
+        print('MiniPerf: a Locust task raised an error', file=sys.stderr, flush=True)
     if environment.process_exit_code is not None or runner is None or runner.exceptions:
         return
     # A distributed master sees no request events, only the merged error table.
@@ -231,6 +233,14 @@ def _initialize(runner, **kw):
     if not isinstance(runner, LocalRunner):
         raise SystemExit('Locust request limits require a local runner')
     remaining = _limit
+    from locust import TaskSet
+    execute_next = TaskSet.execute_next_task
+    def execute_with_budget(task_set):
+        # A zero-wait user must not start another task once the budget is spent.
+        if remaining <= 0 or _observed >= _limit:
+            raise StopUser()
+        return execute_next(task_set)
+    TaskSet.execute_next_task = execute_with_budget
     def guard(request):
         def limited(*args, **kwargs):
             nonlocal remaining

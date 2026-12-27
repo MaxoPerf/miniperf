@@ -23,10 +23,11 @@ import { attachPlainTerminal } from './terminal/plain.js';
 import { detectLook } from './terminal/chart.js';
 import { runSummary, type ReportOutcome } from './terminal/report.js';
 import { closingLines, criteriaTable, criterionLines, shellQuote, writeLastRun, writeRunSummary, type SummaryCriterion } from './journey/failures.js';
-import {beginSavedVerdict} from './saved-verdict.js';
+import {beginSavedVerdict,publishCriteriaResults} from './saved-verdict.js';
+import {platformResults} from './result-profile.js';
 import {importedSourceVerdict} from './source-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
-import { RunCriteria, CriteriaExit } from './run-criteria.js';
+import { RunCriteria, CriteriaExit, criteriaResults } from './run-criteria.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
 const FORCE_EXIT_MS = 15_000;
 
@@ -135,6 +136,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
   let report: string | undefined, closing: ((ending: {outcome: ReportOutcome; exitCode: number}) => string) | undefined;
   let output: Awaited<ReturnType<typeof createRunOutput>> | undefined;
   // A managed runner's output is a saved log: it gets no table, summary file, pointer or closing lines.
+  let criteriaRun: RunCriteria | undefined;
   let local:{startedAt:Date; project:string; users?:number; target?:string; criteria?:RunCriteria}|undefined;
   const measured=()=>(['transaction','request','step'] as const).reduce((n,sampleKind)=>
     n+(output?.aggregate.snapshot({outcome:'all',sampleKind}).count??0),0);
@@ -146,6 +148,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     report=table+closing(ending);
   };
   try {
+    const platform = platformResults();
     logger.write('info', `miniperf ${version}`);
     logger.write('debug', 'Loading configuration');
     const personal = ensurePersonalConfig({noSystemConfigs:options.noSystemConfigs, homeDir:homedir()});
@@ -204,7 +207,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     if (ipcOptions) ipc=await serveControlIpc(controls,ipcOptions);
     // The provider evaluates criteria in the uploaded workload.
     const remoteCriteria = plan.provisioning === 'cloud' && plan.executions.length > 0;
-    const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config), line=>artifacts!.write('warning',line), Boolean(process.env.MAXOPERF_RUN_ID));
+    const criteria = new RunCriteria(remoteCriteria ? {...plan,executions:[],services:[],reporting:[]} : plan, verdict => controller.abort(verdict), consolidatorPercentiles(config), line=>artifacts!.write('warning',line), Boolean(process.env.MAXOPERF_RUN_ID) || platform);
+    criteriaRun = criteria;
     if(plan.provisioning==='local' && !process.env.MAXOPERF_RUN_ID) {
       const scenario=plan.executions[0]?.scenario, first=Array.isArray(scenario?.requests) ? scenario.requests[0] : undefined;
       const url=typeof first==='string' ? first : isObject(first) && typeof first.url==='string' ? first.url : undefined;
@@ -217,7 +221,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     }
     const replay = plan.executions.every(entry => entry.executor === 'external-results-loader');
     const sources = plan.provisioning === 'local' ? resultSources(plan) : undefined;
-    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources);
+    output = await createRunOutput(artifacts.directory, settings, criteria, runnerId, replay, Boolean(process.env.MAXOPERF_RUN_ID), sources, platform);
     publishVerdict = await beginSavedVerdict(output.writer.kpiPath,output.writer.errorPath);
     if (replay) sourceVerdict = await importedSourceVerdict(plan.executions.map(entry=>entry.settings),projectFile ? dirname(resolve(projectFile)) : process.cwd());
     if (plan.provisioning === 'cloud' && criteria.reports().length) {
@@ -307,6 +311,10 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
         }
         if (output && publishVerdict) {
           const streams = output.writer.streamHashes();
+          if (!termination.signal.aborted && criteriaRun) {
+            try { await publishCriteriaResults(output.writer.kpiPath, criteriaResults(criteriaRun.reports(), {finished:['completed','criterion_stop','criterion_failed'].includes(verdict.reason)})); }
+            catch { process.stderr.write('Could not save the rule results.\n'); }
+          }
           // A termination signal can also arrive during metadata publication.
           try {
             if (!termination.signal.aborted) await publishVerdict(verdict,streams,sourceVerdict);

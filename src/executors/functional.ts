@@ -24,7 +24,8 @@ import { mochaLoad, prepareMochaIterations } from './functional/mocha-iterations
 import { selectedMochaArgs, selectedMochaResult, type MochaCase } from './functional/mocha-discovery.js';
 import { metricsReporter, playwrightMetricsEnv } from './functional/playwright-metrics.js';
 import { apiritifPlugin, collectApiritifCapture, prepareApiritifCapture } from './functional/apiritif-evidence.js';
-import { apiritifCases, prepareApiritif } from './functional/apiritif-iterations.js';
+import { apiritifCases, drainApiritif, finishApiritif, prepareApiritif } from './functional/apiritif-iterations.js';
+import { platformResults } from '../result-profile.js';
 import { withSeleniumIdentity, seleniumRunner, seleniumRunnerSettings, type SeleniumRunner } from './functional/selenium-dispatch.js';
 import { checkSafariCapabilities, seleniumScenario } from './functional/selenium-actions.js';
 import { seleniumScript } from './functional/selenium-runtime.js';
@@ -41,7 +42,7 @@ import { stableLabelCatalogId, errorSignature, reasonPhrase } from '../error-ide
 import type { LifecycleContext, LifecycleInstance, LifecycleModule } from '@maxoperf/miniperf-sdk';
 
 const seleniumRow = Symbol('Selenium feeder row');
-type Execution = { [seleniumRunnerSettings]?:(runner:SeleniumRunner)=>Record<string,unknown>; [seleniumRow]?:FeederRow; fileSearchPaths?:readonly string[]; publishUrl?:unknown; scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; artifactsDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; functionalMode?: boolean; runId?: string; sessionId?: string; runnerId?: string };
+type Execution = { [seleniumRunnerSettings]?:(runner:SeleniumRunner)=>Record<string,unknown>; [seleniumRow]?:FeederRow; fileSearchPaths?:readonly string[]; publishUrl?:unknown; scenario: Record<string, unknown>; scenarioName?: string; scenarioId?: string; projectDir?: string; artifactsDir?: string; moduleSettings?: Record<string, unknown>; settings?: Record<string, unknown>; captureErrorBodies?: boolean; functionalMode?: boolean; artifactStem?: string; onApiritifWatermark?: (before:number)=>Promise<void>; onSeleniumWatermark?: (before:number)=>Promise<void>; runId?: string; sessionId?: string; runnerId?: string };
 function asExecution(config: unknown, executor: string): Execution {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Functional execution requires a configuration');
   const value = config as Execution;
@@ -78,7 +79,15 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     return seleniumRunner(execution.scenario.script,load,execution.projectDir ?? process.cwd(),context?.signal).then(async runner => {
       const moduleSettings = {...execution.moduleSettings,...execution[seleniumRunnerSettings]?.(runner)};
       // Apiritif in browser mode uses our Selenium generator and pytest lifecycle, not HTTP generation.
-      if (runner === 'apiritif') return create({...execution,moduleSettings},load,'selenium');
+      if (runner === 'apiritif') {
+        // A single authored Python script goes through Apiritif so that each request is a result.
+        const single = platformResults() && !execution.functionalMode && !moduleSettings.caseIsolation &&
+          Number(load.concurrency ?? 1) === 1 && Number(load.iterations ?? 1) === 1 &&
+          durationMs(load['hold-for'] ?? 0) === 0 && durationMs(load['ramp-up'] ?? 0) === 0 &&
+          String(execution.scenario.script ?? '').toLowerCase().endsWith('.py');
+        if (single) return withSeleniumIdentity(await create({...execution,moduleSettings},load,'apiritif'));
+        return create({...execution,moduleSettings},load,'selenium');
+      }
       return withSeleniumIdentity(await create({...execution,moduleSettings},load,runner));
     });
   } };
@@ -88,9 +97,13 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     const wrappedTestng = executor === 'testng' && (requestedExecutor === 'selenium' || String(execution.scenario.script).endsWith('.java') ||
       typeof execution.moduleSettings?.testngClasspath !== 'string' ||
       !execution.moduleSettings?.testClass || (load.iterations !== undefined && load.iterations !== 1) || load['hold-for'] !== undefined || load['testng-xml'] !== undefined);
+    const platform = platformResults();
     const generated = (executor === 'apiritif' || executor === 'selenium') && !execution.scenario.script;
     const python = executor === 'pytest' || executor === 'selenium' || executor === 'apiritif';
     const isolated = (python || executor === 'playwright' || executor === 'mocha') && execution.moduleSettings?.caseIsolation === true;
+    // Apiritif's own load scheduler runs generated requests, and authored scripts when the host asks for results per request.
+    const apiritifLoad = executor === 'apiritif' && !isolated && (generated || (platform && String(execution.scenario.script).endsWith('.py') &&
+      (!execution.functionalMode || Number(load.concurrency ?? 1) > 1 || Number(load.iterations ?? 1) > 1 || durationMs(load['hold-for'] ?? 0) > 0 || durationMs(load['ramp-up'] ?? 0) > 0)));
     if (isolated && (generated || ((executor === 'selenium' || executor === 'apiritif') && execution.scenario.requests !== undefined))) throw new Error('Generated requests cannot use isolated case dispatch');
     if (isolated && (!execution.runId || !execution.sessionId || !execution.runnerId || !execution.scenarioId)) throw new Error('Isolated case dispatch requires run, session, runner and scenario scope');
     // Isolated cases already have an outer scheduler. Never fan them out again.
@@ -134,14 +147,16 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       if ((wrappedTestng || executor === 'junit') && (key === 'iterations' || key === 'hold-for')) continue;
       if ((robot || mocha) && (key === 'iterations' || key === 'hold-for')) continue;
       const value = load[key];
-      if (generated && executor === 'apiritif' && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
+      if (apiritifLoad && (key === 'ramp-up' || key === 'hold-for')) continue;
+      if (apiritifLoad && ['concurrency','iterations'].includes(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (robot && key === 'concurrency' && typeof value === 'number' && Number.isSafeInteger(value) && value > 0) continue;
       if (value !== undefined && value !== null && !((key === 'iterations' || key === 'concurrency') ? (key === 'concurrency' && isolated ? Number.isSafeInteger(value) && (value as number) > 0 : value === 1) : value === 0)) throw new Error(`${executor} unsupported execution setting ${key}`);
     }
     if (seleniumLoad) {
       const {'data-sources':_sources, ...rest} = execution.scenario;
       const scenario = feedsSelenium ? rest : execution.scenario;
-      const options = {projectDir:execution.projectDir ?? process.cwd(), searchPaths:execution.fileSearchPaths ?? [], functionalMode:execution.functionalMode === true};
+      const options = {projectDir:execution.projectDir ?? process.cwd(), searchPaths:execution.fileSearchPaths ?? [], functionalMode:execution.functionalMode === true,
+        advance:platform && holdMs > 0 && (generated || String(execution.scenario.script ?? '').toLowerCase().endsWith('.py') || load.runner === 'apiritif') ? execution.onSeleniumWatermark : undefined};
       // A journey that already has its row is the single-process form of this run.
       const single = {...load,concurrency:1,iterations:1,'hold-for':0,'ramp-up':0};
       return seleniumFeederRun(feedsSelenium ? sources : undefined, options,
@@ -178,7 +193,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let newmanArgs: string[] = [];
     let robotVariables: string | undefined;
     let robotIterations: Awaited<ReturnType<typeof prepareRobotIterations>> | undefined;
-    const apiritifCapture = executor === 'apiritif' && execution.captureErrorBodies === true && process.platform !== 'win32';
+    // The host captures failed exchanges itself when it names a sink and an artifact stem.
+    const apiritifCapture = executor === 'apiritif' && execution.captureErrorBodies === true && process.platform !== 'win32' &&
+      !(platform && process.env.MAXOPERF_ERROR_BODY_SINK === '1' && execution.artifactStem);
     let captureDone: Promise<void> | undefined;
     let captureError: Error | undefined;
     let apiritifRun: Awaited<ReturnType<typeof prepareApiritif>> | undefined;
@@ -193,7 +210,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let stdout=()=>'', stderr=()=>'', processed = false, done = false;
     let launchError: Error | undefined;
     let playwrightFailure=false, filteredPlaywright=false;
-    let completedNewmanFailures = false, completedMochaFailure = false, completedPytestFailures = 0;
+    let completedNewmanFailures = false, completedMochaFailure = false, completedPytestFailures = 0, reportedFailure = false;
+    const identity = {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor:requestedExecutor};
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
@@ -213,7 +231,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (pytestCase) await preparePytestSelection(dir);
         if (executor === 'junit') junit = await prepareJunit(dir,script,cwd,command,settings.consoleJar === undefined ? {...settings,consoleJar:await ensureJunitJar({signal:context.signal})} : settings,execution.scenario,load,context.signal);
         if (executor === 'testng') testng = await prepareTestng(dir,script,cwd,command,settings,execution.scenario,load,context.signal,!wrappedTestng);
-        if (executor === 'apiritif' && execution.captureErrorBodies === true && !apiritifCapture)
+        if (executor === 'apiritif' && execution.captureErrorBodies === true && process.platform === 'win32')
           await context.emit({kind:'diagnostic',timestamp:Date.now(),executor,scenarioId,message:'Apiritif transport evidence requires a POSIX worker pipe'});
         if (scheduledDotnet || (settings.testFilter === undefined && await standaloneAssembly(executor,script))) {
           if (settings.testFilter !== undefined) throw new Error('testFilter requires the single-run .NET test adapter');
@@ -234,7 +252,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             {scenarioId,scenarioRef:execution.scenarioName,executor},
             {cmdline:settings.cmdline,interpreter:robotInterpreter,artifactsDir:execution.artifactsDir});
         }
-        if (generated) {
+        if (generated || apiritifLoad) {
           if (executor === 'selenium' && missingSource) {
             script = join(dir,'test_feeder_setup.py');
             await writeFile(script,seleniumMissingSourceScript(missingSource),{mode:0o600});
@@ -291,7 +309,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             const payload = JSON.stringify(JSON.stringify({...journey, screenshotRoot:execution.artifactsDir, templateVariables, variables:{...journey.variables,...execution[seleniumRow]?.variables}, feederIteration:execution[seleniumRow]?.iteration, publisherCommand, scenarioName:execution.scenarioName ?? scenarioId, transactionPath:seleniumTransactions.path, chromeBinary:(firefox ? settings.chromeBinary : browserPaths.binary ?? settings.chromeBinary) ?? null, remoteUrl:remoteUrl ?? null, capabilities:{...(journey as {capabilities?:object}).capabilities,...remoteCapabilities}, driverPath:(firefox ? geckodriverPath : driverPath) ?? browserPaths.driver ?? null, firefoxBinary:(firefox ? browserPaths.binary ?? settings.firefoxBinary : settings.firefoxBinary) ?? null, headless:settings.headless === true, noSandbox:settings.noSandbox === true, capture:execution.captureErrorBodies !== false, evidencePath:join(dir,'selenium-evidence.json'), hostModule:hostModule ?? null}));
             await writeFile(script, seleniumScript(payload));
           } else {
-            apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), Number(load.iterations ?? 1));
+            apiritifRun = await prepareApiritif(dir, execution.scenario, Number(load.concurrency ?? 1), load.iterations === undefined ? undefined : Number(load.iterations),
+              durationMs(load['ramp-up'] ?? 0), durationMs(load['hold-for'] ?? 0), generated ? undefined : script, execution.functionalMode === true, execution.artifactsDir);
             script = apiritifRun.script;
           }
         }
@@ -299,7 +318,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
       },
       async startup(context) {
         if (context.signal.aborted) throw context.signal.reason;
-        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [existsSync(script) ? literalPattern(script) : script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
+        const args = junit ? junit.args : testng ? testng.args : dotnet ? dotnet.args : python ? [...pytestOptions, pytestCase?.selector ?? script, ...(apiritifCapture ? ['-p',apiritifPlugin] : []), ...(pytestCase ? ['--rootdir',pytestCase.root,...selectionPluginArgs] : []), `--junitxml=${join(dir, 'junit.xml')}`, ...(generated || apiritifRun ? [`--rootdir=${dir}`, ...(executor === 'selenium' && process.env.MINIPERF_SELENIUM_ASSERT_HOST ? ['--tb=line'] : [])] : []), '-q'] : executor === 'wdio' ? ['run', script] : executor === 'nunit' || executor === 'xunit' ? ['test', script, '--logger', 'trx;LogFileName=results.trx', '--results-directory', dir, ...(typeof settings.testFilter === 'string' ? ['--filter', settings.testFilter] : [])] : robotIterations ? robotIterations.args : executor === 'playwright' ? ['test', ...(selectedCase ? [caseFilePattern(selectedCase.file) + ':' + selectedCase.line + ':' + selectedCase.column, '--workers=1', '--reporter', 'json,' + metricsReporter + ',' + isolationReporter] : [existsSync(script) ? literalPattern(script) : script,...playwright!.args,'--reporter', 'json,' + metricsReporter]), '--output', join(dir, 'artifacts'), ...(execution.captureErrorBodies === false ? [] : ['--trace', 'on'])] : executor === 'mocha' ? mochaIterations ? mochaIterations.args : mochaCase ? selectedMochaArgs(script,dir,mochaCase) : [script, '--reporter', 'json', '--reporter-option', `output=${join(dir, 'native.json')}`] : ['run', script, '--reporters', 'json,' + newmanReporter, '--reporter-json-export', join(dir, 'native.json'), ...newmanArgs];
         const base = python || robot ? await pythonChildEnvironment(command,cwd,process.env,context.signal) : process.env;
         context.signal.throwIfAborted();
         const childEnv = generated && executor==='selenium'
@@ -319,9 +338,21 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         close = new Promise((resolveClose) => { child!.once('error', error => { launchError = error; done = true; resolveClose({ code: null, signal: null }); }); child!.once('close', (code, signal) => { done = true; resolveClose({ code, signal }); }); });
         void close.catch(() => {});
       },
-      async check(context) {
+      async check(outer) {
+        // Under the platform profile a failed case is a result, and a sample always names its users.
+        const context: typeof outer = !platform ? outer : Object.assign(Object.create(outer), {emit: async (event: Parameters<typeof outer.emit>[0]) => {
+          if (event.kind === 'functional-case' && (event.status === 'failed' || event.status === 'broken')) reportedFailure = true;
+          if ('sampleKind' in event && event.sampleKind && (event as {concurrency?: number}).concurrency === undefined)
+            return outer.emit({...event, concurrency:Number(load.concurrency ?? 1), partitionId:'users'} as typeof event);
+          return outer.emit(event);
+        }});
         if (!child || !close) throw new Error('Functional process was not started');
         const finished = done;
+        if (platform && !finished && apiritifRun?.performance && execution.onApiritifWatermark) {
+          for (const event of caseEvents(await drainApiritif(apiritifRun), identity)) await context.emit(event);
+          if (apiritifRun.before) await execution.onApiritifWatermark(Math.floor(apiritifRun.before / 1000) * 1000);
+        }
+        if (platform && !finished && junit) for (const event of caseEvents(await junit.drain(), identity)) await context.emit(event);
         if (dotnet) await dotnet.drain(context);
         if (mochaIterations) await mochaIterations.drain(context,finished);
         if (robotIterations) await robotIterations.drain(context);
@@ -354,7 +385,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             cases.push(...completed);
           } else if (apiritifRun) {
             if (result.code !== 0) throw new Error(`Apiritif worker exited ${result.code ?? result.signal}${apiritifRun.sensitive ? '' : ': ' + failure.trim()}`);
-            cases.push(...await apiritifCases(apiritifRun.report, apiritifRun.count));
+            cases.push(...(apiritifRun.performance ? await finishApiritif(apiritifRun) : await apiritifCases(apiritifRun.report, apiritifRun.count, apiritifRun.authored)));
           } else if (seleniumTransactions) {
             try {
               seleniumResults = await readSeleniumTransactions(seleniumTransactions.path, seleniumTransactions.labels, result.code === 0);
@@ -425,7 +456,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           if (result.code === 0 && dotnet) await dotnet.verifyComplete();
           else if (result.code === 0 && mochaIterations) await mochaIterations.verifyComplete();
           else if (result.code === 0 && robotIterations) await robotIterations.verifyComplete();
-          else if (result.code === 0 && cases.length === 0 && !filteredPlaywright) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
+          else if (result.code === 0 && cases.length === 0 && !apiritifRun && !filteredPlaywright) throw new Error(`${executor} produced no native result report: ${failure.trim()}`);
           if (executor==='pytest' && execution.functionalMode && !isolated && !pytestCase && result.code===1) {
             // In functional mode the wrapper records ordinary pytest failures; criteria own the run verdict.
             completedPytestFailures=cases.filter(item=>item.status==='failed' || item.status==='broken').length;
@@ -444,6 +475,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               setup.caseName = setup.label;
             }
           }
+          if (junit) cases.splice(0, junit.sent);
           const events = caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor:requestedExecutor});
           for (const event of events) {
             // The native functional consolidator receives a setup case. Performance criteria read transaction samples.
@@ -451,7 +483,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             await context.emit(event);
           }
           if (apiritifRun) {
-            const failed = cases.find(item => item.status === 'failed' || item.status === 'broken');
+            const failed = apiritifRun.performance ? undefined : cases.find(item => item.status === 'failed' || item.status === 'broken');
             if (failed) throw new Error(`Apiritif iteration failed: ${failed.message ?? failed.status}`);
           }
           if (missingCaptureBrowser && execution.captureErrorBodies !== false)
@@ -475,7 +507,9 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           }
           for (const trace of traces) for (const evidence of await observedFailures(trace.path, trace.label, scenarioId, execution.scenarioName ?? scenarioId)) await context.emit({ kind: 'failed-exchange', timestamp: evidence.timestamp as number, evidence });
         }
-        if (result.code !== 0 && !completedMochaFailure && !(result.code === 1 && (playwrightFailure || completedNewmanFailures || completedPytestFailures > 0 || observedMissingSource))) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
+        const reported = platform && reportedFailure && !execution.functionalMode && typeof result.code === 'number' &&
+          (result.code === 1 || (['mocha', 'robot'].includes(executor) && result.code > 0 && result.code < 251));
+        if (result.code !== 0 && !reported && !completedMochaFailure && !(result.code === 1 && (playwrightFailure || completedNewmanFailures || completedPytestFailures > 0 || observedMissingSource))) throw new Error(`${executor} exited ${result.code ?? result.signal}: ${failure.trim() || 'native test run failed'}`);
         return true;
       },
       async shutdown() {

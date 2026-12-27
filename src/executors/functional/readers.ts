@@ -8,8 +8,10 @@ import { applyWdioAttempt, type WdioAttempts } from './wdio.js';
 import type { RobotKeyword } from './robot-results.js';
 import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import {redactResultText} from '../../ldjson.js';
+import {platformResults,redact,redactValues} from '../../result-profile.js';
 import { networkAttachment, normalizeNavigation, type NavigationMetrics } from './playwright-metrics.js';
-export type FunctionalCase = NavigationMetrics & { timestampSource?: 'case'|'suite'; verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number|null; failed:boolean} | RobotKeyword)[] };
+export type FunctionalCase = NavigationMetrics & { timestampSource?: 'case'|'suite'; verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number|null; failed:boolean} | RobotKeyword)[]; rows?: FunctionalRow[] };
+export type FunctionalRow = { timeStamp: number; elapsed: number; Latency: number; label: string; bytes: number; responseCode: string; responseMessage: string; allThreads: number; success: 'true' | 'false' };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
 // Live reporters may anchor missing times to the active run. An imported file
@@ -207,35 +209,86 @@ export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
     stacktrace:typeof stacktrace === 'string' ? safeNewmanText(stacktrace) : undefined,
     message:typeof message === 'string' ? safeNewmanText(message) : undefined};
 }
+export function sampleOutcome(passed: boolean, code: string | undefined, message: string): 'passed' | 'failed_error_code' | 'failed_assertion' {
+  if (passed) return 'passed';
+  return Number(code) > 299 || message.startsWith('Embedded resource download error') || message.startsWith('Non HTTP response message') ? 'failed_error_code' : 'failed_assertion';
+}
+export function rowEvents(item: FunctionalCase & { rows: FunctionalRow[] }, common: Record<string, unknown>, values: readonly string[] = redactValues()): SampleEvent[] {
+  return item.rows.map(row => {
+    const passed = row.success === 'true';
+    const message = redact(row.responseMessage || 'unknown error', values);
+    return {
+      kind: 'observation', ...common, timestamp: row.timeStamp, timestampMs: row.timeStamp,
+      label: redact(row.label || item.label, values), sampleKind: 'transaction',
+      outcome: sampleOutcome(passed, row.responseCode, message),
+      elapsedMs: row.elapsed, latencyMs: row.Latency, connectMs: 0, bytes: row.bytes,
+      concurrency: row.allThreads, partitionId: 'users',
+      ...(row.responseCode && { responseCode: row.responseCode }),
+      ...(!passed && { error: { code: row.responseCode, message } }),
+    } as SampleEvent;
+  });
+}
+function caseLabel(item: FunctionalCase, executor: string): string {
+  if (executor === 'mocha') return item.caseName || item.label;
+  if (['junit', 'testng', 'pytest', 'robot'].includes(executor)) {
+    const at = item.label.indexOf('::');
+    return at < 0 ? item.label : item.label.slice(at + 2);
+  }
+  return item.label;
+}
+function caseFailure(item: FunctionalCase, executor: string): {code: string; message: string} {
+  const code = executor === 'playwright' ? (Number(item.responseCode) > 299 ? item.responseCode as string : '500')
+    : item.responseCode || (['junit', 'selenium'].includes(executor) || item.failureKind === 'error-code' ? '' : '400');
+  const trace = item.stacktrace;
+  const message = executor === 'junit' && trace ? trace.slice(0, 4096)
+    : executor === 'testng' && trace ? trace.split('\n')[0].replace(/^(?:[\w$]+\.)+(?=[\w$]+(?::|$))/, '')
+    : item.message || 'unknown error';
+  return {code, message};
+}
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
-  return cases.flatMap(item => {
+  const platform = platformResults(), values = redactValues();
+  const text = (value: string) => redact(value, values);
+  return cases.flatMap(original => {
+    // Mask before anything is cut or split, so no part of a secret can stay.
+    const item: FunctionalCase = !values.length ? original : {...original, label:text(original.label),
+      ...(original.caseName !== undefined && {caseName:text(original.caseName)}), ...(original.message !== undefined && {message:text(original.message)}),
+      ...(original.stacktrace !== undefined && {stacktrace:text(original.stacktrace)}),
+      ...(original.steps && {steps:original.steps.map(step => ({...step, label:text(step.label), ...('message' in step && step.message !== undefined && {message:text(step.message)})})) as FunctionalCase['steps']})};
     if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
-    const common = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity, label:item.label };
+    const plain = platform ? caseLabel(item, identity.executor) : item.label;
+    const base = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity };
+    const common = { ...base, label:item.label };
+    const tx = { ...base, label:plain };
     const trace=typeof item.stacktrace==='string' ? redactResultText(item.stacktrace) : '';
     const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {}),
       ...(item.caseName && {caseName:item.caseName}), ...(trace && {stacktrace:trace.length>16384 ? trace.slice(0,16384)+'\n[stacktrace truncated]' : trace})};
     const events: SampleEvent[] = [sample];
-    if (item.status !== 'skipped') {
-      const unknown = item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
-      const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code' : 'failed_assertion';
+    if (item.status !== 'skipped' && item.rows) events.push(...rowEvents({...item, rows:item.rows}, tx, values));
+    else if (item.status !== 'skipped') {
+      const failed = item.status === 'failed' || item.status === 'broken';
+      const unknown = platform ? item.status === 'unknown'
+        : item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
+      const failure = platform && failed ? caseFailure(item, identity.executor) : undefined;
+      const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code'
+        : failure ? sampleOutcome(false, failure.code, failure.message) : 'failed_assertion';
       events.push({
-        kind:unknown ? 'replay-unclassified' : 'observation', ...common, sampleKind:'transaction',
+        kind:unknown ? 'replay-unclassified' : 'observation', ...tx, sampleKind:'transaction',
         ...(item.verdictCode && {verdictCode:item.verdictCode}),
         ...(item.bytes !== undefined && {bytes:item.bytes}),
         ...(item.connectMs !== undefined && {connectMs:item.connectMs}),
         ...(item.latencyMs !== undefined && {latencyMs:item.latencyMs}),
         ...(item.responseCode !== undefined && {responseCode:item.responseCode}),
-        ...((item.status === 'failed' || item.status === 'broken') && item.message && {error:{code:item.responseCode ?? '',message:item.message}}),
+        ...(failure ? {error:failure} : failed && item.message && {error:{code:item.responseCode ?? '',message:item.message}}),
         outcome:unknown ? 'unclassified' : outcome,
-        ...(unknown && item.status !== 'unknown' && {failureObserved:true}), elapsedMs:item.elapsedMs,
+        ...(!platform && unknown && item.status !== 'unknown' && {failureObserved:true}), elapsedMs:item.elapsedMs,
       });
     }
     for (const step of item.steps ?? []) {
       if ('failed' in step) {
-        events.push({kind:'observation',...common,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
+        events.push({kind:'observation',...tx,sampleKind:'step',stepLabel:step.label,outcome:step.failed ? 'failed_error_code' : 'passed',elapsedMs:step.elapsedMs});
       } else if (step.timestampMs !== undefined && (step.status === 'passed' || step.status === 'failed')) {
         const unknown = step.status === 'failed' && !step.assertion;
-        events.push({...common,timestamp:step.timestampMs,timestampMs:step.timestampMs,sampleKind:'step',stepLabel:step.label,elapsedMs:step.elapsedMs,
+        events.push({...tx,timestamp:step.timestampMs,timestampMs:step.timestampMs,sampleKind:'step',stepLabel:step.label,elapsedMs:step.elapsedMs,
           kind:unknown ? 'replay-unclassified' : 'observation',outcome:unknown ? 'unclassified' : step.assertion ? 'failed_assertion' : 'passed',
           ...(unknown && {failureObserved:true})});
       }

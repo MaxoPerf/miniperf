@@ -107,7 +107,7 @@ export async function linkResponses(requests:Request[],provider:LinkProvider,sig
       warnings.push('Not linking responses: '+new URL(r.url).origin+' is a link-local or metadata address and is never probed.');
       return none;
     }
-    process.stderr.write('Probing '+targets.join(' and ')+' to link responses. Skip with --no-correlate.\n');
+    process.stderr.write('Probing '+targets.join(' and ')+' to link responses. Omit --correlate to skip.\n');
   }
   const temp=requests.map((_,n)=>'step-'+(n+1));
   const proposals=new Map<number,{parameter:string;producer:number;path:string}>();

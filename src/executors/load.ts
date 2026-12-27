@@ -4,6 +4,8 @@ import {hasPortableSteps} from '../portable-executors.js';
 import {generatedTimer} from './load/jmeter-throughput.js';
 import {LocustWorkers} from './load/locust-workers.js';
 import {K6Exit} from './load/k6-exit.js';
+import {maskFiles} from './load/mask-files.js';
+import {platformResults} from '../result-profile.js';
 import {locustPlan,locustTask,locustHook} from './load/locust.js';
 import {jmeterServers,remoteGauge} from './load/jmeter-distributed.js';
 import {shutdownJmeter} from './load/jmeter-shutdown.js';
@@ -452,6 +454,7 @@ class NativeLoad implements LifecycleInstance {
         this.pinSchedule=process.env.MAXOPERF_RUN_ID!==undefined && this.config['load-source']==='script';
         this.k6Results.metrics=new K6Metrics();
         this.k6Results.countIterations=!k6Imports(scriptText,'http');
+        this.k6Results.platform=platformResults();
         if (process.env.MAXOPERF_RUN_ID && scriptText.startsWith(perUserK6Header+'\n')) {
           // Anyone can write the portable header. Own the scenario so a look-alike cannot choose its VUs.
           const entry=join(this.dir,'managed-portable.js');
@@ -756,7 +759,9 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
     if(this.code===0 && this.rampBinding) await this.rampBinding.verify();
     if (this.id === 'k6' && this.code !== null && this.code !== 0)
       throw new K6Exit(this.code, String(this.config.scenarioId), this.dir, this.portableK6 && this.k6Results.portableFailure);
-    if (this.code !== 0) throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
+    // Locust exits 1 when any request failed. On the platform a failed request is a result.
+    if (this.code !== 0 && !(this.id === 'locust' && this.code === 1 && this.observationCount && platformResults()))
+      throw new Error(`${this.id} exited ${this.code ?? `on ${this.signalName}`}; see ${this.dir}`);
     // A native zero exit alone cannot establish that the portable budget
     // completed. Check all observed results after the final drain.
     if (this.portableLoad && !context.signal.aborted) {
@@ -771,17 +776,22 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       throw Error(`Managed Locust completed ${this.observationCount} of ${this.locustLimit} requests; check the time limit or early script exit`);
     if (this.id === 'molotov' && this.observationCount === 0) throw new Error('Molotov completed without observations');
     if (this.id === 'locust' && this.observationCount === 0) throw new Error('Locust completed without request observations');
-    if (this.id === 'k6' && this.observationCount === 0) {
+    if (this.id === 'k6' && this.observationCount === 0 && !this.k6Results.completedIteration) {
       // Splitting a schedule can leave a worker nothing to do. That is its whole share, not a broken script.
       if (!this.k6Args.includes('--execution-segment') || this.k6Results.metrics?.active !== false)
         throw new Error('k6 completed without request observations');
       await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',message:'This load-segment has no VUs or iterations. No requests were sent.'});
     }
     // k6 exits 0 when iterations throw, whether or not earlier requests succeeded.
-    if (this.id === 'k6' && !context.signal.aborted) {
+    // Locust exits 1, as it does for failed requests.
+    if ((this.id === 'k6' || (this.id === 'locust' && this.code === 1)) && !context.signal.aborted) {
       for await (const line of createInterface({input:createReadStream(join(this.dir,'stderr.log')),crlfDelay:Infinity}))
-        if (/level=error (?:msg="Uncaught \(in promise\)|.* source=stacktrace$)/.test(line))
-          throw new Error(`k6 script errors; see ${this.dir}`);
+        if (/level=error (?:msg="Uncaught \(in promise\)|.* source=stacktrace$)|^MiniPerf: a Locust task raised an error$/.test(line))
+        {
+          if (!this.observationCount || !platformResults()) throw new Error(`${this.id} script errors; see ${this.dir}`);
+          await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,severity:'warning',message:`The ${this.id === 'k6' ? 'k6' : 'Locust'} script threw an error in at least one iteration; see ${this.dir}`});
+          break;
+        }
     }
     if (this.id === 'jmeter' && this.observationCount === 0) {
       if (this.servers.length) throw Error('Distributed JMeter completed without remote observations');
@@ -804,6 +814,7 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       if (this.done) await this.finishEvidence(context, true);
     } finally {
       if(this.preparedPlan) await rm(this.preparedPlan,{force:true});
+      await maskFiles(this.dir);
       if (this.pythonWorkDir) await rm(this.pythonWorkDir, {recursive:true, force:true});
     }
   }
@@ -946,7 +957,9 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
     await context.emit({
       kind: 'observation', timestamp: record.timestampMs, timestampMs: record.timestampMs,
       scenarioId: this.config.scenarioId, ...(this.scenarioRef !== undefined && {scenarioRef: this.scenarioRef}),
-      executor: this.id, label: record.label, sampleKind: record.kind ?? 'transaction',
+      executor: this.id, label: record.label,
+      // The platform reads each Locust request as its own transaction, as its rules do.
+      sampleKind: this.id === 'locust' && platformResults() ? 'transaction' : record.kind ?? 'transaction',
       ...record.metrics, ...(record.workerId && {workerId: record.workerId}),
       outcome: record.outcome, elapsedMs: record.elapsedMs,
       ...(record.outcome !== 'passed' && {error: {code: record.code, message: record.message}}),

@@ -8,10 +8,12 @@ interface Element {
   replacement?:string;
   valueStart?:number;
   ramp?:number;
+  ctg?:Map<string,boolean>;
+  unitStart?:number;
 }
 
 /**
- * Patch the main loop of enabled standard groups. Nested workload loops keep their own counts.
+ * Patch the main loop of enabled standard groups, and the schedule properties of Concurrency Thread Groups. Nested workload loops keep their own counts.
  * A ramp or hold in seconds sets the group schedule; without iterations the loop then runs until it ends.
  */
 export function jmeterIterations(source:string, iterations?:number, ramp?:number, hold?:number):string {
@@ -32,9 +34,23 @@ export function jmeterIterations(source:string, iterations?:number, ramp?:number
     const node:Element={tag:tag.name,start}, parent=stack.at(-1);
     const topLevel=stack.length===3 && stack[0]?.tag==='jmeterTestPlan' && stack[1]?.tag==='hashTree' && parent?.tag==='hashTree';
     if(topLevel && tag.attributes.enabled!=='false' && tag.name.endsWith('ThreadGroup') && !['SetupThreadGroup','PostThreadGroup'].includes(tag.name)) {
+      if(tag.name==='com.blazemeter.jmeter.threads.concurrency.ConcurrencyThreadGroup' && !tag.isSelfClosing) {
+        node.ctg=new Map();
+        groups++;
+        stack.push(node);
+        return;
+      }
       if(tag.name!=='ThreadGroup' || tag.isSelfClosing) throw new Error(`Unsupported thread group for a JMeter load override: ${tag.name}`);
       node.group=true;
       groups++;
+    }
+    if(parent?.ctg && ['RampUp','Hold','Iterations','Unit'].includes(tag.attributes.name)) {
+      const key=tag.attributes.name;
+      if(parent.ctg.has(key)) throw new Error(`Duplicate JMeter concurrency property: ${key}`);
+      parent.ctg.set(key,true);
+      if(key==='Unit') node.unitStart=parser.position;
+      const value={RampUp:ramp,Hold:hold,Iterations:iterations}[key];
+      if(value!==undefined) node.replacement=`<stringProp name="${key}">${value}</stringProp>`;
     }
     if(parent?.group && tag.attributes.name==='ThreadGroup.main_controller') {
       if(tag.attributes.elementType!=='LoopController') throw new Error('JMeter load overrides require a standard main loop controller');
@@ -59,6 +75,18 @@ export function jmeterIterations(source:string, iterations?:number, ramp?:number
       stack.at(-1)!.ramp=Number(text);
     }
     if(node.replacement!==undefined) edits.push({start:node.start,end:parser.position,text:node.replacement});
+    if(node.unitStart!==undefined && (ramp!==undefined || hold!==undefined) &&
+        source.slice(node.unitStart,source.lastIndexOf('<',parser.position-1)).trim()!=='S')
+      throw new Error('JMeter concurrency schedule overrides require seconds');
+    if(node.ctg) {
+      const end=source.lastIndexOf('<',parser.position-1);
+      const timed=ramp!==undefined || hold!==undefined;
+      // Without a unit the plugin counts in minutes.
+      if(timed && !node.ctg.has('Unit') && (ramp===undefined && node.ctg.has('RampUp') || hold===undefined && node.ctg.has('Hold')))
+        throw new Error('JMeter concurrency schedule overrides require seconds');
+      for(const [key,value] of Object.entries({RampUp:ramp,Hold:hold,Iterations:iterations,Unit:timed ? 'S' : undefined}))
+        if(value!==undefined && !node.ctg.has(key)) edits.push({start:end,end,text:`<stringProp name="${key}">${value}</stringProp>`});
+    }
     if(node.group) {
       const end=source.lastIndexOf('<',parser.position-1);
       const added=(node.controller?'':controller) + `<boolProp name="ThreadGroup.scheduler">${scheduled}</boolProp>` +

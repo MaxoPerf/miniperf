@@ -212,6 +212,15 @@ test('recorded checkout JTL projects its HTTP 200 assertion failure exactly once
   }
 });
 
+test('a refused row names its field and row number, never a value',async t=>{
+  const {directory,kpi,rows}=await fixture(t);
+  const all=rows.findIndex(row=>row.outcome==='all');
+  await writeFile(kpi,lines(rows.map((row,at)=>at===all?{...row,executor:'private-engine'}:row)));
+  await assert.rejects(externalReport(directory),e=>/unexpected evidence schema at row \d+: executor invalid_value/.test(e.message)&&!e.message.includes('private'));
+  await writeFile(kpi,lines(rows.map((row,at)=>{if(at!==all)return row;const {succ,fail,...rest}=row;return rest;})));
+  await assert.rejects(externalReport(directory),/samples without a pass or fail outcome/);
+});
+
 async function saved(t,samples,executor='external-results-loader'){
   const directory=await mkdtemp(join(process.cwd(),'.local-report-'));
   t.after(()=>rm(directory,{recursive:true,force:true}));

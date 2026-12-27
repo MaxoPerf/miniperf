@@ -78,3 +78,20 @@ test('server failures map to the shared taxonomy',async()=>{
   mock(()=>json(200,{value:{}}));
   await assert.rejects(p.launch({browser:'chrome',credentialsRef:'env:APPIUM_SERVER_URL'},signal()),e=>e.code==='provider-unavailable');
 });
+
+// feature: workloadKeys/provider
+test('deferSession makes no HTTP call and keeps the capability checks',async()=>{
+  const calls=server();
+  const s=await p.launch({browser:'chrome',deferSession:true,credentialsRef:'env:APPIUM_SERVER_URL',capabilities:{os:'android',device:'pixel-7'}},signal());
+  assert.equal(calls.length,0);
+  assert.equal(s.webdriver.endpoint,URL_VALUE);
+  assert.equal(s.webdriver.capabilities.browserName,'Chrome');
+  assert.equal(s.webdriver.capabilities['appium:automationName'],'UiAutomator2');
+  assert.equal(s.webdriver.capabilities['appium:deviceName'],'pixel-7');
+  await p.close(s.id);
+  assert.equal(calls.length,0);
+  for(const key of ['app','appium:bundleId'])
+    await assert.rejects(p.launch({browser:'chrome',deferSession:true,credentialsRef:'env:APPIUM_SERVER_URL',capabilities:{[key]:'x'}},signal()),e=>e.code==='capability-unsupported');
+  await assert.rejects(p.launch({browser:'chrome',deferSession:true},signal()),e=>e.code==='auth-failed');
+  assert.equal(calls.length,0);
+});

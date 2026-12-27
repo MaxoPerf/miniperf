@@ -197,7 +197,7 @@ Built-in aliases accept one or two dashes. Common choices are `-local`, `-sequen
 | `iterations` | Count limit. Its unit depends on the executor and load source. |
 | `rampUp`, `holdFor` | Durations for starting users and limiting runtime. See the engine table before combining them. |
 | `throughput` | Target requests per second where supported. Generated JMeter and Gatling accept a local mapping such as `{local: 10}`. |
-| `delay`, `startAt` | Add a delay to the wait until a local clock time such as `"14:30"` or `"2030-01-15 14:30:15"`. A past time contributes zero wait. |
+| `delay`, `startAt` | Add a delay to the wait until a local clock time such as `"14:30"` or `"2030-01-15 14:30:15"`. A past time contributes zero wait. Quote the time. YAML reads an unquoted `10:30` as a number, and MiniPerf refuses it. |
 | `env` | Per-execution child environment for supporting engines. Use identifier names and scalar strings, numbers or booleans. |
 | `loadSource` | For k6 select `yaml` or `script`. For a portable Gatling request list set `yaml`. Omit this key for local Gatling feeders and exported Gatling API steps. |
 | `steps` | Numeric legacy pacing option. Native k6 warns and ignores positive values. Use script stages for k6. |
@@ -615,6 +615,9 @@ These go under `modules.cloud` or `modules.maxoperf`.
 | `delete-test-files` | `false` keeps remote files that a local run no longer has. |
 | `public-report` | `true` creates a public report link that expires after one month. |
 | `upload-artifacts` | Not supported. Only results are uploaded, and `true` prints a warning. |
+| `report-name` | Names the stored local results as `NAME-results`. Also written `reportName`. |
+| `generate-failed-transactions` | `true` writes `failed_transactions.json` to the artifacts of a local run. Also written `generateFailedTransactions`. |
+| `upload-evidence` | `true` attaches redacted failure samples to the stored report and needs an API key. Also written `uploadEvidence`. |
 | `data-address`, `test-type` | Accepted from older files and ignored with a message. |
 | `cloud-mode`, `dedicated-ips`, `send-report-email`, `session-id`, `master-id`, `calibration-id`, `calibration-step-id` | No MaxoPerf counterpart. Rejected, because ignoring them would change what runs remotely. |
 

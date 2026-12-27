@@ -7,12 +7,14 @@ export interface Criterion {
   timeframeSeconds: number; stop: boolean; fail: boolean; message?: string; optional?: boolean;
 }
 export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string; optional?: boolean; actionWritten?: boolean }
+export interface WrittenRule { subject: string; condition: string; threshold: string; label?: string; logic?: string; timeframe?: string }
 export interface CriterionReport {
   rule: string; name: string; triggered: boolean; fail: boolean; unavailable: boolean; missingLabel?: string; skipped?: true; missingFails?: true;
   message?: string; actual: number | null; unit: 's' | '%' | 'bytes' | 'count';
+  label?: string; threshold?: number; written?: WrittenRule;
 }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
+interface Entry { criterion: Criterion; written: WrittenRule; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; value: number }[] }
 
 const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
@@ -186,7 +188,9 @@ export class CriteriaEvaluator {
       const config = criterionConfig(value);
       const criterion = normalizeCriterion(config);
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
-      return { criterion, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
+      const written = { subject: String(config.subject), condition: String(config.condition), threshold: String(config.threshold),
+        ...Object.fromEntries((['label', 'logic', 'timeframe'] as const).filter(key => config[key] !== undefined).map(key => [key, String(config[key])])) } as WrittenRule;
+      return { criterion, written, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [] };
     });
     this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
@@ -268,9 +272,10 @@ export class CriteriaEvaluator {
   }
   reports(): CriterionReport[] {
     return this.entries.map(entry => {
-      const {criterion: c, triggered, unavailable, actual, missingLabel} = entry;
+      const {criterion: c, triggered, unavailable, actual, missingLabel, written} = entry;
       return { rule: ruleText(entry), name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`,
-        triggered, fail: c.fail, unavailable, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c) };
+        triggered, fail: c.fail, unavailable, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c),
+        ...(c.label && { label: c.label }), threshold: c.threshold, written };
     });
   }
   state(): CriteriaState {

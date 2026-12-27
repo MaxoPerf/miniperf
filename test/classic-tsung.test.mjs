@@ -31,7 +31,7 @@ test('Tsung rejects invalid session inputs before running',async t=>{
     {headers:{'X-Duplicate':'a','x-duplicate':'b'}}, {'think-time':'500ms'}, {unknown:true}]) {
     await assert.rejects(prepare({requests:[{url,...request}]}),/tsung/i);
   }
-  for(const load of [{'ramp-up':'1s'}, {throughput:5}, {'hold-for':undefined}, {concurrency:0}])
+  for(const load of [{throughput:5}, {'hold-for':undefined}, {concurrency:0}])
     await assert.rejects(prepare({requests:[url]},load),/tsung/i);
 });
 
@@ -161,7 +161,7 @@ test('actual Tsung emits HTTP protocol observations from generated session',{ski
     assert.equal(samples[1].error.code,'503');
     const aggregate=new ResultAggregator();
     for(const sample of samples)aggregate.add(sample);
-    const summary=aggregate.snapshot({sampleKind:'request'});
+    const summary=aggregate.snapshot({sampleKind:'transaction'});
     assert.equal(summary.count,2);
     assert.equal(summary.concurrency,1);
     assert.ok(samples.every(e=>e.elapsedMs>=0&&Number.isSafeInteger(e.timestampMs)&&e.evidenceAvailability==='unavailable'));

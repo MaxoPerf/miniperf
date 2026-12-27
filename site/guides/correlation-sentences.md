@@ -93,7 +93,7 @@ Linked steps[0] → steps[1]: $.orders[0].id → query ref
 
 The lock records the link on the requests themselves (`extract` on the producer, `query: {ref: '${orders}'}` on the consumer), so the frozen run sends a fresh id each iteration. Probing sends real GET and POST requests, at most two passes plus one retry per linked step. A step that is not GET or POST, or sends form data, is not probed.
 
-- `--correlate` (no value) opts in to live probing, including for a project whose lock is already compiled. `--no-correlate` turns off probes for this project. Compilation can still use a provider.
+- <a id="no-correlate"></a>`--correlate` (no value) opts in to live probing, including for a project whose lock is already compiled. Without it, nothing is probed, so the former opt-out flag was removed. Compilation can still use a provider.
 - `--correlate visits.json` links from recordings you supply instead of probing. Each visit is an array of `{id, url, status, body}` in step order. Use the compiled step id (`steps[0]`, `steps[1]`) or the default `step-1`, `step-2`.
 - `--save-recordings FILE` keeps the recordings compile made, in that same format.
 - To review a link before accepting it, use `miniperf plan` and [`compile --approve-correlation`](correlation.md#approve-a-mapping-and-run-it) on explicit `request` steps.

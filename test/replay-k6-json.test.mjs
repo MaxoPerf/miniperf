@@ -49,7 +49,9 @@ test('streamed k6 JSON detects Metric records, buffers split UTF-8 and counts on
     kind:'observation',executor:'external-results-loader',scenarioId:'cart',scenarioRef:'shop',
     timestamp:Date.parse(timestamp),timestampMs:Date.parse(timestamp),responseCode:'418',
     elapsedMs:12.5,label:'Read 📖',sampleKind:'transaction',outcome:'passed',concurrency:4,
-    evidenceAvailability:'unavailable',partitionId:events[0].partitionId
+    evidenceAvailability:'unavailable',partitionId:events[0].partitionId,
+    // data_received is per window and spreads evenly over the window's two requests.
+    bytes:100
   });
   assert.equal(events[2].label,'fallback');
   assert.equal(events[2].kind,'replay-unclassified');

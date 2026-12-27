@@ -80,13 +80,14 @@ These development-build diagnostics cover [AI conditions](https://miniperf.io/li
 | <a id="runtime_ai_control_failed"></a>`RUNTIME_AI_CONTROL_FAILED` | A control, its selected steps or its deadline failed. | Check the last receipt and actual effects before repeating any write. |
 | <a id="runtime_ai_decision_invalid"></a>`RUNTIME_AI_DECISION_INVALID` | The reply has the wrong shape, type or label. | Return a boolean or one exact declared label for the current observation. |
 | <a id="runtime_ai_decision_uncertain"></a>`RUNTIME_AI_DECISION_UNCERTAIN` | The evaluator reports insufficient evidence. The decision stops and neither branch runs. | Clarify the question or wait for better evidence. Never treat uncertainty as false. |
-| <a id="runtime_ai_invalid_response"></a>`RUNTIME_AI_INVALID_RESPONSE` | A repeated check did not produce a boolean. | Check the provider contract and remove any string conversion. |
 | <a id="runtime_ai_attempts_exhausted"></a>`RUNTIME_AI_ATTEMPTS_EXHAUSTED` | The last allowed check did not finish the wait or loop. | Review the final answer and body count before increasing limits. A final while body may have run. |
 | <a id="runtime_ai_unisolated_evidence"></a>`RUNTIME_AI_UNISOLATED_EVIDENCE` | The browser cannot safely isolate sensitive values for this combination of runtime steps. | Separate the steps or use a supported isolated capture with synthetic data. |
 | <a id="runtime_ai_browser_failed"></a>`RUNTIME_AI_BROWSER_FAILED` | The native browser program stopped unexpectedly. | Inspect the driver log and check the page for completed actions. |
 | <a id="runtime_ai_page_snapshot_failed"></a>`RUNTIME_AI_PAGE_SNAPSHOT_FAILED` | The driver could not read a stable page snapshot. | Check the active window and supported page content. |
 | <a id="runtime_ai_mask_overlay_failed"></a>`RUNTIME_AI_MASK_OVERLAY_FAILED` | The browser could not apply the required mask. | Check page restrictions and capture support. Keep masking enabled. |
 | <a id="runtime_ai_screenshot_failed"></a>`RUNTIME_AI_SCREENSHOT_FAILED` | The browser could not capture the viewport. | Check the browser session and page readiness. |
+
+<a id="runtime_ai_invalid_response"></a>The code for a repeated check without a boolean answer was removed and no run reports it. Use the reason code that the failed visit records.
 
 ## Check runtime AI step outcomes
 
@@ -150,12 +151,13 @@ A step with a `judge` block ends in one of these when it does not pass. See [jud
 
 | Code | Meaning |
 | --- | --- |
-| <a id="deterministic_precheck_failed"></a>`deterministic_precheck_failed` | A deterministic key on the step failed, so no judge was called. |
 | <a id="judge_unavailable"></a>`judge_unavailable` | The judge provider was unavailable or rate limited. |
 | <a id="judge_uncertain"></a>`judge_uncertain` | The judge reply was not a valid score. |
 | <a id="judge_refused"></a>`judge_refused` | The judge provider refused the evidence. |
 | <a id="budget_exhausted"></a>`budget_exhausted` | The cost or time budget ran out before every sample finished, or `max_cost_usd` is set and a call's cost is unknown (fail closed). |
 | <a id="score_regression"></a>`score_regression` | The score fell further below the baseline run than `max_score_drop` allows. |
+
+<a id="deterministic_precheck_failed"></a>The code for a failed check before judging was removed. A failed `status` or other deterministic key on a judged step now fails as an ordinary HTTP assertion, and no judge is called.
 
 ## Inference provider failures
 

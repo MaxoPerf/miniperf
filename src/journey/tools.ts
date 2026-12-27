@@ -8,7 +8,7 @@ import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {StreamableHTTPClientTransport,StreamableHTTPError} from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import {z} from 'zod';
-import {callExternal,httpRefused,toolFile,type ToolDelivery} from './tool-external.js';
+import {callExternal,expandHeaders,httpRefused,toolFile,type ToolDelivery} from './tool-external.js';
 import {packageEntry} from './tool-pins.js';
 
 import {origin,tunnelToken} from './tunnels.js';
@@ -84,8 +84,18 @@ async function interruptible<T>(signal:AbortSignal, work:()=>Promise<T>):Promise
   finally { signal.removeEventListener('abort',stop); }
 }
 
-import {aiJson,collectCredentials} from './ai-json.js';
-export {aiJson,collectCredentials};
+import {aiJson,collectCredentialValue,collectCredentials as collectRaw} from './ai-json.js';
+export {aiJson};
+/** Masks the values that `${env.NAME}` in a tool header expands to, as well as the text as written. */
+export function collectCredentials(secrets:Set<string>,...sources:unknown[]) {
+  collectRaw(secrets,...sources);
+  for(const source of sources)if(source&&typeof source==='object'&&!Array.isArray(source))
+    for(const [name,value] of Object.entries(source as Record<string,unknown>)) {
+      if(typeof value!=='string'||!value.includes('${env.'))continue;
+      collectCredentialValue(secrets,expandHeaders({[name]:value},true)![name]!);
+      for(const [,variable] of value.matchAll(/\$\{env\.(\w+)\}/g))collectCredentialValue(secrets,process.env[variable!]??'');
+    }
+}
 
 /** Per-user registry. Only construct after the caller has granted project tool execution. */
 export function createTools(project:Fields, root:string, signal:AbortSignal, tunnels:Readonly<Record<string,string>>={},

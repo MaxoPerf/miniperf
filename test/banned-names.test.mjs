@@ -24,6 +24,9 @@ const allowed={
   'test/fixtures/jmx-rampup.jmx':jmeterClasses,
   'test/load-jmeter-control.test.mjs':jmeterClasses,
   'test/jmeter-prewarm.test.mjs':[randomCsv[1],rteSampler+'RTESampler'],
+  'src/executors/load/jmeter-iterations.ts':[jmeterClasses[1]],
+  'test/jmeter-ctg-override.test.mjs':[jmeterClasses[1]],
+  'test/packed-load-engines.test.mjs':jmeterClasses.slice(0,2),
 };
 const self='test/banned-names.test.mjs';
 

@@ -1,5 +1,6 @@
 import {seleniumJob} from './selenium-job.js';
 import {publisherBridge} from './selenium-publisher-bridge.js';
+import {pythonMask} from '../../result-profile.js';
 // Fixed Selenium operations. All scenario strings enter this module as JSON data.
 const seleniumRuntime = String.raw`
 from urllib.parse import parse_qs, urlsplit
@@ -249,7 +250,7 @@ def read_value(target, read, seconds, relocate=None, expected=None, message=None
             return actual
         remaining = deadline - time.monotonic()
         if remaining <= 0:
-            raise AssertionError(message)
+            raise AssertionError(message(actual) if callable(message) else message)
         time.sleep(min(0.1, remaining))
 
 def dom_attribute(element, attribute):
@@ -461,7 +462,7 @@ def run_actions(driver, actions, variables, timeout, host_assert, start_values, 
         elif kind == 'storeString':
             variables[action['variable']] = value
         elif kind == 'assertTitle':
-            read_value(driver, lambda page: page.title, auto_wait, expected=value, message='Selenium title assertion failed')
+            read_value(driver, lambda page: page.title, auto_wait, expected=value, message=lambda actual: '%r != %r' % (actual, value) if os.environ.get('MINIPERF_RESULT_PROFILE') == 'platform' else 'Selenium title assertion failed')
         else:
             locators = resolve_locators(action['locators'])
             shadow = len(locators) == 1 and locators[0][0] == 'shadow'
@@ -577,6 +578,7 @@ def run_journey(driver, config, host_assert, capture):
     initial_names = set(variables)
     private = has_runtime_values(config)
     driver._miniperf_private = private
+    platform = os.environ.get('MINIPERF_RESULT_PROFILE') == 'platform'
     mask_values = [value for key,value in os.environ.items() if key.startswith('MAXOPERF_RUNTIME__') and value] if private else []
     first_error = None
     markers = FlowMarkers(driver, config['scenarioName']) if config.get('markers') else None
@@ -588,6 +590,7 @@ def run_journey(driver, config, host_assert, capture):
                                       (lambda _: '[REDACTED]') if config.get('privateValues') else str)
             for secret in sorted(mask_values,key=len,reverse=True):
                 label = label.replace(secret,'[REDACTED]')
+            label = mask(label)
             started = time.time_ns() / 1e6
             clock = time.perf_counter_ns()
             error = None
@@ -602,21 +605,26 @@ def run_journey(driver, config, host_assert, capture):
                 if config.get('thinkTime'):
                     time.sleep(config['thinkTime'])
             except Exception as failure:
-                if private and not (isinstance(failure,KeyError) and str(failure.args[0]).startswith('MAXOPERF_RUNTIME__')):
+                if private and (config.get('privateValues') or not platform) and not (isinstance(failure,KeyError) and str(failure.args[0]).startswith('MAXOPERF_RUNTIME__')):
                     failure = AssertionError('Selenium assertion failed') if isinstance(failure,AssertionError) else RuntimeError('Selenium action failed')
                 error = failure
                 if first_error is None:
                     first_error = failure
             elapsed = (time.perf_counter_ns() - clock) / 1e6
             ended = time.time_ns() / 1e6
+            text = mask(str(error)).strip() if error is not None else ''
+            if not platform:
+                error_text = type(error).__name__ if error is not None else None
+            else:
+                error_text = None if error is None else (type(error).__name__ + (': ' + text if text else ''))[:4096]
             result = {'index': index, 'label': label, 'start': started, 'end': ended, 'elapsed': elapsed,
-                      'error': type(error).__name__ if error is not None else None,
+                      'error': error_text,
                       'assertion': isinstance(error, AssertionError)}
             report.write(json.dumps(result) + '\n')
             report.flush()
             if markers:
                 status = 'passed' if error is None else 'failed' if isinstance(error, AssertionError) else 'broken'
-                markers.send('stop', {'status': status, 'message': '' if error is None else str(error)})
+                markers.send('stop', {'status': status, 'message': '' if error is None else mask(str(error))})
             if capture:
                 capture.drain(driver)
             if error is not None and (config['stopAfterFailure'] or host_assert is not None):
@@ -629,7 +637,7 @@ def run_journey(driver, config, host_assert, capture):
 def launch(config, proxy, capture):
     if config.get('remoteUrl'):
         browser = config.get('browser')
-        options = webdriver.SafariOptions() if browser == 'safari' else webdriver.FirefoxOptions() if browser == 'firefox' else webdriver.ChromeOptions()
+        options = webdriver.SafariOptions() if browser == 'safari' else webdriver.FirefoxOptions() if browser == 'firefox' else webdriver.EdgeOptions() if browser == 'edge' else webdriver.ChromeOptions()
         for name, value in (config.get('capabilities') or {}).items():
             options.set_capability(name, value)
         return webdriver.Remote(command_executor=config['remoteUrl'], options=options)
@@ -640,9 +648,10 @@ def launch(config, proxy, capture):
             options.set_capability(name, value)
         return webdriver.Safari(options=options, service=SafariService('/usr/bin/safaridriver'))
     firefox = config.get('browser') == 'firefox'
-    options = webdriver.FirefoxOptions() if firefox else webdriver.ChromeOptions()
+    edge = config.get('browser') == 'edge'
+    options = webdriver.FirefoxOptions() if firefox else webdriver.EdgeOptions() if edge else webdriver.ChromeOptions()
     capabilities = dict(config.get('capabilities') or {})
-    native = capabilities.pop('moz:firefoxOptions' if firefox else 'goog:chromeOptions', None) or {}
+    native = capabilities.pop('moz:firefoxOptions' if firefox else 'ms:edgeOptions' if edge else 'goog:chromeOptions', None) or {}
     for name, value in capabilities.items():
         options.set_capability(name, value)
     for name, value in native.items():
@@ -659,7 +668,7 @@ def launch(config, proxy, capture):
                 options.set_preference(preference, setting)
         else:
             options.add_experimental_option(name, value)
-    binary = config['firefoxBinary' if firefox else 'chromeBinary'] or native.get('binary')
+    binary = native.get('binary') if edge else config['firefoxBinary' if firefox else 'chromeBinary'] or native.get('binary')
     if binary:
         options.binary_location = binary
     if config['headless']:
@@ -667,6 +676,11 @@ def launch(config, proxy, capture):
         if not firefox:
             options.add_argument('--disable-dev-shm-usage')
             options.add_argument('--disable-gpu')
+    if edge:
+        from selenium.webdriver.edge.service import Service as EdgeService
+        if config['noSandbox']:
+            options.add_argument('--no-sandbox')
+        return webdriver.Edge(options=options, service=EdgeService(config['driverPath']) if config['driverPath'] else EdgeService())
     if firefox:
         from selenium.webdriver.firefox.service import Service as FirefoxService
         return webdriver.Firefox(options=options, service=FirefoxService(config['driverPath']) if config['driverPath'] else FirefoxService())
@@ -734,6 +748,7 @@ export function seleniumScript(payload: string): string {
 from selenium import webdriver
 from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.common.by import By
+${pythonMask}
 ${seleniumRuntime}
 ${publisherBridge}
 ${seleniumJob}

@@ -49,7 +49,7 @@ export function* tsungProtocolRecords(data: Buffer, scenarioId: string, scenario
       bytes = Number(fields[7]),
       elapsedMs = Number(fields[8]);
     if (
-      !/^[1-5]\d\d$/.test(status) ||
+      !/^(?:\d{3}|error_no_http_status)$/.test(status) ||
       !/^\d+$/.test(fields[7]) ||
       !Number.isSafeInteger(bytes) ||
       !decimal.test(fields[8]) ||
@@ -62,16 +62,22 @@ export function* tsungProtocolRecords(data: Buffer, scenarioId: string, scenario
       scenarioId,
       ...(scenarioRef !== undefined && { scenarioRef }),
       executor: 'tsung',
-      sampleKind: 'request',
+      sampleKind: 'transaction',
       label: requestLabel(fields[4], fields[5]),
       elapsedMs,
       bytes,
-      responseCode: status,
+      ...(/^[1-5]\d\d$/.test(status) && { responseCode: status }),
       evidenceAvailability: 'unavailable',
     };
     // Match/error fields carry arbitrary text, not a portable failure type.
     if (fields[10] || fields[11])
       yield { ...base, kind: 'replay-unclassified', failureObserved: true, outcomeAvailability: 'unavailable' };
+    else if (!/^\d{3}$/.test(status))
+      yield { ...base, kind: 'observation', outcome: 'failed_error_code',
+        error: { code: '', message: 'The server closed the connection without a response' } };
+    else if (!base.responseCode)
+      yield { ...base, kind: 'observation', outcome: 'failed_error_code',
+        error: { code: status, message: `Unexpected response status ${status}` } };
     else if (Number(status) >= 400)
       yield {
         ...base,
