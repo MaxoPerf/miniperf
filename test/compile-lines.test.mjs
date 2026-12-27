@@ -550,3 +550,20 @@ for(const over of ['a page','messages'])test('the check of the caller is awaited
     assert.ok(log.length<=2*(stop-1),log.join());
   }
 });
+
+test('a check that needs no provider waits for the page, and says what was not there',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const press={compile:async()=>[{click:{role:'button',name:'Sign in'}}]};
+  const open=late=>w.page.setContent('<title>In</title><button onclick="'+(late?
+    'setTimeout(()=>{document.title=\'Reports\';document.body.append(\'Welcome back\')},2500)':'')+'">Sign in</button>');
+  const lines=[line('a','Click Sign in'),line('b','Ensure the page says Welcome back'),line('c','Check the page title is Reports')];
+  await open(true);
+  const slow=await compile(w,lines,{provider:press});
+  assert.deepEqual(shown(slow),['a:compiled','b:compiled','c:compiled'],dbg(slow).join());
+  await open(false);
+  const never=await compile(w,lines,{provider:press});
+  assert.deepEqual(shown(never),['a:compiled','b:failed']);
+  assert.deepEqual([never.lines[1].reason,never.lines[1].error],['assertion','Text "Welcome back" not found']);
+  const title=await compile(w,[lines[2]],{provider:press});
+  assert.deepEqual([title.lines[0].reason,title.lines[0].error],['assertion','Title differs, expected "Reports"']);
+});

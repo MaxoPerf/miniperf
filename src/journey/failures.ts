@@ -196,10 +196,10 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
     const subject=step&&authored(step,detail).subject;
     message='Element not found'+(subject&&!credentialName(subject)?': '+maskQuery(subject):'');
   }else if(interrupted==='timed_out')message=own??'Step timed out';
-  else if(detail&&!detail.sensitive&&detail.reason!==undefined&&(detail.field==='body'||detail.field==='headers'||detail.field==='status')
+  else if(detail&&!detail.sensitive&&detail.reason!==undefined&&(detail.field==='body'||detail.field==='browser'||detail.field==='headers'||detail.field==='status')
     &&typeof detail.expected==='string'&&/^(?:expected|unwanted) (?:text|pattern)/.test(detail.reason)){
     const [,wanted,kind]=/^(expected|unwanted) (text|pattern)/.exec(detail.reason)!;
-    message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'?capital(kind):kind)+' "'+detail.expected+'" '+(wanted==='expected'?'not found':'found');
+    message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'||detail.field==='browser'?capital(kind):kind)+' "'+detail.expected+'" '+(wanted==='expected'?'not found':'found');
   }else if(detail&&!detail.sensitive&&detail.field==='status'&&typeof detail.actual==='number'){
     message='Status '+detail.actual+(detail.reason==='status must differ'?' is not allowed':detail.expected===undefined?'':', expected '+String(detail.expected));
   }else if(step&&detail?.reason==='text differs'&&!detail.sensitive){
