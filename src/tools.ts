@@ -77,9 +77,9 @@ async function verifyRaw(path: string, opts: ToolInstallOptions): Promise<Instal
   }
   return probe(path, opts);
 }
-/** JMeter initializes the JVM and its plugin classpath even for --version. */
+/** Java and JMeter start a JVM even for --version. The first start of a fresh one takes over 30 s on a busy Windows machine. */
 export async function probeToolVersion(name: string, path: string, args: readonly string[], env?: NodeJS.ProcessEnv,
-  signal?: AbortSignal, timeoutMs = name === 'jmeter' ? 90_000 : name === 'java' ? 30_000 : 10_000) {
+  signal?: AbortSignal, timeoutMs = name === 'jmeter' || name === 'java' ? 90_000 : 10_000) {
   checkAbort(signal);
   const child = spawn(path, args, {env, detached:process.platform !== 'win32', windowsHide:true, stdio:['ignore','pipe','pipe']});
   let failure: PrerequisiteError | undefined;
