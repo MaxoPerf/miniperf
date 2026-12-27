@@ -33,6 +33,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {entrySample,evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
+import {hrefsIn,runProbe} from './question-look.js';
 import {evaluatePredicate} from './predicate.js';
 import {tapeEntry} from './question-evidence-mask.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
@@ -269,6 +270,8 @@ export function liveDriver(bundle:Project,options:Settings){
   const tape:TapeEntry[]=[];
   const taping=()=>options.sharePage!==false&&!!options.allowGenerated;
   const secretsNow=()=>[...new Set([...sensitive,...vars.sensitive])];
+  // Links that the DOMs shown to the compiler had, and the cookies that the steps set or read: what a probe may follow and what it must not change.
+  const seenLinks=new Set<string>(),touchedCookies=new Set<string>();
   const keepEntry=(entry:TapeEntry)=>{tape.push(entry);if(tape.length>evidenceLimits.entries*2)tape.shift();};
   /** The page as a question may see it: the same masks as `sample`. A page outside the approved origins is not read. */
   async function snapshot():Promise<PageSnapshot|undefined> {
@@ -684,7 +687,17 @@ export function liveDriver(bundle:Project,options:Settings){
     },
     /** Messages that the last action brought up and that are gone again. */
     async gone(){return goneTexts(await opened(),secrets());},
-    async dom(css?:string,part?:number){noValueSelector(css);return pageDom(await opened(),secrets(),{css,part});},
+    async dom(css?:string,part?:number){
+      noValueSelector(css);
+      const page=await opened(),shown=await pageDom(page,secrets(),{css,part});
+      for(const href of hrefsIn(shown.dom,page.url()))seenLinks.add(href);
+      return shown;
+    },
+    /** One look in a second tab that cannot change the visit (scroll, hover, open, get). */
+    async probe(probe:{kind:'scroll'|'hover'|'open'|'get';target?:string}){
+      if(!/^(?:\/|[a-z][\w+.-]*:)/i.test(probe.target??''))noValueSelector(probe.target);
+      return runProbe({main:await opened(),secrets:secrets(),seen:seenLinks,approved:namedOrigin,cookies:touchedCookies,signal:currentSignal},probe);
+    },
     async image(full:boolean){return (await pageImage(await opened(),secrets(),{full,signal:currentSignal})).png.toString('base64');},
     // The provider names a [n] of the view, or a selector. MiniPerf writes what goes to the lock
     // and requires exactly one element on the live page, so nothing is sent otherwise.
@@ -1090,6 +1103,7 @@ export function liveDriver(bundle:Project,options:Settings){
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
         const result=await active.execute(resolved,scope);
         keep(marked,result);
+        for(const name of [action.storeCookie,(action.setCookie as {cookie?:unknown}|undefined)?.cookie])if(typeof name==='string')touchedCookies.add(name);
         // What a step read from a cookie, from storage or with a script may be a token that the page shows. It is hidden from now on.
         if(['storeCookie','storeStorage','storeEval','scriptEval','assertEval'].some(kind=>action.action===kind||Object.hasOwn(action,kind)))
           for(const read of [result,...(access?.write??[]).map(name=>scope[name])])

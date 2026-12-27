@@ -3,6 +3,7 @@ import {apiCorrelationPath} from './control-correlation-path.js';
 import {validControlLabels} from './control.js';
 import {parseStrictJson} from './strict-json.js';
 import {markedSample,validEvidence,type QuestionEvidence} from './question-evidence.js';
+import type {LookResult} from './question-look.js';
 
 const scalar=z.union([z.string().max(512),z.number().finite(),z.boolean()]);
 export const httpTest=z.union([
@@ -64,7 +65,9 @@ export type PredicateRequest={domain:'http'|'browser';
   /** The response or page of a question whose mode the AI may choose. */
   sample?:PredicateSample;
   /** The whole visit up to the question, masked and bounded, with the entry that the question is about marked. A provider that reads it prefers it to `sample`, which still holds the same entry for one that does not. */
-  evidence?:QuestionEvidence};
+  evidence?:QuestionEvidence;
+  /** What the looks that the compiler asked for brought, oldest first, and how many looks are left. Masked like the page. */
+  looked?:readonly LookResult[];looksLeft?:number};
 export type PageNode={role:string;name:string;shown:boolean;text?:string;disabled?:true;checked?:boolean;value?:string};
 export type PredicateEvidence={domain:'http'|'browser';observationId:string;fresh:boolean;complete:boolean;redacted:boolean;status?:number;body?:string;elements?:readonly {role:string;name:string}[];
   nodes?:readonly PageNode[];url?:string;title?:string;reply?:ProtocolReply};

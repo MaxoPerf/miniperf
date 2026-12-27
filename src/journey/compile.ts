@@ -6,6 +6,7 @@ import {childSlots,controlMode,controlNode,replyStep,type ReplyStep,isControlDes
 import {isPromptQuestion} from './prompt-source.js';
 import type {PredicateReply} from './provider.js';
 import {buildEvidence,markedSample,writtenLater,type QuestionEvidence,type TapeEntry} from './question-evidence.js';
+import {LookRefused,maxLooks,questionLooks} from './question-look.js';
 import {choosable,liveTypes,localHttpAssertion,localPredicate,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type PredicateRequest,type PredicateSample,type Predicate} from './predicate.js';
 import {readCondition,simplest,unknownElement} from './page-condition.js';
 import {deterministic,spokenDurations,durationMs} from './deterministic.js';
@@ -66,6 +67,8 @@ export interface LiveDriver{
     gone():Promise<string[]>;
     dom(css?:string,part?:number):Promise<{dom:string;part:number;parts:number}>;
     image(full:boolean):Promise<string>;
+    /** One scroll, hover, open or GET in a second tab that cannot change the visit. Only a driver with a real page has it. */
+    probe?(probe:{kind:'scroll'|'hover'|'open'|'get';target?:string}):Promise<{dom?:string;part?:number;parts?:number;text?:string}>;
     frame:string[]|undefined;
     disarm():Promise<number>;
     onlyKnown(only:boolean):Promise<void>;
@@ -104,6 +107,8 @@ export type CompiledLine=OpenLine&{/** The id of the step, as the lock keeps it.
   answer?:SelectionAnswer;
   /** Why the AI answers this question during the run. */
   live?:LiveType;
+  /** How many looks the compiler took at the visit before it chose, and how many of its probes were refused. */
+  looks?:number;refusedProbes?:number;
   /** Positions of actions that were used to find the target. */
   explored?:number[];
   /** A write method the sentence does not name. A terminal always asks before it runs. */
@@ -1433,7 +1438,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
   async function resolveRule(request:PredicateRequest,id:string,path:string,where:string,selected:boolean,
     candidate?:ReviewedRule,action?:'assert',view?:QuestionView,evidence?:QuestionEvidence){
     const {mode}=request;
-    let binding:PreparedControl,provenance='native',live:LiveType|undefined;
+    let binding:PreparedControl,provenance='native',live:LiveType|undefined,looked:{count:number;refusedProbes:number}|undefined;
     validatePredicateRequest(request);
     assertSafePrompt([...request.guidance,request.question].join('\n'),where);
     const local=action?localHttpAssertion(request):localPredicate(request);
@@ -1461,8 +1466,22 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         // A condition with one clear reading is a fixed rule without the provider.
         const read=!view&&!request.labels&&request.domain==='browser'?readCondition(request.question,request.page):undefined;
         // A provider that does not know the tape still gets the sample of the marked entry.
-        const asked=view?{...request,sample:view.shown,...evidence&&{evidence}}:request;
-        let output:PredicateReply=read?{kind:'compiled',predicate:read}:await infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
+        let asked:PredicateRequest=view?{...request,sample:view.shown,...evidence&&{evidence},...evidence&&{looksLeft:maxLooks}}:request;
+        const ask=()=>infer(()=>options.includeOwner?compiler(asked,{scenario:name,path}):compiler(asked),signal,where);
+        let output:PredicateReply=read?{kind:'compiled',predicate:read}:await ask();
+        // The compiler may ask for more of the visit before it answers. Each look is served from the driver, masked like the page, and counts.
+        const looking=questionLooks({share:options.sharePage!==false,vision:options.vision!==false,clean:redactor(options.hide??[]),signal,driver:{
+          dom:async(css,part)=>{if(options.api||!options.live)throw new LookRefused('This visit has no page.');return options.live.looks.dom(css,part);},
+          image:async()=>{if(options.api||!options.live)throw new LookRefused('This visit has no page.');return options.live.looks.image(false);},
+          probe:async probe=>{if(options.api||!options.live?.looks.probe)throw new LookRefused('This visit has no page.');return options.live.looks.probe(probe);},
+          tape:()=>options.live?.tape?.()??[]}});
+        while(output.kind==='look'){
+          if(!looking.left){output={kind:'needs-runtime',type:'unclear'};break;}
+          await looking.answer(output.look);
+          asked={...asked,looked:[...looking.results],looksLeft:looking.left};
+          output=await ask();
+        }
+        if(looking.count)looked={count:looking.count,refusedProbes:looking.refusedProbes};
         if(read)provenance='miniperf-reader';
         signal.throwIfAborted();
         session.checkSource();
@@ -1494,7 +1513,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
     if(provenance!=='native'&&binding.mode==='compiled')options.onProviderActions?.(id,provenance);
     signal.throwIfAborted();
     session.checkSource();
-    return {binding,provenance,live};
+    return {binding,provenance,live,looked};
   }
 
   /** Questions before this one that leave the last response as it is. */
@@ -1598,7 +1617,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             if(!candidate&&!seed&&!selected&&!frozen&&mode!=='compile-on-run'&&local)
               candidate=carry(spareControls,cached,matches);
             let binding:PreparedControl;
-            let provenance='native',live:LiveType|undefined;
+            let provenance='native',live:LiveType|undefined,lookedAt:{count:number;refusedProbes:number}|undefined;
             if(mode==='runtime'){
               binding={mode:'runtime'};
               if(candidate?.mode==='runtime')provenance=candidate.provider;
@@ -1639,7 +1658,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   return;
                 }
               }
-              ({binding,provenance,live}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
+              let looked:Awaited<ReturnType<typeof resolveRule>>['looked'];
+              ({binding,provenance,live,looked}=await resolveRule(request,control.id,pathId,where,selected,candidate,undefined,view,evidence));
+              lookedAt=looked;
             }
             bindPreparedControl(copy,binding);
             bindPreparedControl(step,binding);
@@ -1650,6 +1671,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }
             if(mode!=='runtime')options.onLine?.({scenario:name,path:pathId,instruction:control.question,provider:provenance,
               ...(candidate?{result:'reused' as const}:{result:'compiled' as const,...why(pathId,!!cached)}),
+              ...(lookedAt&&{looks:lookedAt.count,refusedProbes:lookedAt.refusedProbes}),
               ...(binding.mode==='compiled'?{predicate:binding.predicate}:{live:live??'unclear'})});
             advance();
           };
