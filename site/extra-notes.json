@@ -664,5 +664,26 @@
       "Local"
     ],
     "format": "Journey YAML"
+  },
+  "examples/ai/flow-control/visit.yaml": {
+    "title": "Show the AI the whole visit",
+    "why": "Ask a question that depends on an earlier call. With --live the AI sees every step of a real visit before it chooses a rule.",
+    "read": "The question follows the second call, so the rule reads that reply alone: $.category equals Clothing. The first call only tells the AI what the question means.",
+    "verify": "Compile with --live and read the printed line. Both requests only read from the public demo shop and run once. The masked visit is sent to your AI provider. Then run the lock with --frozen: it makes no visit and no AI call.",
+    "command": "miniperf compile examples/ai/flow-control/visit.yaml --live --allow-generated",
+    "project": "examples/ai/flow-control",
+    "entrypoint": "examples/ai/flow-control/visit.yaml",
+    "testType": "API",
+    "executor": [
+      "MiniPerf"
+    ],
+    "difficulty": "Beginner",
+    "requires": [
+      "AI provider"
+    ],
+    "location": [
+      "Local"
+    ],
+    "format": "Journey YAML"
   }
 }

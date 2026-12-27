@@ -90,6 +90,31 @@ miniperf compile auto.yaml --allow-generated
 miniperf run auto.yaml --frozen --runtime-provider claude
 ```
 
+**Show the AI the whole visit.** [visit.yaml](visit.yaml) asks one question about the second of two calls. `miniperf compile --live` makes the visit once against the public demo shop, so the AI sees both calls before it chooses. [See what it gets and how a probe stays safe](../../../site/guides/http-decisions.md#show-the-ai-the-whole-visit).
+
+The file [`visit.yaml`](visit.yaml):
+
+<!-- file: examples/ai/flow-control/visit.yaml -->
+```yaml
+# AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
+# Compile it with --live: that makes a real visit, so the two requests run once against the demo shop.
+version: 1
+execution: [{executor: http, scenario: shop}]
+scenarios:
+  shop:
+    steps:
+      - request: https://demo.maxoperf.com/api/products
+      - request: https://demo.maxoperf.com/api/products/advanced-cap
+      - if: Is the product from the second call in the Clothing category?
+        then:
+          - request: https://demo.maxoperf.com/catalog?category=Clothing
+```
+
+```sh
+miniperf compile visit.yaml --live --allow-generated
+miniperf run visit.yaml --frozen
+```
+
 ## Review a larger project
 
 Inspect [the HTTP journey](v1.yaml) and [the browser journey](browser-v1.yaml) offline in the same directory.

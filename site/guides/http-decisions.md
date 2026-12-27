@@ -53,7 +53,9 @@ A question often depends on a call that came before it. `miniperf compile --live
 
 Save this as `visit.yaml`:
 
-<!-- file: visit.yaml -->
+The file [`visit.yaml`](../../examples/ai/flow-control/visit.yaml):
+
+<!-- file: examples/ai/flow-control/visit.yaml -->
 ```yaml
 # AI reads a fixed rule from the second call. It sees both calls while it compiles, but the rule reads only the reply of the call before the question.
 # Compile it with --live: that makes a real visit, so the two requests run once against the demo shop.
@@ -81,7 +83,11 @@ The first command makes the visit and writes `visit.lock.yaml`. The question bec
 | A request or a plugin call that returns text or a JSON object | Status, a JSON field or text of the reply |
 | A page step | Text, an element or the address of the page |
 | A WebSocket step | The messages, a JSON field of one message or the close code |
-| A gRPC step | The status, or a JSON field or text of the messages |
+| A gRPC step | The status, a trailer, or a JSON field or text of the messages |
+
+These rules have their own versions, and each fits only one kind of step. A rule for a page (version 2) or for a WebSocket or gRPC reply (version 3) is kept over a live answer only when the visit shows that it gives the same answer on the step before the question. Without `--live` there is no visit to show it, so those questions are answered live. A lock with a version 3 rule is refused by an older MiniPerf, which never reads it as another rule. See [the rules a question can have](https://miniperf.io/library/ref-journey.html#rules-a-question-can-have).
+
+When no rule fits, the question is answered live on the reply of the step before it, whatever kind of step that is: a request, a WebSocket step, a gRPC step or a plugin call. The model gets the reply masked like the rest of the visit and under the same approval and budget as after a request. The values that your step sent, its headers and its cookies stay hidden even when the reply echoes them. On a WebSocket step or a gRPC step it gets the messages as text. The close code and the status reach a fixed rule only.
 
 A step that returns nothing readable, such as a plugin call that returns a number, is refused with the step named. A native executor (JMeter, k6, Gatling, Locust, Selenium or Playwright) cannot read the reply and refuses the question at plan time, naming the executor.
 
@@ -93,15 +99,23 @@ When the visit is not enough to be sure, the AI may ask to see more: a part of a
 
 - scroll or hover on the page,
 - open a disclosure, a tab or a link that the page already showed,
-- repeat a `GET` that the visit already made.
+- follow a link with `get`, which reads that address once with a `GET` and shows the reply. The address must be a link that a page of the visit showed.
 
-A probe runs in a second tab of the same session, on an origin you approved, and never in the tab of your visit. MiniPerf aborts every request in that tab that is not a `GET`, and refuses a link whose address names an action that signs out, deletes, cancels, confirms, pays or resets, such as `logout` or `delete`. After each probe it compares the address of your tab and the cookies of the session with what they were before. If anything differs, the compile stops. At most six looks are allowed for one question, and the receipt counts them.
+A probe runs in a second tab of the same session, on an origin you approved, and never in the tab of your visit. MiniPerf aborts every request in that tab that is not a `GET`. It follows a link only if a page of the visit showed it, it is on an origin you approved and its path names no action. A path with `logout`, `signout`, `sign-out`, `delete`, `remove`, `unsubscribe`, `cancel`, `confirm`, `checkout`, `pay`, `place-order`, `order/new` or `reset` in it is refused, whatever the page says about it. A path such as `/orders/17` is allowed. A redirect is not followed. After each probe MiniPerf compares the address of your tab and the cookies with what they were before: the cookies that your steps set or read and any whose name looks like a login. If anything differs, the compile stops with an error that names the cookie.
+
+At most six looks are allowed for one question. A refused look counts too, and the compile line reports how many looks were taken and how many probes were refused. After the sixth the question is answered live. With page sharing off no look is served. A screenshot is served only to a provider that can read images.
 
 **Residual risk.** A probe cannot know what your server does with a `GET`. A `GET` can still have a side effect on the server that the address does not name, such as a link that marks a message as read or starts a job. Compile against a target where that is harmless, such as a test environment. The visit itself runs your steps as written, so a request that changes data there changes it during the compile too.
 
+### Choose again with the results of the later steps
+
+The AI first chooses with the steps after the question only as you wrote them, because they have not run yet. When the visit has ended, each question that got a fixed rule and has a step after it is asked once more. This time the AI also gets what those steps returned. The new rule replaces the first one only if it is valid, is a rule that may be kept over a live answer, and answers the same as the first one on the step before the question. Otherwise the first rule stays, and a failed call only shows a warning. It does not change the answer on the reply the compile saw, only the rule that gives it.
+
+This costs at most one more AI call for each such question, with no looks. It makes no visit and sends nothing to your target: no step runs again. Each result of a later step is bounded to 4 KiB, at most 32 steps are sent and they share what is left of the 96 KiB, the nearest first. A step that does not fit is listed without its content. A question that was answered live, a question with a mode, a question that follows the last step, a lock that already answers and a test with page sharing off get no second call. The lock is made as usual and verifies with `--frozen`.
+
 ### Make the same visit in the cloud
 
-MaxoPerf makes the same visit with the same engine on a runner machine in the location of the test, before the load starts. Private locations and tunnels work as they do for a run. The start names the visit before it is made, because the requests of your steps run once against the target. Choose to start without the visit to keep the answers that need no evidence. A frozen rerun, an uploaded lock and a test whose questions all have a mode make no visit. See [run on MaxoPerf](../../docs/maxoperf.md).
+MaxoPerf makes the same visit with the same engine on a runner machine in the location of the test, before the load starts. Private locations and tunnels work as they do for a run. The start names the visit before it is made, because the requests of your steps run once against the target. Choose to start without the visit to keep the answers that need no evidence. A frozen rerun, an uploaded lock and a test whose questions all have a mode make no visit, and neither makes an AI call. See [run on MaxoPerf](../../docs/maxoperf.md).
 
 ## Choose a branch with AI
 

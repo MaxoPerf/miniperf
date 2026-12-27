@@ -393,6 +393,23 @@ Use a **static question** when a response or page needs interpretation. MiniPerf
 
 A plain question such as `if: "Is the order confirmed?"` is shorthand for `if: {ai: "Is the order confirmed?"}`. Without a mode, AI [decides for each question](../guides/http-decisions.md#let-ai-choose-a-rule-or-a-live-answer) when you compile. A question about one exact field, status or text becomes a fixed rule that needs no AI during the run. A question that needs judgement, such as `Is this reply polite?`, is answered live on every visit. `compile` marks those lines with `live:` and the reason. Before a run sends the first request it needs your consent for live answers: a terminal asks, and CI needs `--runtime-provider NAME`. Set `mode: compiled` to refuse live answers, or `mode: runtime` to always ask. `compile-on-run` also works, and a mode on the control overrides an inherited one. `run` with `--runtime-provider` and no provider to compile answers every question without a mode live. A lock written by an older version keeps its live questions until you change the file. Guidance can describe a deterministic translation, such as comparing `$.status` with `confirmed`. Review the resulting rule and both branches before replay. A compiled rule evaluates fresh evidence on each visit; it does not freeze the answer. See [mode and guidance resolution](intent.md#mode-and-guidance-resolution). With `compile --live` the AI gets the whole visit, not one response: [show it the whole visit](../guides/http-decisions.md#show-the-ai-the-whole-visit).
 
+### Rules a question can have
+
+The kind of the step right before a question decides which rule it can have, never what a visit saw, so a frozen run and an uploaded lock verify without a visit. Each rule is checked in the lock by its `version`, and an older MiniPerf refuses a version it does not know.
+
+| Step before the question | Rule | Tests |
+| --- | --- | --- |
+| A request or a plugin call that returns text or a JSON object | Version 1, `domain: http` | `status`, `json` field, `text` of the body |
+| A page step | Version 1 with `text` and `element`, or version 2, `domain: browser` | `text`, `element`, `says`, `value`, `page` (address or title) and `count`; each may be negated with `not` |
+| A WebSocket step | Version 3, `protocol: websocket` | `closeCode`, `json` and `text` of any message or of the message at `message` |
+| A gRPC step | Version 3, `protocol: grpc` | `grpcStatus`, `trailer`, `json` and `text` of any message or of the message at `message` |
+
+A rule of version 2 or 3 is kept over a live answer only when `miniperf compile --live` has a visit that shows it gives the same answer on the step before the question. The rule never says "not there" from evidence that is incomplete. After a plugin call that returns neither text nor a JSON object the compile stops and names the step. A native executor refuses a question about a reply at plan time and names itself.
+
+With `--live` the AI also gets the steps before the question with their results and the steps after it as written. It may [look closer](../guides/http-decisions.md#let-the-ai-look-closer) at most six times for each question. When the visit has ended, every question that got a fixed rule and has a step after it is asked once more with the results of those steps, at most one call, without looks and without a new visit. The final rule replaces the first one only if it answers the same on the step before the question; otherwise the first stays. Nothing is sent to the target and the lock verifies with `--frozen`. A question answered live, a question with a mode, a question after the last step, an existing lock and a test with page sharing off get no second call. Read [choose again with the results of the later steps](../guides/http-decisions.md#choose-again-with-the-results-of-the-later-steps).
+
+At run time the engine reads the reply of the step right before the question. A live answer sees it masked, under the same approval, budget and limits as after an HTTP request. A frozen run, a lock and a question with a mode make no AI call at compile time and no visit.
+
 ### Fields in AI conditions
 
 | Field | Where to use it |

@@ -351,6 +351,23 @@
     ],
     "view": "dashboard"
   },
+  "example-ai-flow-control-visit-yaml": {
+    "build": "e7021a6227c63f38051c544fa6a8c3136784a08d",
+    "caption": "The AI sees both calls of a real visit to the demo shop and makes a fixed rule of the question. The run replays the lock with no AI and no visit. The inference is a loopback fixture.",
+    "command": "miniperf compile examples/ai/flow-control/visit.yaml --live --allow-generated\nminiperf run examples/ai/flow-control/visit.yaml --frozen",
+    "exit": 0,
+    "expect": [
+      "0 failed"
+    ],
+    "gif": "7f1c5c689ed9d85c84c3962c4789518785602bc99f9e36628255c0ada9a5c007",
+    "output": "  10  Is the product from the second call in the Clothing category? compiled (new)\nCompiled 3 steps\n$ miniperf run examples/ai/flow-control/visit.yaml --frozen\nminiperf · visit.yaml · 1 VU\n   time   VUs    tx/s       tx   p50 ms   p95 ms   p99 ms   failed  fail % tx/s         p95\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  00:01     1       1        1      849      849      849        0      0% █            █\n\n── Result ──────────────────────────────────────────────────────────────────────────────────────────\n✓ COMPLETED\n1 transaction in 00:01 · 1 tx/s avg · 1 VU · 0 failed (0%)\n\n── Transactions ────────────────────────────────────────────────────────────────────────────────────\nscenario    count    avg    max  failed  fail %\nshop            1    849    849       0      0%\nshop.steps[2] · user 1 · iteration 1 · decision · attempt 1 · passed · value true · decided · 0 live\n AI calls · 0 ms · charge unbilled · run eda9a73d-f12a-4fdb-a32c-edfef535fa4d · visit 0e55a146-0af8-\n4577-95da-0c6a93d48b19 · evidence 4f431794-20fd-4263-8f74-f72798536f61\nshop.steps[2] · user 1 · iteration 1 · terminal · attempt 1 · passed · RUNTIME_AI_CONTROL_PASSED · c\nharge unbilled · run eda9a73d-f12a-4fdb-a32c-edfef535fa4d · visit 0e55a146-0af8-4577-95da-0c6a93d48b\n19 · evidence 4f431794-20fd-4263-8f74-f72798536f61\nCores: 1 (AI steps)\nCompleted 1 iteration.\nResults: /tmp/mp/lab/examples/ai/flow-control/.miniperf/results/e5ee6c8f-9587-43c9-bd86-0ac5d7dc678b\nReport: miniperf inspect examples/ai/flow-control/.miniperf/results/e5ee6c8f-9587-43c9-bd86-0ac5d7dc\n678b --html report-f0d48762.html",
+    "png": "83e028ebec4a57afbba94106e423d3b1c29342083a9d59003310b79063f9b10f",
+    "size": [
+      1010,
+      468
+    ],
+    "view": "dashboard"
+  },
   "example-api-first-run-books-yaml": {
     "build": "c72abbef5ac463c5faf0fc1f5f7a79cc0ccb6043",
     "caption": "Run one local Books request and see one completed iteration with zero failures",
