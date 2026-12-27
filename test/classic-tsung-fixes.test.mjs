@@ -82,9 +82,9 @@ test('requests that Tsung answered but did not save are named in a warning',{ski
   };
   // The totals of the last dump count, not the sum of all dumps.
   const [warning,...more]=await warnings('stats: 200 1 1\\nstats: 200 2 3\\nstats: 404 1 1\\n');
-  assert.match(warning,/At least 3 finished requests are missing/);
+  assert.match(warning,/at least 3 more responses than it saved.*10 seconds after hold-for and ramp-up/);
   assert.deepEqual(more,[]);
-  assert.deepEqual(await warnings('stats: 200 1 1\\n'),[]);
+  assert.deepEqual(await warnings('stats: 100 1 1\\nstats: 200 1 1\\n'),[],'100 Continue is not a second response');
   assert.deepEqual(await warnings(''),[]);
 });
 

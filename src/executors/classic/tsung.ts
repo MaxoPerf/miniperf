@@ -153,8 +153,8 @@ async function userStats(path:string) {
     // users_count reports the interval delta and the cumulative number started.
     const total=/^stats: users_count \d+ (\d+)$/.exec(line);
     if(total)started=Number(total[1]);
-    // The second column of a status line is the number of responses so far.
-    const status=/^stats: ([1-5]\d\d) \d+ (\d+)$/.exec(line);
+    // The second column of a status line is the number of responses so far. A 1xx line comes before the real one.
+    const status=/^stats: ([2-5]\d\d) \d+ (\d+)$/.exec(line);
     if(status)totals.set(status[1],Number(status[2]));
     if(/^stats: error_(?:abort_max_|inet_|send |timeout |unknown)/.test(line))errors=true;
     const users=/^stats: users \d+ (\d+)$/.exec(line);
@@ -251,7 +251,7 @@ class Tsung implements LifecycleInstance {
         if(expected!==count&&(errors||this.config['ramp-up']===undefined))throw Error(`Tsung expected ${expected} protocol records for generated sessions, found ${count}`);
       }
       if(responses>answered)await context.emit({kind:'diagnostic',severity:'warning',timestamp:Date.now(),executor:'tsung',
-        message:`Tsung stopped before it saved its last requests. At least ${responses-answered} finished requests are missing from the results. This happens when sessions still run at the time limit, 10 seconds after hold-for and ramp-up.`});
+        message:`Tsung received at least ${responses-answered} more responses than it saved, so requests are missing from the results. It can lose its last two seconds when it is stopped or reaches a time limit.${this.config['ramp-up']===undefined?'':' The limit of this run is 10 seconds after hold-for and ramp-up.'}`});
       if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
     }}
     if(this.code!==0)throw new Error(`tsung exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
