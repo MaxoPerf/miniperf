@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {AssertionError} from 'node:assert';
 import {inspect} from 'node:util';
-import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,networkReason,noteFailure,rowMessage,shellQuote} from '../dist/journey/failures.js';
+import {closingLines,collectFailures,failureBlocks,failureOf,formatMeasured,locateFailure,masker,networkReason,noteFailure,rowMessage,shellQuote} from '../dist/journey/failures.js';
 
 const where=()=>({path:'scenarios.a.steps[0]',file:'a.yaml',line:3});
 const step={request:{url:'http://x/${id}','assert-jsonpath':[{jsonpath:'$.state','expected-value':'ok'}]}};
@@ -90,6 +90,15 @@ test('a page that does not open names the network error, whatever its code',()=>
   assert.equal(networkReason('page.goto: NS_ERROR_NET_RESET'),'network error NS_ERROR_NET_RESET');
   assert.equal(networkReason('page.goto: net::ERR_CONNECTION_REFUSED at http://x/'),'connection refused');
   assert.equal(networkReason('locator.click: something else'),undefined);
+});
+
+test('a missing text of a page is named as the file has it, never with a value that a step read',()=>{
+  const missed=reason=>noteFailure(new AssertionError({message:'x'}),{reason,field:'browser',expected:'typed-value-4711'});
+  const text=(reason,spec)=>rowMessage(missed(reason),masker([]),{assertPageContains:spec});
+  assert.equal(text('expected text not found','${code}'),'Text "${code}" not found');
+  assert.equal(text('unwanted text found',{text:'${code}',negate:true}),'Text "${code}" found');
+  assert.equal(text('expected text not found','Welcome back'),'Text "Welcome back" not found');
+  assert.equal(rowMessage(missed('expected text not found'),masker([])),'Expected text not found');
 });
 
 test('a text that differs names what was expected and never what was found',()=>{

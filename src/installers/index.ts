@@ -174,7 +174,8 @@ export async function installEngine(spec: string, opts: InstallOptions, table: t
     throw new PrerequisiteError(`${spec}: ${error instanceof Error ? error.message : String(error)}`, {cause: error});
   } finally {
     if (release) {
-      try { await rm(join(opts.toolsDir, '.downloads'), {recursive: true, force: true}); }
+      // Windows holds a setup program for a moment after it ends. What is still held then is removed by the next install.
+      try { await rm(join(opts.toolsDir, '.downloads'), {recursive: true, force: true, maxRetries: 10, retryDelay: 200}).catch(() => undefined); }
       finally { await release(); }
     }
   }
