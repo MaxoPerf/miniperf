@@ -21,7 +21,7 @@ async function execute(broken){
       return true;
     },
     async screenshot(){fail('screenshot');return png;},
-    locator:selector=>({click:async()=>{fail('click');clicks.push(selector);}}),
+    locator:selector=>({click:async()=>{fail('click');if(broken==='timeout')throw Error('RUNTIME_AI_TIMEOUT');clicks.push(selector);}}),
     mainFrame:()=>({url:()=>origin+'/'}),
     context:()=>({pages:()=>[page],close:async()=>{}}),
   };
@@ -43,6 +43,7 @@ async function execute(broken){
 test('a k6 browser control clicks its reviewed branch and aborts nothing',async()=>{
   const {frames,clicks,aborts}=await execute();
   assert.deepEqual([frames.at(-1).outcome,clicks,aborts],['passed',['#buy'],[]]);
+  assert.equal('reasonCode' in frames.at(-1),false);
 });
 
 // feature: errorCodes/RUNTIME_AI_PAGE_SNAPSHOT_FAILED errorCodes/RUNTIME_AI_MASK_OVERLAY_FAILED errorCodes/RUNTIME_AI_SCREENSHOT_FAILED errorCodes/RUNTIME_AI_BROWSER_FAILED
@@ -57,6 +58,15 @@ for(const [broken,code,observed] of [
   assert.deepEqual(aborts,['RUNTIME_AI_'+code]);
   assert.equal(frames.some(frame=>frame.kind==='observation'),observed);
   assert.equal(frames.at(-1).outcome,'operational_failure');
+  assert.equal(frames.at(-1).reasonCode,'RUNTIME_AI_'+code);
   assert.deepEqual(clicks,[]);
   assert.doesNotMatch(JSON.stringify(frames),/private/);
+});
+
+// A timeout and a changed page are decided by the host, so the frame carries no code for them.
+test('a timed out control aborts k6 and sends no reason code',async()=>{
+  const {frames,aborts}=await execute('timeout');
+  assert.deepEqual(aborts,['RUNTIME_AI_TIMEOUT']);
+  assert.equal(frames.at(-1).outcome,'operational_failure');
+  assert.equal('reasonCode' in frames.at(-1),false);
 });

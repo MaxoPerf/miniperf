@@ -56,7 +56,7 @@ const journeyOptions:Record<string,string|undefined>={users:'execution.concurren
   scenario:'execution.scenario',executor:'execution.executor',output:'settings.artifacts-dir',env:'settings.env',
   ...Object.fromEntries(['frozen','sample','json','plain','progress','profile','browsers','directive','secret','allow-generated',
     'trust-tools','strict-replay','deterministic','baseline','update-baseline','break','tunnel','tunnel-token','expose',
-    'browser-endpoint','browser-cdp','worker-partition','project-revision','runtime-budget','provider','model','endpoint',
+    'browser-endpoint','browser-cdp','worker-partition','project-revision','runtime-budget','runtime-concurrency','runtime-queue-limit','provider','model','endpoint',
     'api-key-env','api-key-header','stream','compile-provider','compile-model','compile-endpoint','compile-api-key-env',
     'compile-api-key-header','compile-stream','runtime-provider','runtime-model','runtime-endpoint','runtime-api-key-env',
     'runtime-api-key-header','runtime-stream','judge-provider','judge-model','judge-endpoint','judge-api-key-env',

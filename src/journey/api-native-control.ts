@@ -27,7 +27,8 @@ export const controlRequestFrame=z.discriminatedUnion('kind',[
     evidence:z.union([pageEvidence,z.strictObject({kind:z.literal('capture')}),z.strictObject({status:z.int().min(100).max(599),body:z.string().refine(s=>Buffer.byteLength(s)<=32768)})])}),
   z.strictObject({schemaVersion:version,kind:z.literal('acknowledgement'),visitId:id,observationId:id}),
   z.strictObject({schemaVersion:version,kind:z.literal('terminal'),visitId:id,observationId:id.nullable(),staleObservationId:z.uuid().optional(),outcome:z.enum(['passed','operational_failure','cancelled']),
-    skippedSlots:z.array(id),bodyCount:z.int().nonnegative(),exhausted:z.literal(true).optional()})
+    skippedSlots:z.array(id),bodyCount:z.int().nonnegative(),exhausted:z.literal(true).optional(),
+    reasonCode:z.enum(['RUNTIME_AI_BROWSER_FAILED','RUNTIME_AI_PAGE_SNAPSHOT_FAILED','RUNTIME_AI_MASK_OVERLAY_FAILED','RUNTIME_AI_SCREENSHOT_FAILED']).optional()})
 ]);
 export type ControlRequestFrame=z.infer<typeof controlRequestFrame>;
 type Frame=ControlRequestFrame;
@@ -38,7 +39,7 @@ export type HostControlItem=Node|Extract<NativeControlItem,{kind:'request'|'ifVa
   |{kind:'predicate';expression:unknown;then:HostControlItem[];else:HostControlItem[]};
 type Terminal=Extract<Frame,{kind:'terminal'}> & Omit<Start,'kind'>;
 type Progress=Pick<Terminal,'bodyCount'|'skippedSlots'>;
-type TerminalReason='RUNTIME_AI_ATTEMPTS_EXHAUSTED'|'RUNTIME_AI_TIMEOUT'|'RUNTIME_AI_EVIDENCE_UNAVAILABLE';
+type TerminalReason='RUNTIME_AI_ATTEMPTS_EXHAUSTED'|'RUNTIME_AI_TIMEOUT'|'RUNTIME_AI_EVIDENCE_UNAVAILABLE'|NonNullable<Extract<Frame,{kind:'terminal'}>['reasonCode']>;
 type Expected={kind:'visit-start'|'observation'|'acknowledgement'|'terminal';node:Node;loop:number[];deadline:number;
   openedAt?:number;attempt?:number;exhausted?:boolean;progress:Progress}
   | {kind:'assert';check:ApiNativeCheck;deadline:number}
@@ -247,7 +248,7 @@ export async function startNativeControlBridge(options:Options){
     const emptyBody=node&&options.evidence!=='page'&&!(node.children.steps??node.children.do)?.length;
     const exhausted=node&&!settlement&&(frame.exhausted||node.kind!=='while'||emptyBody);
     const reason=frame.outcome==='operational_failure'?
-      (expired?'RUNTIME_AI_TIMEOUT':visit.captureFailure??(exhausted?'RUNTIME_AI_ATTEMPTS_EXHAUSTED':undefined)):undefined;
+      (expired?'RUNTIME_AI_TIMEOUT':visit.captureFailure??frame.reasonCode??(exhausted?'RUNTIME_AI_ATTEMPTS_EXHAUSTED':undefined)):undefined;
     let hookFailed=false;
     try{
       if(visit.finishHook){
@@ -394,6 +395,7 @@ export async function startNativeControlBridge(options:Options){
     const {session,start}=visit;
     const next=session.next.value;
     if(f.kind==='terminal'&&f.exhausted&&!exhaustedNode(visit,f))throw conflict();
+    if(f.kind==='terminal'&&f.reasonCode!==undefined&&f.outcome!=='operational_failure')throw conflict();
     if(f.kind==='terminal'&&f.staleObservationId!==undefined){
       if(f.outcome!=='operational_failure'||options.evidence!=='page'||f.staleObservationId!==visit.last||
         f.observationId!==visit.last||visit.receipt?.outcome!=='passed'||session.busy||session.stack.at(-1)!==start)

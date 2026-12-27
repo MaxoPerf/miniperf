@@ -3,6 +3,8 @@
 
 Replace any part of the built-in HTTP engine with one TypeScript file next to your journey. No package and no build are needed. These contracts are in preview and may change in a minor release. They run in local MiniPerf only, and a project file or a package that the journey names runs only after you allow it with `--trust-tools`.
 
+A managed run refuses a journey that names engine plugins before it starts, with the message `Engine plugins run only in local MiniPerf. Remove plugins from the journey or run it locally.` The plan report of such a journey lists `plugins` among its `permissions` without loading any plugin file, so a service that reads the report can refuse the journey early.
+
 You need Node.js 22.18 or later. Older versions load compiled JavaScript files only.
 
 ## Write a scheduler in one file

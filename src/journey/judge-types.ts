@@ -21,7 +21,7 @@ export type JudgeEvidence=
   |{kind:'load';status:number;headers?:Record<string,string>;body:string;sampledAt:number};
 
 export const judgeOutcomeCodes=[
-  'deterministic_precheck_failed','judge_unavailable','judge_uncertain','judge_refused',
+  'judge_unavailable','judge_uncertain','judge_refused',
   'budget_exhausted','score_regression','passed','failed',
 ] as const;
 export type JudgeOutcomeCode=typeof judgeOutcomeCodes[number];

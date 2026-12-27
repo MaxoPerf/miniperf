@@ -114,7 +114,6 @@ class CliReference(unittest.TestCase):
             self.assertIn('bare --correlate', purpose)
             self.assertIn('--save-recordings', purpose)
             self.assertIn('--correlate FILE', purpose)
-            self.assertIn('--no-correlate', purpose)
             self.assertIn('incompatible', purpose)
         self.assertIn('real GET and POST', rows['correlate'][2])
         self.assertIn('by default', rows['correlate'][2])

@@ -80,7 +80,6 @@ These development-build diagnostics cover [AI conditions](https://miniperf.io/li
 | <a id="runtime_ai_control_failed"></a>`RUNTIME_AI_CONTROL_FAILED` | A control, its selected steps or its deadline failed. | Check the last receipt and actual effects before repeating any write. |
 | <a id="runtime_ai_decision_invalid"></a>`RUNTIME_AI_DECISION_INVALID` | The reply has the wrong shape, type or label. | Return a boolean or one exact declared label for the current observation. |
 | <a id="runtime_ai_decision_uncertain"></a>`RUNTIME_AI_DECISION_UNCERTAIN` | The evaluator reports insufficient evidence. The decision stops and neither branch runs. | Clarify the question or wait for better evidence. Never treat uncertainty as false. |
-| <a id="runtime_ai_invalid_response"></a>`RUNTIME_AI_INVALID_RESPONSE` | A repeated check did not produce a boolean. | Check the provider contract and remove any string conversion. |
 | <a id="runtime_ai_attempts_exhausted"></a>`RUNTIME_AI_ATTEMPTS_EXHAUSTED` | The last allowed check did not finish the wait or loop. | Review the final answer and body count before increasing limits. A final while body may have run. |
 | <a id="runtime_ai_unisolated_evidence"></a>`RUNTIME_AI_UNISOLATED_EVIDENCE` | The browser cannot safely isolate sensitive values for this combination of runtime steps. | Separate the steps or use a supported isolated capture with synthetic data. |
 | <a id="runtime_ai_browser_failed"></a>`RUNTIME_AI_BROWSER_FAILED` | The native browser program stopped unexpectedly. | Inspect the driver log and check the page for completed actions. |
@@ -150,7 +149,6 @@ A step with a `judge` block ends in one of these when it does not pass. See [jud
 
 | Code | Meaning |
 | --- | --- |
-| <a id="deterministic_precheck_failed"></a>`deterministic_precheck_failed` | A deterministic key on the step failed, so no judge was called. |
 | <a id="judge_unavailable"></a>`judge_unavailable` | The judge provider was unavailable or rate limited. |
 | <a id="judge_uncertain"></a>`judge_uncertain` | The judge reply was not a valid score. |
 | <a id="judge_refused"></a>`judge_refused` | The judge provider refused the evidence. |

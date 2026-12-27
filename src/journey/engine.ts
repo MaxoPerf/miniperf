@@ -348,7 +348,9 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
   const requestPlugins=pluginRefs({project,plans} as Project)
     .some(({kind})=>['transports','requestHooks','steps','extractors','checks'].includes(kind));
   const journeyEvidenceEligible=explicitHttp&&eligible&&!permissions.size&&!requestPlugins;
-  return {predicates,actions,stepPaths,controlNodes,sharedSteps,total,permissions:[...permissions].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
+  // A journey that names engine plugins is reported, so a managed run can refuse it before it starts. This never changes the evidence check above.
+  const named=(project.plugins as unknown[]|undefined)?.length||pluginRefs({project,plans} as Project).length;
+  return {predicates,actions,stepPaths,controlNodes,sharedSteps,total,permissions:[...permissions,...(named?['plugins']:[])].sort(),browserUsers,apiUsers,journeyEvidenceEligible};
 }
 
 type Assignment=Omit<import('./managed.js').Assignment,'manifestPath'>;
@@ -505,7 +507,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const warn=options.onWarning??(message=>process.emitWarning(message));
   const counter=budgetCounter(budget,policy.budget?.max_cost_usd,warn);
   const account=aiAccount(budget,limit,counter);
-  const gate=runtimeGate(policy,warn);
+  // The limits are one per run. Sampling and verdict reuse belong to each scenario.
+  const policyOf=(plan:Journey)=>(plan.scenario.runtimeAi??{}) as RuntimeAiPolicy;
+  const gates=new Map(plans.map(plan=>[plan,runtimeGate(policyOf(plan),warn)]));
+  const starts=new Map<Journey,number>();
+  if(plans.some(plan=>policyOf(plan).budget&&JSON.stringify(policyOf(plan).budget)!==JSON.stringify(policy.budget)))
+    warn('Scenarios give different runtimeAi budgets. The budget of scenario "'+plans.find(plan=>plan.scenario.runtimeAi)!.name+'" applies to the whole run.');
   const halt=new AbortController();
   signal=AbortSignal.any([signal,halt.signal]);
   const checkBudget=()=>{if(counter.exhausted.exhausted&&policy.budget?.stop_on_exhaust==='hard'&&!halt.signal.aborted)
@@ -601,6 +608,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   }
   async function runUser(plan:Journey,id:number,browserName:string,pacer:ReturnType<typeof createPacer>,index:number,retire?:AbortSignal,started?:()=>void) {
     const {name,scenario}=plan;
+    // Sampling counts the users of this scenario from 1. A replacement user belongs to no cohort.
+    const gate=gates.get(plan)!,first=starts.get(plan)??0,size=plan.concurrency*plan.browsers.length,vu=id>first&&id<=first+size?id-first:Infinity;
     // Everything this user does observes its own signal, so peers are never interrupted.
     const cancel=new AbortController();
     const userSignal=AbortSignal.any([signal,cancel.signal]);
@@ -805,7 +814,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const reply=await protocolRequest(kind,spec,{root,timing,headers:mergeRequestHeaders(...headers.map(resolve)),layers:layersFor(headers),headerOverrides:step.headers,
             signal:stepSignal,cookies,onSensitive,maxResponseBytes:options.maxResponseBytes,builtin,
             parts:requestParts(stepPath(s)+'.'+kind,label)},step);
-          if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
+          if(judge)await judgeResponse(judge,reply,judgeRuntime(position));
           return reply;
         })) as Awaited<ReturnType<typeof protocolRequest>>;
         for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
@@ -821,7 +830,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               step.retry={status,attempt};
               await hooks.event('onRetry');
             }},context,step,capture);
-          if(judge)await judgeResponse(spec,judge,reply,judgeRuntime(position));
+          if(judge)await judgeResponse(judge,reply,judgeRuntime(position));
           return reply;
         })) as Promise<Awaited<ReturnType<typeof checkedRequest>>>;
       }
@@ -937,7 +946,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
               throw new RuntimeFailure(reason);
             }
             const key=mode==='assert'&&source?evidenceKey(node.stepId,JSON.stringify(source.response)):undefined;
-            const sampled=gate.sampled(id,iterationNumber);
+            const sampled=gate.sampled(vu,iterationNumber);
             if(key&&!sampled){
               // As in the bridge, only compile_majority reuses an agreed verdict for a sampled-out iteration.
               const known=gate.majority?gate.known(key):undefined;
@@ -1043,7 +1052,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                 decide:(...request)=>hooks.phase('Inference',()=>evaluator.decide(...request),clock.off)},
                 // Short environment values such as "1" are not secrets and would black out the page.
                 stepSignal,access,{budget,clock,onReceipt:record,
-                  sample:{gate,vu:id,iteration:iterationNumber,onSkipped:skipped=>record({...skipped,actionMs:0})},
+                  sample:{gate,vu,iteration:iterationNumber,onSkipped:skipped=>record({...skipped,actionMs:0})},
                   secrets:[...vars.sensitive,...sensitive.filter(value=>value.length>=4)],...managed});
             return hooks.phase('Decision',()=>assignment?.broker
               ?brokerStep(assignment.broker,assignment.runId,assignment.runnerId,node,active.page,stepSignal,record,execute,runtimeOperationBinding(ai.runtimeOperation,ai.runtimeArguments),
@@ -1293,7 +1302,6 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
                   if(control.kind==='until')await body();
                   value=await observe();
                   currentSignal().throwIfAborted();
-                  if(typeof value!=='boolean')throw new RuntimeFailure('INVALID_RESPONSE');
                   if(control.kind==='while'){
                     if(!value)break;
                     currentSignal().throwIfAborted();
@@ -1570,6 +1578,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const size=plan.concurrency*plan.browsers.length;
           const slots=Math.ceil((size-first)/partition.count);
           const offset=id;
+          starts.set(plan,offset);
           id+=size;
 
           const scheduler=used?.schedulers.get(plan);

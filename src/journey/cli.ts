@@ -73,6 +73,8 @@ const help = `miniperf plan|compile|run [project.yaml]
   --repair              With plan --correlate FILE: compare one fresh run of an approved project with its bindings and print drift plus reviewable repair diffs (exit 1 on drift; nothing is changed)
   --accept-ambiguous    Also allow candidates the review marks ambiguous (several producers match the same value)
   --runtime-budget N    Authorize N runtime decisions for driverless HTTP projects with run --executor (free maximum 30)
+  --runtime-concurrency N  With run --executor, how many runtime decisions may call the provider at once
+  --runtime-queue-limit N  With --runtime-concurrency, how many decisions may wait for a free slot. A waiting decision spends its own deadline
   --explain             Show modes, guidance sources and estimated runtime decisions
   --check-free          Check MaxoPerf allowance with plan, without sending the project
                         (journey plans ask your saved or env maxoperf endpoint; --executor plans do not read them. --runtime-provider maxoperf or a maxoperf profile selects it)
@@ -280,7 +282,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
   // A bare --correlate on compile means: produce the recordings yourself.
   const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
-    'no-correlate':flag,'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,repair:flag,'runtime-budget':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
+    'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,repair:flag,'runtime-budget':str,'runtime-concurrency':str,'runtime-queue-limit':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
     'project-revision':str,'worker-partition':str,'suggest-pages':flag,ask:flag,help:{...flag,short:'h'},json:flag,plain:flag,progress:flag,live:flag,'evaluate-runtime':flag,'share-page':flag,'no-share-page':flag,preview:flag,step:str,until:str,only:{...str,multiple:true},changed:flag,scenario:str,browsers:str,profile:str,frozen:flag,'strict-replay':flag,
     'compile-provider':str,'compile-model':str,'compile-endpoint':str,'compile-api-key-env':str,
     'compile-api-key-header':str,'runtime-api-key-header':str,'api-key-header':str,
@@ -357,9 +359,9 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   }
   if(missing)throw missing;
   const compileCorrelation=command==='compile'&&v['approve-correlation']===undefined&&!v['accept-correlation'];
-  if(compileCorrelation&&(v['no-correlate']&&(v.correlate!==undefined||v['save-recordings']!==undefined)||v['save-recordings']!==undefined&&v.correlate!==''))
-    throw Error('Use --save-recordings with a bare --correlate, and not with --no-correlate or a recordings file');
-  if(!compileCorrelation&&(v['no-correlate']||v['save-recordings']!==undefined))throw Error('Use --no-correlate and --save-recordings with compile');
+  if(compileCorrelation&&v['save-recordings']!==undefined&&v.correlate!=='')
+    throw Error('Use --save-recordings with a bare --correlate, and not with a recordings file');
+  if(!compileCorrelation&&v['save-recordings']!==undefined)throw Error('Use --save-recordings with compile');
   if(v.repair&&(command!=='plan'||!v.correlate?.trim()))throw Error('Use --repair with plan FILE --correlate FRESH.json');
   if(!compileCorrelation&&(v.correlate!==undefined||v['approve-correlation']!==undefined||v['accept-correlation'])){
     const plan=command==='plan';
@@ -414,7 +416,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
           summary.executor+' · '+safe(summary.scenario)+' · up to '+(summary.runtimeCalls===null?'an unknown number of runtime decisions':runtimeDecisionCount(summary.runtimeCalls))+'\nWrote '+summary.files.join(', '));
         return 0;
       }
-      if(v['runtime-budget']!==undefined)throw Error('Use --runtime-budget with driverless API projects. Reviewed native journeys use their frozen decision limit.');
+      if(v['runtime-budget']!==undefined||v['runtime-concurrency']!==undefined||v['runtime-queue-limit']!==undefined)throw Error('Use --runtime-budget, --runtime-concurrency and --runtime-queue-limit with driverless API projects. Reviewed native journeys use their frozen decision limit.');
       if(v['check-free'])throw Error('Free evaluation does not support AI control journeys.');
       if(command==='plan')requireControlDriver(readProject(file),expectedDriver);
       if(command==='run'&&!v.frozen)throw Error('Review the native journey first and use run --executor with --frozen');
@@ -424,8 +426,8 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(v['strict-replay']&&(!v.frozen||command!=='run'||v.live||v['evaluate-runtime']||v.executor!==undefined))throw Error('--strict-replay requires journey run --frozen and cannot evaluate live');
   if(v.portable&&(!canPackageApi(v.executor)||!['plan','compile'].includes(command)))
     throw Error('Use --portable with plan or compile --executor '+nativeApiExecutorList);
-  if(v['runtime-budget']!==undefined&&(command!=='run'||v.executor===undefined))
-    throw Error('Use --runtime-budget with run --executor');
+  for(const name of ['runtime-budget','runtime-concurrency','runtime-queue-limit'] as const)
+    if(v[name]!==undefined&&(command!=='run'||v.executor===undefined))throw Error('Use --'+name+' with run --executor');
   const onUsage=(usage:{remaining:number;freeRemaining:number;resetAt:string})=>
     console.error(v.json?JSON.stringify({runtimeAI:usage}):'Free decisions remaining '+usage.freeRemaining+' · run remaining '+usage.remaining+' · reset '+usage.resetAt);
   function printAllowance(freeRuntime:Awaited<ReturnType<typeof freeRuntimeAllowance>>&ReturnType<typeof runtimeDemand>){
@@ -449,7 +451,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     return yaml;
   }
   if(v.executor!==undefined&&command==='run'){
-    const allowed=['executor','allow-generated','runtime-budget','runtime-provider','runtime-model',
+    const allowed=['executor','allow-generated','runtime-budget','runtime-concurrency','runtime-queue-limit','runtime-provider','runtime-model',
       'runtime-endpoint','runtime-api-key-env','runtime-api-key-header','runtime-stream','json','trust-tools',
       'compile-provider','compile-model','compile-endpoint','compile-api-key-env','compile-api-key-header','compile-stream'];
     const unsupported=Object.keys(v).find(k=>k!=='plain'&&!allowed.includes(k));
@@ -463,6 +465,12 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     const budget=v['runtime-budget'];
     if(config?!budget||!/^([1-9]\d{0,4}|100000)$/.test(budget):budget!==undefined)
       throw Error('Set --runtime-provider and --runtime-budget (1–100000) together');
+    const concurrency=v['runtime-concurrency'],queueLimit=v['runtime-queue-limit'];
+    if(concurrency!==undefined&&!/^[1-9]\d{0,5}$/.test(concurrency))throw Error('--runtime-concurrency must be a whole number of 1 or more');
+    if(queueLimit!==undefined&&!/^(0|[1-9]\d{0,5})$/.test(queueLimit))throw Error('--runtime-queue-limit must be a whole number of 0 or more');
+    if(queueLimit!==undefined&&concurrency===undefined)throw Error('Use --runtime-queue-limit with --runtime-concurrency');
+    if(concurrency!==undefined&&!config)throw Error('Use --runtime-concurrency and --runtime-queue-limit with --runtime-provider and --runtime-budget');
+    if(concurrency!==undefined&&free)throw Error('--runtime-concurrency and --runtime-queue-limit do not apply to the free runtime');
     const controller=new AbortController();
     const stop=()=>controller.abort();
     process.on('SIGINT',stop);
@@ -473,7 +481,9 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const apiKey=key?bindings([key])[key]:undefined;
       if(key&&!apiKey)throw Error('Empty provider key binding');
       const freeRuntime=free?{origin:config.endpoint,maxCalls:Number(budget),onUsage}:undefined;
-      const runtime=config&&!free?{allowRuntime:true,maxCalls:Number(budget),secrets:apiKey?[apiKey]:[],
+      // A refused decision stops the engine, which only says that it exited. The failed receipts name why.
+      const reasons=new Set<string>();
+      const runtime=config&&!free?{allowRuntime:true,onReceipt:(receipt:{outcome:string;reasonCode?:string})=>{if(receipt.outcome==='operational_failure'&&receipt.reasonCode)reasons.add(receipt.reasonCode);},maxCalls:Number(budget),concurrency:concurrency===undefined?undefined:Number(concurrency),queueLimit:queueLimit===undefined?undefined:Number(queueLimit),secrets:apiKey?[apiKey]:[],
         provider:createProvider({...config,apiKey,signal,inheritAgentKey:false})}:undefined;
       const source=nativeSource!;
       const yamls=apiExecutionCount(source)>1?apiNativeGroups(source,expandDriverlessApi):[{name:'',yaml:expandDriverlessApi(source)}];
@@ -507,7 +517,10 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       async function watched<T>(running:Promise<T>){
         let ending:'completed'|'failed'='completed',notice:string|undefined;
         try{return await running;}
-        catch(error){ending='failed';notice=error instanceof Error?error.message:String(error);throw error;}
+        catch(error){
+          if(reasons.size&&error instanceof Error)error.message+=' ('+[...reasons].join(', ')+')';
+          ending='failed';notice=error instanceof Error?error.message:String(error);throw error;
+        }
         finally{
           if(view){
             const end=notice===undefined?undefined:{notice,failed:true};
@@ -974,7 +987,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
         ...settings,...sharing,onCompiledLines:lines=>{compiledLines=lines;},
         // Like run: what no fixed rule can answer is decided by the AI during the run. Compiling only writes that down; the run asks.
         authorizeRuntimeControl:(_,action)=>action!=='assert'||
-          typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{off:v['no-correlate'],recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
+          typeof (settings.runtimeProvider??settings.compileProvider??settings.provider)?.decideApi==='function',correlation:{recordings,force:v.correlate!==undefined},evaluateRuntime:v['evaluate-runtime'],
         onRuntimeReceipt:v.progress?receipt=>console.error(v.json?JSON.stringify({runtimeReceipt:receipt}):
           receipt.path+' · '+receipt.outcome+' · '+receipt.decisions+' decisions · '+receipt.reasonCode):undefined,
         suggestPages:v['suggest-pages'],onQuestion:v.ask?terminalQuestions(!!v.json):undefined,live:v.live?true:undefined,onWarning:message=>console.error(v.json&&v.progress?JSON.stringify({warning:message}):message),allowGenerated:v['allow-generated'],profile:v.profile,

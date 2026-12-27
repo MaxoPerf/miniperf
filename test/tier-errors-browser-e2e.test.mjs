@@ -38,6 +38,9 @@ const server=createServer(async(req,res)=>{
   if(req.url.endsWith('/evaluate'))return res.end(JSON.stringify({code:'exhausted',resetAt}));
   if(req.url.endsWith('/cancel'))return res.end('{"code":"cancelled"}');
   res.setHeader('content-type','text/html');
+  // A custom element the snapshot cannot read, and a page whose policy blocks the style sheet of the mask.
+  if(req.url==='/card')return res.end('<my-card></my-card>'+page());
+  if(req.url==='/csp'){res.setHeader('content-security-policy',"style-src 'none'");return res.end(page());}
   res.end(page({'/moving':"document.querySelector('button').textContent='Sold'",
     '/unreadable':"document.body.append(document.createElement('my-card'))"}[req.url]));
 }).listen(0,'127.0.0.1');
@@ -119,3 +122,36 @@ test('RUNTIME_AI_RECEIPT_UNCONFIRMED replaces a decision that the k6 browser nev
     assert.equal(asked,1);
     assert.ok(!seen.includes('/bought'));
   });
+
+const ask=[{if:{ai:'For sale?'},then:[{click:'button'}]}];
+// The model says yes, then Chrome refuses the selector at once: a failure that is none of the named page failures.
+const broken=[{if:{ai:'For sale?'},then:[{click:'button:nth-match(('}]}];
+const k6Browser={skip:chrome||missingBrowserDriver('k6-browser'),timeout:45000};
+const k6Run=(name,page,steps=ask)=>run(name,[{go:origin+page},...steps],{execution:{driver:'k6-browser'},flags:[...local,'--allow-generated']});
+
+// feature: errorCodes/RUNTIME_AI_PAGE_SNAPSHOT_FAILED
+test('RUNTIME_AI_PAGE_SNAPSHOT_FAILED names a page that the k6 browser cannot read',k6Browser,async()=>{
+  const result=await k6Run('snapshot','/card');
+  assert.equal(result.code,1,result.text);
+  assert.ok(result.receipts.includes('RUNTIME_AI_PAGE_SNAPSHOT_FAILED'),result.text+result.receipts);
+  assert.ok(!result.receipts.includes('RUNTIME_AI_CONTROL_FAILED'),result.receipts.join());
+  assert.equal(asked,0);
+});
+
+// feature: errorCodes/RUNTIME_AI_MASK_OVERLAY_FAILED
+test('RUNTIME_AI_MASK_OVERLAY_FAILED names a page that blocks the mask over private fields',k6Browser,async()=>{
+  const result=await k6Run('mask','/csp');
+  assert.equal(result.code,1,result.text);
+  assert.ok(result.receipts.includes('RUNTIME_AI_MASK_OVERLAY_FAILED'),result.text+result.receipts);
+  assert.ok(!result.receipts.includes('RUNTIME_AI_CONTROL_FAILED'),result.receipts.join());
+  assert.equal(asked,0);
+});
+
+// feature: errorCodes/RUNTIME_AI_BROWSER_FAILED
+test('RUNTIME_AI_BROWSER_FAILED names any other failure of the page in the k6 browser',k6Browser,async()=>{
+  const result=await k6Run('browser','/still',broken);
+  assert.equal(result.code,1,result.text);
+  assert.ok(result.receipts.includes('RUNTIME_AI_BROWSER_FAILED'),result.text+result.receipts);
+  assert.ok(!result.receipts.includes('RUNTIME_AI_CONTROL_FAILED'),result.receipts.join());
+  assert.ok(!seen.includes('/bought'));
+});
