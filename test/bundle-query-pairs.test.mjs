@@ -85,3 +85,31 @@ test('packing validates ordered query pairs in an expanded switch case',async t=
     assert.equal(existsSync(archive),false);
   }
 });
+
+test('a cookie step may name any cookie, and only a plain value of a private cookie is refused',t=>{
+  const {file,write}=fixture(t);
+  for(const step of [
+    {storeCookie:{cookie:'e2e_session'},save:'visit'},
+    {storeCookie:{cookie:'auth_token',required:true},save:'visit'},
+    {storeCookie:'auth_token',save:'visit'},
+    {setCookie:{cookie:'theme',value:'dark'}},
+    {setCookie:{cookie:'auth_token',value:'${secret.LOGIN}'}},
+  ]) {
+    write([{go:url},step]);
+    assert.doesNotThrow(()=>previewJourneyBundle(file),JSON.stringify(step));
+  }
+  for(const cookie of [
+    {cookie:'auth_token',value:'PRIVATE'},{cookie:'session',value:'PRIVATE'},{cookie:'PHPSESSID',value:'8f3a9c1d77e0aa51b2'},
+    {cookie:'connect.sid',value:'PRIVATE'},{cookie:'theme',value:'eyJhbGciOiJIUzI1NiJ9.abc.def'},{cookie:'theme',value:'${secret.A}PRIVATE'},
+    {value:'PRIVATE',cookie:'session'},{cookie:'theme',value:'dark hunter2'},
+  ]) {
+    write([{go:url},{setCookie:cookie}]);
+    assert.throws(()=>previewJourneyBundle(file),error=>/Possible private material/.test(error.message)&&!error.message.includes(cookie.value),JSON.stringify(cookie));
+  }
+  for(const field of [{cookie:'theme',value:'Zk39dkQpLmN4xYz8'},{cookie:'Zk39dkQpLmN4xYz8'},'Zk39dkQpLmN4xYz8']) {
+    write([{go:url},{storeCookie:field,save:'visit'}]);
+    assert.throws(()=>previewJourneyBundle(file),undefined,JSON.stringify(field));
+  }
+  write([{go:url},{setCookie:{cookie:'Zk39dkQpLmN4xYz8',value:'dark'}}]);
+  assert.throws(()=>previewJourneyBundle(file),/Possible private material/);
+});

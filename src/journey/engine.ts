@@ -501,7 +501,8 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const trace=assignment?.trace?traceSession(assignment.trace):undefined;
   // The scenario's runtimeAi block configures this run: decision limit, cost limit, sampling and verdict reuse.
   const policy=(plans.find(plan=>plan.scenario.runtimeAi)?.scenario.runtimeAi??{}) as RuntimeAiPolicy;
-  const limit=policy.budget?.max_decisions??decisionsPerRun;
+  // A broker counts the decisions of the whole run, over all machines, and answers its own refusal: a count of this process must not end them first.
+  const limit=policy.budget?.max_decisions??(assignment?.broker?Number.MAX_SAFE_INTEGER:decisionsPerRun);
   const budget={remaining:limit};
   const mixed=new MixedState();
   const warn=options.onWarning??(message=>process.emitWarning(message));

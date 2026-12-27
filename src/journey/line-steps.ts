@@ -74,8 +74,13 @@ const scripts:Template[]=[
   {re:new RegExp(String.raw`^!location\.href\.includes\(${TEXT_CODE}\)$`),make:m=>address({excludes:decodeText(m[1])})},
   {re:new RegExp(String.raw`^location\.href === ${TEXT_CODE}$`),make:m=>address({equals:decodeText(m[1])})},
   {re:new RegExp(String.raw`^new RegExp\(${TEXT_CODE}\)\.test\(location\.href\)$`),make:m=>address({matches:decodeText(m[1])})},
+  // What the browser says about itself.
+  {re:new RegExp(String.raw`^navigator\.userAgent\.includes\(${TEXT_CODE}\)$`),make:m=>agent(decodeText(m[1]))},
+  {re:new RegExp(String.raw`^!navigator\.userAgent\.includes\(${TEXT_CODE}\)$`),make:m=>agent(decodeText(m[1]),true)},
+  {re:new RegExp(String.raw`^navigator\.userAgent\.includes\("Chrome/"\) && !navigator\.userAgent\.includes\("Edg/"\)$`),make:()=>chrome},
   {re:/^window\.scrollY > 0$/,make:()=>'window.scrollY > 0'},
   {re:/^window\.scrollY === 0$/,make:()=>'window.scrollY === 0'},
+  {re:/^Math\.ceil\(window\.scrollY \+ window\.innerHeight\) >= document\.documentElement\.scrollHeight - 1$/,make:()=>scrolledTo.bottom},
   {re:new RegExp(String.raw`^document\.querySelectorAll\(${TEXT_CODE}\)\.length$`),make:m=>count(decodeText(m[1]))},
   {re:new RegExp(String.raw`^document\.querySelectorAll\(${TEXT_CODE}\)\.length === (\d+)$`),make:m=>count(decodeText(m[1]),Number(m[2]))},
   {re:textEnds,make:m=>textCheck(decode(m[1]),m[2] as TextHow,decodeText(m[3]))},
@@ -91,6 +96,9 @@ export function readTextCheck(action:object):{css:string;how:TextHow;text:string
   return css!==undefined&&text!==undefined&&how!==undefined?{css,how,text}:undefined;
 }
 
+/** Where the window has to be, as a check on the page. */
+const scrolledTo={down:'window.scrollY > 0',top:'window.scrollY === 0',
+  bottom:'Math.ceil(window.scrollY + window.innerHeight) >= document.documentElement.scrollHeight - 1'};
 function scrollWindow(how:{to?:'top'|'bottom'|'left'|'right';pages?:number;pixels?:number;axis?:'x'}){
   if(how.to==='top')return 'window.scrollTo(0, 0);';
   if(how.to==='bottom')return 'window.scrollTo(0, document.documentElement.scrollHeight);';
@@ -135,6 +143,11 @@ function address(how:{includes?:string;excludes?:string;startsWith?:string;equal
   if(kind==='matches'){try{new RegExp(text);}catch{return;}return 'new RegExp('+textCode(text)+').test(location.href)';}
   if(kind==='excludes')return '!location.href.includes('+textCode(text)+')';
   return kind==='equals'?'location.href === '+textCode(text):'location.href.'+kind+'('+textCode(text)+')';
+}
+const chrome='navigator.userAgent.includes("Chrome/") && !navigator.userAgent.includes("Edg/")';
+function agent(text:string|undefined,not=false){
+  if(text===undefined||!text.trim()||text.length>200||/[\u0000-\u001f]/.test(text))return;
+  return (not?'!':'')+'navigator.userAgent.includes('+textCode(text)+')';
 }
 function count(css:string|undefined,expected?:number){
   if(css===undefined||!css.trim()||css.length>300||/[\u0000-\u001f]/.test(css))return;
@@ -336,8 +349,8 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       return {assertEval:evalBody(code)};
     }
     case 'assertScroll':
-      if(value!=='down'&&value!=='top')throw Error('assertScroll is "down" (the page has scrolled) or "top"');
-      return {assertEval:{expression:value==='down'?'window.scrollY > 0':'window.scrollY === 0'}};
+      if(value!=='down'&&value!=='top'&&value!=='bottom')throw Error('assertScroll is "down" (the page has scrolled), "top" or "bottom"');
+      return {assertEval:{expression:scrolledTo[value]}};
     case 'storeCount':{
       const code=count(selectorText(body.css));
       if(code===undefined)throw Error('storeCount needs "css"');
@@ -381,7 +394,8 @@ export function localStep(text:string):Row|undefined{
   const line=text.trim().replace(/\s+/g,' ').replace(/[.!]+$/,'');
   let m:RegExpExecArray|null;
   // Scrolling the whole page.
-  if(/^(?:check|verify|assert|ensure|confirm)(?: that)? the page (?:has )?scrolled(?: down)?$/i.test(line))return {assertEval:{expression:'window.scrollY > 0'}};
+  if((m=/^(?:please )?(?:check|verify|assert|ensure|confirm|make sure)(?: that)? the (?:page|screen) (?:is |has been |has )?scrolled(?: (?:all the way )?to the (top|bottom)(?: of the (?:page|screen))?| down(?: from the top)?)?$/i.exec(line)))
+    return {assertEval:{expression:scrolledTo[(m[1]?.toLowerCase()??'down') as 'top'|'bottom'|'down']}};
   if((m=/^(?:please )?(?:wait|pause|sleep)(?: for)? ((?:a )?[1-9][0-9]{0,4} ?[a-z]+)$/i.exec(line))){
     const time=pauseTime(m[1].replace(/^a /i,''));
     if(time)return {pauseFor:time};
@@ -442,6 +456,8 @@ export function localStep(text:string):Row|undefined{
   // Checks of the page as a whole.
   const check=String.raw`^(?:please )?(?:check|verify|ensure|assert|confirm|make sure)(?: that)? `;
   if((m=new RegExp(check+'(?:the )?(?:page |document |browser |window )?title (?:is|equals|should be|reads|says) (.+)$','i').exec(line))){
+    const kept=/^(?:the )?(?:remembered|stored|saved) (?:variable |value )?(?:of )?(?:@|\$\{)?([A-Za-z_]\w*)\}?$/i.exec(m[1])??/^@([A-Za-z_]\w*)$/.exec(m[1]);
+    if(kept)return {assertTitle:{expected:'${'+kept[1]+'}'}};
     const expected=unquote(m[1]);
     if(expected&&!/\b(?:not|contains?|starts?|ends?)\b/i.test(m[1].split('"')[0]))return {assertTitle:{expected}};
   }
@@ -461,6 +477,16 @@ export function localStep(text:string):Row|undefined{
     const text=unquote(m[2]),how=/n[o\']t contain/i.test(m[1])?'excludes':/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';
     const code=address({[how]:text});
     if(code!==undefined)return {assertEval:evalBody(code)};
+  }
+  // The browser by its user agent: Edge says "Edg/", Chrome "Chrome/" without "Edg/", Firefox "Firefox/".
+  if((m=new RegExp(check+'the (?:browser(?:\'s)? )?user ?agent (contains|(?:does not|doesn\'t|should not|shouldn\'t) contain|should contain) (.+)$','i').exec(line))){
+    const code=agent(unquote(m[2]),/n[o\']t contain/i.test(m[1]));
+    if(code!==undefined)return {assertEval:evalBody(code)};
+  }
+  if((m=new RegExp(check+'the browser (is|should be|is not|isn\'t|should not be|shouldn\'t be) (?:(?:google|microsoft|mozilla) )?(chrome|edge|firefox)$','i').exec(line))){
+    const name=m[2].toLowerCase(),token=name==='edge'?'Edg/':'Firefox/',not=/n[o\']t/i.test(m[1]);
+    if(name==='chrome'&&!not)return {assertEval:evalBody(chrome)};
+    if(name!=='chrome')return {assertEval:evalBody(agent(token,not)!)};
   }
   return undefined;
 }

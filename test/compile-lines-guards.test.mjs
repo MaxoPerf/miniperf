@@ -286,3 +286,41 @@ test('a refused sentence fails its own line, and the lines before it are compile
   assert.deepEqual(shown(flow),['a:compiled','f:failed']);
   assert.match(by(flow,'f').error,/^The flow sign in cannot be used/);
 });
+
+test('a line that remembers something which is not there fails by its name',{timeout:60_000},async t=>{
+  const w=await shop(t);
+  for(const [text,error] of [['Remember the cookie absent_cookie as @c','Cookie "absent_cookie" was not found'],
+    ['Remember the id query parameter as @q','Query parameter "id" is not in the URL'],
+    ['Remember localStorage theme as @THEME','localStorage key "theme" was not found']]){
+    const out=await compile(w,[line('a','Go to '+w.base+'/'),line('b',text),line('c','Remember the page title as @t')]);
+    assert.deepEqual(shown(out).slice(0,2),['a:compiled','b:failed'],text);
+    assert.match(by(out,'b').error,new RegExp(error),text);
+  }
+  const found=await compile(w,[line('a','Go to '+w.base+'/'),line('b','Remember the cookie sid as @c')]);
+  assert.deepEqual(shown(found),['a:compiled','b:compiled'],errors(found).join());
+});
+
+// A page that answers by messages. A fixed step is accepted first and fails when it runs.
+test('a fixed step that fails when it runs fails its own line, not the next one and not the whole call',{timeout:60_000},async()=>{
+  const sent=[];
+  const page={snapshot:async()=>({url:'http://127.0.0.1:9/',title:'Shop',elements:[]}),count:async all=>all.map(()=>0),findText:async()=>[],
+    execute:async step=>{sent.push(step);return 'storeUrl' in step?{ok:false,error:'Query parameter "id" is not in the URL'}:{ok:true};}};
+  for(const last of [[],[line('c','Remember the page title as @t')]]){
+    const out=await compileLines({lines:[line('a','Go to http://127.0.0.1:9/'),line('b','Remember the id query parameter as @id'),...last],page,
+      runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},provider:provider(''),onEvent(){},signal:new AbortController().signal});
+    assert.deepEqual(shown(out),['a:compiled','b:failed']);
+    assert.equal(by(out,'b').error,'Query parameter "id" is not in the URL');
+  }
+  assert.equal(sent.some(step=>'storeTitle' in step),false);
+});
+
+test('a step that MiniPerf reads on its own is running while it runs, and over when the next one starts',{timeout:60_000},async t=>{
+  const w=await shop(t),said=[];
+  const began=Date.now();
+  await compile(w,[line('a','Go to '+w.base+'/'),line('b','Wait for 2 seconds'),line('c','If 1 == 1:'),line('d','Wait for 1 second',{depth:1}),line('e','Check that the page title is Shop')],
+    {onEvent:event=>{if(event.type!=='activity')said.push([event.lineId+':'+event.type,Date.now()-began]);}});
+  assert.deepEqual(said.map(([word])=>word),['a:started','a:finished','b:started','b:finished','c:started','c:finished','d:started','d:finished','e:started','e:finished']);
+  const at=Object.fromEntries(said);
+  assert.ok(at['b:finished']-at['b:started']>=1900,JSON.stringify(said));
+  assert.ok(at['d:finished']-at['d:started']>=900,JSON.stringify(said));
+});

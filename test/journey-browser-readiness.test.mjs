@@ -44,6 +44,12 @@ test('an array match that is present but not attached in time is gated with its 
   assert.equal(error.message,message('hover','hidden',1));
 });
 
+test('a list of selectors with no match says that nothing was found and nothing was sent',{skip},async t=>{
+  const error=await fail(await open(t),{click:{target:[{css:'#absent'},{css:'#neither'}],timeout:'300ms'}});
+  assert.equal(error.name,'TimeoutError');
+  assert.equal(error.message,message('click','not found',300));
+});
+
 test('drag with a usable source that never settles still names the missing target',{skip},async t=>{
   const error=await fail(await open(t),{drag:{source:'#moving',target:'#nothing',timeout:'700ms'}});
   assert.equal(error.name,'TimeoutError');
