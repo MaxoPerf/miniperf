@@ -6,24 +6,25 @@ scenarios:
   shop:
     steps:
       - go: 'http://127.0.0.1:41421/orders/17'
-      - decide: {ai: 'Is the order confirmed?'}
+      - decide: 'Is the order confirmed?'
         save: confirmed
       - if: '${confirmed}'
         then: [{click: {css: '#next'}}]
-        else: [{waitFor: {ai: 'Is the order confirmed?', maxAttempts: 4, timeout: 12s}}]
-      - decide: {ai: 'Classify the order', choices: [confirmed, pending, cancelled]}
+        else: [{waitFor: 'Is the order confirmed?', maxAttempts: 4, timeout: 12s}]
+      - decide: 'What is the order status?'
+        choices: [confirmed, pending, cancelled]
         save: status
-      - switch: {ai: 'What is the order status?'}
+      - switch: 'What is the order status?'
         cases:
           confirmed: [{click: {css: '#receipt'}}]
           pending: [{click: {css: '#notify'}}]
           cancelled: [{click: {css: '#return'}}]
-      - while: {ai: 'Is the status pending?'}
+      - while: 'Is the status pending?'
         maxAttempts: 2
         timeout: 10s
         steps: [{click: {css: '#next'}}]
       - use: ./browser-nested-v1.yaml
       - repeat: 2
-        until: {ai: 'Is the status confirmed?'}
+        until: 'Is the status confirmed?'
         timeout: 10s
         steps: [{click: {css: '#next'}}]

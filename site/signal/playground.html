@@ -181,8 +181,8 @@ execution: [{executor: http, scenario: shop, concurrency: 100, rampUp: 1m}]
 scenarios:
   shop:
     steps:
-      - ai: Create an order at http://127.0.0.1:8787/orders and expect 201
-      - ai: Check that order at http://127.0.0.1:8787/orders/lookup and expect 200
+      - Create an order at http://127.0.0.1:8787/orders and expect 201
+      - Check that order at http://127.0.0.1:8787/orders/lookup and expect 200
       - ai: {mode: runtime, instruction: The order is paid}`,
 compiled:`version: 1
 scenarios:
@@ -312,7 +312,7 @@ async function loadFlow(){
   const data=await result.json();
   if(data.steps)Object.assign(sample,{steps:data.steps,intent:data.intent,noun:data.noun});
   const raw=data.source.split('\n'), plan=data.compiled.split('\n');
-  const intents=raw.flatMap((line,i)=>/^\s*(?:- ai:|instruction:)\s+\S/.test(line)?[[i,i+1]]:[]);
+  const intents=raw.flatMap((line,i)=>/^\s*(?:- (?!["']?[\w-]+:(?:\s|$))|instruction:\s)\s*\S/.test(line)?[[i,i+1]]:[]);
   // Keep the selector, expected value and timeout with their action. Ignore
   // AI wrapper IDs and show the live photo decision in its execution order.
   const actions=plan.flatMap((line,i)=>{

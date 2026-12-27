@@ -21,9 +21,9 @@ scenarios:
     directives: [{file: maxomart.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
-      - ai: Open Eco Handbook
-      - ai: Check the title and wait up to 15s for the photo
-      - ai: Verify the photo shows a person facing a mountain lake.
+      - Open Eco Handbook
+      - Check the title and wait up to 15s for the photo
+      - Verify the photo shows a person facing a mountain lake.
       - ai:
           instruction: Perform checkout
           data: synthetic
@@ -60,9 +60,9 @@ scenarios:
     directives: [{file: maxomart.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog?category=Books
-      - ai: Open Eco Handbook
-      - ai: Check the title and wait up to 15s for the photo
-      - ai: Verify the photo shows a person facing a mountain lake.
+      - Open Eco Handbook
+      - Check the title and wait up to 15s for the photo
+      - Verify the photo shows a person facing a mountain lake.
       - ai:
           instruction: Perform checkout
           data: synthetic
@@ -102,7 +102,7 @@ For `Perform checkout`, the agent infers the fields from the [store guide](../..
 Write the photo check as one line.
 
 ```yaml
-- ai: Verify the photo shows a person facing a mountain lake.
+- Verify the photo shows a person facing a mountain lake.
 ```
 
 With the default `auto` mode, the compile provider can decide that this needs a fresh look at the pixels. The Lab’s Compiled tab shows the result as `mode: runtime`. Review the generated lock for `runtime: assert` and check `miniperf plan examples/api/journey/checkout.yaml --explain` for `runtime (lock)`. Use a lock 1.2.0 reader. If the compiler chose a text check instead, set `mode: runtime` explicitly to require visual evaluation and recompile.
@@ -111,7 +111,7 @@ Each replay sends fresh evidence to your selected vision provider. Review the pa
 
 When the Lab shows `compiled`, MiniPerf can replay that list directly in `auto` mode. You can omit `action` for these steps. At runtime, omitting it means `assert`. Specify `action: act` for a live click, `action: type` with `input` for typing, or `action: read` to extract a value.
 
-Use `instruction` for the goal and `directives` for optional guidance. A short step like `- ai: Open Eco Handbook` is shorthand for an instruction. The guest scenario loads the public store guide once with `directives: [{file: maxomart.md}]`. Only checkout adds `Guest only` and `Verify $73.42`. Review the explicit price assertion to see what the replay enforces.
+Use `instruction` for the goal and `directives` for optional guidance. A plain line like `- Open Eco Handbook` is shorthand for an instruction. The guest scenario loads the public store guide once with `directives: [{file: maxomart.md}]`. Only checkout adds `Guest only` and `Verify $73.42`. Review the explicit price assertion to see what the replay enforces.
 
 Compiling from page evidence works with an empty store guide only if the directive names the selector, quoted: `'Verify $73.42 in [data-testid="cart-subtotal"]'`. The shipped `maxomart.md` already names it. Use a journey 1.8.0 reader for file directives. Use `ai.data: synthetic` with a journey 1.7.0 or newer reader to generate public test data. Review the proposed fields and values before replay. Each generated fill needs a unique simple CSS ID. Values are 1–256 characters with fewer than 12 digits. Use demo payment controls only. The lock saves the chosen values, so frozen runs reuse them. Compile reads the form fields from the page when you pass `--allow-generated` (or answer yes on a terminal), or from the provider offline, so the source does not need a field map. Tools are not supported.
 
@@ -163,9 +163,9 @@ scenarios:
   sign-in:
     steps:
       - go: https://demo.maxoperf.com/login
-      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
-      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
-      - ai: Click button "Sign in"
+      - "Type ${secret.SHOPPER_EMAIL} into #login-email"
+      - "Type ${secret.SHOPPER_PASSWORD} into #login-password"
+      - Click button "Sign in"
       - ai:
           instruction: Check Logout is visible
           directives: [{file: maxomart-shop.md}]

@@ -171,7 +171,7 @@ Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 An `If` line asks one question about the page, and the lines under it run when the answer is yes. A question with one clear reading becomes a fixed rule at compile time, without a model, and the test then checks it again on every run:
 
 ```yaml
-- ai: |
+- |
     Go to https://shop.example/cart
     If the Accept all cookies button is visible:
       Click Accept all cookies

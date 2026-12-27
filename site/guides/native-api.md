@@ -231,7 +231,7 @@ scenarios:
   catalog:
     steps:
       # The verb, URL and expected status pin the only allowed request.
-      - ai: GET https://example.org/items and expect 200
+      - GET https://example.org/items and expect 200
 ```
 
 First run `miniperf plan intent.yaml --executor k6`. Expect one compile call, one planned HTTP request and zero runtime decisions. Planning contacts neither the model nor the target. Each intent compiles once, even when many users replay the result. For explicit control, the equivalent long form is `ai: {action: request, instruction: GET https://example.org/items and expect 200}`. A question marked `mode: runtime` always stays a response check.

@@ -77,7 +77,7 @@ scenarios:
   reserve:
     steps:
       - go: http://127.0.0.1:41417/record
-      - ai: Find and press the button named "Reserve book"
+      - Find and press the button named "Reserve book"
       - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
       - ai:
           action: assert
@@ -134,7 +134,7 @@ scenarios:
   reserve:
     steps:
       - go: http://127.0.0.1:41417/record
-      - ai: Find and press the button named "Reserve book"
+      - Find and press the button named "Reserve book"
       - assertText: {locators: [{by: id, value: status}, {by: css, value: "output"}], expected: Reserved}
       - ai:
           action: assert

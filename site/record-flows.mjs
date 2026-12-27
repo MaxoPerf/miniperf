@@ -55,8 +55,9 @@ function recordFlow(name){
     // Pin each AI instruction to its recorded actions.
     const pinned=structuredClone(project);
     const steps=scenario.steps.map(step=>{
-      if(!step.ai)return step;
-      const ai=typeof step.ai==='string'?{instruction:step.ai}:{...step.ai};
+      const sentence=typeof step==='string'?step:step.ai;
+      if(!sentence)return step;
+      const ai=typeof sentence==='string'?{instruction:sentence}:{...sentence};
       if(ai.mode==='runtime')return {ai};
       const entry=lock.find(item=>item.id===`steps[${scenario.steps.indexOf(step)}]`);
       return {ai:{...ai,compiled:entry.actions}};

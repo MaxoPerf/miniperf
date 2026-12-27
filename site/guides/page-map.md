@@ -211,13 +211,13 @@ scenarios:
   cart:
     steps:
       - go: https://shop.example/cart
-      - ai: "Click CSS #update"
-      - ai: "Wait for #spinner to disappear"
-      - ai: "Wait for .total to be visible within 3500ms"
-      - ai: "Click CSS #checkout"
+      - "Click CSS #update"
+      - "Wait for #spinner to disappear"
+      - "Wait for .total to be visible within 3500ms"
+      - "Click CSS #checkout"
 ```
 
-Quote instructions containing a space followed by `#` so YAML keeps the selector. For example, write `- ai: "Click CSS #update"`. A sentence that waits for a simple ID or class becomes a wait step. They default to 30 seconds. Use `to be present` or `to be removed` for DOM membership, and `to be clickable` for action readiness. A disappearance check can pass before an indicator first appears. Prefer a positive signal unique to the new state when available.
+Quote instructions containing a space followed by `#` so YAML keeps the selector. For example, write `- "Click CSS #update"`. A sentence that waits for a simple ID or class becomes a wait step. They default to 30 seconds. Use `to be present` or `to be removed` for DOM membership, and `to be clickable` for action readiness. A disappearance check can pass before an indicator first appears. Prefer a positive signal unique to the new state when available.
 
 An automatic wait ends after five seconds at most. A runtime action may have less time left. Two capped waits disable automatic request waiting for the rest of that browser session. Look for `MINIPERF_SETTLE_CAPPED` on long-polling pages. Explicit waits and assertions still run. Background workers, WebSockets and delayed timers can change the application after the automatic check.
 
