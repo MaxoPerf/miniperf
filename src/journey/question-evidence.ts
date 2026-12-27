@@ -102,6 +102,13 @@ const typedKey=/^(?:text|value|fill|type|keys|input|password)$/i;
 // The only literals of a step that is not yet run that may be shown: what kind of step it is and where it goes.
 const outlineKey=/^(?:method|action|css|role|url|path)$/i;
 
+// The same test as a secret-looking path segment of a shown address (see `secretSegment` of the page look, which this leaf module cannot import).
+const secretLooking=(segment:string,clean:(text:string)=>string)=>{
+  let text=segment;
+  try{text=decodeURIComponent(segment);}catch{/* Keep the raw segment. */}
+  return clean(text)!==text||/[^@]@[^@]+\.[^@]/.test(text)||/^eyJ[\w-]+\.[\w-]+\./.test(text)||text.length>=16&&/\d/.test(text);
+};
+
 /**
  * Text with the secrets of the project left out. `keys` hides everything below every key that names a credential, `typed` also what a person types,
  * `structure` every value (a request body shows its keys only, because a field value may be shorter than any secret that could be matched) and
@@ -113,7 +120,13 @@ export function maskText(text:string,clean:(text:string)=>string,hide:'keys'|'ty
     if(value===null)return value;
     // Everything below a key that names a credential is hidden, whether it is one value, an object or a list.
     if(key!==undefined&&hidden(key))return '[hidden]';
-    if(typeof value==='string'&&hide==='outline'&&key!==undefined&&outlineKey.test(key))return clean(key.toLowerCase()==='url'?value.replace(/[?#].*$/,'').replace(/\/\/[^@/]*@/,'//'):value);
+    if(typeof value==='string'&&hide==='outline'&&key!==undefined&&outlineKey.test(key)){
+      const name=key.toLowerCase();
+      // A written address shows no query or user name and no secret-looking path segment; a selector that holds a value is hidden.
+      if(name==='css'&&/value\s*=/i.test(value))return '[hidden]';
+      if(name==='url')return clean(value.replace(/[?#].*$/,'').replace(/\/\/[^@/]*@/,'//').split('/').map(part=>secretLooking(part,clean)?':redacted':part).join('/'));
+      return clean(value);
+    }
     if(typeof value!=='object'&&(hide==='structure'||hide==='outline'))return '[hidden]';
     if(typeof value==='string')return clean(value);
     if(Array.isArray(value))return value.map(item=>walk(item));

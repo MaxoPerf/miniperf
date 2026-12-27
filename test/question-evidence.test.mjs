@@ -44,6 +44,9 @@ test('a credential key hides its whole subtree and a step that has not run shows
   assert.doesNotMatch(later,/hunter2|a@b\.c|literal-9|typed-text|zz9/);
   assert.match(later,/shop\.test\/x/);
   assert.match(later,/"method":"post"/);
+  const outline=writtenLater([{request:{url:'http://x/reset/Zk3jH9sd8Fh2LqPz0aB7xQ1w?a=1'}},{click:{css:"input[value='cssval3']"}}],redactor([])).join();
+  assert.doesNotMatch(outline,/Zk3jH9sd8Fh2LqPz0aB7xQ1w|cssval3|a=1/);
+  assert.match(outline,/\/reset\//);
 });
 
 // feature: stepActions/if

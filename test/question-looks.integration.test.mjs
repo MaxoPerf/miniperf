@@ -23,7 +23,7 @@ async function fixture(t,{sharePage,start='/'}={}){
     if(request.url==='/')return response.writeHead(200,{'content-type':'text/html','set-cookie':'session=abc; Path=/'}).end(`<h1>Orders</h1><p>Order 123 Paid</p>
       <form method="post" action="/post-form"><button>Submit</button></form>
       <a href="/logout">Sign out</a><a href="/items/delete?id=1">Delete item</a><a href="${otherOrigin}/away">Elsewhere</a>
-      <a href="/orders/125">Order 125</a><a href="/orders/126">Order 126</a>
+      <a href="/orders/125">Order 125</a><a href="/orders/126">Order 126</a><a href="/orders/127">Order 127</a>
       <div id="pophover" onmouseover="window.open('/popup')">Pop</div>
       <button id="popopen" aria-expanded="false" onclick="window.open('/popup');fetch('/api/popup-post',{method:'POST'})">Popup</button>
       <a href="/orders/123">Order 123</a><a href="/api/orders/123">Order data</a><a href="/orders/124">Order 124</a>
@@ -35,6 +35,7 @@ async function fixture(t,{sharePage,start='/'}={}){
     if(request.url==='/rotating')return response.writeHead(200,{'content-type':'text/html','set-cookie':'rot='+(++rotation)+'; Path=/'}).end('<h1>Orders</h1><p>Order 123 Paid</p><a id="plain" href="/orders/123">Order 123</a>');
     if(request.url==='/orders/125')return response.writeHead(200,{'content-type':'text/html','set-cookie':'cart=filled; Path=/'}).end('<p>Order 125</p>');
     if(request.url==='/orders/126')return response.writeHead(200,{'content-type':'text/html','set-cookie':['_ga=GA1.'+Math.random()+'; Path=/','_hjSession=1; Path=/']}).end('<p>Order 126</p>');
+    if(request.url==='/orders/127')return response.writeHead(200,{'content-type':'text/html','set-cookie':'_gateway_session='+(++rotation)+'; Path=/'}).end('<p>Order 127</p>');
     if(request.url==='/orders/123')return html('<p>Order 123 detail</p>');
     if(request.url==='/orders/124')return response.writeHead(200,{'content-type':'text/html','set-cookie':'session=rotated; Path=/'}).end('<p>Order 124</p>');
     if(request.url==='/api/orders/123')return response.writeHead(200,{'content-type':'application/json'}).end('{"status":"paid"}');
@@ -182,6 +183,12 @@ test('a probe that changes any cookie stops the compile, but an analytics cookie
   const g=await fixture(t);
   await g.compile([look('dom'),probe('open','/orders/126'),probe('get','/orders/126')]);
   assert.equal(g.asked.at(-1).looked.length,3);
+});
+
+// feature: stepActions/if
+test('a cookie that only starts like an analytics name is not exempt',{timeout:90000},async t=>{
+  const f=await fixture(t);
+  await assert.rejects(f.compile([look('dom'),probe('open','/orders/127')]),/cookie "_gateway_session"/);
 });
 
 // feature: stepActions/if

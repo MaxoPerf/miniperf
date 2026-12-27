@@ -57,7 +57,7 @@ export function probeTarget(target:string|undefined,seen:ReadonlySet<string>,pag
 }
 
 /** Cookies that analytics scripts rewrite on their own. They say nothing about the visit, so a probe may change them. */
-const analyticsCookie=/^(?:_ga|_gid|_gat|_fbp|_hj|ajs_)/i;
+const analyticsCookie=/^(?:_ga(?:_[A-Z0-9]+)?|_gid|_gat(?:_\w+)?|_fbp|_hj[A-Za-z]+(?:_\d+)?|ajs_(?:anonymous_id|user_id|group_id))$/;
 /** The address of a link as a probe target, and not a selector such as `a:nth-child(2)`. */
 export const looksLikeAddress=(target:string|undefined)=>/^(?:https?:\/\/|\/)/i.test(target??'');
 /** Largest reply that a `get` probe reads at all. */
@@ -78,7 +78,7 @@ export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply[
   if(follow&&'refused' in follow)throw new LookRefused(follow.refused);
   if((kind==='hover'||kind==='open'&&!follow)&&!target)throw new LookRefused('The probe needs a target.');
   let result:ProbeResult;
-  let tab:Page|undefined;
+  let tab:Page|undefined,stop:(()=>void)|undefined;
   const entered=new URL(here),popups:Page[]=[];
   // The guard sits on the browser context for the whole probe, so a popup that the page opens is under it too. The tab of the visit is left alone.
   const owner=(request:ReturnType<Route['request']>)=>{try{return request.frame().page();}catch{return undefined;}};
@@ -108,7 +108,7 @@ export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply[
   try {
     if(kind==='get'){
       const aborted=new Promise<never>((_,reject)=>{
-        const stop=()=>reject(env.signal.reason??new Error('aborted'));
+        stop=()=>reject(env.signal.reason??new Error('aborted'));
         if(env.signal.aborted)stop();else env.signal.addEventListener('abort',stop,{once:true});
       });
       aborted.catch(()=>{});
@@ -148,9 +148,13 @@ export async function runProbe(env:ProbeEnv,{kind,target}:NonNullable<LookReply[
       await unchanged();
       throw error;
     }
+    // An abort leaves nothing of the probe behind: no tab, no guard, no listener.
+    if(stop)env.signal.removeEventListener('abort',stop);
+    await tab?.close().catch(()=>{});await close();
     env.signal.throwIfAborted();
     result={text:'The probe failed: '+redactor(secrets)(String((error as Error).message).split('\n')[0])};
   }
+  if(stop)env.signal.removeEventListener('abort',stop);
   await tab?.close().catch(()=>{});
   await close();
   await unchanged();
