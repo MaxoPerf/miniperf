@@ -5,8 +5,9 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { browserPin, driverTool } from '../dist/installers/browsers.js';
 import { blockedSandbox, browserVersion, ensureBrowser, findEdge } from '../dist/installers/runtimes.js';
@@ -166,4 +167,53 @@ i = zipfile.ZipInfo('chrome-win64/setup.exe'); i.create_system = 3; i.external_a
 z.writestr(i, '#!/bin/sh\\nprintf %s "$1" > "$0.args"\\nexit 1\\n'); z.writestr('chrome-win64/chrome.exe', ''); z.close()`, zip]);
   await unpackWindowsChrome(zip, stage);
   assert.equal(await readFile(join(stage, 'chrome-win64', 'setup.exe.args'), 'utf8'), `--configure-browser-in-directory=${join(stage, 'chrome-win64')}`);
+});
+
+// A cached browser whose `ldd` reports a missing library. The stand-in for Node records the install instead of running it.
+async function lackingLibrary(t, uid, install = 'exit 0') {
+  const dir = await scratch(t), tools = join(dir, 'miniperf', 'tools', 'runtimes'), bin = join(dir, 'bin'), calls = join(dir, 'calls');
+  const script = async (name, body) => { await writeFile(join(bin, name), `#!/bin/sh\n${body}\n`); await chmod(join(bin, name), 0o755); };
+  await mkdir(bin);
+  await script('ldd', "printf '\\tlibnss3.so => not found\\n'");
+  await script('node', `printf '%s\\n' "$@" >> "${calls}"\n${install}`);
+  for (const name of ['chrome', 'firefox']) {
+    const pin = browserPin(name), program = join(tools, name, pin.version, pin.check);
+    await mkdir(dirname(program), {recursive: true});
+    await writeFile(program, '');
+  }
+  const {PATH} = process.env, {execPath, getuid} = process;
+  t.after(() => Object.assign(process, {execPath, getuid}).env.PATH = PATH);
+  process.env.PATH = bin + delimiter + PATH;
+  process.execPath = join(bin, 'node');
+  process.getuid = () => uid;
+  return {
+    ensure: name => ensureBrowser(name, {env: {XDG_CACHE_HOME: dir, MINIPERF_DISABLE_DOWNLOADS: '1'}, driver: false, sandbox: false}),
+    calls: async () => existsSync(calls) ? (await readFile(calls, 'utf8')).trim().split('\n') : [],
+  };
+}
+const linuxOnly = {skip: process.platform !== 'linux'};
+const require = createRequire(import.meta.url);
+const playwright = require('playwright-core/package.json').version;
+const playwrightCli = join(dirname(require.resolve('playwright-core/package.json')), 'cli.js');
+
+test('without root a missing browser library stops with the one command that installs it, and nothing is started', linuxOnly, async t => {
+  const machine = await lackingLibrary(t, 1000);
+  for (const [name, kind] of [['chrome', 'chromium'], ['firefox', 'firefox']])
+    await assert.rejects(machine.ensure(name), error => {
+      assert.match(error.message, /needs system libraries that are missing \(libnss3\.so\)/);
+      assert.deepEqual(error.message.match(/npx .*/g), [`npx playwright-core@${playwright} install-deps ${kind}`]);
+      return true;
+    });
+  assert.deepEqual(await machine.calls(), []);
+});
+
+test('as root a missing browser library is installed by one run of Playwright, and the browser is returned', linuxOnly, async t => {
+  const machine = await lackingLibrary(t, 0);
+  assert.ok((await machine.ensure('chrome')).binary.endsWith(join('chrome', browserPin('chrome').version, browserPin('chrome').check)));
+  assert.deepEqual(await machine.calls(), [playwrightCli, 'install-deps', 'chromium']);
+});
+
+test('as root a failed library install says so and shows what the installer printed', linuxOnly, async t => {
+  const machine = await lackingLibrary(t, 0, 'echo "E: Unable to locate package libnss3" >&2; exit 100');
+  await assert.rejects(machine.ensure('chrome'), /Could not install the system libraries of chromium: [^]*E: Unable to locate package libnss3/);
 });

@@ -4,7 +4,7 @@
 // in MINIPERF_INSTALL_ROWS (`all` or row names) or pick them from MINIPERF_INSTALL_CHANGED (`all`, or the changed paths,
 // comma separated). They need the packed package in MINIPERF_INSTALL_PACKAGES.
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
 import {chmod, cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
@@ -223,6 +223,45 @@ if (wanted || changed) {
       ...(['nunit', 'xunit'].includes(row.executor) ? ['.dotnet', '.nuget', '.local', '.miniperf-rc'] : []), ...(sample.npm ? ['.npm'] : [])];
     assert.deepEqual((await readdir(m.home)).filter(name => !own.includes(name)), [], `${row.name}: something was written outside the cache`);
   }); });
+
+  test('the installed command runs a steps file with several users past a failing step, and SIGTERM ends one', {timeout: 600_000}, async t => {
+    const dir = join(root, 'steps');
+    const m = await machine(dir, {});
+    const hits = {};
+    const server = createServer((req, res) => {
+      hits[req.url] = (hits[req.url] ?? 0) + 1;
+      if (req.url !== '/hang') res.writeHead(req.url === '/boom' ? 500 : 200).end('ok'); // /hang never answers, so the run is still active.
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    t.after(() => { server.closeAllConnections(); server.close(); });
+    const origin = `http://127.0.0.1:${server.address().port}`;
+    const windows = process.platform === 'win32';
+    const command = join(project, 'node_modules', '.bin', windows ? 'miniperf.cmd' : 'miniperf');
+    const miniperf = args => exec(command, args, {cwd: dir, env: m.env, shell: windows, timeout: 120_000});
+    const steps = paths => paths.map(path => `      - {transaction: ${path}, steps: [{label: ${path}, request: {url: /${path}, timeout: 60s}}]}`).join('\n');
+    const file = (paths, iterations) => `version: 1\nbaseURL: ${origin}\nscenarios:\n  s:\n    steps:\n${steps(paths)}\nexecution:\n  - {scenario: s, executor: http, concurrency: 4, iterations: ${iterations}, onFailure: next-transaction}\n`;
+    await writeFile(join(dir, 'load.yaml'), file(['login', 'boom', 'cart'], 3));
+    await writeFile(join(dir, 'hang.yaml'), file(['hang'], 1));
+
+    const report = JSON.parse((await miniperf(['run', 'load.yaml', '--json', '--output', 'load'])).stdout);
+    assert.deepEqual([report.completed, hits['/login'], hits['/boom'], hits['/cart']], [12, 12, 12, 12]);
+    const samples = (await readFile(join(dir, 'load', 'maxoperf-kpis.ldjson'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+    const count = (label, outcome) => samples.filter(row => row.label === label && row.outcome === outcome && row.sample_kind === 'transaction').reduce((sum, row) => sum + row.count, 0);
+    assert.deepEqual([count('login', 'passed'), count('boom', 'failed_error_code'), count('cart', 'passed')], [12, 12, 12]);
+
+    // Windows has no SIGTERM that a program can handle.
+    if (windows) return;
+    const child = spawn(command, ['run', 'hang.yaml', '--plain', '--output', 'stopped'], {cwd: dir, env: m.env, stdio: 'ignore'});
+    const closed = once(child, 'close');
+    t.after(() => child.kill('SIGKILL'));
+    for (let i = 0; i < 600 && hits['/hang'] !== 4; i++) await new Promise(done => setTimeout(done, 50));
+    assert.equal(hits['/hang'], 4);
+    child.kill('SIGTERM');
+    assert.deepEqual(await closed, [1, null]);
+    const verdict = JSON.parse((await miniperf(['inspect', 'stopped'])).stdout).run_verdict;
+    assert.deepEqual([verdict.status, verdict.exit_code, verdict.reason], ['interrupted', 1, 'interrupt']);
+  });
 
   // MINIPERF_INSTALL_KEEP=1 leaves the machines of the rows in place for a look at what a failed row did.
   after(() => process.env.MINIPERF_INSTALL_KEEP ? console.log(`Kept ${root}`) : rm(root, {recursive: true, force: true, maxRetries: 10}));
