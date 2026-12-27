@@ -2,5 +2,5 @@ version: 1
 compiler: 1.0.0
 scenarios:
   shop:
-    sourceHash: sha256:3aa180631355b211712eb07b118b7b511e5f01ce08f235a3dcb6efbfc3be67a3
+    sourceHash: sha256:65d3c5bc07324bf8f9c47a2f5121758bf76555afe7329318aa3242cb73a5fac7
     steps: []

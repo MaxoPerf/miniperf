@@ -10,5 +10,5 @@ scenarios:
     directives: [{file: maxomart-shop.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog
-      - ai: Open the Books category
-      - ai: Check the heading is Books
+      - Open the Books category
+      - Check the heading is Books

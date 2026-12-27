@@ -141,9 +141,9 @@ An English step needs an AI provider the first time. `miniperf compile` turns it
 | `grpc` | Call a gRPC method. | `- grpc: {url: "grpc://localhost:50051", proto: shop.proto, method: shop.Catalog/List}` |
 | `transaction` | Measure a group of `steps` under one name. | `- {transaction: Checkout, steps: [{request: /cart}]}` |
 | `if` | Run `then` or `else`. | `- {if: '${iteration.id} == 1', then: [{request: /welcome}]}` |
-| `switch` | Ask a question and run the steps of the answer under `cases`. | `- {switch: {ai: "Which state?"}, cases: {paid: [], open: []}}` |
-| `while` | Repeat `steps` while a test holds. Needs `maxAttempts` and `timeout`. | `- {while: {ai: "Is there a next page?"}, maxAttempts: 5, timeout: 30s, steps: [{click: {text: Next}}]}` |
-| `decide` | Ask one AI question and `save` the answer. | `- {decide: {ai: "Is it ready?"}, save: ready}` |
+| `switch` | Ask a question and run the steps of the answer under `cases`. | `- {switch: "Which state?", cases: {paid: [], open: []}}` |
+| `while` | Repeat `steps` while a test holds. Needs `maxAttempts` and `timeout`. | `- {while: "Is there a next page?", maxAttempts: 5, timeout: 30s, steps: [{click: {text: Next}}]}` |
+| `decide` | Ask one AI question and `save` the answer. | `- {decide: "Is it ready?", save: ready}` |
 | `repeat` | Run `steps` a number of times. `counter` names the count. | `- {repeat: 3, steps: [{request: /api/books}]}` |
 | `for-each` | Run `steps` for each item. `as` names the item. | `- {for-each: [1, 2], as: page, steps: [{request: "/api?page=${page}"}]}` |
 | `use` | Run a shared flow. `with` passes values. | `- {use: sign-in, with: {READER: ada}}` |

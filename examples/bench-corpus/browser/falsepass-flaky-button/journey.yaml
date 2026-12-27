@@ -6,4 +6,4 @@ scenarios:
   flaky:
     steps:
       - go: __BASE__/
-      - ai: click the Continue button
+      - click the Continue button

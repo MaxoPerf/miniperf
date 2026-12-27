@@ -28,9 +28,9 @@ scenarios:
   sign-in:
     steps:
       - go: https://demo.maxoperf.com/login
-      - ai: "Type ${secret.SHOPPER_EMAIL} into #login-email"
-      - ai: "Type ${secret.SHOPPER_PASSWORD} into #login-password"
-      - ai: Click button "Sign in"
+      - "Type ${secret.SHOPPER_EMAIL} into #login-email"
+      - "Type ${secret.SHOPPER_PASSWORD} into #login-password"
+      - Click button "Sign in"
       - ai:
           instruction: Check Logout is visible
           directives: [{file: maxomart-shop.md}]

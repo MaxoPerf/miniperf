@@ -6,7 +6,7 @@
 import {execFileSync} from 'node:child_process';
 import {readFileSync,writeFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {LineCounter,isMap,parseAllDocuments,visit} from 'yaml';
+import {LineCounter,isMap,isSeq,parseAllDocuments,visit} from 'yaml';
 
 /** Pages that may write a long form, because they explain it. */
 const longFormPages=new Set([
@@ -72,12 +72,19 @@ function namedFiles(block,created){
   return named;
 }
 
+// A question with only these keys has a text form. A mode or directives can stay inside, where they read as part of the question.
+const controls=new Set(['if','switch','decide','while','until','waitFor','wait-for']);
+const questionKeys=new Set(['ai','choices','refresh','maxAttempts','max-attempts','timeout','interval']);
+
 /** Long forms in a yaml block, with the line inside the block. */
 function longForms(text){
   const found=[],lines=new LineCounter();
   const keys=map=>map.items.map(pair=>String(pair.key));
   for(const document of parseAllDocuments(text,{lineCounter:lines,uniqueKeys:false,logLevel:'silent'})){
-    visit(document,{Pair(_,{key,value}){
+    visit(document,{Map(_,node,path){
+      if(isSeq(path.at(-1))&&keys(node).join()==='ai'&&typeof node.get('ai')==='string')
+        found.push({line:lines.linePos(node.range?.[0]??0).line-1,message:'write the sentence as the step, without "ai:"'});
+    },Pair(_,{key,value}){
       const name=String(key);
       const add=(node,message)=>found.push({line:lines.linePos(node.range?.[0]??0).line-1,message});
       if(name==='criteria'){
@@ -87,6 +94,8 @@ function longForms(text){
           if(isMap(node)&&keys(node).includes('subject')&&!keys(node).some(key=>key==='tier'||key==='optional'))add(node,'write the criterion as text, for example "p95 of Checkout > 500ms"');
         }
       } else if(isMap(value)&&name==='ai'&&keys(value).join()==='instruction')add(value,'write the sentence as the step, without "ai:" and "instruction:"');
+      else if(isMap(value)&&controls.has(name)&&/\?\s*$/.test(value.get('ai')??'')&&keys(value).every(key=>questionKeys.has(key)))
+        add(value,`write the question as text after "${name}:", with any limits or choices beside it`);
       else if(isMap(value)&&name==='request'&&keys(value).join()==='url')add(value,'write "request: ADDRESS"');
     }});
   }

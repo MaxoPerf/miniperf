@@ -156,7 +156,7 @@ scenarios:
       - assertText:
           locators: [{by: id, value: status}, {by: css, value: output}]
           expected: Reserved
-      - ai: Ensure page shows a picture of a book with a forest cover
+      - Ensure page shows a picture of a book with a forest cover
 ```
 
 ```sh

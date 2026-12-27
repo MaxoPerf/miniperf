@@ -2,8 +2,8 @@ version: 1
 compiler: 1.0.0
 scenarios:
   shop:
-    sourceHash: sha256:da2378a98e8cb54bd977745816dcf8f5dbb88456b1e1878371640c4d6a783516
+    sourceHash: sha256:f382319d840347e0d1260cf6eb88b26391bc1c402d55007c59892bd56ef92099
     steps: []
     dependencyHashes:
-      nested-v1.yaml: e4e3d8904be6bf538d0793310944018d7664c9b79301d6797df940cab064da1a
-      status-v1.yaml: 00a3560e10d32db10aeb2e56d4b9a9eefb7624b6965992bc400b0063e7fc5d9f
+      nested-v1.yaml: d45b5b5308e6926d92fa0a0e48584876a642d59d3f30cd9e7a68a34ce7f4d5ae
+      status-v1.yaml: b8c23642d5b880e6bb653d0e7faa85027473e77acc61b1c8a437003525b68a66

@@ -20,18 +20,16 @@ test('recorded checkout expands one intent into the reviewed lock without contac
   await writeFile(source,lab.source);
   await writeFile(join(dir,'maxomart.md'),await readFile(new URL('../examples/api/journey/maxomart.md',import.meta.url)));
   const intent=parse(lab.source).scenarios.guest.steps;
-  assert.ok(intent.filter(step=>step.ai).length>intent.length/2);
+  assert.ok(intent.filter(step=>typeof step==='string'||step.ai).length>intent.length/2);
   assert.doesNotMatch(lab.source,/\bid:|instructions:|formInputs|form-inputs|Demo Reader|DEMO-4242|#checkout-/);
   assert.equal(intent[4].ai.data,'synthetic');
   await writeFile(expanded,lab.compiled);
   const steps=parse(lab.compiled).scenarios.guest.steps;
   assert.deepEqual(parse(lab.compiled).scenarios.guest.directives,[{file:'maxomart.md'}]);
-  assert.equal(typeof intent[3].ai,'string');
+  assert.ok(intent.slice(1,4).every(step=>typeof step==='string'));
   assert.doesNotMatch(lab.source,/mode:|action:/);
-  for (const project of [intent,steps]) {
-    assert.deepEqual(project.filter(s=>s.ai).map(s=>s.ai.mode),[undefined,undefined,project===steps?'runtime':undefined,undefined]);
-    for (const step of project) assert.equal(step.ai?.action,undefined);
-  }
+  assert.deepEqual(steps.filter(s=>s.ai).map(s=>s.ai.mode),[undefined,undefined,'runtime',undefined]);
+  for (const step of steps) assert.equal(step.ai?.action,undefined);
   assert.equal(steps[4].ai.instruction,'Perform checkout');
   assert.deepEqual(steps[4].ai.compiled,actions);
   assert.equal(actions.length,21);
@@ -40,7 +38,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
     assert.match(prompt,/MaxoMart guest store/);
     if(prompt.endsWith('Open Eco Handbook'))return steps[1].ai.compiled;
     if(prompt.endsWith('for the photo'))return steps[2].ai.compiled;
-    if(prompt.endsWith(intent[3].ai))return [{runtime:'assert'}];
+    if(prompt.endsWith(intent[3]))return [{runtime:'assert'}];
     assert.match(prompt,/Guest only\nVerify \$73.42\nPerform checkout/);
     assert.doesNotMatch(prompt,/Demo Reader|DEMO-4242|123 Test Street/);
     return actions;
@@ -63,7 +61,7 @@ test('recorded checkout expands one intent into the reviewed lock without contac
     assert.equal(inspection.executions[0].decisions.perIteration,1);
     assert.equal(nodes.length,1);
     assert.equal(nodes[0].mode,'assert');
-    assert.ok(nodes[0].instruction.endsWith(intent[3].ai));
+    assert.ok(nodes[0].instruction.endsWith(intent[3]));
   }
   assert.equal(lab.scenes.length,8);
   const highlights=['category=Books','product-card-eco-handbook','mode: runtime','cart-subtotal',
@@ -86,7 +84,7 @@ test('store journeys use plain sentences, replay from their locks and match the 
     assert.doesNotMatch(source,/\bid:|css|click:|type:|selector/);
     assert.match(Object.keys(parse(source)).join(),/^version,(?:browser,)?scenarios$/);
     const steps=parse(source).scenarios[name].steps;
-    assert.ok(steps.filter(step=>step.ai).length>=steps.length/2);
+    assert.ok(steps.filter(step=>typeof step==='string'||step.ai).length>=steps.length/2);
     const file=join(dir,name+'.yaml');
     await writeFile(file,source);
     await writeFile(join(dir,name+'.lock.yaml'),await read(`site/assets/flows/${name}.lock.yaml`));

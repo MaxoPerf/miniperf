@@ -233,13 +233,13 @@ scenarios:
     directives: [{file: maxomart-shop.md}]
     steps:
       - go: https://demo.maxoperf.com/catalog
-      - ai: Open the Books category
-      - ai: Check the heading is Books
+      - Open the Books category
+      - Check the heading is Books
       - ai:
           mode: runtime
           instruction: Ensure at least 6 items are available on screen
-      - ai: Open the first product
-      - ai: Check the title is Advanced Novel
+      - Open the first product
+      - Check the title is Advanced Novel
 ```
 
 ```bash

@@ -28,7 +28,7 @@ scenarios:
     browser: chrome
     steps:
       - go: "${tunnel.library}/record"
-      - ai: "Click #reserve"
+      - "Click #reserve"
       - assertText:
           locators: [{by: id, value: status}, {by: css, value: "output"}]
           expected: Reserved
