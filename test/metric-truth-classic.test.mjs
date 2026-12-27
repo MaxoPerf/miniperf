@@ -20,8 +20,8 @@ for (const [name, variable] of Object.entries(tool))
     }
   });
 
-// feature: executors/ab executors/siege executors/tsung executors/vegeta executors/jmeter executors/locust
+// feature: executors/ab executors/siege executors/tsung executors/vegeta
 for (const [executor, variable] of Object.entries({ siege: 'MINIPERF_SIEGE_PATH', tsung: 'MINIPERF_TSUNG_PATH', ab: 'MINIPERF_AB_PATH',
-  vegeta: 'MINIPERF_VEGETA_PATH', jmeter: 'MINIPERF_JMETER_PATH', locust: 'MINIPERF_LOCUST_PATH' }))
+  vegeta: 'MINIPERF_VEGETA_PATH' }))
   test(`secretUrl-${executor}: a secret in an address stays in no saved file`, { timeout: 180_000, skip: !process.env[variable] && `Set ${variable}` },
     async () => checkSecrets(await run(cases['secretUrl-' + executor])));

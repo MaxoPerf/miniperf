@@ -22,7 +22,8 @@ async function run(t,profile) {
   if(profile)env.MINIPERF_RESULT_PROFILE='platform';else delete env.MINIPERF_RESULT_PROFILE;
   await promisify(execFile)(process.execPath,[cli,'-n','config.json'],{cwd:dir,env,signal:t.signal,timeout:25000});
   const kpis=(await lines(join(dir,'out','maxoperf-kpis.ldjson'))).filter(row=>row.outcome==='all'&&row.label!=='COMBINED');
-  return {labels:kpis.map(row=>row.label).sort(),errors:await readFile(join(dir,'out','maxoperf-errors.ldjson'),'utf8')};
+  // Two iterations can fall into two seconds, and each second has its own row.
+  return {labels:[...new Set(kpis.map(row=>row.label))].sort(),errors:await readFile(join(dir,'out','maxoperf-errors.ldjson'),'utf8')};
 }
 
 // feature: executors/mocha
