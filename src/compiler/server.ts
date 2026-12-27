@@ -516,6 +516,9 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     }
     // The depth of a page script whose saved rows stand for its block: the lines under it are part of it.
     let covered:number|undefined;
+    // The depth of the header of a page script, and the lines under it: they are words of the script, not steps or conditions of their own.
+    let block:number|undefined;
+    const inBlock=new Set<string>();
     for(const line of scope){
       const header=deeper(input.lines.indexOf(line));
       if(covered!==undefined&&(line.depth??0)>covered){
@@ -525,6 +528,8 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       }
       covered=undefined;
       const script=header&&!/^(?:if|otherwise|else|repeat|while|for)\b/i.test(line.text.trim());
+      const inScript=block!==undefined&&(line.depth??0)>block;
+      if(inScript)inBlock.add(line.lineId);else block=script?line.depth??0:undefined;
       if(!work.has(line.lineId)){
         if(!header){places.push({line:{lineId:line.lineId,text:WAIT,...(line.depth?{depth:line.depth}:{})},rows:[NOTHING]});continue;}
         // A header that did not run: the branch that holds a line of this call is taken, and none when it is skipped or decides at run time.
@@ -544,7 +549,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       const sentence=call!==undefined&&!certainFlowCall(text)&&!input.flows.some(flow=>call.toLowerCase()===flow.name.toLowerCase()||call.toLowerCase().startsWith(flow.name.toLowerCase()+' with '));
       const prepared={lineId:line.lineId,text:toConfig(named(text)),...(sentence?{sentence:true as const}:{}),...(line.depth?{depth:line.depth}:{}),
         // The question of an If or While is turned into a rule by the provider, unless the line says it is decided on each run.
-        ...(line.mode?{mode:line.mode}:header&&aiControl(line.text)?{mode:'auto' as const}:{}),
+        ...(line.mode?{mode:line.mode}:header&&!inScript&&aiControl(line.text)?{mode:'auto' as const}:{}),
         ...(line.guidance?.length?{guidance:line.guidance.map(item=>toConfig(named(item)))}:{}),...(line.pin?{pin:line.pin}:{})};
       if(line.pin)pins.set(line.lineId,line.pin);
       const directive=directiveStep(prepared.text);
@@ -612,7 +617,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         const saved=savedRows.get(id),step=rowsOf.get(id),part=parts.get(id);
         if(!saved&&!step&&!part){
           // A block header has no steps of its own. It is over once the compile has gone on to a line in its block, or after it.
-          if(!deeper(input.lines.findIndex(line=>line.lineId===id)))return;
+          if(!inBlock.has(id)&&!deeper(input.lines.findIndex(line=>line.lineId===id)))return;
           begin(id);
           const condition=conditions.get(id);
           emit(mark({lineId:id,status:'compiled',steps:[],...(condition&&{condition})}));

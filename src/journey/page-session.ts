@@ -75,10 +75,11 @@ function readFrame({max,hidden}:{max:number;hidden:string[]}){
     label?.querySelectorAll('select,input,textarea').forEach(inner=>inner.remove());
     return norm(label?.textContent);
   };
+  const labelledBy=(node:Element)=>norm((node.getAttribute('aria-labelledby')??'').split(/\s+/).filter(Boolean).map(id=>document.getElementById(id)?.textContent??'').join(' '));
   const nodes=[...document.querySelectorAll('a[href],button,input,select,textarea,summary,[role],[onclick],h1,h2,h3,iframe,frame')];
   const rows=nodes.slice(0,max).map(node=>{
     const textContent=norm(node.textContent).slice(0,200);
-    const accessibleName=norm(node.getAttribute('aria-label')||labelText(node)||textContent||node.getAttribute('placeholder')||(/^i?frame$/i.test(node.tagName)?node.getAttribute('title')||node.getAttribute('name')||node.id:'')).slice(0,200);
+    const accessibleName=norm(labelledBy(node)||node.getAttribute('aria-label')||labelText(node)||textContent||node.getAttribute('placeholder')||(/^i?frame$/i.test(node.tagName)?node.getAttribute('title')||node.getAttribute('name')||node.id:'')).slice(0,200);
     const attributes:Record<string,string>={};
     for(const a of node.attributes)if(!hidden.includes(a.name))attributes[a.name]=a.value.slice(0,200);
     const role=roleOf(node);
