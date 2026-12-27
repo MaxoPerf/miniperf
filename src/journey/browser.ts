@@ -1256,8 +1256,8 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         timedOut(error) ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
-      const reason=failureOf(error)??(error instanceof Error&&networkReason(error.message)
-        ?{reason:networkReason(error.message)}:undefined);
+      const cause=several?'several elements match the target':error instanceof Error&&networkReason(error.message);
+      const reason=failureOf(error)??(cause?{reason:cause}:undefined);
       if(expired||timedOut(error))throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
       // An action on a connected browser is a failed step. A lost browser or a closed session is not.
       throw noteFailure(Object.assign(new Error(detail),browser.isConnected()&&!closing&&{responseCode:'BROWSER_ACTION_FAILED'},several&&{targetState:'several'}),reason);

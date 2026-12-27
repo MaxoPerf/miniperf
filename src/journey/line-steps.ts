@@ -71,6 +71,7 @@ const scripts:Template[]=[
   {re:/^location\.reload\(\);$/,make:()=>'location.reload();'},
   // What the address has to say, and how many elements there are.
   {re:new RegExp(String.raw`^location\.href\.(includes|startsWith)\(${TEXT_CODE}\)$`),make:m=>address({[m[1]]:decodeText(m[2])})},
+  {re:new RegExp(String.raw`^!location\.href\.includes\(${TEXT_CODE}\)$`),make:m=>address({excludes:decodeText(m[1])})},
   {re:new RegExp(String.raw`^location\.href === ${TEXT_CODE}$`),make:m=>address({equals:decodeText(m[1])})},
   {re:new RegExp(String.raw`^new RegExp\(${TEXT_CODE}\)\.test\(location\.href\)$`),make:m=>address({matches:decodeText(m[1])})},
   {re:/^window\.scrollY > 0$/,make:()=>'window.scrollY > 0'},
@@ -128,10 +129,11 @@ function decodeText(code:string){
 export const readsOf=(code:string)=>[...new Set([...code.matchAll(TOKENS)].flatMap(m=>m[1]?[m[1]]:[]))];
 /** The body of a check or a read of the page: its code and the variables it reads. */
 export const evalBody=(expression:string):{expression:string;vars?:{read:string[]}}=>{const read=readsOf(expression);return read.length?{expression,vars:{read}}:{expression};};
-function address(how:{includes?:string;startsWith?:string;equals?:string;matches?:string}){
+function address(how:{includes?:string;excludes?:string;startsWith?:string;equals?:string;matches?:string}){
   const [kind,text]=Object.entries(how).find(([,value])=>typeof value==='string'&&value.length>0&&value.length<=2048)??[];
   if(kind===undefined||typeof text!=='string')return;
   if(kind==='matches'){try{new RegExp(text);}catch{return;}return 'new RegExp('+textCode(text)+').test(location.href)';}
+  if(kind==='excludes')return '!location.href.includes('+textCode(text)+')';
   return kind==='equals'?'location.href === '+textCode(text):'location.href.'+kind+'('+textCode(text)+')';
 }
 function count(css:string|undefined,expected?:number){
@@ -326,10 +328,10 @@ export async function ownStep(raw:Fields,instruction:string,target:(action:Field
       return {assertPageContains:{text:words,...(match==='regex'&&{match}),...(ignoreCase===true&&{ignoreCase:true}),...(negate===true&&{negate:true})}};
     }
     case 'assertUrl':{
-      const [how,text]=Object.entries(body).find(([name])=>['contains','startsWith','equals','matches'].includes(name))??[];
-      if(how===undefined||Object.keys(body).length!==1)throw Error('assertUrl is one of contains, startsWith, equals, matches, with text of the line');
+      const [how,text]=Object.entries(body).find(([name])=>['contains','notContains','startsWith','equals','matches'].includes(name))??[];
+      if(how===undefined||Object.keys(body).length!==1)throw Error('assertUrl is one of contains, notContains, startsWith, equals, matches, with text of the line');
       const words=need(instruction,text,'the text of the address');
-      const code=address({[how==='contains'?'includes':how]:words});
+      const code=address({[how==='contains'?'includes':how==='notContains'?'excludes':how]:words});
       if(code===undefined)throw Error('this address check is not valid');
       return {assertEval:evalBody(code)};
     }
@@ -455,8 +457,8 @@ export function localStep(text:string):Row|undefined{
     const rest=unquote(m[1]);
     if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return {assertPageContains:{text:rest,...(m[2]&&{ignoreCase:true})}};
   }
-  if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){
-    const text=unquote(m[2]),how=/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';
+  if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|(?:does not|doesn\'t|should not|shouldn\'t) contain|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){
+    const text=unquote(m[2]),how=/n[o\']t contain/i.test(m[1])?'excludes':/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';
     const code=address({[how]:text});
     if(code!==undefined)return {assertEval:evalBody(code)};
   }
