@@ -287,6 +287,7 @@ test('cookie, storage and secret directives compile without the provider and run
     calls.push(String(args[0]).split('\n').at(-1));
     return /^Go/.test(calls.at(-1))?[{go:w.base+'/'},{done:true}]:[{type:{css:'#user',value:'${secret.CODE}'}},{done:true}];
   }};
+  await w.page.addInitScript(()=>localStorage.setItem('token','tok-in-storage'));
   const out=await compile(w,lines,{provider:typing,secrets:[{name:'CODE',value:'zz-91'}]});
   assert.deepEqual(shown(out),['a:compiled','c:compiled','s:compiled','k:compiled','x:compiled','u:compiled'],dbg(out).join());
   assert.deepEqual(out.lines.slice(1,5).map(l=>l.steps),[[{setCookie:{cookie:'theme',value:'dark'}}],[{storeCookie:'theme',save:'mine'}],

@@ -63,7 +63,8 @@ test('without origins "*", a click that opens or leads to an address that nothin
     const out=await compile(w,[line('g','Go to '+w.base+'/'),line('a','Click the '+word+' link'),line('b','Verify the Welcome heading is shown')],click);
     const stopped=out.lines.slice(1).find(l=>l.status==='failed');
     assert.match(stopped?.error,/left the origins/,name);
-    assert.notEqual(out.lines[2].status,'compiled',name);
+    assert.equal(stopped.lineId,'a','the line that left is the one that fails: '+name);
+    assert.equal(out.lines.some(l=>l.lineId==='b'),false,'the line after it was not reached: '+name);
   }
 });
 
@@ -75,5 +76,5 @@ test('with origins "*", a click that leads to another site is followed and the n
   assert.deepEqual(shown(any),['g:compiled','a:compiled','b:compiled'],any.lines.map(l=>l.error).join());
   await w.page.goto(w.base+'/');
   const named=await compile(w,lines,reply);
-  assert.equal(named.lines[2].status,'failed','without it the compile still stops at an address that nothing names');
+  assert.deepEqual(shown(named),['g:compiled','a:failed'],'without it the compile still stops at an address that nothing names');
 });

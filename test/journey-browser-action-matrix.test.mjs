@@ -6,6 +6,7 @@ import {once} from 'node:events';
 import {mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {failureOf} from '../dist/journey/failures.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {browserActions} from '../dist/journey/declarations.js';
 
@@ -97,6 +98,16 @@ for(const [name,options,skip] of [
     ran.add('setCookie');await s.execute({action:'setCookie',cookie:'c',value:'1'});
     assert.equal(await run('storeCookie','c'),'1');
     await run('clearCookies');assert.equal(await s.execute({storeCookie:'c'}),undefined);
+    // What is not there is no value, and with `required: true` it is a failed step that names it.
+    assert.equal(await s.execute({storeUrl:{queryParam:'zz'}}),null);
+    for(const [step,message] of [
+      [{storeCookie:{cookie:'c',required:true}},'Browser storeCookie: Cookie "c" was not found'],
+      [{storeUrl:{queryParam:'zz',required:true}},'Browser storeUrl: Query parameter "zz" is not in the URL'],
+      [{storeStorage:{area:'session',key:'zz',required:true}},'Browser storeStorage: sessionStorage key "zz" was not found'],
+      [{storeAttribute:{css:'#attr',attribute:'data-zz',required:true}},'Browser storeAttribute: Attribute "data-zz" was not found on the element'],
+    ])await assert.rejects(s.execute(step),error=>error.message===message&&failureOf(error).reason===message.split(': ').slice(1).join(': '));
+    assert.equal(await s.execute({storeStorage:{area:'local',key:'k',required:true}}),'stored');
+    await assert.rejects(s.execute({storeCookie:{cookie:'c',required:'yes'}}),/"required" is true or false/);
     const up=join(dir,'up.txt');await writeFile(up,'x');
     await run('upload',{css:'#file',file:up});await logged('file:up.txt;');
     assert.equal(await run('download',{css:'#attr',file:'got.txt'}),7);

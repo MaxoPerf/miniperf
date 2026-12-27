@@ -30,7 +30,7 @@ import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {launchBrowser} from './browser.js';
+import {absentRead,launchBrowser} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {headerLayers,mergeRequestHeaders} from './header-rules.js';
 import {browserConfiguration,checkStepAction,fields,list,only,type Fields,type Project} from './project.js';
@@ -642,15 +642,28 @@ export function liveDriver(bundle:Project,options:Settings){
       return {...seen.view,...(gone.length&&{gone})};
     },
     async pinned(locators:readonly {by:string;value:string}[]){
-      const css=locators.flatMap(({by,value})=>by==='id'?['[id='+JSON.stringify(value)+']']:by==='css'?[value]:by==='name'?['[name='+JSON.stringify(value)+']']:[]);
-      if(!css.length||!seen)return undefined;
-      const found:number[]=[];
+      const places=locators.map(({by,value})=>by==='id'?{by:'css',value:'[id='+JSON.stringify(value)+']'}:by==='name'?{by:'css',value:'[name='+JSON.stringify(value)+']'}:{by,value});
+      if(!places.length||!seen)return undefined;
+      // A selector says which element it is. The words of an element only count when no selector fits.
+      const found:number[]=[],worded:number[]=[];
       for(let ref=1;ref<=seen.view.elements.length+64&&found.length<2;ref++){
         const part=await seen.element(ref).catch(()=>undefined);
         if(!part)continue;
-        if(await part.handle.evaluate((node,list)=>list.some(item=>{try{return (node as Element).matches(item);}catch{return false;}}),css).catch(()=>false))found.push(ref);
+        const fits=await part.handle.evaluate((node,list)=>{
+          const element=node as HTMLElement;
+          if(list.some(({by,value})=>{
+            try{
+              return by==='css'?element.matches(value):by==='xpath'&&
+                element.ownerDocument.evaluate(value,element.ownerDocument,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue===element;
+            }catch{return false;}
+          }))return 'place';
+          const words=(element.innerText??'').replace(/\s+/g,' ').trim();
+          return list.some(({by,value})=>(by==='text'||by==='linktext')&&value.trim()!==''&&value.replace(/\s+/g,' ').trim()===words)?'words':undefined;
+        },places).catch(()=>undefined);
+        if(fits==='place')found.push(ref);
+        else if(fits==='words')worded.push(ref);
       }
-      return found.length===1?found[0]:undefined;
+      return found.length===1?found[0]:!found.length&&worded.length===1?worded[0]:undefined;
     },
     /** Messages that the last action brought up and that are gone again. */
     async gone(){return goneTexts(await opened(),secrets());},
@@ -1046,6 +1059,9 @@ export function liveDriver(bundle:Project,options:Settings){
         const files=uploadFiles(action);
         if(files)(action.action==='upload'?resolved:fields(resolved.upload,'upload')).files=files.map(file=>localFile(root,file));
         const result=await active.execute(resolved,scope);
+        // Whoever compiles lines on a page of its own hears at once that the thing to remember is not there.
+        const absent=options.owned&&typeof save==='string'&&(result===null||result===undefined)?absentRead(resolved):undefined;
+        if(absent!==undefined)throw Error(absent);
         keep(marked,result);
         // What a step read from a cookie, from storage or with a script may be a token that the page shows. It is hidden from now on.
         if(['storeCookie','storeStorage','storeEval','scriptEval','assertEval'].some(kind=>action.action===kind||Object.hasOwn(action,kind)))

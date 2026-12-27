@@ -109,6 +109,7 @@ type CompileSettings=Settings & {
   beforeStep?:()=>Promise<void>;
   /** Each line as the compile ends it, also when a later line fails. */
   onLine?:(line:CompiledLine)=>void;
+  onStep?:(path:string)=>void;
   /** New actions, checks and conditions, before the lock is written. Throw to run and write nothing. */
   confirmActions?:(lines:CompiledLine[])=>Promise<void>;
   /** Lines that need the page. Return to open a browser for them, or throw to write nothing. */
@@ -475,7 +476,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
         const grant=mode==='request'?runtimeRequestGrant(fields(step,'step'),path):undefined;
         nodes.set(step,runtimeNode(plan.name,path,mode,plan.executor,grant?'request':ai.runtimeOperation,grant?.request??ai.runtimeArguments));
       },
-      askClicks:!!options.onQuestion,kept,liveControls:options.liveControls,untaken:options.untaken,onLine:line=>{lines.push(line);options.onLine?.(line);},
+      askClicks:!!options.onQuestion,kept,liveControls:options.liveControls,untaken:options.untaken,...(options.onStep&&{onStep:options.onStep}),onLine:line=>{lines.push(line);options.onLine?.(line);},
       needsPage:pass||precheck?undefined:()=>{},blindQuestions:options.blindQuestions,
       live:drivers.get(plan.name),onProgress:options.onProgress,file:bundle.file,scenario:plan.name,frozen,signal,step,until,changed,preview,
       provider:preview?undefined:compiler?.compile?.bind(compiler),replies:(compiler as {replies?:2}|undefined)?.replies,

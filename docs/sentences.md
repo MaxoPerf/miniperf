@@ -88,7 +88,7 @@ Name the file as it lies in your project folder, with its ending. A name with sp
 - `Open a new window with https://help.example.com`, `Switch to the second window`, `Close the window`, `Resize the window to 1280 by 720`, `Maximize the window`
 - `Double-click the file`, `Right-click the row`, `Press and hold the Record button`, `Move the pointer away from the menu`, `Submit the form`
 - `Remember the order number as ORDER`, `Remember the page title as TITLE`, `Print the order number`, `Reset the variables ORDER and TITLE`
-- `Check that the page title is Acme Shop`, `Check that the page does not contain "Out of stock"`, `Check that the address contains /checkout`, `Check that there are 3 items in the list`
+- `Check that the page title is Acme Shop`, `Check that the page does not contain "Out of stock"`, `Check that the address contains /checkout`, `Check that there are 3 items in the list`, `Check that the user agent contains Edg`, `Make sure the browser is Firefox` (Edge is `Edg/`, Chrome is `Chrome/` without `Edg/`, Firefox is `Firefox/`)
 
 A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review. A check that names a variable, such as `Check that the address contains ${SLUG}`, reads the variable when it runs: the value is never written into the script. Say `${secret.NAME}` or a data column in a variable first. A script that the AI wrote still does. At run time these steps need `--trust-tools`, like every script step.
 
@@ -127,6 +127,8 @@ One sentence may ask for several actions. All of them must be done, or the step 
 A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too. Every run looks for the same words again and fails when the message denies them, as in "You are not on the list".
 
 `Publish and expect an error` takes the alert that the page shows after the action. The lock keeps its text.
+
+`Ensure the page is scrolled to the bottom` checks where the window is. `to the top` and `down` work the same way.
 
 When no fixed check can prove a sentence, compile says so and AI checks it on every run.
 
@@ -212,3 +214,5 @@ Other limits:
 - **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
 - **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.
 - **State, not credential.** "cookies is shown", "the banner is hidden" tell a state. "password is hunter2" stays a credential and is refused.
+- **Cookies in plain words.** "Print the cookies with scriptEval" names an action, not a value, and is allowed. A value, a header or `name=value` behind "cookies" is refused.
+- **Standing directives.** A directive that does not fit a line is no open part of it: when the answer lists it as left over, the line still compiles.

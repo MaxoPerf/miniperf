@@ -205,7 +205,7 @@ for(const [name,options,skip] of [
     }
   });
 
-  test(`P1 ${name}: the sample row carries the not-sent text and other timeouts stay generic`,{skip,timeout:60000},async t=>{
+  test(`P1 ${name}: the sample row carries the not-sent text, for one selector and for a list`,{skip,timeout:60000},async t=>{
     const {url,dir}=await fixture(t);
     const run=async(step,label)=>{
       const out=join(dir,label);
@@ -228,8 +228,8 @@ scenarios:
     assert.equal(sent.errors.at(-1).responseCode,'TIMED_OUT');
     assert.ok(sent.outcomes.some(row=>row.outcome==='timed_out'));
     assert.ok(!sent.outcomes.some(row=>row.outcome==='uncertain'));
-    const generic=await run('click: {locators: [{css: "#missing"}, {css: "#alsomissing"}], timeout: 700ms}','array');
-    assert.equal(generic.errors.at(-1).responseMessage,'Step timed out');
+    const list=await run('click: {locators: [{css: "#missing"}, {css: "#alsomissing"}], timeout: 700ms}','array');
+    assert.equal(list.errors.at(-1).responseMessage,message('click','not found'));
   });
 }
 
