@@ -9,7 +9,7 @@ import {sniffCsvDelimiter} from '../load/jmeter-csv.js';
 
 export type FeederRow = {variables: Record<string,string>; iteration: number; missingPath?:string};
 type Source = {fields: string[]; records: string[][]; loop: boolean};
-type FeederOptions = {projectDir: string; searchPaths: readonly string[]; functionalMode: boolean};
+type FeederOptions = {projectDir: string; searchPaths: readonly string[]; functionalMode: boolean; advance?: (before: number) => Promise<void>};
 
 class MissingSource extends Error {
   constructor(readonly path:string) { super('Selenium data source file not found'); }
@@ -35,7 +35,18 @@ async function readLocalFile(name: string, options: FeederOptions) {
 }
 
 async function source(input: unknown, options: FeederOptions): Promise<Source> {
-  const spec = typeof input === 'string' ? {path:input} : input;
+  let spec = typeof input === 'string' ? {path:input} : input;
+  if (isObject(spec) && ('recycle' in spec || 'stop-thread-at-eof' in spec)) {
+    const {recycle, 'stop-thread-at-eof': stop, ...csv} = spec;
+    const flag = (value: unknown) => {
+      if (value === undefined || typeof value === 'boolean') return value;
+      if (value === 'True' || value === 'False') return value === 'True';
+      throw new Error('Invalid Selenium CSV exhaustion option');
+    };
+    const loop = flag(recycle) ?? csv.loop ?? (flag(stop) === true ? false : undefined);
+    if (csv.loop !== undefined && csv.loop !== loop) throw new Error('Conflicting Selenium CSV loop settings');
+    spec = {...csv, loop};
+  }
   if (!isObject(spec) || typeof spec.path !== 'string' || !spec.path || /^[a-z][a-z0-9+.-]*:\/\//i.test(spec.path) ||
       Object.keys(spec).some(k => !['path','variable-names','delimiter','quoted','loop','encoding'].includes(k)))
     throw new Error('Invalid local Selenium data source');
@@ -77,7 +88,7 @@ export async function seleniumDataRows(input: unknown, options: FeederOptions) {
   };
 }
 
-type Worker = {index:number; iteration:number; due?:number; child?:LifecycleInstance};
+type Worker = {index:number; iteration:number; due?:number; child?:LifecycleInstance; startedAt?:number; joinedAt?:number; leftAt?:number};
 export type SeleniumLoad = {concurrency:number; iterations:number; holdMs:number; rampMs:number};
 
 /** Repeats a journey per user. Without data sources every row is empty. */
@@ -98,11 +109,15 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, {concurr
     }
   }
   async function start(worker:Worker, ctx:LifecycleContext) {
+    worker.leftAt = Date.now();
     if (worker.iteration >= iterations || ctx.signal.aborted || Date.now() >= deadline) return;
     if (missing) await loadRows();
     const row = rows(worker.index,worker.iteration,concurrency);
     if (!row) return;
     worker.child = await create(row,ctx);
+    worker.startedAt = Date.now();
+    worker.joinedAt ??= worker.startedAt;
+    worker.leftAt = undefined;
     await worker.child.prepare?.(ctx);
     await worker.child.startup?.(ctx);
   }
@@ -116,6 +131,10 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, {concurr
     const statuses = await Promise.allSettled(workers.map(operation));
     for (const status of statuses) if (status.status === 'rejected') throw status.reason;
   }
+  // A sample is reported after its journey ends. Count the users present in the second it belongs to.
+  const present = (w: Worker, at: number) => w.joinedAt !== undefined && w.joinedAt < at + 1000 && !(w.leftAt! < at);
+  const counted = (outer: LifecycleContext): LifecycleContext => ({...outer, emit: event => outer.emit(event.sampleKind ?
+    {...event, concurrency: Math.max(1, workers.filter(w => present(w, Number(event.timestampMs))).length), partitionId: 'users'} : event)});
   return {
     async prepare() {
       await loadRows();
@@ -130,7 +149,8 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, {concurr
       try { await each(async worker => { if (worker.due === undefined) await start(worker,ctx); }); }
       catch (error) { await each(worker => finish(worker,ctx)); throw error; }
     },
-    async check(ctx) {
+    async check(outer) {
+      const ctx = counted(outer);
       await each(async worker => {
         if (worker.due !== undefined && (ctx.signal.aborted || Date.now() >= worker.due)) {
           worker.due = undefined;
@@ -144,11 +164,16 @@ export function seleniumFeederRun(input:unknown, options:FeederOptions, {concurr
         worker.iteration++;
         await start(worker,ctx);
       });
+      if (options.advance) {
+        let before = Date.now();
+        for (const worker of workers) if (worker.child && worker.startedAt !== undefined) before = Math.min(before, worker.startedAt);
+        await options.advance(Math.floor(before / 1000) * 1000);
+      }
       if (workers.some(worker => worker.child || worker.due !== undefined)) return false;
       if (firstFailure) throw firstFailure;
       return true;
     },
-    async shutdown(ctx) { await each(worker => finish(worker,ctx)); },
+    async shutdown(outer) { const ctx = counted(outer); await each(worker => finish(worker,ctx)); },
   };
 }
 

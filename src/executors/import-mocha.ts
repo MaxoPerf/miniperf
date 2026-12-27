@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {redactEvidenceText} from '../evidence.js';
 import {redactResultText} from '../ldjson.js';
 import {caseEvents,type FunctionalCase} from './functional/readers.js';
+import {platformResults} from '../result-profile.js';
 
 const count=z.int().nonnegative();
 const label=z.string().refine(text=>!!text.trim());
@@ -13,7 +14,7 @@ const statsSchema=z.object({
   tests:count,passes:count,pending:count,failures:count,
 });
 const rowSchema=z.object({
-  fullTitle:label,file:z.string().optional(),duration:count.nullish(),currentRetry:count.optional(),
+  fullTitle:label,title:z.string().optional(),file:z.string().optional(),duration:count.nullish(),currentRetry:count.optional(),
   err:z.object({name:z.string().optional(),code:z.union([z.string(),z.number()]).optional(),
     message:z.string().optional(),stack:z.string().optional()}).optional(),
 });
@@ -60,7 +61,7 @@ export function readMochaCases(report:Report,external=false):FunctionalCase[]{
   return (report.tests??[]).map(item=>{
     const id=key(item);
     const status=failed.has(id)?'failed':pending.has(id)?'skipped':'passed';
-    return {label:item.fullTitle,status,timestampMs,elapsedMs:item.duration??null,
+    return {label:item.fullTitle,...(platformResults()&&!external&&item.title&&{caseName:item.title}),status,timestampMs,elapsedMs:item.duration??null,
       ...(status==='failed'&&{failureKind:item.err?.name==='AssertionError'||item.err?.code==='ERR_ASSERTION'?'assertion':'unknown'}),
       message:item.err?.message,stacktrace:item.err?.stack};
   });

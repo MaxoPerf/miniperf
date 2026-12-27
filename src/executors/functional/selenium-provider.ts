@@ -17,7 +17,7 @@ export async function allocateSeleniumSession(settings:Record<string,unknown>,br
   if(provider.capabilities().protocols?.webdriver===false) throw new SessionError('capability-unsupported',`${id} has no WebDriver endpoint`);
   const manager=new BrowserSessionManager(cloudSessionProviders);
   const caps=settings.remoteCapabilities as Record<string,string>|undefined;
-  const session=await manager.launch(id,{browser,...(credentialsRef?{credentialsRef}:{}),...(caps?{capabilities:caps}:{})},signal);
+  const session=await manager.launch(id,{browser,...(credentialsRef?{credentialsRef}:{}),...(caps?{capabilities:caps}:{}),...(id==='appium'?{deferSession:true}:{})},signal);
   const access=session.webdriver;
   let released=false;
   const release=async()=>{if(!released){released=true;await manager.close(session.id);}};

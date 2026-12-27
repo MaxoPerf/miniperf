@@ -292,9 +292,9 @@ export function checkSafariCapabilities(capabilities: unknown) {
   }
 }
 
-function checkBrowserOptions(browser: 'chrome' | 'firefox' | 'safari', capabilities: Record<string, unknown>) {
+function checkBrowserOptions(browser: 'chrome' | 'edge' | 'firefox' | 'safari', capabilities: Record<string, unknown>) {
   if (browser === 'safari') return checkSafariCapabilities(capabilities);
-  const key = browser === 'firefox' ? 'moz:firefoxOptions' : 'goog:chromeOptions';
+  const key = browser === 'firefox' ? 'moz:firefoxOptions' : browser === 'edge' ? 'ms:edgeOptions' : 'goog:chromeOptions';
   const options = capabilities[key] ?? {};
   if (!isObject(options)) throw new Error(`Selenium ${key} must be a mapping`);
   const strings = (value: unknown) => Array.isArray(value) && value.every(item => typeof item === 'string');
@@ -312,7 +312,7 @@ export function seleniumScenario(scenario: Record<string, unknown>, hostAction?:
   const unknown = Object.keys(scenario).filter(key => !['browser', 'timeout', 'variables', 'requests', 'data-sources', 'skip-on-failure', 'generate-flow-markers','maxoperf-start-variable-names','maxoperf-variables-lifetime','maxoperf-sensitive-variables','maxoperf-auto-wait','default-address','think-time','capabilities'].includes(key));
   if (unknown.length) throw new Error(`Unsupported generated scenario option: ${unknown.join(', ')}`);
   const browser = String(scenario.browser ?? 'chrome').toLowerCase();
-  if (browser !== 'chrome' && browser !== 'firefox' && browser !== 'safari') throw new Error('Generated Selenium journeys support Chrome, Firefox and Safari');
+  if (browser !== 'chrome' && browser !== 'edge' && browser !== 'firefox' && browser !== 'safari') throw new Error('Generated Selenium journeys support Chrome, Firefox and Safari, and Edge');
   const capabilities = scenario.capabilities ?? {};
   if (!isObject(capabilities)) throw new Error('Selenium capabilities must be a mapping');
   checkBrowserOptions(browser, capabilities);
