@@ -134,9 +134,14 @@ function *rows<T>(data:Buffer,schema:z.ZodType<T>,budget:{rows:number}) {
     // Local JSON.stringify output only. This also detects duplicate keys and rounded numbers.
     check(JSON.stringify(value)===line,'noncanonical or duplicate JSON fields');
     const parsed=schema.safeParse(value);
-    check(parsed.success,(value as {outcome?:unknown}|null)?.outcome==='all'
-      ?'these results have samples without a pass or fail outcome, which a portable report cannot hold. Keep the results directory instead'
-      :'unexpected evidence schema at row '+budget.rows);
+    if(!parsed.success) {
+      // Rows with samples that have no pass or fail outcome miss succ and fail, or carry keys a pass or fail row does not have.
+      const unclassified=(issue:z.core.$ZodIssue)=>['succ','fail','avg_rt','stdev_rt'].includes(String(issue.path[0]))||issue.code==='unrecognized_keys'&&!issue.path.length;
+      const other=parsed.error.issues.find(issue=>!unclassified(issue));
+      check(false,(value as {outcome?:unknown}|null)?.outcome==='all'&&!other
+        ?'these results have samples without a pass or fail outcome, which a portable report cannot hold. Keep the results directory instead'
+        :'unexpected evidence schema at row '+budget.rows+': '+(other??parsed.error.issues[0]).path.join('.')+' '+(other??parsed.error.issues[0]).code);
+    }
     yield parsed.data;
   }
 }

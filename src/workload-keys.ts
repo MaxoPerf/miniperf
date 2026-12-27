@@ -60,7 +60,8 @@ const cacheKeys=['cache-dir','downloads-disabled'];
 const cachedTool:Rule={keys:cacheKeys};
 const pythonLoad:Rule={keys:[...cacheKeys,'python-path','auto-install']};
 const bridge:Rule={keys:['bridge-url','bridge-token','remote-os','orphan-timeout']};
-const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id']};
+const providerReport:Rule={keys:['send-data','session-id','test-id','upload-artifacts','public-report','master-id','calibration-id','calibration-step-id',
+  'report-name','generate-failed-transactions','upload-evidence']};
 const cloud={keys:['prepare-only','dump-locations','default-location','data-address',
   'launch-existing-test','test-type','cloud-mode','delete-test-files','dedicated-ips','send-report-email',
   ...providerReport.keys!]};

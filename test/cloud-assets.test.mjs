@@ -32,6 +32,16 @@ test('the generated entrypoint name and colliding basenames are rejected',async 
   }
 });
 
+test('a cloud k6 scenario without a script is refused with a clear message',async t=>{
+  const f=await fixture(t);
+  f.config.scenarios.load={requests:['http://shop.test/cart']};
+  f.config.execution=[{executor:'k6',scenario:'load'}];
+  await assert.rejects(f.run(),/A k6 scenario in the cloud needs a script file\. Add script: file\.js to the scenario\. A requests list runs locally only\./);
+  await writeFile(join(f.root,'assets','case.js'),'export default function(){}');
+  f.config.scenarios.load={script:'assets/case.js'};
+  await f.run();
+});
+
 for(const mode of ['direct','include']) test('cloud upload hands native JMeter the transferred '+mode+' plan and dependencies',{
   skip:!process.env.MINIPERF_JMETER_PATH && 'requires native JMeter',
 },async t=>{

@@ -131,3 +131,25 @@ test('the maxoperf reporter uploads the results of a local run',{timeout:60000},
   assert.match(unknown.text,/Setting master-id is not supported/);
   assert.deepEqual(unknown.writes,[]);
 });
+
+// feature: workloadKeys/report-name workloadKeys/generate-failed-transactions workloadKeys/upload-evidence
+test('the report settings work in camelCase and an unknown maxoperf key stops the run before any request',{timeout:60000},async t=>{
+  const local=settings=>({execution:[{executor:'external-results-loader','data-file':'input.jtl',scenario:{}}],reporting:['maxoperf'],modules:{maxoperf:{project:'Shop',...settings}}});
+  const upload='PUT /v1/projects/prj-0000000001/miniperf/nightly-results/reports';
+  const [kebab,camel,unknown]=await Promise.all([start(t,local({'report-name':'nightly','generate-failed-transactions':true})),
+    start(t,local({reportName:'nightly',generateFailedTransactions:true})),start(t,local({reportnme:'nightly'}))]);
+  assert.equal(kebab.code,0,kebab.text);
+  assert.equal(camel.code,0,camel.text);
+  assert.equal(camel.sent(upload).length,1,camel.text);
+  assert.equal(camel.sent(upload).length,kebab.sent(upload).length);
+  assert.equal(unknown.code,1,unknown.text);
+  assert.ok(unknown.text.includes('Setting reportnme is not supported with MaxoPerf. Remove it to continue.'),unknown.text);
+  assert.deepEqual(unknown.writes,[]);
+});
+
+test('a cloud k6 scenario without a script says so and uploads nothing',{timeout:60000},async t=>{
+  const result=await start(t,cloud({},{execution:{scenario:{requests:['http://shop.test/cart']}}}));
+  assert.equal(result.code,1,result.text);
+  assert.ok(result.text.includes('A k6 scenario in the cloud needs a script file. Add script: file.js to the scenario. A requests list runs locally only.'),result.text);
+  assert.deepEqual(result.writes,[]);
+});

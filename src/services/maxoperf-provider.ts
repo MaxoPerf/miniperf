@@ -51,6 +51,8 @@ const inert=['send-interval','log-buffer-size','artifact-upload-size-limit','bro
 const known=['class','module','run-at','address','token','timeout','account','workspace','project','test','test-id',
   'check-interval','default-location','detach','prepare-only','dump-locations','launch-existing-test','delete-test-files',
   'public-report','report-name','generate-failed-transactions','send-data','upload-artifacts','live','upload-evidence'];
+// Read by the `maxoperf` provisioner (`provisionerFromSettings`), not by the reporter.
+const provisionerKeys=['assets','api-origin','load-profile','location-plan','private-datacenter-id','project-id','workspace-id','test-id','name','engine-kind'];
 const builtinNames=new Set([...Object.values(builtinClassNames),'final_stats','remote-jmeter','maxoperf','maxoperf_aggregate_ldjson']);
 const identifying=['token','test','project','report-name','public-report'];
 /** A section of an existing file under a name this build does not know, holding only upload and cloud settings. */
@@ -63,6 +65,7 @@ function isHostedSection(name:string,value:unknown):boolean {
 /** Settings for `names`, over any recognised existing section, over the shared keys of `modules.maxoperf`. */
 export function hostedSettings(modules:Row,names:string[]):Row {
   const own=cloudOptions(mapping(modules.maxoperf,'modules.maxoperf'));
+  for(const key of Object.keys(own)) if(![...known,...inert,...rejected,...provisionerKeys].includes(key)) throw Error(`Setting ${key} is not supported with MaxoPerf. Remove it to continue.`);
   // The same section also configures the `maxoperf` provisioner, whose other keys do not apply here.
   const shared=Object.fromEntries(Object.entries(own).filter(([key])=>known.includes(key)&&key!=='class'));
   const found=Object.entries(modules).filter(([name,value])=>isHostedSection(name,value)).map(([name])=>name);

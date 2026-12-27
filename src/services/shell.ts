@@ -35,6 +35,9 @@ export function createShellService(spec:Record<string,unknown>, options:ShellOpt
   let runSignal:AbortSignal | undefined;
   const fail = (task:Task) => { if (task.failure && !task.config.ignoreFailure && !task.stopping) throw task.failure; };
   async function start(task:Task, stage:Stage, index:number):Promise<void> {
+    // A foreground check command runs again on every poll; every other command starts once.
+    const {process:child} = task;
+    if (stage === 'check' && !task.config.background && !task.stopping && child && (child.exitCode !== null || child.signalCode !== null)) task.process = task.done = task.failure = undefined;
     if (task.process) { fail(task); return; }
     const cfg = task.config, fds:number[] = [];
     try {

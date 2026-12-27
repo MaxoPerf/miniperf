@@ -71,7 +71,7 @@ Plugins stay on your machine. A workload that selects a plugin executor, reader,
 
 ### Cloud runs
 
-MiniPerf uploads a `miniperf-cloud.yml` without provider settings, plus the local files it references. Total users are the sum of execution `concurrency` (the `cloud` value in a per-provider map). When every execution has the same ramp-up, hold-for and iterations, the upload is one test with that load profile. With none of the three set, it runs one iteration.
+MiniPerf uploads a `miniperf-cloud.yml` without provider settings, plus the local files it references. Total users are the sum of execution `concurrency` (the `cloud` value in a per-provider map). A k6 scenario in the cloud needs a `script` file. A `requests` list runs locally only. When every execution has the same ramp-up, hold-for and iterations, the upload is one test with that load profile. With none of the three set, it runs one iteration.
 
 A MaxoPerf test has one load profile, so executions that differ in any of the three become a Vario test. Each execution is saved as a test named `TEST [execution N]` with its own load and locations, and the Vario test `TEST` runs them together. This needs Vario tests on your plan, takes at most 20 executions, and evaluates failure criteria in each member. Workspace APM references are refused, and `test` must not already name a single test.
 

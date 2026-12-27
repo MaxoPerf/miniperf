@@ -69,8 +69,18 @@ test('scenario, scenario-id and start-at decide what the plan runs, under which 
   assert.deepEqual(plan({scenario:'cart'}).scenario,cart);
   assert.throws(()=>plan({scenario:'gone'}),/Undefined scenario "gone"/);
   assert.equal(plan({scenario:'cart','start-at':'2030-01-02 03:04'}).startAt,'2030-01-02 03:04');
+  for(const bad of [630,1500,true,{at:'10:30'}])assert.throws(()=>plan({scenario:'cart','start-at':bad}),/start-at must be quoted text such as "10:30"/);
+  assert.equal(plan({scenario:'cart','start-at':'10:30'}).startAt,'10:30');
+  for(const none of [null,''])assert.equal(plan({scenario:'cart','start-at':none}).startAt,undefined);
   assert.equal(localScenarioId('cart',{'scenario-id':'scn-1'},0),'scn-1');
   assert.throws(()=>localScenarioId('cart',{'scenario-id':''},0),/Scenario ID/);
+});
+
+test('an execution entry keeps its own keys under its settings and never changes the modules section',()=>{
+  const config={modules:{apiritif:{caseIsolation:false}},execution:[{executor:'apiritif',caseIsolation:true,scenario:{requests:[url]}}]};
+  const [entry]=compilePlan(structuredClone(config)).executions;
+  assert.equal(entry.settings.caseIsolation,true);
+  assert.deepEqual(config.modules.apiritif,{caseIsolation:false});
 });
 
 // feature: workloadKeys/load-source

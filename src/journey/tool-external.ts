@@ -120,10 +120,22 @@ async function execute(tool:Exclude<External,{http:string}>,input:string,cwd:str
   }
 }
 
+/** Replaces `${env.NAME}` in header values. An unset variable refuses the call unless `lenient`, which keeps the text. */
+export function expandHeaders(headers:Record<string,string>|undefined,lenient=false) {
+  if(!headers) return undefined;
+  return Object.fromEntries(Object.entries(headers).map(([name,value])=>[name,
+    typeof value==='string'?value.replace(/\$\{env\.(\w+)\}/g,(all,variable:string)=>{
+      const found=process.env[variable];
+      if(found) return found;
+      if(lenient) return all;
+      throw new ToolError('Tool header '+name+' refers to ${env.'+variable+'}, which is not set.');
+    }):value]));
+}
+
 async function post(tool:Extract<External,{http:string}>,input:string,signal:AbortSignal,delivery:ToolDelivery) {
   const url=new URL(tool.http);
   if(url.username||url.password||url.hash) throw new ToolError('invalid endpoint');
-  const headers=new Headers(tool.headers);
+  const headers=new Headers(expandHeaders(tool.headers));
   headers.set('content-type','application/json');
   headers.set('accept','application/json');
   delivery.state='dispatched';

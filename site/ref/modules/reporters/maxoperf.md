@@ -25,6 +25,8 @@ With a key, the log names the project and prints the stored report link and dige
 
 Set these on the entry or under `modules.maxoperf`. The entry wins.
 
+Each setting also works in camelCase, for example `reportName`. A key under `modules.maxoperf` that MaxoPerf does not know stops the run and names the key.
+
 | Setting | Type and default | Meaning |
 | --- | --- | --- |
 | `token` | key starting `mpak_`, `MAXOPERF_API_KEY` | Credential. Prefer the variable. |
