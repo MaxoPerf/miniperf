@@ -198,6 +198,8 @@ def _exit_code(environment, **kw):
     # The failure stays in the results, so failure criteria can still fail the run.
     # Real request errors and task exceptions keep a non-zero exit.
     runner = environment.runner
+    if runner is not None and runner.exceptions:
+        print('MiniPerf: a Locust task raised an error', file=sys.stderr, flush=True)
     if environment.process_exit_code is not None or runner is None or runner.exceptions:
         return
     # A distributed master sees no request events, only the merged error table.

@@ -81,8 +81,8 @@ async function runLocust(t,script,status,profile) {
     scenarios:{s:{'default-address':'http://127.0.0.1:'+server.address().port,script:'u.py'}}}));
   const env={PATH:process.env.PATH,HOME:dir,MINIPERF_LOCUST_PATH:locust,...(profile&&{MINIPERF_RESULT_PROFILE:profile})};
   try {
-    await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,env,timeout:40000});
-    return {code:0,output:'',dir};
+    const {stdout,stderr}=await promisify(execFile)(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,env,timeout:40000});
+    return {code:0,output:stdout+stderr,dir};
   } catch(error) {return {code:error.code,output:error.stdout+error.stderr,dir};}
 }
 const failing=`from locust import HttpUser,task,constant
@@ -116,4 +116,14 @@ test('Locust exit 1 without any observation fails under the platform profile',na
   const result=await runLocust(t,crashing,200,'platform');
   assert.equal(result.code,1,result.output);
   assert.match(result.output,/locust exited 1|without request observations/);
+});
+
+// feature: executors/locust
+test('a Locust task error after good requests is a warning under the platform profile only',native,async t=>{
+  const script=crashing.replace("raise RuntimeError('no request sent')","self.client.get('/')\n        raise RuntimeError('broken task')");
+  const platform=await runLocust(t,script,200,'platform');
+  assert.equal(platform.code,0,platform.output);
+  assert.match(platform.output,/The Locust script threw an error in at least one iteration/);
+  assert.doesNotMatch((await runLocust(t,failing,503,'platform')).output,/threw an error/);
+  assert.equal((await runLocust(t,script,200,undefined)).code,1);
 });

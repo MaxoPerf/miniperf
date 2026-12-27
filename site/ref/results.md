@@ -258,7 +258,7 @@ A service that runs MiniPerf and stores the results itself can set two environme
 
 With `MINIPERF_RESULT_PROFILE=platform`:
 
-- Every sample carries users, bytes, latency and connect time. A value that the engine cannot measure for that sample is `0`. An engine that does measure it leaves it out of a passed, answered sample when the value is missing.
+- Every sample carries users, bytes, latency and connect time. A value that the engine cannot measure for that sample is `0`. An engine that does measure it leaves it out of a passed, answered sample when the value is missing. When an engine reports no users, samples count one user for the first 10 seconds and carry none after that.
 - Every failed transaction carries an error row.
 - Test cases are named by their plain names, without the file or class prefix.
 - URL paths stay readable. Query values and credentials in addresses stay masked.

@@ -11,7 +11,8 @@ test('python mask equals redact for awkward values', () => {
     const env = { MINIPERF_REDACT_ENV: 'V', V: value };
     const strict = encodeURIComponent(value).replace(/[!'()*]/g, c => '%' + c.charCodeAt(0).toString(16).toUpperCase());
     const spelled = [value, encodeURIComponent(value), strict, strict.toLowerCase(), strict.replaceAll('%20', '+'), strict.replaceAll('%2F', '/'),
-      encodeURIComponent(value).replaceAll('~', '%7E'), JSON.stringify(value).slice(1, -1), value.replaceAll('&', '&amp;').replaceAll('<', '&lt;')];
+      encodeURIComponent(value).replaceAll('~', '%7E'), JSON.stringify(value).slice(1, -1), value.replaceAll('&', '&amp;').replaceAll('<', '&lt;'),
+      value.replace(/[^a-z0-9]/gi, c => `&#${c.codePointAt(0)};`).replaceAll('&#55357;&#56832;', '&#128512;'), value.replaceAll('\n', '\r\n')];
     const sentence = ['start', ...spelled, 'end'].join(' | ');
     const out = execFileSync('python3', ['-I', '-c', `${pythonMask}\nimport sys\nprint(json.dumps(mask(sys.argv[1])))`, sentence],
       { env: { ...env, PATH: process.env.PATH }, encoding: 'utf8' });

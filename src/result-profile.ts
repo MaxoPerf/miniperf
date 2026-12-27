@@ -15,21 +15,23 @@ const XML: Record<string, string> = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"'
 /** One character of a secret as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
 function spellings(char: string, bytes: boolean): string {
   if (/[a-z0-9]/i.test(char)) return char;
-  const raw = Buffer.from(char, 'utf8');
-  return '(?:' + [...new Set([
+  const raw = Buffer.from(char, 'utf8'), code = char.codePointAt(0)!;
+  // A Windows writer turns each line feed into a carriage return and a line feed.
+  return (char === '\n' ? spellings('\r', bytes) + '?' : '') + '(?:' + [...new Set([
     [...raw].map(byte => '%' + hex(byte, 2)).join(''),
     char.split('').map(unit => '\\\\u' + hex(unit.charCodeAt(0), 4)).join(''),
-    ...(XML[char] ? [XML[char]!] : []), ...(char === ' ' ? ['\\+'] : []), ...(char === '/' ? ['\\\\\\/'] : []),
+    ...(XML[char] ? [XML[char]!] : []), `&#0{0,4}${code};`, `&#[xX]0{0,4}${hex(code, 1)};`, ...(char === ' ' ? ['\\+'] : []), ...(char === '/' ? ['\\\\\\/'] : []),
     literal(JSON.stringify(char).slice(1, -1)).replace(/[^\x00-\x7f]+/g, () => bytes ? raw.toString('latin1') : char),
     literal(bytes ? raw.toString('latin1') : char)])].join('|') + ')';
 }
 
-let cached: {key: string; pattern: RegExp} | undefined;
+const cached: Partial<Record<'text' | 'bytes', {key: string; pattern: RegExp}>> = {};
 /** Finds every secret in every spelling. `bytes`: for text that holds one character per byte. */
 export function secretPattern(values: readonly string[], bytes = false): RegExp {
-  const key = JSON.stringify([bytes, values]);
-  if (cached?.key !== key) cached = {key, pattern: new RegExp(values.map(value => [...value].map(char => spellings(char, bytes)).join('')).join('|'), 'g')};
-  return cached.pattern;
+  const kind = bytes ? 'bytes' : 'text', key = JSON.stringify(values);
+  let known = cached[kind];
+  if (known?.key !== key) known = cached[kind] = {key, pattern: new RegExp(values.map(value => [...value].map(char => spellings(char, bytes)).join('')).join('|'), 'g')};
+  return known.pattern;
 }
 
 /** The values of the variables named in MINIPERF_REDACT_ENV, longest first. */
@@ -66,7 +68,8 @@ def _secret_char(char):
     found = ["".join("%" + _secret_hex(byte, 2) for byte in char.encode("utf-8")),
              "".join(r"\\u" + _secret_hex(units[at] * 256 + units[at + 1], 4) for at in range(0, len(units), 2))]
     found += {"&": ["&amp;"], "<": ["&lt;"], ">": ["&gt;"], '"': ["&quot;"], "'": ["&apos;"], " ": [r"\+"], "/": [r"\\/"]}.get(char, [])
-    return "(?:" + "|".join(found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]) + ")"
+    found += ["&#0{0,4}%d;" % ord(char), "&#[xX]0{0,4}" + _secret_hex(ord(char), 1) + ";"]
+    return (_secret_char("\r") + "?" if char == "\n" else "") + "(?:" + "|".join(found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]) + ")"
 
 _secret_names = [name.strip() for name in os.environ.get("MINIPERF_REDACT_ENV", "").split(",")]
 _secret_values = sorted({os.environ[name] for name in _secret_names if name and os.environ.get(name)}, key=len, reverse=True)

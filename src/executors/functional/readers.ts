@@ -246,18 +246,22 @@ function caseFailure(item: FunctionalCase, executor: string): {code: string; mes
   return {code, message};
 }
 export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity): SampleEvent[] {
-  const platform = platformResults();
-  const values = platform ? redactValues() : [];
-  return cases.flatMap(item => {
+  const platform = platformResults(), values = redactValues();
+  const text = (value: string) => redact(value, values);
+  return cases.flatMap(original => {
+    // Mask before anything is cut or split, so no part of a secret can stay.
+    const item: FunctionalCase = !values.length ? original : {...original, label:text(original.label),
+      ...(original.caseName !== undefined && {caseName:text(original.caseName)}), ...(original.message !== undefined && {message:text(original.message)}),
+      ...(original.stacktrace !== undefined && {stacktrace:text(original.stacktrace)}),
+      ...(original.steps && {steps:original.steps.map(step => ({...step, label:text(step.label), ...('message' in step && step.message !== undefined && {message:text(step.message)})})) as FunctionalCase['steps']})};
     if (item.failureKind === 'error-code' && (!item.responseCode || item.status !== 'failed')) throw new Error('Error-code outcome requires an observed response code');
-    const plain = platform ? redact(caseLabel(item, identity.executor), values) : item.label;
+    const plain = platform ? caseLabel(item, identity.executor) : item.label;
     const base = { timestamp:item.timestampMs, timestampMs:item.timestampMs, ...identity };
-    const common = { ...base, label:platform ? redact(item.label, values) : item.label };
+    const common = { ...base, label:item.label };
     const tx = { ...base, label:plain };
     const trace=typeof item.stacktrace==='string' ? redactResultText(item.stacktrace) : '';
-    const text = (value: string) => platform ? redact(value, values) : value;
-    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:text(item.message)} : {}),
-      ...(item.caseName && {caseName:item.caseName}), ...(trace && {stacktrace:text(trace.length>16384 ? trace.slice(0,16384)+'\n[stacktrace truncated]' : trace)})};
+    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {}),
+      ...(item.caseName && {caseName:item.caseName}), ...(trace && {stacktrace:trace.length>16384 ? trace.slice(0,16384)+'\n[stacktrace truncated]' : trace})};
     const events: SampleEvent[] = [sample];
     if (item.status !== 'skipped' && item.rows) events.push(...rowEvents({...item, rows:item.rows}, tx, values));
     else if (item.status !== 'skipped') {
@@ -265,7 +269,6 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
       const unknown = platform ? item.status === 'unknown'
         : item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
       const failure = platform && failed ? caseFailure(item, identity.executor) : undefined;
-      if (failure) failure.message = redact(failure.message, values);
       const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code'
         : failure ? sampleOutcome(false, failure.code, failure.message) : 'failed_assertion';
       events.push({

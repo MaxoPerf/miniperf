@@ -56,3 +56,11 @@ test('a duplicate Concurrency Thread Group property is rejected',async t=>{
 test('other thread group classes are still unsupported for an override',async t=>{
   await assert.rejects(prepare(t,plan(group(full(),'x.OtherThreadGroup')),{'hold-for':'1s'}),/Unsupported thread group/);
 });
+
+// feature: executors/jmeter
+test('a Concurrency Thread Group without a unit gets seconds, unless it keeps a time that is counted in minutes',async t=>{
+  const xml=await prepare(t,plan(group(prop('TargetLevel','5'))),{'ramp-up':'5s','hold-for':'20s'});
+  assert.match(xml,/<stringProp name="Unit">S<\/stringProp>/);
+  await assert.rejects(prepare(t,plan(group(prop('Hold','3')+prop('TargetLevel','5'))),{'ramp-up':'5s'}),/JMeter concurrency schedule overrides require seconds/);
+  assert.doesNotMatch(await prepare(t,plan(group(prop('Hold','3')+prop('TargetLevel','5'))),{iterations:2}),/name="Unit"/);
+});

@@ -2,6 +2,7 @@ import { closeSync,constants,existsSync,fstatSync,openSync,readFileSync } from '
 import { basename } from 'node:path';
 import { errorSignature, stableLabelCatalogId } from './error-identity.js';
 import { redactErrorMessage, redactResultText } from './ldjson.js';
+import { redact as hideNamed, redactBytes } from './result-profile.js';
 import { evidenceStream,isScopedEvidence,scopedEvidencePath } from './evidence-streams.js';
 import { EvidencePublication, type EvidenceFile } from './evidence-publication.js';
 import { inferVersion, validate, type BodyAvailability, type BodySide, type ErrorBodyItem } from './schemas/index.js';
@@ -77,6 +78,8 @@ function redactJsonFields(text: string): string {
 }
 function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
 export { redact as redactEvidenceText };
+/** redact() plus the secrets named in MINIPERF_REDACT_ENV. */
+const hide = (text: string) => redact(hideNamed(text));
 function cut(buffer: Buffer, cap: number): Buffer {
   if (buffer.length <= cap) return buffer;
   let end = cap;
@@ -88,17 +91,17 @@ function headers(input: Record<string, unknown> | undefined): Record<string,stri
   const out: Record<string,string> = Object.create(null);
   for (const [key, value] of Object.entries(input ?? {})) {
     if (!key) continue;
-    const val = String(value ?? '');
-    const safe = sensitive.test(key) ? '[REDACTED]' : redact(val);
-    out[key] = safe;
-    if (Buffer.byteLength(JSON.stringify(out)) > HEADER_CAP) { delete out[key]; break; }
+    const name = hideNamed(key), val = String(value ?? '');
+    const safe = sensitive.test(key) ? '[REDACTED]' : hide(val);
+    out[name] = safe;
+    if (Buffer.byteLength(JSON.stringify(out)) > HEADER_CAP) { delete out[name]; break; }
   }
   return out;
 }
 export function boundedEvidenceSide(input: EvidenceSide): BodySide {
-  const data = input.body == null ? null : Buffer.from(input.body);
-  const length = input.original_bytes ?? data?.length ?? 0;
-  if (!Number.isSafeInteger(length) || length < (data?.length ?? 0) || (data === null && length !== 0)) throw new Error('Invalid original evidence body length');
+  const original = input.body == null ? null : Buffer.from(input.body), data = original && redactBytes(original);
+  const length = input.original_bytes ?? original?.length ?? 0;
+  if (!Number.isSafeInteger(length) || length < (original?.length ?? 0) || (data === null && length !== 0)) throw new Error('Invalid original evidence body length');
   let binary = !!data && data.subarray(0,8192).some(byte => byte < 9);
   let payload = data;
   if (data) {
@@ -114,7 +117,7 @@ export function boundedEvidenceSide(input: EvidenceSide): BodySide {
   }
   const truncated = length > BODY_CAP || (payload?.length ?? 0) > BODY_CAP;
   const bounded = payload ? (binary ? payload.subarray(0, BODY_CAP) : cut(payload, BODY_CAP)) : null;
-  const result: BodySide = { headers: headers(input.headers), body_text: bounded?.length ? bounded.toString(binary ? 'base64' : 'utf8') : null, body_truncated: truncated, body_bytes: length, body_encoding: binary ? 'base64' : 'utf-8', body_content_type: input.body_content_type == null ? null : limit(redact(input.body_content_type), 1024) };
+  const result: BodySide = { headers: headers(input.headers), body_text: bounded?.length ? bounded.toString(binary ? 'base64' : 'utf8') : null, body_truncated: truncated, body_bytes: length, body_encoding: binary ? 'base64' : 'utf-8', body_content_type: input.body_content_type == null ? null : limit(hide(input.body_content_type), 1024) };
   if (input.body_availability) result.body_availability = input.body_availability;
   else if (data !== null) result.body_availability = data.length ? 'captured' : 'known_empty';
   return result;
@@ -180,23 +183,24 @@ export function createEvidenceStore(options: EvidenceStoreOptions) {
       if (!publisher) return 'disabled';
       publisher.assertOpen();
       for (const [name,value] of [['scenario_id',input.scenario_id],['label_id',input.label_id]] as const) if (redact(value)!==value) throw new Error(`Sensitive data in evidence identity ${name}`);
-      if (input.step_label !== undefined && (typeof input.step_label !== 'string' || redact(input.step_label) !== input.step_label)) {
+      const step = typeof input.step_label === 'string' ? hideNamed(input.step_label) : input.step_label;
+      if (step !== undefined && (typeof step !== 'string' || redact(step) !== step)) {
         throw new Error('Invalid or sensitive evidence step_label');
       }
       // A receiver recomputes both identities from the stored text, so derive them from that text too.
-      const label = input.sample_label === null ? null : redact(input.sample_label);
-      const code = redactResultText(redact(input.response_code));
-      const message = input.response_message === null ? null : limit(redactErrorMessage(redact(input.response_message)), MESSAGE_CAP);
+      const label = input.sample_label === null ? null : hide(input.sample_label);
+      const code = redactResultText(hide(input.response_code));
+      const message = input.response_message === null ? null : limit(redactErrorMessage(hide(input.response_message)), MESSAGE_CAP);
       // An identity the producer chose itself is kept.
       const catalog = (text: string) => stableLabelCatalogId((text.trim() === 'ALL' ? 'COMBINED' : text.trim()) || 'ERROR');
       const labelId = label !== input.sample_label && input.label_id === catalog(input.sample_label!)
         ? catalog(label!) : input.label_id;
       const errorKey = input.error_key === errorSignature(input.response_code, input.response_message)
-        ? errorSignature(code, message) : limit(redact(input.error_key), MESSAGE_CAP);
+        ? errorSignature(code, message) : limit(hide(input.error_key), MESSAGE_CAP);
       const sample: Snapshot = { schema_version:1, scenario_id:input.scenario_id, scenario_ref:redact(input.scenario_ref), executor:redact(input.executor), label_id:labelId, sample_label:label, timestamp:input.timestamp, duration_ms:input.duration_ms, response_code:code, response_message:message, error_key:errorKey, capture_source:redact(input.capture_source),
         ...(input.sample_kind !== undefined && {sample_kind:input.sample_kind}),
-        ...(input.step_label !== undefined && {step_label:input.step_label}),
-        request:{...boundedEvidenceSide(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(redact(input.request.url), URL_CAP)}, response:{...boundedEvidenceSide(input.response),status:input.response.status} };
+        ...(step !== undefined && {step_label:step}),
+        request:{...boundedEvidenceSide(input.request),method:redact(input.request.method),url:input.request.url === null ? null : limit(hide(input.request.url), URL_CAP)}, response:{...boundedEvidenceSide(input.response),status:input.response.status} };
       validateItem({...sample,role:'first',role_index:0});
       const key = JSON.stringify([options.runnerId,input.scenario_id,labelId,errorKey,sample.sample_kind ?? 'transaction',sample.step_label ?? '']);
       const existing = slots.get(key);

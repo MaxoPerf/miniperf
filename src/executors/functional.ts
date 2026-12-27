@@ -385,7 +385,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             cases.push(...completed);
           } else if (apiritifRun) {
             if (result.code !== 0) throw new Error(`Apiritif worker exited ${result.code ?? result.signal}${apiritifRun.sensitive ? '' : ': ' + failure.trim()}`);
-            cases.push(...(apiritifRun.performance ? await finishApiritif(apiritifRun) : await apiritifCases(apiritifRun.report, apiritifRun.count)));
+            cases.push(...(apiritifRun.performance ? await finishApiritif(apiritifRun) : await apiritifCases(apiritifRun.report, apiritifRun.count, apiritifRun.authored)));
           } else if (seleniumTransactions) {
             try {
               seleniumResults = await readSeleniumTransactions(seleniumTransactions.path, seleniumTransactions.labels, result.code === 0);

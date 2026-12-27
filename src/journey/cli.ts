@@ -469,6 +469,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(concurrency!==undefined&&!/^[1-9]\d{0,5}$/.test(concurrency))throw Error('--runtime-concurrency must be a whole number of 1 or more');
     if(queueLimit!==undefined&&!/^(0|[1-9]\d{0,5})$/.test(queueLimit))throw Error('--runtime-queue-limit must be a whole number of 0 or more');
     if(queueLimit!==undefined&&concurrency===undefined)throw Error('Use --runtime-queue-limit with --runtime-concurrency');
+    if(Number(queueLimit??0)>Number(budget))throw Error('--runtime-queue-limit must not be larger than --runtime-budget');
     if(concurrency!==undefined&&!config)throw Error('Use --runtime-concurrency and --runtime-queue-limit with --runtime-provider and --runtime-budget');
     if(concurrency!==undefined&&free)throw Error('--runtime-concurrency and --runtime-queue-limit do not apply to the free runtime');
     const controller=new AbortController();

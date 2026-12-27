@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {mkdir,mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {drainApiritif,finishApiritif,prepareApiritif} from '../dist/executors/functional/apiritif-iterations.js';
+import {apiritifCases,drainApiritif,finishApiritif,prepareApiritif} from '../dist/executors/functional/apiritif-iterations.js';
 import {caseEvents} from '../dist/executors/functional/readers.js';
 import {secretForms} from './metric-truth-check.mjs';
 
@@ -173,4 +173,17 @@ test('no secret reaches the report, the transaction log, an artifact or an event
   }
   assert.deepEqual(await scan('MAXOPERF_RUNTIME__PROBE'),[]);
   assert.ok((await scan(undefined)).length>0,'the control run must find the raw value');
+});
+
+// feature: executors/apiritif
+test('an authored script with several iterations is read in functional mode too',live,async t=>{
+  const {dir}=await workspace(t);
+  await withProfile({MINIPERF_RESULT_PROFILE:'platform'},async()=>{
+    const script=join(dir,'test_own.py');
+    await writeFile(script,'def test_login():\n    assert True\n');
+    const run=await prepareApiritif(dir,{},1,2,0,0,script,true);
+    await execute(dir,run);
+    const cases=await apiritifCases(run.report,run.count,run.authored);
+    assert.deepEqual(cases.map(item=>[item.label,item.status]),Array(2).fill(['test_generated::test_login','passed']));
+  });
 });

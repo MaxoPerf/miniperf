@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,8 +8,8 @@ import { MASK, redactValues, secretPattern } from '../../result-profile.js';
 /** The file in pieces, masked. A piece ends before any text that the next one could turn into a (longer) secret. */
 async function* masked(path: string, values: readonly string[], size: number): AsyncGenerator<{ text: string; found: boolean }> {
   const secret = secretPattern(values, true);
-  // The longest spelling of one character has 12.
-  const longest = 12 * Math.max(...values.map(value => value.length));
+  // The longest spelling of one character has 12, and a line feed can have a carriage return before it.
+  const longest = 24 * Math.max(...values.map(value => value.length));
   let rest = '';
   // One character per byte keeps every other byte as it is.
   for await (const chunk of createReadStream(path, { encoding: 'latin1', highWaterMark: size })) {
@@ -29,25 +30,29 @@ async function* masked(path: string, values: readonly string[], size: number): A
 /**
  * Hides the secrets named in MINIPERF_REDACT_ENV, in every spelling, in the files that an engine leaves behind.
  * Call it after the engine has ended and its files were read. Files can be many gigabytes, so none is read whole.
+ * A file that fails does not keep the others from being masked. The first failure is thrown at the end.
  */
 export async function maskFiles(directory: string, values: readonly string[] = redactValues(), size = 1024 * 1024): Promise<void> {
   if (!values.length || !directory) return;
-  for (const entry of await readdir(directory, { withFileTypes: true, recursive: true }).catch(() => [])) {
-    if (!entry.isFile()) continue;
-    const path = join(entry.parentPath, entry.name);
-    let found = false;
-    for await (const piece of masked(path, values, size)) if ((found = piece.found)) break;
-    if (!found) continue;
-    const temporary = path + '.masking', file = await open(temporary, 'wx', (await stat(path)).mode);
-    try {
-      for await (const { text } of masked(path, values, size)) await file.writeFile(text, 'latin1');
-      await file.close();
-      await rename(temporary, path);
-    } catch (error) {
-      await file.close().catch(() => {});
-      await rm(temporary, { force: true });
-      throw error;
-    }
+  const failures: unknown[] = [];
+  for (const entry of await readdir(directory, { withFileTypes: true, recursive: true }).catch(() => []))
+    if (entry.isFile()) await maskFile(join(entry.parentPath, entry.name), values, size).catch(error => { if (error?.code !== 'ENOENT') failures.push(error); });
+  if (failures.length) throw failures[0];
+}
+
+async function maskFile(path: string, values: readonly string[], size: number): Promise<void> {
+  let found = false;
+  for await (const piece of masked(path, values, size)) if ((found = piece.found)) break;
+  if (!found) return;
+  const temporary = `${path}.${randomUUID()}.masking`, file = await open(temporary, 'wx', (await stat(path)).mode);
+  try {
+    for await (const { text } of masked(path, values, size)) await file.writeFile(text, 'latin1');
+    await file.close();
+    await rename(temporary, path);
+  } catch (error) {
+    await file.close().catch(() => {});
+    await rm(temporary, { force: true });
+    throw error;
   }
 }
 

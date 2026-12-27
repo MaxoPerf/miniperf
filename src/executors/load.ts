@@ -783,12 +783,13 @@ export const options = {...own, scenarios: {default: ${JSON.stringify(scenario)}
       await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',message:'This load-segment has no VUs or iterations. No requests were sent.'});
     }
     // k6 exits 0 when iterations throw, whether or not earlier requests succeeded.
-    if (this.id === 'k6' && !context.signal.aborted) {
+    // Locust exits 1, as it does for failed requests.
+    if ((this.id === 'k6' || (this.id === 'locust' && this.code === 1)) && !context.signal.aborted) {
       for await (const line of createInterface({input:createReadStream(join(this.dir,'stderr.log')),crlfDelay:Infinity}))
-        if (/level=error (?:msg="Uncaught \(in promise\)|.* source=stacktrace$)/.test(line))
+        if (/level=error (?:msg="Uncaught \(in promise\)|.* source=stacktrace$)|^MiniPerf: a Locust task raised an error$/.test(line))
         {
-          if (!this.observationCount || !platformResults()) throw new Error(`k6 script errors; see ${this.dir}`);
-          await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'k6',severity:'warning',message:`The k6 script threw an error in at least one iteration; see ${this.dir}`});
+          if (!this.observationCount || !platformResults()) throw new Error(`${this.id} script errors; see ${this.dir}`);
+          await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:this.id,severity:'warning',message:`The ${this.id === 'k6' ? 'k6' : 'Locust'} script threw an error in at least one iteration; see ${this.dir}`});
           break;
         }
     }

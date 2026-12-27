@@ -267,7 +267,7 @@ test('the runtime queue flags reach the run, and every bad use is refused before
   const run=(...more)=>cli('run','--executor','k6','--allow-generated',...more);
   const local=[...provider('runtime-'),'--runtime-budget','2'];
   // Accepted values get as far as the k6 path, which is wrong on purpose.
-  for(const flags of [['--runtime-concurrency','1'],['--runtime-concurrency','2','--runtime-queue-limit','0'],['--runtime-concurrency','1','--runtime-queue-limit','3']])
+  for(const flags of [['--runtime-concurrency','1'],['--runtime-concurrency','2','--runtime-queue-limit','0'],['--runtime-concurrency','1','--runtime-queue-limit','2']])
     await assert.rejects(run(...local,...flags),error=>!/runtime-(concurrency|queue-limit)/.test(error.message));
   for(const [flags,message] of [
     [[...local,'--runtime-concurrency','0'],/--runtime-concurrency must be a whole number of 1 or more/],
@@ -276,6 +276,7 @@ test('the runtime queue flags reach the run, and every bad use is refused before
     [[...local,'--runtime-concurrency','1','--runtime-queue-limit=-1'],/--runtime-queue-limit must be a whole number of 0 or more/],
     [[...local,'--runtime-concurrency','1','--runtime-queue-limit','1.5'],/--runtime-queue-limit must be a whole number of 0 or more/],
     [[...local,'--runtime-concurrency','1','--runtime-queue-limit','abc'],/--runtime-queue-limit must be a whole number of 0 or more/],
+    [[...local,'--runtime-concurrency','1','--runtime-queue-limit','3'],/--runtime-queue-limit must not be larger than --runtime-budget/],
     [[...local,'--runtime-queue-limit','1'],/Use --runtime-queue-limit with --runtime-concurrency/],
     [['--runtime-concurrency','1'],/with --runtime-provider and --runtime-budget/],
     [['--runtime-provider','maxoperf','--runtime-budget','2','--runtime-concurrency','1'],/do not apply to the free runtime/],

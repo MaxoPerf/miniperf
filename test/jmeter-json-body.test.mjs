@@ -26,3 +26,10 @@ test('GET, upload and non-JSON object bodies keep form arguments',()=>{
   assert.match(form,/Argument\.name/);
   assert.ok(!raw(tree({method:'POST',body:{a:1}})));
 });
+
+// feature: executors/jmeter
+test('a JSON object body is sent in UTF-8 unless the test names another encoding',()=>{
+  const json={'Content-Type':'application/json'},request={method:'POST',body:{name:'Zoë'}};
+  assert.match(tree(request,json),/HTTPSampler\.contentEncoding">UTF-8</);
+  assert.match(tree({...request,'content-encoding':'ISO-8859-1'},json),/HTTPSampler\.contentEncoding">ISO-8859-1</);
+});

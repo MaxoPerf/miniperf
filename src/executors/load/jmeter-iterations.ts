@@ -80,7 +80,11 @@ export function jmeterIterations(source:string, iterations?:number, ramp?:number
       throw new Error('JMeter concurrency schedule overrides require seconds');
     if(node.ctg) {
       const end=source.lastIndexOf('<',parser.position-1);
-      for(const [key,value] of Object.entries({RampUp:ramp,Hold:hold,Iterations:iterations}))
+      const timed=ramp!==undefined || hold!==undefined;
+      // Without a unit the plugin counts in minutes.
+      if(timed && !node.ctg.has('Unit') && (ramp===undefined && node.ctg.has('RampUp') || hold===undefined && node.ctg.has('Hold')))
+        throw new Error('JMeter concurrency schedule overrides require seconds');
+      for(const [key,value] of Object.entries({RampUp:ramp,Hold:hold,Iterations:iterations,Unit:timed ? 'S' : undefined}))
         if(value!==undefined && !node.ctg.has(key)) edits.push({start:end,end,text:`<stringProp name="${key}">${value}</stringProp>`});
     }
     if(node.group) {

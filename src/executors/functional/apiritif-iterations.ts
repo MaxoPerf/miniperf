@@ -149,7 +149,7 @@ ${timed ? `    params.ramp_up = ${ramp / 1000}
     loadgen.spawn_worker(params)
 `);
   const requests = Array.isArray(scenario.requests) ? scenario.requests.length : 1;
-  return {script, report, performance, offset:0, sent:0, before:0, sensitive,
+  return {script, report, performance, authored:!!authored, offset:0, sent:0, before:0, sensitive,
     count:!compiled || timed || compiled.finite || sensitive ? null : users * iterations * (compiled.transactions ? requests : 1)};
 }
 
@@ -237,10 +237,10 @@ export async function finishApiritif(run: ApiritifRun): Promise<FunctionalCase[]
   return cases;
 }
 
-export async function apiritifCases(report: string, expected: number | null): Promise<FunctionalCase[]> {
+export async function apiritifCases(report: string, expected: number | null, authored = false): Promise<FunctionalCase[]> {
   if ((await stat(report)).size > 16 * 1024 * 1024) throw new Error('Apiritif iteration report exceeds 16 MiB processing budget');
   const text = (await readFile(report, 'utf8')).trim();
-  const cases = (text ? text.split('\n') : []).map(readApiritifCase);
+  const cases = (text ? text.split('\n') : []).map(authored ? readLoadedApiritifCase : readApiritifCase);
   if (expected === null ? cases.length === 0 : cases.length !== expected) throw new Error(expected === null ? 'Apiritif recorded 0 iterations' : `Apiritif recorded ${cases.length} of ${expected} iterations`);
   return cases;
 }

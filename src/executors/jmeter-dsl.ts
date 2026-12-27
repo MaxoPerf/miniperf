@@ -400,7 +400,7 @@ function scenarioTree(scenario: Obj, catalog: Obj, ancestry: readonly string[], 
       }
     }
     const inherited=charset===undefined ? scenario['content-encoding'] : charset;
-    const encoding=inherited===undefined && form ? 'UTF-8' : inherited;
+    const encoding=inherited===undefined && isObject(body) ? 'UTF-8' : inherited;
     if (encoding!==undefined && (typeof encoding!=='string' || !/^[a-zA-Z0-9][a-zA-Z0-9+._:-]*$/.test(encoding)))
       throw new Error('JMeter content-encoding must be a charset name');
     const arg = form ? formArguments(form) : request.body === undefined ? '' : `<elementProp name="" elementType="HTTPArgument">${bool('HTTPArgument.always_encode',false)}${prop('Argument.value',request.body)}${prop('Argument.metadata','=')}</elementProp>`;

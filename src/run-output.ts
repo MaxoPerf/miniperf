@@ -24,10 +24,10 @@ function shareableObservation<T extends SampleObservation | HistoricalObservatio
   }
   return {
     ...sample, scenarioRef: redactEvidenceText(sample.scenarioRef ?? sample.scenarioId),
-    label: redact(redactEvidenceText(sample.label)),
-    ...(sample.stepLabel !== undefined && {stepLabel:redact(redactEvidenceText(sample.stepLabel))}),
+    label: redactEvidenceText(redact(sample.label)),
+    ...(sample.stepLabel !== undefined && {stepLabel:redactEvidenceText(redact(sample.stepLabel))}),
     ...(typeof sample.responseCode === 'string' && {responseCode:redactResultText(sample.responseCode)}),
-    ...(sample.error && {error:{code:redact(redactEvidenceText(sample.error.code)),message:redact(redactEvidenceText(sample.error.message))}}),
+    ...(sample.error && {error:{code:redactEvidenceText(redact(sample.error.code)),message:redactEvidenceText(redact(sample.error.message))}}),
   };
 }
 
@@ -86,7 +86,7 @@ export async function createRunOutput(directory: string, settings: Record<string
         aggregate.replayPending = true;
         captureRow(event.row,event.kind==='replay-aggregate'?'kpi':'error');
       } else if (event.kind === 'engine-metric') {
-        await appendFile(join(directory,'engine-metrics.ldjson'),JSON.stringify(event.row)+'\n',{mode:0o600});
+        await appendFile(join(directory,'engine-metrics.ldjson'),redact(JSON.stringify(event.row))+'\n',{mode:0o600});
       } else if (event.kind === 'failed-exchange') {
         if (!isObject(event.evidence)) throw new Error('Failed exchange event requires evidence');
         evidence.record(event.evidence as unknown as EvidenceSample);

@@ -89,3 +89,10 @@ test('a journey that calls an HTTP tool sends the value and leaves it out of eve
   const text=[stdout,stderr,...await Promise.all(files.filter(file=>file.isFile()).map(file=>readFile(join(file.parentPath,file.name),'utf8')))].join('\n');
   assert.ok(!text.includes(secret));
 });
+
+test('the value of a variable is a secret in a header of any name',t=>{
+  withToken(t,secret);
+  const secrets=new Set();
+  collectCredentials(secrets,{'X-Custom':'id ${env.'+name+'}',Plain:'visible'});
+  assert.deepEqual([...secrets].sort(),[secret,'id '+secret].sort());
+});

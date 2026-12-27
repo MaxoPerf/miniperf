@@ -121,3 +121,13 @@ test('mocha keeps the test title as the case name only on the profile',async()=>
   assert.equal(await off(()=>readMochaCases(report)[0].caseName),undefined);
   assert.equal(await platform(()=>readMochaCases(report)[0].caseName),'adds two');
 });
+
+// feature: executors/robot
+test('a secret is masked in case names and step names, with and without the profile, also where a trace is cut',()=>{
+  for (const profile of [undefined,'platform']) withEnv({MINIPERF_RESULT_PROFILE:profile,MINIPERF_REDACT_ENV:'API_TOKEN',API_TOKEN:SECRET},()=>{
+    const events=caseEvents([{...base,label:'t::login '+SECRET,caseName:'login '+SECRET,status:'failed',failureKind:'assertion',message:'no '+SECRET,
+      stacktrace:'x'.repeat(16380)+SECRET,steps:[{label:'type '+SECRET,status:'failed',assertion:true,timestampMs:1,elapsedMs:1,message:'bad '+SECRET}]}],id('robot'));
+    assert.ok(events.some(event=>event.stepLabel==='type ********'));
+    assert.doesNotMatch(JSON.stringify(events),new RegExp(SECRET.slice(0,4)));
+  });
+});
