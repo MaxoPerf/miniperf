@@ -2,7 +2,7 @@ import {formMasks} from './form-masks.js';
 import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
 import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,targetSelector,type Seen} from './page-look.js';
-import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,type ControlMode} from './control.js';
+import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,replyStep,type ControlMode} from './control.js';
 
 /** The start of a text, in bytes. A cut character at the end is left out. */
 const fit=(text:string,bytes:number)=>new TextDecoder().decode(Buffer.from(text).subarray(0,bytes),{stream:true});
@@ -24,7 +24,7 @@ import {pageSuggestion,type PageSuggestion} from './page-suggestions.js';
 import {chooseTarget,type QuestionHandler} from './questions.js';
 import type {BrowserContext,ElementHandle,Frame,FrameLocator,Page} from 'playwright-core';
 import {eligibleClick,pageContent,visibleClickTargets,RuntimeFailure,type RuntimeOptions} from './runtime.js';
-import {checkQueryNames,checkedRequest,type HttpRuntimeEvidence} from './http.js';
+import {checkQueryNames,checkedRequest,toolEvidence,type HttpRuntimeEvidence} from './http.js';
 import {compiledApiAssertion,evaluateApiControl,httpSample,type ApiRuntimeProvider} from './api-runtime.js';
 import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
@@ -134,7 +134,7 @@ export function liveDriver(bundle:Project,options:Settings){
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
       if(control){
-        if(plan.executor!=='http'&&!['chrome','chromium','edge','msedge'].includes(plan.browsers[0].toLowerCase()))
+        if(plan.executor!=='http'&&replyStep(steps,index)===undefined&&!['chrome','chromium','edge','msedge'].includes(plan.browsers[0].toLowerCase()))
           throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
         headers.set(key,layers);
         for(const slot of childSlots(step))preflight(slot.steps,key+'.'+slot.key,inherited,bounded||!!control.maxAttempts);
@@ -290,7 +290,7 @@ export function liveDriver(bundle:Project,options:Settings){
   async function liveRequest(spec:Fields,layers:ReturnType<typeof layersFor>,browserContext?:BrowserContext,
     onEvidence?:(data:HttpRuntimeEvidence)=>void){
     let captured=false;
-    const capture=plan.executor==='http'&&!unsafeEvidence?(data:HttpRuntimeEvidence)=>{
+    const capture=!unsafeEvidence?(data:HttpRuntimeEvidence)=>{
       captured=true;
       for(const value of data.secrets)mark(value);
       onEvidence?.(data);
@@ -326,6 +326,8 @@ export function liveDriver(bundle:Project,options:Settings){
       if(selectedPaths&&!selectedPaths.has(key))throw Error('Live compilation did not reach '+target+' before leaving the selected range.');
       const kind=checkStepAction(step,plan.name);
       const control=controlNode(step,key,plan.executor);
+      // The question reads the reply of the step before it, wherever the plan runs.
+      const viaReply=plan.executor==='http'||replyStep(steps,index)!==undefined;
       if(control){
         controlEvidence=evidence;
         try{await dispatch(key,step);}finally{controlEvidence=undefined;}
@@ -333,10 +335,10 @@ export function liveDriver(bundle:Project,options:Settings){
           // The consent to share the page with the compiler covers its answers while compiling.
           const shared=!options.legacy?.has(plan.name+'.'+key)&&controlMode(control.mode,plan.resolution.find(row=>row.path===key)?.mode as ControlMode|undefined)==='auto'&&options.allowGenerated&&options.sharePage!==false;
           // Without a provider that can answer, the pass ends here. Later questions are compiled without the page.
-          if(shared&&!options.forced&&(!options.evaluator?.decideControl||plan.executor!=='http'&&options.evaluator.supportsVision===false))throw halt;
+          if(shared&&!options.forced&&(!options.evaluator?.decideControl||!viaReply&&options.evaluator.supportsVision===false))throw halt;
           if(!options.evaluateRuntime&&!shared)throw Error('Live compilation requires --evaluate-runtime for AI controls');
           if(!options.evaluator?.decideControl||options.freeRuntime)throw Error('Live controls require a decision provider');
-          if(plan.executor!=='http'&&options.evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
+          if(!viaReply&&options.evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
         }
         const identity=controlReceiptIdentity(plan.name,key,plan.executor,plan.executor==='http'?'http':plan.browsers[0],run.id,1,1,occurrence);
         const visitId=randomUUID(),slots=childSlots(step);
@@ -372,7 +374,7 @@ export function liveDriver(bundle:Project,options:Settings){
               attempt++;
               return evaluatePredicate(rule,{domain:'http',observationId:'visit',fresh:true,complete:true,redacted:false,...entrySample(entry)},'visit');
             }
-            if(plan.executor==='http'){
+            if(viaReply){
               if(unsafeEvidence||!evidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
               attempt++;
               const result=await evaluateApiControl(preparedControl(step)?.predicate?control.question:controlInstruction(control),evidence.response,{
@@ -406,8 +408,8 @@ export function liveDriver(bundle:Project,options:Settings){
             const parent=currentSignal;
             const raw=control.kind==='waitFor'?fields(step.waitFor,'waitFor').refresh:step.refresh;
             const refresh=raw===undefined?undefined:fields(raw,'refresh');
-            const origin=evidence?.origin??knownOrigin??(refresh?new URL(String(refresh.url)).origin:undefined);
-            if(plan.executor==='http'&&(!origin||!refresh))throw Error('HTTP control evidence unavailable');
+            const origin=evidence?.origin||knownOrigin||(refresh?new URL(String(refresh.url)).origin:undefined);
+            if(viaReply&&(!origin||!refresh))throw Error('HTTP control evidence unavailable');
             const deadline=AbortSignal.any([parent,AbortSignal.timeout(control.timeoutMs!)]);
             const cancelBrowser=()=>{void browser?.close().catch(()=>{});};
             currentSignal=deadline;
@@ -420,7 +422,7 @@ export function liveDriver(bundle:Project,options:Settings){
             };
             const observe=async()=>{
               checkDispatch();
-              if(plan.executor==='http'){
+              if(viaReply){
                 if(unsafeEvidence)throw new RuntimeFailure('EVIDENCE_UNAVAILABLE');
                 const url=new URL(String(refresh!.url));
                 if(url.origin!==origin)throw Error('HTTP control refresh origin changed');
@@ -499,7 +501,7 @@ export function liveDriver(bundle:Project,options:Settings){
         assertionEvidence=kind==='ai'?evidence:undefined;
         evidence=undefined;
         const previous=captureLive;
-        captureLive=(kind==='request'||kind==='ai')&&plan.executor==='http'?capture:undefined;
+        captureLive=kind==='request'||kind==='websocket'||kind==='grpc'||kind==='call'||kind==='ai'&&plan.executor==='http'?capture:undefined;
         try {await dispatch(key,step);} finally {captureLive=previous;assertionEvidence=undefined;}
       }
       if(key===target)throw halt;
@@ -981,7 +983,7 @@ export function liveDriver(bundle:Project,options:Settings){
       if(kind==='resetVariables'){resetVariables(scope,step.resetVariables);return;}
       if(kind==='request'||kind==='call'||kind==='websocket'||kind==='grpc'){
         try {
-          let result:unknown;
+          let result:unknown,captured=false;
           if(kind==='request'){
             const spec=fields(requestValue(resolve(step.request)),'request');
             checkQueryNames(step.request,spec);
@@ -995,7 +997,9 @@ export function liveDriver(bundle:Project,options:Settings){
               body:spec.json??spec.body??spec.form},response,base));
           }else if(kind==='websocket'||kind==='grpc'){
             const response=await protocolRequest(kind,fields(resolve(step[kind]),kind),{root,
-              headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),layers:layersFor(headers.get(path)!.slice(0,-1)),signal:currentSignal,cookies,onSensitive:mark});
+              headers:mergeRequestHeaders(...headers.get(path)!.slice(0,-1).map(resolve)),layers:layersFor(headers.get(path)!.slice(0,-1)),signal:currentSignal,cookies,onSensitive:mark,
+              ...captureLive&&!unsafeEvidence&&{onEvidence:data=>{captured=true;for(const value of data.secrets)mark(value);captureLive!(data);}}});
+            if(captureLive&&!captured)unsafeEvidence=true;
             for(const [key,value] of Object.entries(response.extracted)) assign(scope,key,value);
             result=response;
             if(taping()){
@@ -1005,6 +1009,8 @@ export function liveDriver(bundle:Project,options:Settings){
           }else{
             result=await tools!.call(step.call as string,fields(resolve(step.with??{}),'tool arguments'),
               {page:browser?.page,getPage:async()=>(await session()).page,user:scope.user,run});
+            const data=captureLive&&!unsafeEvidence?toolEvidence(fields(resolve(step.with??{}),'tool arguments'),result):undefined;
+            if(data){for(const value of data.secrets)mark(value);captureLive!(data);}
             if(taping())keepEntry(tapeEntry(path,'plugin',secretsNow(),{method:'CALL',url:step.call,body:step.with},
               {body:typeof result==='string'||result&&typeof result==='object'?result:undefined}));
           }

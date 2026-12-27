@@ -223,7 +223,8 @@ export function controlTree(steps:unknown[],executor:string,
               if(!refresh)evidenceOrigins?.set(path,knownOrigin);
             }
           }else if(refresh)throw Error(path+': refresh requires an HTTP executor');
-          nodes.push({...node,controlVersion:1,evidence:executor==='http'?'http':'page',children:children.map(slot=>slot.key),...(refresh&&{refresh})});
+          // A question in a browser journey after a reply reads that reply, as an HTTP plan does.
+          nodes.push({...node,controlVersion:1,evidence:executor==='http'||executor==='journey'&&request?'http':'page',children:children.map(slot=>slot.key),...(refresh&&{refresh})});
         }
       } catch(error) {
         if(onError)onError(path,(error as Error).message);

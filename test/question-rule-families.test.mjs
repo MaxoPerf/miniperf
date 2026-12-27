@@ -141,3 +141,22 @@ test('a question after a request in a browser journey reads the reply with an HT
   assert.equal(control.mode,'compiled');
   assert.equal(control.predicate.domain,'http');
 });
+
+// The compile evaluates an approved live answer once on the reply of the step, as a run does.
+const approved={evaluateRuntime:true,runtimeProvider:{decideControl:async(_question,evidence)=>({schemaVersion:3,kind:'decision',observationId:evidence.observationId,value:true})}};
+
+// feature: stepActions/if
+test('an approved live answer after a WebSocket or gRPC step is recorded as live, and a rule that the tape does not prove is never written',async t=>{
+  for(const [name,step,wrong] of [['WebSocket',socket,rule('websocket',{kind:'json',path:'$.state',equals:'pending'})],['gRPC',rpcStep,rule('grpc',{kind:'grpcStatus',equals:5})]]){
+    const live=await visit(t,'http',far=>[step(far),question]);
+    await live.compile(()=>({kind:'needs-runtime',type:'judgement'}),approved);
+    const [entry]=await live.controls();
+    assert.equal(entry.mode,'runtime',name);
+    assert.equal(entry.predicate,undefined,name);
+    // A rule that gives another answer than the reply on the tape falls back to the approved live answer, not to a written rule.
+    const guess=await visit(t,'http',far=>[step(far),question]);
+    await guess.compile(()=>({kind:'compiled',predicate:wrong,now:true}),approved);
+    assert.equal((await guess.controls())[0].mode,'runtime',name);
+    assert.equal((await guess.controls())[0].predicate,undefined,name);
+  }
+});
