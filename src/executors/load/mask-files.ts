@@ -7,8 +7,8 @@ import { maskSecrets, redactValues, secretMatches } from '../../result-profile.j
 
 /** The file in pieces, masked. A piece ends before any text that the next one could turn into a (longer) secret. */
 async function* masked(path: string, values: readonly string[], size: number): AsyncGenerator<{ text: string; found: boolean }> {
-  // The longest spelling of one character has 12, and a line feed can have a carriage return before it.
-  const longest = 24 * Math.max(...values.map(value => value.length));
+  // The longest spelling of one character has 34, and a line feed with its carriage return has 58.
+  const longest = 64 * Math.max(...values.map(value => value.length));
   let rest = '';
   // One character per byte keeps every other byte as it is.
   for await (const chunk of createReadStream(path, { encoding: 'latin1', highWaterMark: size })) {

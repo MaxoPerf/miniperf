@@ -12,16 +12,29 @@ const hex = (code: number, width: number) => code.toString(16).padStart(width, '
 const literal = (text: string) => text.replace(/[\\^$.*+?()[\]{}|/-]/g, '\\$&');
 const XML: Record<string, string> = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;'};
 
-/** One character of a secret as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
+// Text can be escaped again and again: a JSON answer inside a JSON line inside a quoted log field, and that inside XML or an
+// address. Each round doubles the backslashes before a character (and adds one), so four rounds end with 15.
+const SLASH = '(?:%5[cC]|&#92;|&#[xX]5[cC];)', ESCAPES = `(?:\\\\{1,15}|${SLASH}{1,4})`;
+
+/** One character of a secret, or a run of backslashes, as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
 function spellings(char: string, bytes: boolean): string[] {
-  const raw = Buffer.from(char, 'utf8'), code = char.codePointAt(0)!;
-  return [...new Set([
-    [...raw].map(byte => '%' + hex(byte, 2)).join(''),
-    char.split('').map(unit => '\\\\u' + hex(unit.charCodeAt(0), 4)).join(''),
-    ...(XML[char] ? [XML[char]!] : []), `&#0{0,4}${code};`, `&#[xX]0{0,4}${hex(code, 1)};`, ...(char === ' ' ? ['\\+'] : []), ...(char === '/' ? ['\\\\\\/'] : []),
-    literal(JSON.stringify(char).slice(1, -1)).replace(/[^\x00-\x7f]+/g, () => bytes ? raw.toString('latin1') : char),
-    literal(bytes ? raw.toString('latin1') : char)])];
+  const code = char.codePointAt(0)!, units = (code > 0xffff ? char : char[0]!).split('');
+  const unicode = units.map(unit => ESCAPES + 'u' + hex(unit.charCodeAt(0), 4)).join('');
+  const entities = [`&#0{0,4}${code};`, `&#[xX]0{0,4}${hex(code, 1)};`];
+  if (char[0] === '\\') {
+    // The whole run at once: backslash by backslash, a run of them could be read in too many ways.
+    const run = char.length;
+    return [...[unicode, ...entities].map(one => `(?:${one}){${run}}`), ...[16, 8, 4, 2, 1].map(times => `\\\\{${times * run}}`),
+      ...[4, 2, 1].map(times => `${SLASH}{${times * run}}`)];
+  }
+  const raw = Buffer.from(char, 'utf8'), json = JSON.stringify(char).slice(1, -1);
+  const whole = [[...raw].map(byte => '%' + hex(byte, 2)).join(''), ...(XML[char] ? [XML[char]!] : []), ...entities, literal(bytes ? raw.toString('latin1') : char)];
+  return [...('"\'/'.includes(char) ? whole.map(one => `${ESCAPES}?${one}`) : whole), unicode, ...(char === ' ' ? ['\\+'] : []),
+    ...(json[0] === '\\' && char !== '"' ? [ESCAPES + json.slice(1)] : [])];
 }
+
+/** The characters of a secret, with each run of backslashes as one. */
+const parts = (value: string) => value.match(/\\+|[^\\]/gu) ?? [];
 
 const plain = (char: string) => /[a-z0-9]/i.test(char);
 // A Windows writer turns each line feed into a carriage return and a line feed.
@@ -70,12 +83,12 @@ function secrets(values: readonly string[], bytes: boolean): Secrets {
   const kind = bytes ? 'bytes' : 'text', key = JSON.stringify(values);
   let known = cached[kind];
   if (known?.key === key) return known;
-  const split = values.map(value => [...value]), steps = new Map<string, Step>();
+  const split = values.map(parts), steps = new Map<string, Step>();
   const stepOf = (char: string) => steps.get(char) ?? steps.set(char, step(char, bytes)).get(char)!;
   return cached[kind] = {
     key,
-    search: new RegExp(split.map(chars => chars.slice(0, HEAD).map(char => one(char, bytes)).join('')).join('|'), 'g'),
-    long: split.some(chars => chars.length > HEAD) ? split.map(chars => chars.map(stepOf)) : undefined,
+    search: new RegExp(values.map(value => parts([...value].slice(0, HEAD).join('')).map(char => one(char, bytes)).join('')).join('|'), 'g'),
+    long: values.some(value => [...value].length > HEAD) ? split.map(chars => chars.map(stepOf)) : undefined,
   };
 }
 
@@ -137,13 +150,28 @@ import re
 def _secret_hex(code, width):
     return re.sub("[a-f]", lambda digit: "[" + digit[0] + digit[0].upper() + "]", format(code, "0%dx" % width))
 
+_secret_slash = "(?:%5[cC]|&#92;|&#[xX]5[cC];)"
+_secret_escapes = r"(?:\\{1,15}|" + _secret_slash + "{1,4})"
+
 def _secret_spellings(char):
-    units = char.encode("utf-16-be")
-    found = ["".join("%" + _secret_hex(byte, 2) for byte in char.encode("utf-8")),
-             "".join(r"\\u" + _secret_hex(units[at] * 256 + units[at + 1], 4) for at in range(0, len(units), 2))]
-    found += {"&": ["&amp;"], "<": ["&lt;"], ">": ["&gt;"], '"': ["&quot;"], "'": ["&apos;"], " ": [r"\+"], "/": [r"\\/"]}.get(char, [])
-    found += ["&#0{0,4}%d;" % ord(char), "&#[xX]0{0,4}" + _secret_hex(ord(char), 1) + ";"]
-    return found + [re.escape(json.dumps(char, ensure_ascii=False)[1:-1]), re.escape(char)]
+    units = char.encode("utf-16-be") if char[0] != "\\" else b"\x00\\"
+    uni = "".join(_secret_escapes + "u" + _secret_hex(units[at] * 256 + units[at + 1], 4) for at in range(0, len(units), 2))
+    code = ord(char[0])
+    entities = ["&#0{0,4}%d;" % code, "&#[xX]0{0,4}" + _secret_hex(code, 1) + ";"]
+    if char[0] == "\\":
+        run = len(char)
+        return (["(?:%s){%d}" % (one, run) for one in [uni] + entities] +
+                [r"\\{%d}" % (times * run) for times in (16, 8, 4, 2, 1)] +
+                [_secret_slash + "{%d}" % (times * run) for times in (4, 2, 1)])
+    escaped = json.dumps(char, ensure_ascii=False)[1:-1]
+    whole = ["".join("%" + _secret_hex(byte, 2) for byte in char.encode("utf-8"))]
+    whole += {"&": ["&amp;"], "<": ["&lt;"], ">": ["&gt;"], '"': ["&quot;"], "'": ["&apos;"]}.get(char, []) + entities + [re.escape(char)]
+    if char in "\"'/":
+        whole = [_secret_escapes + "?" + one for one in whole]
+    return whole + [uni] + ([r"\+"] if char == " " else []) + ([_secret_escapes + escaped[1:]] if escaped[0] == "\\" and char != '"' else [])
+
+def _secret_parts(value):
+    return re.findall(r"\\+|[^\\]", value)
 
 def _secret_plain(char):
     return re.match("[a-zA-Z0-9]", char) is not None
@@ -187,11 +215,11 @@ def _secret_end(steps, text, at):
 
 _secret_names = [name.strip() for name in os.environ.get("MINIPERF_REDACT_ENV", "").split(",")]
 _secret_values = sorted({os.environ[name] for name in _secret_names if name and os.environ.get(name)}, key=len, reverse=True)
-_secret_search = re.compile("|".join("".join(map(_secret_char, value[:32])) for value in _secret_values))
+_secret_search = re.compile("|".join("".join(map(_secret_char, _secret_parts(value[:32]))) for value in _secret_values))
 _secret_long = None
 if any(len(value) > 32 for value in _secret_values):
-    _secret_cache = {char: _secret_step(char) for value in _secret_values for char in set(value)}
-    _secret_long = [[_secret_cache[char] for char in value] for value in _secret_values]
+    _secret_cache = {char: _secret_step(char) for value in _secret_values for char in set(_secret_parts(value))}
+    _secret_long = [[_secret_cache[char] for char in _secret_parts(value)] for value in _secret_values]
 
 def mask(text):
     if not _secret_values:
