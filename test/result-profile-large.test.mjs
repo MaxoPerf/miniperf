@@ -37,6 +37,46 @@ test('a value of 64 KiB is hidden in plain, URL, JSON and XML spelling, also by 
   }
 });
 
+// A tool writes a JSON answer as text into a JSON line, a quoted log field, XML or an address.
+const json = text => JSON.stringify(text).slice(1, -1), ascii = text => json(text).replace(/[^\x20-\x7e]|[<>&'"]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+const nested = value => [1, 2, 3, 4].flatMap(rounds => {
+  const text = Array.from({ length: rounds }).reduce(json, value), wide = Array.from({ length: rounds - 1 }).reduce(json, ascii(value.replaceAll('"', '')));
+  return [text, ...(value.includes('"') ? [] : [wide]), ...(rounds < 3 ? [xml(text), encodeURIComponent(text)] : [])];
+});
+
+test('a value is hidden after up to four rounds of JSON escapes, also inside XML and an address', () => {
+  const short = { quote: 'made"up', slashes: 'C:\\\\srv\\up', end: 'ends with \\', start: '\\"starts', lines: 'one\ntwo\r\n\tthree', windows: '\\\nx', other: "it's/é😀<&>", control: 'a\u001bb' };
+  for (const [name, value] of Object.entries({ ...short, json: values.json, pem: values.lines })) {
+    const texts = nested(value).map(form => `a ${form} z`), expected = texts.map(() => 'a ******** z');
+    texts.forEach((text, index) => {
+      assert.ok(redact(text, [value]) === expected[0], `${name} form ${index}${value.length < 99 ? `: ${text} gave ${redact(text, [value])}` : ''}`);
+      assert.ok(redactBytes(Buffer.from(text), [value]).toString() === expected[0], `${name} bytes form ${index}`);
+    });
+    assert.ok(JSON.stringify(python(value, 'print(json.dumps([mask(text) for text in json.load(sys.stdin)]))', texts)) === JSON.stringify(expected), `${name} in Python`);
+  }
+});
+
+test('a masked JSON line is still JSON, and what stands around the value stays', () => {
+  for (const value of ['q"', '"q', '\\q', 'q\\', '\nq', '/q', 'uq'])
+    for (const around of ['', '\\', '"', '\n', 'x'])
+      for (const rounds of [1, 2, 3]) {
+        const wrap = text => Array.from({ length: rounds }).reduce(inner => JSON.stringify({ inner }), text);
+        let masked = redact(wrap(`<${around}${value}${around}>`), [value]);
+        for (let round = 0; round < rounds; round++) masked = JSON.parse(masked).inner;
+        assert.match(masked, /^<.?\*{8}.?>$|^<\*{8,}>$|^<.*\*{8}.*>$/s, `${JSON.stringify(value)} in ${JSON.stringify(around)}, ${rounds} rounds`);
+      }
+});
+
+test('a long run of backslashes or quotes is searched in linear time', () => {
+  for (const value of ['\\'.repeat(32) + 'x', '\\"'.repeat(40), '\\\n'.repeat(16) + 'x', '"'.repeat(20) + 'x', '\\'.repeat(300) + '"'])
+    for (const text of ['\\'.repeat(20_000), '\\\\"'.repeat(7000), '%5C'.repeat(7000), '"'.repeat(20_000)]) {
+      const started = performance.now();
+      redact(text, [value]);
+      const took = performance.now() - started;
+      assert.ok(took < 1000, `${JSON.stringify(value.slice(0, 40))} on ${JSON.stringify(text.slice(0, 9))}: ${took} ms`);
+    }
+});
+
 test('a long value matches whichever spelling its characters allow, and a shorter one still counts beside it', () => {
   // A literal "&" or "%" followed by these letters also reads as one encoded character.
   const value = 'x'.repeat(31) + '&amp;%25' + 'y'.repeat(20), short = 'tok&1', listed = [value, short];
