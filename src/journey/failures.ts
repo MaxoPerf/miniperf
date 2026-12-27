@@ -191,15 +191,17 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
   const detail=failureOf(error);
   let message:string;
   const own=error instanceof Error&&(error as {safeMessage?:boolean}).safeMessage===true?error.message:undefined;
+  // A page check may compare with a value that a step read from the page, so its text is the one in the file.
+  const wantedText=detail?.field==='browser'?step&&authored(step,detail).expected:detail?.expected;
   if(interrupted==='uncertain')message='Result unknown. Check for side effects before you run it again.';
   else if(detail?.reason==='element not found'){
     const subject=step&&authored(step,detail).subject;
     message='Element not found'+(subject&&!credentialName(subject)?': '+maskQuery(subject):'');
   }else if(interrupted==='timed_out')message=own??'Step timed out';
   else if(detail&&!detail.sensitive&&detail.reason!==undefined&&(detail.field==='body'||detail.field==='browser'||detail.field==='headers'||detail.field==='status')
-    &&typeof detail.expected==='string'&&/^(?:expected|unwanted) (?:text|pattern)/.test(detail.reason)){
+    &&typeof wantedText==='string'&&/^(?:expected|unwanted) (?:text|pattern)/.test(detail.reason)){
     const [,wanted,kind]=/^(expected|unwanted) (text|pattern)/.exec(detail.reason)!;
-    message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'||detail.field==='browser'?capital(kind):kind)+' "'+detail.expected+'" '+(wanted==='expected'?'not found':'found');
+    message=(detail.field==='headers'?'Header ':detail.field==='status'?'Status ':'')+(detail.field==='body'||detail.field==='browser'?capital(kind):kind)+' "'+wantedText+'" '+(wanted==='expected'?'not found':'found');
   }else if(detail&&!detail.sensitive&&detail.field==='status'&&typeof detail.actual==='number'){
     message='Status '+detail.actual+(detail.reason==='status must differ'?' is not allowed':detail.expected===undefined?'':', expected '+String(detail.expected));
   }else if(step&&detail?.reason==='text differs'&&!detail.sensitive){
