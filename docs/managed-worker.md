@@ -169,3 +169,12 @@ Run `node --test test/journey-exchange.test.mjs` after building to check revisio
 - Treat exit 3 from any worker as a failed verdict. A `stop` check ends only worker 0, so cancel the rest of the run. A lost worker 0 is not replaced: fail the run.
 - Collect `monitor-results.json`, `monitor-*.csv` and, with `replay: true`, `monitor-replay.json` from worker 0.
 - Plan collector load: 20 signals at a 20 ms interval (1,000 polls a second) used about a fifth of one core in the guarded benchmark, with no dropped polls. The test `test/monitor-distributed.test.mjs` fails above half a core. Slow signals poll at their own interval, and a slow source drops polls instead of queueing them.
+
+## Ask for platform results
+
+A host platform that collects the results itself sets two variables in the engine process environment. Local runs do not set them and behave as before.
+
+- `MINIPERF_RESULT_PROFILE` asks for platform-style results. It accepts only `platform`. Unset or empty means off. Any other value stops the run with an error, so a typo never turns the profile off silently.
+- `MINIPERF_REDACT_ENV` lists the names of variables, separated by commas, whose values are secret. The engine hides each value, and its URL-encoded and form-encoded spellings, in everything it writes. Longer values are hidden first. Names that are unset or empty add nothing.
+
+With `MINIPERF_REDACT_ENV=PASS,TOKEN`, `PASS=p@ss word` and `TOKEN=abc`, the text `GET /x?pw=p%40ss%20word&t=abc` is written as `GET /x?pw=********&t=********`.
