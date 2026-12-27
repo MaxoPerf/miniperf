@@ -711,16 +711,11 @@ function reviewControlNodes(plan:Project['plans'][number],project:Fields,live:Pl
   return [...origins].sort();
 }
 
-export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true;allowOpen?:boolean;noProof?:true;unresolved?:{scenario:string;path:string}[]}){
+export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
   const bundle=readProject(file);
   const {plans,project}=bundle;
-  // A source with no lock at all and open questions is not stale: the visit at run start answers them. A lock that exists still must match.
-  const open=inspection?.allowOpen&&!existsSync(lockPath(file))?await openJourneyLines(file,{signal}):[];
-  if(open.length)inspection!.unresolved=open.map(({scenario,path})=>({scenario,path}));
-  else await prepare(bundle,{signal,frozen:true,authorizeRuntimeControl:()=>true});
-  // An open question that is not explicitly live is answered by the visit and replays frozen afterwards.
-  const waiting=new Set(open.map(({scenario,path})=>scenario+'\0'+path));
-  const liveControls=plans.map(plan=>resolvedLiveControls(plan).filter(node=>!waiting.has(plan.name+'\0'+node.path)||controlMode(node.mode)==='runtime'));
+  await prepare(bundle,{signal,frozen:true,authorizeRuntimeControl:()=>true});
+  const liveControls=plans.map(resolvedLiveControls);
   const estimates=plans.map(estimateBillable);
   // Record the permissions an actual run would need. No providers or tools are created.
   const review=resourceReview();
@@ -756,7 +751,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   }));
   const requirement=coordination(project,sharedSteps.size>0);
   // Managed MaxoPerf workers reject the proof with runtime AI or shared state.
-  if(inspection&&!inspection.noProof&&!open.length&&journeyEvidenceEligible&&!requirement.coordination&&!(project.hooks||project.tools||project.mcp)&&
+  if(inspection&&journeyEvidenceEligible&&!requirement.coordination&&!(project.hooks||project.tools||project.mcp)&&
       !executions.some(e=>e.runtime||e.tunnels.length))
     inspection.journeyEvidenceEligible=true;
   const localOnly=Boolean(project.hooks||project.tools||project.mcp);
@@ -768,6 +763,28 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   return {version,...requirement,executions,users:total,permissions,...(mcpResources?{mcpResources}:{}),decisionBudget:sharedBudget(estimates),
     maxWorkers:localOnly||requirement.coordination||bundle.criteria?1:ceiling,
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
+}
+
+/**
+ * Review a source that has no lock yet, in a disposable copy. Every open line must be a question: it gets a stand-in rule so the
+ * ordinary frozen inspection runs over the whole project (live steps, controls, budgets), and is returned as unresolved. A real run asks the
+ * visit for the rule. The stand-in lock stays in the copy, so never call this on a user's own file. An open English step is refused.
+ * A question without a mode (auto) may still end as a live question after the visit, so its report is not final: the caller reviews again then.
+ */
+export async function reviewOpenQuestions(file:string,signal:AbortSignal){
+  const bundle=readProject(file);
+  const open=await openJourneyLines(file,{signal});
+  const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
+  const steps=open.filter(line=>!asks(line));
+  if(steps.length)throw Error(gateMessage(steps,'Compile it in a terminal first: '+compileCommand(file)));
+  const stand={browser:{version:2,domain:'browser',cases:[{test:{kind:'page',field:'url',op:'contains',text:'/'},value:true}]},
+    http:{version:1,domain:'http',cases:[{test:{kind:'status',equals:200},value:true}]}} as const;
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('An open step needs a provider');},
+    compilePredicate:async (request:{domain:string})=>({kind:'compiled',predicate:stand[request.domain as 'http'|'browser']})}} as unknown as CompileSettings);
+  return open.map(({scenario,path})=>{
+    const node=bundle.plans.find(plan=>plan.name===scenario)?.controls?.find(control=>control.path===path);
+    return {scenario,path,mode:controlMode(node?.mode)};
+  });
 }
 
 // Offline compilers can use a ready MCP endpoint. Only live compilation or
