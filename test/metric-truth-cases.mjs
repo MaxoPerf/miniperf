@@ -8,9 +8,11 @@ import { RULES } from './metric-truth-check.mjs';
 // count, `n` fixes it. `bytes` is the size of one sample, `timed` means the tool splits
 // out latency. `fail` is the error row: [code, type, message].
 // $OK, $MISSING, $WRONG, $PAGE and $DROP are the URLs of the target; $OK_PATH etc. are their paths.
-// A host platform always sends a ramp-up, except to k6.
+// These engines take a ramp-up, so they get the one a host platform sends by default. The others refuse it.
+const RAMPS = ['apiritif', 'jmeter', 'locust', 'tsung', 'selenium'];
+const ramps = (executor, files) => RAMPS.includes(executor) || (executor === 'gatling' && !Object.keys(files).length);
 const load = (executor, settings, scenario, files = {}) => ({ executor, ...settings, files: { 'execution.yaml':
-  `execution:\n  - executor: ${executor}\n    concurrency: ${settings.users}\n${executor === 'k6' ? '' : '    ramp-up: 0s\n'}    ${settings.iterations ? `iterations: ${settings.iterations}` : `hold-for: ${settings.seconds}s`}\n    scenario: main\nscenarios:\n  main:\n${scenario}`, ...files } });
+  `execution:\n  - executor: ${executor}\n    concurrency: ${settings.users}\n${ramps(executor, files) ? '    ramp-up: 0s\n' : ''}    ${settings.iterations ? `iterations: ${settings.iterations}` : `hold-for: ${settings.seconds}s`}\n    scenario: main\nscenarios:\n  main:\n${scenario}`, ...files } });
 const script = (executor, settings, file, text) => load(executor, settings, `    script: ${file}\n`, { [file]: text });
 // Apiritif and Tsung report the address of a labelled request, as they always have. The others report the label.
 const requests = (withCheck) => `    requests:\n      - url: $OK\n        label: open shop\n      - url: $MISSING\n${withCheck ? '      - url: $WRONG\n        assert: ["expected text"]\n' : ''}`;

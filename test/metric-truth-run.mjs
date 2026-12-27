@@ -65,7 +65,7 @@ export async function run({ files: bundleFiles, refuses, closes, criteria = '' }
   const done = await new Promise((finish) => execFile(process.execPath, [packedCli(), '-n', 'execution.yaml'],
     { cwd: bundle, env, timeout: 150_000, maxBuffer: 1 << 26 }, (error, stdout, stderr) => finish({ exitCode: error ? (error.code ?? 1) : 0, output: stdout + stderr })));
   let verdicts;
-  try { verdicts = readFileSync(join(out, 'criteria.xml'), 'utf8').split('<testcase').slice(1).map((text) => /<(?:error|failure)/.test(text)); } catch { /* No criteria. */ }
+  try { verdicts = readFileSync(join(bundle, 'criteria.xml'), 'utf8').split('<testcase').slice(1).map((text) => /<(?:error|failure)/.test(text)); } catch { /* No criteria. */ }
   const saved = { ...done, hits, url, verdicts, kpis: lines(out, 'maxoperf-kpis'), errors: lines(out, 'maxoperf-errors'), files: files(out) };
   const ruleFile = saved.files.find(([name]) => /^miniperf-criteria(\.\d+)?\.json$/.test(name));
   saved.rules = ruleFile && JSON.parse(ruleFile[1].toString()).criteria;
