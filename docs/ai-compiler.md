@@ -34,6 +34,16 @@ On a page that answers by messages, such as a browser extension, a script is nev
 
 The line still says `needsReview: true`, so you can show the code to the person who owns the test.
 
+## Values that the line does not write
+
+A line such as "fill in the city" fails, because it names no value: the AI never invents one. Write the value, or ask for made-up ones with
+"test values", "sample data" or similar words: "fill in the shipping address with test values". The AI then types short plain values, which the
+lock and the saved step hold as text. A card is `DEMO-1234`, its expiry `12/30` and its code `000`. A password field is never filled this way: name a secret for it.
+
+## Guidance that corrects a line
+
+Guidance of a line with the word "instead" ("click the first add to cart button instead") takes the place of the line. Other guidance only says more about it.
+
 ## Lines that wait
 
 A line that begins with "Wait for ..." or "Wait until ..." is an order to wait, not a claim to prove. It ends with the wait that the sentence

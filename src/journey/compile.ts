@@ -389,10 +389,9 @@ export function unsafeInput(target:string,value:string){
   return sensitiveField.test(target)&&!namedValue(value);
 }
 
+const typeTargets=(type:{css:string}|{locators:{value:string}[]})=>'css' in type?[type.css]:type.locators.map(locator=>locator.value);
 function unsafeType(step:Entry['actions'][number]){
-  if(!('type' in step))return false;
-  const targets='css' in step.type?[step.type.css]:step.type.locators.map(locator=>locator.value);
-  return targets.some(target=>unsafeInput(target,step.type.value));
+  return 'type' in step&&typeTargets(step.type).some(target=>unsafeInput(target,step.type.value));
 }
 
 // Guidance that mentions a sensitive field is a closed language. Arbitrary
@@ -589,9 +588,15 @@ type Form = ReadonlyMap<string,string> | 'synthetic';
 
 // Both fixture sources produce public literals that remain in the reviewed lock.
 
-function syntheticFixture(css:string,value:string) {
+/** Guidance of a line that says what to do in place of the line. */
+const correction=/\binstead\b/i;
+/** "fill in the address with test values": the line asks for made-up values. Only plain public ones pass (madeUp). */
+const asksMadeUp=/\b(?:test|sample|dummy|fake|random|example|made[- ]up)\s+(?:values?|data|details|information)\b/i;
+
+const syntheticFixture=(css:string,value:string)=>publicFixture(css,value)&&plainFixture(css,value);
+function plainFixture(css:string,value:string) {
   // Reject long digit sequences even when grouped with spaces or punctuation.
-  if(!publicFixture(css,value)||value.length>256||!value.trim()||
+  if(value.length>256||!value.trim()||
       (value.match(/\p{Nd}/gu)?.length??0)>=12||
       /passphrase|credential|session|auth|(?:^|[#_-])(?:otp|pin|pwd|ssn|iban)(?:$|[-_])/i.test(css)||
       /\beyJ[\w-]+\.[\w-]+\.[\w-]+|\b(?:passwd|passphrase|credential|otp|pin|session)\s*[:=]/i.test(value))return false;
@@ -600,6 +605,10 @@ function syntheticFixture(css:string,value:string) {
   if(/card(?![-_]?(?:holder|name))|(?:^|[#_-])(?:cc|pan)(?:$|[-_])/i.test(css))return /^DEMO-\d{4}$/.test(value);
   return true;
 }
+
+/** A made-up value that may stand in the file: in no field that is named like a secret, and nothing that looks like one. */
+const madeUp=(type:Parameters<typeof typeTargets>[0]&{value:string})=>!type.value.includes('${')&&!/[\p{Cc}\u2028\u2029]/u.test(type.value)&&!literalCredential(type.value)&&
+  typeTargets(type).every(target=>!sensitiveField.test(target)&&plainFixture(target,type.value));
 
 function authorizedForm(ai:Record<string,unknown>,mode:unknown,live:boolean,where:string,api:boolean):Form|undefined {
   const synthetic=Object.hasOwn(ai,'data');
@@ -753,8 +762,10 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
         remaining.delete(step.type.css);
       }else if(!step.type.value&&input===undefined){
         if(!empties.test(instruction))throw Error(invalid().message+'. The line does not ask to empty a field');
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!namesVariable(instruction,step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value))
-        throw Error(invalid().message+(/^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!namesVariable(instruction,step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value)&&
+          !(asksMadeUp.test(instruction)&&madeUp(step.type)))
+        throw Error(invalid().message+(asksMadeUp.test(instruction)?'. A made-up value is short and plain, and never a password or a real number. For a card use DEMO-1234, for its expiry 12/30, for its code 000':
+          /^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
     }
   }
   // A round is checked with all earlier ones. Completeness is judged on the line's final list.
@@ -2169,7 +2180,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             }
             seen.reverse();
             const earlier=seen.length?['Earlier steps in this scenario. The browser is already on the page these steps left it on. Continue from there; do not repeat them.',...seen]:[];
-            const prompt=[...earlier,preparationPrompt(sequence,allow,form,localInput,guidance)].join('\n');
+            // Guidance stands before the line. Without a mark the model reads two equal sentences and does the last one, which is the line that the person corrected.
+            const ownGuidance=options.resolution?.find(item=>item.path===pathId)?.guidance.filter(item=>(item.scope==='step'||item.scope==='ai')&&item.file===undefined).map(item=>item.text)??directives;
+            const marked=options.replies===2&&!allow&&!form&&localInput===undefined?
+              [...directives.map(text=>ownGuidance.includes(text)&&correction.test(text)?'Guidance that corrects the line below and takes its place: '+text:text),instruction].join('\n'):guidance;
+            const prompt=[...earlier,preparationPrompt(sequence,allow,form,localInput,marked)].join('\n');
             const names=lookups.length?[]:ai.tools??[];
             if(!Array.isArray(names)||names.some(n=>typeof n!=='string')) throw Error(where+': expected a list of AI tools');
             if(names.length&&!options.toolAccess) throw Error(where+': review AI tools before enabling --trust-tools');
@@ -2235,7 +2250,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             const wordsIn=(text:string)=>text.toLowerCase().match(/[\p{L}\p{N}]+/gu)??[];
             const directiveWords=new Set([...(directives as string[]),...ownDirectives].flatMap(wordsIn));
             const lineWords=new Set(wordsIn(instruction));
-            const replaced=ownDirectives.some(text=>/\binstead\b/i.test(text));
+            const replaced=ownDirectives.some(text=>correction.test(text));
             const open=(left:unknown[])=>left.filter(item=>{
               const words=wordsIn(String(item??''));
               // Guidance of the line that says what to do instead takes the place of the words of the line.

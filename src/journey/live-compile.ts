@@ -193,7 +193,7 @@ export function liveDriver(bundle:Project,options:Settings){
         }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
           // HTTP requests. Compilation validates them and no page is observed.
         }else if(Array.isArray(ai.action)||ai.action==='click'){
-          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval'&&!options.holdScripts)
+          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval'&&options.holdScripts===undefined)
             throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
         }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert'&&
           !(options.looking&&ai.action==='type'))throw unsupported();
@@ -843,6 +843,10 @@ export function liveDriver(bundle:Project,options:Settings){
       }
       // A secret belongs in a one-line field. Longer text is there to be read by others.
       if(kind==='type'&&String(rest.value).includes('${secret.'))await oneLine('css='+String(found.css));
+      // The selector may say nothing about the field, so a value that the line does not write is kept out of a password field here.
+      if(kind==='type'&&typeof rest.value==='string'&&rest.value&&!rest.value.includes('${')&&!sentence.includes(rest.value)&&
+        await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLInputElement&&node.type==='password',undefined,{timeout:2000}))
+        throw Error('a password is never made up. Name a secret for this field in the line');
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});
