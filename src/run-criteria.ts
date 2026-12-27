@@ -135,6 +135,8 @@ export class RunCriteria {
       for (const tier of ['transaction','request','step'] as const)
         if (evaluator.usesTier(tier) && !measured.has(tier) && unread.size)
           this.warning?.(`Criteria on the ${tier} tier had no data. This run measured only: ${[...unread].sort().join(', ')}. Set tier on the criterion.`);
+      for (const {rule,text,seconds} of evaluator.unjudged())
+        this.warning?.(`Criterion ${rule}${execution ? ` of execution ${execution}` : ''} (${text}) could not be judged${seconds}: the tool did not report this value for every sample.`);
       const verdict = evaluator.firstVerdict(rule => rule.fail && (!rule.timeframeSeconds || !rule.stop));
       if (verdict) failure ??= new CriteriaExit(3, verdict.message,{rule:verdict.rule,...(execution && {execution})});
       for (const {rule,criterion} of evaluator.missingLabels()) {

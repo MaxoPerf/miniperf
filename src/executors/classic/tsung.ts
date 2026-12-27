@@ -32,9 +32,10 @@ function loadPhase(config:Obj) {
     throw Error('tsung concurrency requires 1 to 10000 user arrivals per second');
   const duration=seconds(config['hold-for'],'hold-for');
   if(!duration)throw Error('tsung requires a positive hold-for');
-  // At the limit Tsung stops without writing its last two seconds of records. Users arrive for
-  // `duration`; three more seconds let short sessions finish. A ramp-up only extends the limit.
-  const limit=config['ramp-up']===undefined?'':` duration="${duration+seconds(config['ramp-up'],'ramp-up')+3}" unit="second"`;
+  // At the limit Tsung 1.8 stops without writing its last two seconds of records. After the last
+  // session it needs about six seconds to end by itself, and then it writes all of them. Users arrive
+  // for `duration`; ten more seconds let short sessions end that way. A ramp-up only extends the limit.
+  const limit=config['ramp-up']===undefined?'':` duration="${duration+seconds(config['ramp-up'],'ramp-up')+10}" unit="second"`;
   return `<load${limit}><arrivalphase phase="1" duration="${duration}" unit="second"><users interarrival="${1/arrivals}" unit="second"/></arrivalphase></load>`;
 }
 
@@ -140,8 +141,10 @@ async function generatedPlan(scenario:Obj,phase:string,dtd:unknown,dir:string) {
 async function userStats(path:string) {
   const info=await stat(path).catch(error=>{if(error.code!=='ENOENT')throw error;});
   const peaks:{through:number;users:number}[]=[];
+  const totals=new Map<string,number>();
+  const responses=()=>[...totals.values()].reduce((sum,n)=>sum+n,0);
   let started:number|undefined,errors=false;
-  if(!info)return {peaks,started,errors};
+  if(!info)return {peaks,started,errors,responses:0};
   if(info.size>64*1024*1024)throw Error('tsung statistics exceed 64 MiB limit');
   let through=0;
   for(const line of (await readFile(path,'utf8')).split(/\r?\n/)){
@@ -150,12 +153,15 @@ async function userStats(path:string) {
     // users_count reports the interval delta and the cumulative number started.
     const total=/^stats: users_count \d+ (\d+)$/.exec(line);
     if(total)started=Number(total[1]);
+    // The second column of a status line is the number of responses so far. A 1xx line comes before the real one.
+    const status=/^stats: ([2-5]\d\d) \d+ (\d+)$/.exec(line);
+    if(status)totals.set(status[1],Number(status[2]));
     if(/^stats: error_(?:abort_max_|inet_|send |timeout |unknown)/.test(line))errors=true;
     const users=/^stats: users \d+ (\d+)$/.exec(line);
     if(users&&through&&Number.isSafeInteger(through)&&Number.isSafeInteger(Number(users[1])))
       peaks.push({through,users:Number(users[1])});
   }
-  return {peaks,started,errors};
+  return {peaks,started,errors,responses:responses()};
 }
 
 /** What the bash script `tsung -n -i ID -f FILE -l LOGS start` passes to Erlang. MiniPerf starts its own copy this way: Windows has no bash, and the script fails in a folder with a space. */
@@ -218,9 +224,9 @@ class Tsung implements LifecycleInstance {
   async check(context:LifecycleContext){
     if(!this.done)return false;if(this.failure)throw new Error(`Failed to start tsung: ${this.failure.message}`);
     if(!this.drained){this.drained=true;const root=join(this.dir,'logs');const dirs=(await readdir(root,{withFileTypes:true})).filter(x=>x.isDirectory()).map(x=>x.name);if(dirs.length!==1){if(this.code===0)throw new Error(`Expected one tsung log directory, found ${dirs.length}`);}else{
-      const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0;
+      const parent=join(root,dirs[0]), files=(await readdir(parent)).filter(x=>x.endsWith('.dump'));let count=0,answered=0;
       const scenarioRef=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
-      const {peaks,started,errors}=await userStats(join(parent,'tsung.log')),partitionId=randomUUID();
+      const {peaks,started,errors,responses}=await userStats(join(parent,'tsung.log')),partitionId=randomUUID();
       for(const name of files){
         const path=join(parent,name);
         if((await stat(path)).size>64*1024*1024)throw new Error('tsung protocol dump exceeds 64 MiB limit');
@@ -236,6 +242,7 @@ class Tsung implements LifecycleInstance {
           }
           await context.emit(lo<peaks.length?{...sample,partitionId,concurrency:peaks[lo].users}:sample);
           count++;
+          if(sample.responseCode!==undefined)answered++;
         }
       }
       // Only generated HTTP sessions have a known, unconditional request sequence.
@@ -243,6 +250,8 @@ class Tsung implements LifecycleInstance {
         const expected=started*this.requestsPerUser;
         if(expected!==count&&(errors||this.config['ramp-up']===undefined))throw Error(`Tsung expected ${expected} protocol records for generated sessions, found ${count}`);
       }
+      if(responses>answered)await context.emit({kind:'diagnostic',severity:'warning',timestamp:Date.now(),executor:'tsung',
+        message:`Tsung received at least ${responses-answered} more responses than it saved, so requests are missing from the results. It can lose its last two seconds when it is stopped or reaches a time limit.${this.config['ramp-up']===undefined?'':' The limit of this run is 10 seconds after hold-for and ramp-up.'}`});
       if(!count&&this.code===0)throw new Error('tsung completed without protocol records');
     }}
     if(this.code!==0)throw new Error(`tsung exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;

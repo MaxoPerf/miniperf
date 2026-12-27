@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ResultAggregator } from '../dist/results.js';
 import { CriteriaEvaluator, criterionConfig, parseCriterion } from '../dist/criteria.js';
+import { RunCriteria } from '../dist/run-criteria.js';
+import { criterionLines } from '../dist/journey/failures.js';
 const sample=(outcome,elapsedMs=10)=>({timestampMs:1000,scenarioId:'s',executor:'x',label:'checkout',sampleKind:'transaction',outcome,elapsedMs});
 function population(outcomes, timestampMs=1000) { const result=new ResultAggregator(); for(const outcome of outcomes) result.add({...sample(outcome), timestampMs}); return result; }
 
@@ -265,4 +267,74 @@ test('a windowed rule keeps the value it triggered with, otherwise the last one'
   c.observeSecond(1000,population(['passed','passed']));
   c.observeSecond(2000,population(['passed','passed','passed'],2000));
   assert.deepEqual(c.reports().map(r=>r.actual),[2,3]);
+});
+
+// Gatling names the code of a failed request only.
+const partly = (known, unknown, timestampMs) => { const result = new ResultAggregator();
+  for (const responseCode of known) result.add({...sample('failed_error_code'), timestampMs, responseCode});
+  for (let i = 0; i < unknown; i++) result.add({...sample('passed'), timestampMs});
+  return result; };
+
+test('a code rule is judged when the requests without a code cannot change the answer', () => {
+  const outcome = (rule, known, unknown) => {
+    const evaluator = new CriteriaEvaluator([rule]); evaluator.finish(partly(known, unknown, 1000));
+    const [{triggered, unavailable}] = evaluator.reports();
+    assert.equal(evaluator.unjudged().length, unavailable ? 1 : 0, rule);
+    return triggered ? 'breached' : unavailable ? 'no data' : 'ok';
+  };
+  const codes = ['404', '404'];
+  for (const [rule, expected] of [
+    ['rc404>0', 'breached'], ['rc404>=2', 'breached'], ['rc404>2', 'no data'], ['rc404>5', 'ok'],
+    ['rc404=0', 'ok'], ['rc404=3', 'no data'], ['rc404!=0', 'breached'], ['rc404!=3', 'no data'],
+    ['rc404<2', 'ok'], ['rc404<3', 'no data'], ['rc404<=5', 'breached'],
+    ['rc404>30%', 'breached'], ['rc404>50%', 'no data'], ['rc2??>0', 'no data'], ['rc2??>3', 'ok'],
+  ]) assert.equal(outcome(rule, codes, 3), expected, rule);
+  assert.equal(outcome('rc404=2', codes, 0), 'breached', 'complete codes are judged as before');
+  assert.equal(outcome('rc2??>0', [], 3), 'no data', 'no code at all');
+  assert.equal(outcome('rc500>5', [], 3), 'ok', 'three requests cannot give more than five');
+});
+
+test('a windowed code rule fires on known codes, and one second that cannot be judged leaves a rule without data', () => {
+  const evaluator = new CriteriaEvaluator(['rc404>0 for 2s', 'rc404>3 over 2s', 'rc2??>0 for 2s', 'rc404>8 for 2s']);
+  for (const second of [1000, 2000, 3000]) evaluator.observeSecond(second, partly(second === 3000 ? ['404'] : ['404', '404'], second === 3000 ? 0 : 7, second));
+  const state = evaluator.finish(partly(['404'], 1, 1000));
+  assert.deepEqual(state.triggered.map(rule => rule.subject + rule.logic), ['rc404for', 'rc404over']);
+  assert.deepEqual(evaluator.reports().map(({triggered, unavailable}) => [triggered, unavailable]),
+    [[true, false], [true, false], [false, true], [false, true]]);
+  assert.deepEqual(evaluator.unjudged(), [
+    { rule: 3, text: 'rc2?? > 0 for 2s', seconds: ' in 2 of 3 seconds' },
+    { rule: 4, text: 'rc404 > 8 for 2s', seconds: ' in 2 of 3 seconds' }]);
+});
+
+test('a rule that fired stays fired when a later second has no data', () => {
+  const evaluator = new CriteriaEvaluator(['rc404>0 for 2s']);
+  for (const second of [1000, 2000]) evaluator.observeSecond(second, partly(['404'], 1, second));
+  evaluator.observeSecond(3000, partly([], 2, 3000));
+  evaluator.finish(partly(['404'], 1, 1000));
+  assert.deepEqual(evaluator.reports().map(({triggered, unavailable}) => [triggered, unavailable]), [[true, false]]);
+});
+
+test('the run warns once for each rule that could not be judged', () => {
+  const warnings = [];
+  const criteria = new RunCriteria({ services: [], executions: [], reporting: [{ module: 'passfail', criteria: ['rc2??>0, continue as failed', 'rc404>0, continue as failed', 'hits>5'] }] }, () => {}, undefined, text => warnings.push(text));
+  criteria.add({...sample('passed'), scenarioRef: 'main'});
+  criteria.add({...sample('failed_error_code'), scenarioRef: 'main', responseCode: '404'});
+  criteria.closeSecond(1000);
+  criteria.scopes.push({ ...criteria.scopes[0], execution: 2, evaluator: new CriteriaEvaluator(['rc2??>0']) });
+  assert.throws(() => criteria.finish(), /rc404>0/);
+  assert.deepEqual(warnings, ['Criterion 1 (rc2?? > 0) could not be judged: the tool did not report this value for every sample.',
+    'Criterion 1 of execution 2 (rc2?? > 0) could not be judged: the tool did not report this value for every sample.']);
+});
+
+test('one second without data shows as no data in every report, never as ok', () => {
+  const evaluator = new CriteriaEvaluator(['avg-lt>1s for 10s']);
+  evaluator.observeSecond(1000, population(['passed']));
+  for (const second of [2000, 3000]) { const data = new ResultAggregator(); data.add({...sample('passed'), timestampMs: second, latencyMs: 5}); evaluator.observeSecond(second, data); }
+  evaluator.finish(population(['passed']));
+  assert.deepEqual(evaluator.reports().map(({unavailable, actual}) => [unavailable, actual]), [[true, null]]);
+  for (const journey of [false, true]) assert.equal(criterionLines(evaluator.reports(), {journey})[0].status, 'no data', 'a windowed rule without data fails no run');
+  for (const timeframe of [undefined, 0, '0s']) {
+    const whole = new CriteriaEvaluator([{subject: 'avg-lt', condition: '>', threshold: '1s', ...(timeframe !== undefined && {timeframe})}]); whole.finish(population(['passed']));
+    assert.equal(criterionLines(whole.reports(), {journey: true})[0].status, 'failed', 'a journey fails on a rule for the whole run without data');
+  }
 });

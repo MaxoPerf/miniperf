@@ -54,9 +54,9 @@ export function check({ tier: measured = 'transaction', fails, closes, empty, se
   assert.deepEqual(seen, Object.keys(expected).sort(), 'labels');
   for (const [label, spec] of Object.entries(expected)) {
     const mine = named.filter((row) => row.label === label), n = total(mine, count);
-    // The run can end while each user still has one request in flight. Gatling also leaves
-    // its last requests out of its own log when the machine is busy.
-    const unlogged = users + (executor === 'gatling' ? Math.ceil(hits[spec.path] * 0.15) : 0);
+    // The run can end while each user still has one request in flight. Arriving users finish their
+    // requests before the run ends. Gatling also leaves its last requests out of its own log when the machine is busy.
+    const unlogged = (arrivals ? 0 : users) + (executor === 'gatling' ? Math.ceil(hits[spec.path] * 0.15) : 0);
     if (spec.path) assert.ok(n > 0 && n <= hits[spec.path] && n >= hits[spec.path] - unlogged, `${label}: ${n} samples, ${hits[spec.path]} served`);
     if (spec.n) assert.equal(n, spec.n, `${label}: samples`);
     const bytes = total(mine, (row) => row.bytes) / n;
@@ -102,11 +102,10 @@ export function check({ tier: measured = 'transaction', fails, closes, empty, se
   if (quiet) assert.deepEqual(verdicts?.filter((_, index) => index !== varies), [...RULES.filter((_, index) => index !== varies).map((rule) => !quiet.has(rule)), true], `criteria ${RULES.join(' | ')} | label`);
 }
 
-/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run.
- *  A rule that must pass and found no data fails in the verdict file and shows `no-data` with `fail: true` in the results file. */
+/** The rule results file must agree with the verdict file, rule by rule. Call it with the parsed miniperf-criteria.json of the run. */
 export function checkRuleResults(rules, verdicts) {
   assert.equal(rules.length, verdicts.length, 'one result for each rule');
-  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached' || (rule.outcome === 'no-data' && rule.fail), verdicts[index], `rule ${index + 1}: ${rule.text}`));
+  rules.forEach((rule, index) => assert.equal(rule.outcome === 'breached', verdicts[index], `rule ${index + 1}: ${rule.text}`));
 }
 
 /** A secret never reaches a file, the terminal, a label or an error message, in any spelling. It shows as ******** instead. */
