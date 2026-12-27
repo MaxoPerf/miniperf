@@ -615,27 +615,45 @@ async function headline(page,reduced,cycle){
   assert.equal(await typed.isVisible(),!reduced);
   assert.equal(await motion.isVisible(),!reduced);
   if(reduced||!cycle)return;
+  assert.ok((await h1.locator('.full').boundingBox()).width<=1,'Only the typed sentence shows');
   const seen=await page.evaluate(async()=>{
-    const h1=document.querySelector('h1'),kind=h1.querySelector('.kind'),words=new Set(),heights=new Set(),widths=[];
-    const end=performance.now()+15000;
+    const h1=document.querySelector('h1'),kind=h1.querySelector('.kind'),caret=h1.querySelector('.caret'),words=new Set(),heights=new Set(),widths=[],gaps=[];
+    const letters=document.createRange(),end=performance.now()+15000;
     while(words.size<3&&performance.now()<end){
-      if(h1.querySelector('.caret.blink'))words.add(kind.textContent);
+      if(caret.matches('.blink'))words.add(kind.textContent);
       heights.add(Math.round(h1.getBoundingClientRect().height));
       widths.push(document.documentElement.scrollWidth-innerWidth);
+      letters.selectNodeContents(kind);
+      gaps.push(caret.getBoundingClientRect().left-letters.getBoundingClientRect().right);
       await new Promise(requestAnimationFrame);
     }
-    return {words:[...words].sort(),heights:heights.size,overflow:Math.max(...widths)};
+    return {words:[...words].sort(),heights:heights.size,overflow:Math.max(...widths),clear:Math.min(...gaps)>0};
   });
-  assert.deepEqual(seen,{words:['API','browser','load'],heights:1,overflow:0});
-  await motion.click();
+  assert.deepEqual(seen,{words:['API','browser','load'],heights:1,overflow:0,clear:true});
+  // Act in the page, on the frame that shows part of a word.
+  const partial=action=>page.evaluate(async action=>{
+    const kind=document.querySelector('.kind');
+    while(!['b','br','bro','brow'].includes(kind.textContent))await new Promise(requestAnimationFrame);
+    if(action==='pause')document.querySelector('.motion').click();
+  },action);
+  await partial('pause');
   assert.equal(await motion.getAttribute('aria-label'),'Play headline animation');
-  // Longer than one rest and one word.
-  await page.waitForFunction(()=>['API','browser','load'].includes(document.querySelector('.kind').textContent));
+  // Longer than the rest of the word, one pause between words and the next word.
+  await page.waitForTimeout(3500);
+  assert.match(await page.locator('.kind').textContent(),/^(API|browser|load)$/,'A paused headline ends on a whole word');
   const word=await page.locator('.kind').textContent();
+  assert.equal(await page.locator('.caret.blink').count(),0);
   await page.waitForTimeout(2500);
   assert.equal(await page.locator('.kind').textContent(),word);
   await motion.click();
   await page.waitForFunction(old=>document.querySelector('.kind').textContent!==old,word);
+  await partial();
+  await page.emulateMedia({reducedMotion:'reduce'});
+  await typed.waitFor({state:'hidden'});
+  assert.ok(await motion.isHidden());
+  assert.ok((await h1.locator('.full').boundingBox()).width>1);
+  await page.emulateMedia({reducedMotion:'no-preference'});
+  await typed.waitFor();
 }
 
 async function verify(browser,reduced){
