@@ -180,6 +180,8 @@ export class DownloadHttpError extends Error {
   constructor(readonly status: number, readonly retryAfter: string | null) { super(`HTTP ${status}`); }
 }
 
+const backoff = (attempt: number) => Math.min(2000 * 2 ** attempt, maxRetryDelayMs);
+
 /** Delay before retry `attempt`, or undefined when the failure is permanent. Retry-After, else 2 s doubling; each capped at 30 s. */
 export function downloadRetryDelay(error: unknown, attempt: number): number | undefined {
   if (error instanceof DownloadHttpError) {
@@ -195,7 +197,7 @@ export function downloadRetryDelay(error: unknown, attempt: number): number | un
     const causes = [error, error instanceof Error ? error.cause : undefined];
     if (!causes.some(cause => transientNetworkCodes.has((cause as NodeJS.ErrnoException | undefined)?.code ?? ''))) return;
   }
-  return Math.min(2000 * 2 ** attempt, maxRetryDelayMs);
+  return backoff(attempt);
 }
 
 async function downloadOnce(url: string, target: string, opts: DownloadOptions, proxy?: ProxyAgent): Promise<void> {
@@ -223,7 +225,8 @@ export function environmentProxy(url: string, env: NodeJS.ProcessEnv = process.e
   return (protocol === 'https:' ? env.HTTPS_PROXY ?? env.https_proxy : env.HTTP_PROXY ?? env.http_proxy) || undefined;
 }
 
-async function download(url: string, target: string, opts: DownloadOptions, retries = 5): Promise<void> {
+/** Without a next host, a busy server that asks for a short wait must not use up every attempt within seconds: the pauses then grow anyway. */
+async function download(url: string, target: string, opts: DownloadOptions, last = true, retries = 5): Promise<void> {
   const proxyUrl = opts.proxy ?? environmentProxy(url);
   const proxy = proxyUrl ? new ProxyAgent(proxyUrl) : undefined;
   try {
@@ -235,7 +238,7 @@ async function download(url: string, target: string, opts: DownloadOptions, retr
         const wait = downloadRetryDelay(error, attempt);
         if (wait === undefined || attempt >= retries) throw error;
         await rm(target, {force:true});
-        await delay(wait, undefined, {signal:opts.signal});
+        await delay(last ? Math.max(wait, backoff(attempt)) : wait, undefined, {signal:opts.signal});
       }
     }
   } finally { if (proxy) await proxy.close(); }
@@ -300,7 +303,7 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
       const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
       const signal = stall ? AbortSignal.any([stall.signal, ...(opts.signal ? [opts.signal] : [])]) : opts.signal;
       try {
-        await download(url, pending, {...opts, signal});
+        await download(url, pending, {...opts, signal}, last);
         checkAbort(opts.signal);
         await rename(pending, file);
         return file;
@@ -536,7 +539,7 @@ export async function installTool(opts: ToolInstallOptions): Promise<InstalledTo
       await mkdir(staging);
       try {
         const target = join(staging, opts.archive ? 'archive' : 'binary');
-        await download(url, target, opts, opts.retries);
+        await download(url, target, opts, true, opts.retries);
         if (opts.archive) {
           await extractArchive(target, join(staging, 'files'), opts.archive.format, opts.signal, undefined, undefined, opts.archive.links);
           const executable = await archiveExecutable(join(staging, 'files'), opts);

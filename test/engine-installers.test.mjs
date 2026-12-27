@@ -5,12 +5,12 @@ import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import { execFile, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import * as tar from 'tar';
-import { installEngine, selectPin } from '../dist/installers/index.js';
+import { installEngine, pinnedUrls, selectPin } from '../dist/installers/index.js';
 import { enginePins, pythonLock } from '../dist/installers/table.js';
 
 const exec = promisify(execFile);
@@ -108,6 +108,31 @@ test('an archive that leaves the folder is refused', async t => {
   assert.deepEqual(await readdir(join(toolsDir, 'tool')), []);
 });
 
+test('a download that cannot be removed does not fail an install that worked', async t => {
+  const {table, pin} = await fixture(t);
+  const toolsDir = await scratch(t);
+  let held;
+  table.tool = [() => ({...pin(), check: 'tool', unpack: async (file, stage) => {
+    held = join(file, '..');
+    await writeFile(join(stage, 'tool'), 'x');
+    await chmod(held, 0o500);
+  }})];
+  try {
+    assert.equal((await installEngine('tool', {toolsDir}, table))[0].name, 'tool');
+    if (process.platform !== 'win32' && process.getuid() !== 0) await stat(held);
+  } finally { await chmod(held, 0o700).catch(() => {}); }
+  await stat(join(toolsDir, 'tool', '1.0', 'tool'));
+  await assert.rejects(stat(join(toolsDir, '.install.lock')), {code: 'ENOENT'});
+});
+
+test('a pinned file of Maven Central or Apache has a second host', () => {
+  assert.deepEqual(pinnedUrls('https://repo1.maven.org/maven2/g/a/1/a-1.jar'),
+    ['https://repo1.maven.org/maven2/g/a/1/a-1.jar', 'https://maven-central.storage-download.googleapis.com/maven2/g/a/1/a-1.jar']);
+  assert.deepEqual(pinnedUrls('https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz'),
+    ['https://dlcdn.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', 'https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz']);
+  assert.deepEqual(pinnedUrls('https://example.org/a.tgz'), ['https://example.org/a.tgz']);
+});
+
 test('--install-tools with a tools folder reports the failing engine and exits 1', async t => {
   const toolsDir = await scratch(t);
   await assert.rejects(exec(process.execPath, [cli, '--install-tools', '-o', 'modules.install-checker.include=nope', '-o', `modules.install-checker.tools-dir=${toolsDir}`], {cwd: await scratch(t), env: {...process.env, MINIPERF_DISABLE_DOWNLOADS: '1'}}),
@@ -119,7 +144,9 @@ const all = process.env.MINIPERF_TEST_ENGINE_INSTALLS === 'all';
 const installAndRunOffline = async (t, engines, check) => {
   const toolsDir = await scratch(t);
   const args = ['--install-tools', '-o', `modules.install-checker.include=${engines}`, '-o', `modules.install-checker.tools-dir=${toolsDir}`];
-  await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), timeout: 130_000});
+  // A failure without the output of the installer says nothing.
+  await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), timeout: 130_000})
+    .catch(e => assert.fail(`${e.killed ? 'stopped after 130 s' : 'exit ' + e.code}\n${(e.stdout + e.stderr).slice(-3000)}`));
   const before = await readFile(join(toolsDir, 'tools.json'), 'utf8');
   const offline = {...process.env, MINIPERF_DISABLE_DOWNLOADS: '1'};
   await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), env: offline, timeout: 130_000});
