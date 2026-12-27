@@ -119,14 +119,15 @@ export function previewLoadWorkers(plan:FrozenPlan,countOrGroups:number|readonly
 
 // Image-internal entry point. Keep this out of CLI, public SDK and MCP
 // receipts because the broker catalog contains private instructions.
-export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000)){
+// With allowOpen, a source that has no lock and open questions is reviewed as unresolved instead of refused.
+export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000),options:{allowOpen?:boolean}={}){
   if(!/^[a-f0-9]{64}$/.test(revision))throw Error('Missing reviewed revision');
   const runtimeNodes:BrokerNode[]=[];
-  const report=await inspectArchive(path,revision,signal,runtimeNodes);
+  const report=await inspectArchive(path,revision,signal,runtimeNodes,options.allowOpen);
   return {...report,...(runtimeNodes.length?{runtimeNodes}:{})};
 }
 
-async function inspectArchive(path:string,revision:string|undefined,signal:AbortSignal,brokerNodes?:BrokerNode[]){
+async function inspectArchive(path:string,revision:string|undefined,signal:AbortSignal,brokerNodes?:BrokerNode[],allowOpen=false){
   signal.throwIfAborted();
   const bundle=await loadJourneyArchive(path);
   const {summary}=bundle;
@@ -143,10 +144,11 @@ async function inspectArchive(path:string,revision:string|undefined,signal:Abort
     signal.throwIfAborted();
     if(load)return {...summary,plan:load.plan};
     const {inspectFrozenPlan}=await import('./api.js');
-    const inspection:{journeyEvidenceEligible?:true}|undefined=
-      summary.bindings.env.length||summary.bindings.secret.length?undefined:{};
+    const inspection:{journeyEvidenceEligible?:true;allowOpen?:boolean;noProof?:true;unresolved?:{scenario:string;path:string}[]}|undefined=
+      summary.bindings.env.length||summary.bindings.secret.length?allowOpen?{allowOpen,noProof:true}:undefined:{...allowOpen&&{allowOpen}};
     const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes,inspection);
-    return {...summary,plan,...inspection};
+    const {allowOpen:_,noProof:__,...rest}=inspection??{};
+    return {...summary,plan,...rest};
   } finally {await rm(root,{recursive:true,force:true});}
 }
 

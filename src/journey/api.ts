@@ -711,11 +711,16 @@ function reviewControlNodes(plan:Project['plans'][number],project:Fields,live:Pl
   return [...origins].sort();
 }
 
-export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true}){
+export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNodes?:BrokerNode[],inspection?:{journeyEvidenceEligible?:true;allowOpen?:boolean;noProof?:true;unresolved?:{scenario:string;path:string}[]}){
   const bundle=readProject(file);
   const {plans,project}=bundle;
-  await prepare(bundle,{signal,frozen:true,authorizeRuntimeControl:()=>true});
-  const liveControls=plans.map(resolvedLiveControls);
+  // A source with no lock at all and open questions is not stale: the visit at run start answers them. A lock that exists still must match.
+  const open=inspection?.allowOpen&&!existsSync(lockPath(file))?await openJourneyLines(file,{signal}):[];
+  if(open.length)inspection!.unresolved=open.map(({scenario,path})=>({scenario,path}));
+  else await prepare(bundle,{signal,frozen:true,authorizeRuntimeControl:()=>true});
+  // An open question that is not explicitly live is answered by the visit and replays frozen afterwards.
+  const waiting=new Set(open.map(({scenario,path})=>scenario+'\0'+path));
+  const liveControls=plans.map(plan=>resolvedLiveControls(plan).filter(node=>!waiting.has(plan.name+'\0'+node.path)||controlMode(node.mode)==='runtime'));
   const estimates=plans.map(estimateBillable);
   // Record the permissions an actual run would need. No providers or tools are created.
   const review=resourceReview();
@@ -751,7 +756,7 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
   }));
   const requirement=coordination(project,sharedSteps.size>0);
   // Managed MaxoPerf workers reject the proof with runtime AI or shared state.
-  if(inspection&&journeyEvidenceEligible&&!requirement.coordination&&!(project.hooks||project.tools||project.mcp)&&
+  if(inspection&&!inspection.noProof&&!open.length&&journeyEvidenceEligible&&!requirement.coordination&&!(project.hooks||project.tools||project.mcp)&&
       !executions.some(e=>e.runtime||e.tunnels.length))
     inspection.journeyEvidenceEligible=true;
   const localOnly=Boolean(project.hooks||project.tools||project.mcp);
