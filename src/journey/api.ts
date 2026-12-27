@@ -765,6 +765,29 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
     ...(coordinated?{coordinatedMaxWorkers:ceiling}:{})};
 }
 
+/**
+ * Review a source that has no lock yet, in a disposable copy. Every open line must be a question: it gets a stand-in rule so the
+ * ordinary frozen inspection runs over the whole project (live steps, controls, budgets), and is returned as unresolved. A real run asks the
+ * visit for the rule. The stand-in lock stays in the copy, so never call this on a user's own file. An open English step is refused.
+ * A question without a mode (auto) may still end as a live question after the visit, so its report is not final: the caller reviews again then.
+ */
+export async function reviewOpenQuestions(file:string,signal:AbortSignal){
+  const bundle=readProject(file);
+  const open=await openJourneyLines(file,{signal});
+  const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
+  const steps=open.filter(line=>!asks(line));
+  if(steps.length)throw Error(gateMessage(steps,'Compile it in a terminal first: '+compileCommand(file)));
+  // One distinct case per choice, as a rule must answer every label. A plain question has the one case "true".
+  const stand=(request:{domain:string;labels?:readonly string[]})=>({kind:'compiled' as const,predicate:{
+    version:request.domain==='http'?1 as const:2 as const,domain:request.domain,
+    cases:(request.labels??[true]).map((value,index)=>({test:request.domain==='http'?{kind:'status',equals:200+index}:{kind:'page',field:'url',op:'contains',text:'/'+index},value}))}});
+  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('An open step needs a provider');},compilePredicate:async (request:{domain:string;labels?:readonly string[]})=>stand(request)}} as unknown as CompileSettings);
+  return open.map(({scenario,path})=>{
+    const node=bundle.plans.find(plan=>plan.name===scenario)?.controls?.find(control=>control.path===path);
+    return {scenario,path,mode:controlMode(node?.mode)};
+  });
+}
+
 // Offline compilers can use a ready MCP endpoint. Only live compilation or
 // execution owns the lifecycle of a temporary public tunnel.
 function compilerOrigins(bundle:Project,bindings:TunnelBindings={},strict=false){

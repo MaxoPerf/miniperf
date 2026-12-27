@@ -1,6 +1,7 @@
 import type {BrokerNode} from './api.js';
 import {createHash} from 'node:crypto';
-import {constants} from 'node:fs';
+import {constants,existsSync} from 'node:fs';
+import {lockPath} from './compile.js';
 import {tmpdir} from 'node:os';
 import {mkdir,mkdtemp,realpath,open,rm,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
@@ -119,14 +120,15 @@ export function previewLoadWorkers(plan:FrozenPlan,countOrGroups:number|readonly
 
 // Image-internal entry point. Keep this out of CLI, public SDK and MCP
 // receipts because the broker catalog contains private instructions.
-export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000)){
+// With allowOpen, a source that has no lock and only open questions is reviewed with them listed as unresolved instead of refused.
+export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000),options:{allowOpen?:boolean}={}){
   if(!/^[a-f0-9]{64}$/.test(revision))throw Error('Missing reviewed revision');
   const runtimeNodes:BrokerNode[]=[];
-  const report=await inspectArchive(path,revision,signal,runtimeNodes);
+  const report=await inspectArchive(path,revision,signal,runtimeNodes,options.allowOpen);
   return {...report,...(runtimeNodes.length?{runtimeNodes}:{})};
 }
 
-async function inspectArchive(path:string,revision:string|undefined,signal:AbortSignal,brokerNodes?:BrokerNode[]){
+async function inspectArchive(path:string,revision:string|undefined,signal:AbortSignal,brokerNodes?:BrokerNode[],allowOpen=false){
   signal.throwIfAborted();
   const bundle=await loadJourneyArchive(path);
   const {summary}=bundle;
@@ -142,11 +144,14 @@ async function inspectArchive(path:string,revision:string|undefined,signal:Abort
     await restoreJourney(bundle,project,summary.revision);
     signal.throwIfAborted();
     if(load)return {...summary,plan:load.plan};
-    const {inspectFrozenPlan}=await import('./api.js');
+    const {inspectFrozenPlan,reviewOpenQuestions}=await import('./api.js');
+    const entry=join(project,summary.entry);
+    // The restored copy is ours to write in. A source that has any lock is inspected as it is, so a lock that does not match still throws.
+    const unresolved=allowOpen&&!existsSync(lockPath(entry))?await reviewOpenQuestions(entry,signal):[];
     const inspection:{journeyEvidenceEligible?:true}|undefined=
-      summary.bindings.env.length||summary.bindings.secret.length?undefined:{};
-    const plan=await inspectFrozenPlan(join(project,summary.entry),signal,brokerNodes,inspection);
-    return {...summary,plan,...inspection};
+      unresolved.length||summary.bindings.env.length||summary.bindings.secret.length?undefined:{};
+    const plan=await inspectFrozenPlan(entry,signal,brokerNodes,inspection);
+    return {...summary,plan,...inspection,...unresolved.length&&{unresolved}};
   } finally {await rm(root,{recursive:true,force:true});}
 }
 
