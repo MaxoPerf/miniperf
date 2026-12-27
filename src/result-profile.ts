@@ -14,6 +14,7 @@ const XML: Record<string, string> = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"'
 
 // Text can be escaped again and again: a JSON answer inside a JSON line inside a quoted log field, and that inside XML or an
 // address. Each round doubles the backslashes before a character (and adds one), so four rounds end with 15.
+// Backslashes that are percent-encoded themselves are found after up to two rounds.
 const SLASH = '(?:%5[cC]|&#92;|&#[xX]5[cC];)', ESCAPES = `(?:\\\\{1,15}|${SLASH}{1,4})`;
 
 /** One character of a secret, or a run of backslashes, as a tool may write it. Every character varies on its own, because tools escape different sets of them. */
@@ -76,6 +77,14 @@ function endOf(steps: readonly Step[], text: string, at: number): number {
 // by its first characters, and a longer secret is then followed one character at a time.
 const HEAD = 32;
 
+/** The first parts of a value. A run of backslashes and the escapes after it can share the text in several ways, so more than two runs could take the regex engine forever. */
+function headOf(value: string): string[] {
+  const head = parts([...value].slice(0, HEAD).join(''));
+  let runs = 0;
+  const end = head.findIndex(part => part[0] === '\\' && ++runs > 2);
+  return end < 0 ? head : head.slice(0, end);
+}
+
 interface Secrets { key: string; search: RegExp; long: (readonly Step[])[] | undefined }
 const cached: Partial<Record<'text' | 'bytes', Secrets>> = {};
 /** `bytes`: for text that holds one character per byte. */
@@ -83,12 +92,12 @@ function secrets(values: readonly string[], bytes: boolean): Secrets {
   const kind = bytes ? 'bytes' : 'text', key = JSON.stringify(values);
   let known = cached[kind];
   if (known?.key === key) return known;
-  const split = values.map(parts), steps = new Map<string, Step>();
+  const heads = values.map(headOf), split = values.map(parts), steps = new Map<string, Step>();
   const stepOf = (char: string) => steps.get(char) ?? steps.set(char, step(char, bytes)).get(char)!;
   return cached[kind] = {
     key,
-    search: new RegExp(values.map(value => parts([...value].slice(0, HEAD).join('')).map(char => one(char, bytes)).join('')).join('|'), 'g'),
-    long: values.some(value => [...value].length > HEAD) ? split.map(chars => chars.map(stepOf)) : undefined,
+    search: new RegExp(heads.map(head => head.map(char => one(char, bytes)).join('')).join('|'), 'g'),
+    long: values.some((value, index) => heads[index]!.join('') !== value) ? split.map(chars => chars.map(stepOf)) : undefined,
   };
 }
 
@@ -181,6 +190,15 @@ def _secret_char(char):
         return char
     return (_secret_char("\r") + "?" if char == "\n" else "") + "(?:" + "|".join(_secret_spellings(char)) + ")"
 
+def _secret_head(value):
+    head, runs = [], 0
+    for part in _secret_parts(value[:32]):
+        runs += part[0] == "\\"
+        if runs > 2:
+            break
+        head.append(part)
+    return head
+
 def _secret_step(char):
     patterns = [] if _secret_plain(char) else [re.compile(source) for source in _secret_spellings(char)]
     def written(text, at, ends):
@@ -215,9 +233,9 @@ def _secret_end(steps, text, at):
 
 _secret_names = [name.strip() for name in os.environ.get("MINIPERF_REDACT_ENV", "").split(",")]
 _secret_values = sorted({os.environ[name] for name in _secret_names if name and os.environ.get(name)}, key=len, reverse=True)
-_secret_search = re.compile("|".join("".join(map(_secret_char, _secret_parts(value[:32]))) for value in _secret_values))
+_secret_search = re.compile("|".join("".join(map(_secret_char, _secret_head(value))) for value in _secret_values))
 _secret_long = None
-if any(len(value) > 32 for value in _secret_values):
+if any("".join(_secret_head(value)) != value for value in _secret_values):
     _secret_cache = {char: _secret_step(char) for value in _secret_values for char in set(_secret_parts(value))}
     _secret_long = [[_secret_cache[char] for char in _secret_parts(value)] for value in _secret_values]
 

@@ -77,6 +77,22 @@ test('a long run of backslashes or quotes is searched in linear time', () => {
     }
 });
 
+test('text that nearly holds a value with many escapes is searched in under a second', () => {
+  for (const [name, pair] of Object.entries({ quote: '\\"', slash: '\\/', line: '\\\n', letter: '\\é', percent: '\\%5C' })) {
+    const value = pair.repeat(12) + 'x';
+    const texts = [1, 2, 3, 4].map(rounds => `${Array.from({ length: rounds }).reduce(json, pair.repeat(12))}y`);
+    assert.ok(redact(`${texts[2].slice(0, -1)}x`, [value]) === '********', name);
+    for (const [index, text] of texts.entries()) {
+      const started = performance.now();
+      assert.ok(redact(text, [value]) === text, `${name} text ${index}`);
+      const took = performance.now() - started;
+      assert.ok(took < 1000, `${name} text ${index}: ${took} ms`);
+    }
+    const slowest = python(value, 'texts = json.load(sys.stdin)\nspent = []\nfor text in texts:\n    started = time.time()\n    assert mask(text) == text\n    spent.append(time.time() - started)\nprint(json.dumps(max(spent)))', texts);
+    assert.ok(slowest < 1, `${name} in Python: ${slowest} s`);
+  }
+});
+
 test('a long value matches whichever spelling its characters allow, and a shorter one still counts beside it', () => {
   // A literal "&" or "%" followed by these letters also reads as one encoded character.
   const value = 'x'.repeat(31) + '&amp;%25' + 'y'.repeat(20), short = 'tok&1', listed = [value, short];
