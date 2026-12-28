@@ -454,6 +454,20 @@ export function prepareDatasets(project:Scope,root:string,plans:Journey[],partit
   return {datasets,blocks};
 }
 
+/** The plain values in a value, each object once: a page script may return one that holds itself, or one that is very deep. */
+function* leaves(value:unknown,keys=false):Generator<unknown> {
+  const seen=new Set<object>(),rest=[value];
+  while(rest.length) {
+    const item=rest.pop();
+    if(!item||typeof item!=='object')yield item;
+    else if(!seen.has(item)) {
+      seen.add(item);
+      if(keys)yield* Object.keys(item);
+      for(const child of Object.values(item))rest.push(child);
+    }
+  }
+}
+
 export function createVariables(project:Scope,root:string,options:VariableOptions={}) {
   const partition=options.partition??{index:0,count:1};
   if (!Number.isSafeInteger(partition.index) || !Number.isSafeInteger(partition.count) ||
@@ -476,28 +490,29 @@ export function createVariables(project:Scope,root:string,options:VariableOption
   // Values to mask for the whole run. Matching by value follows them through
   // interpolation, assignments, shared state and tool pass-through.
   const sensitive=new Set(Object.values(base.secret).filter(Boolean));
-  const contains=(value:unknown):boolean=>typeof value==='string'?[...sensitive].some(item=>value.includes(item)):
-    !!value&&typeof value==='object'&&Object.values(value).some(contains);
+  const contains=(value:unknown):boolean=>{
+    for(const item of leaves(value))if(typeof item==='string')for(const secret of sensitive)if(item.includes(secret))return true;
+    return false;
+  };
   function mark(value:unknown,explicit=false) {
-    if(value&&typeof value==='object')Object.values(value).forEach(item=>mark(item,explicit));
-    else if(typeof value==='string'||typeof value==='number'){
-      const text=String(value);
+    for(const item of leaves(value))if(typeof item==='string'||typeof item==='number'){
+      const text=String(item);
       if(text&&(explicit||text.length>=4))sensitive.add(text);
     }
   }
+  // The longest first, so that no part of a value stays behind. Sorted again only when values came in: a page can return very many.
+  let ordered:string[]=[];
   return {
     config,sources,shared,sensitive,mark,contains,
     /** The masked parts of a value that leaves this runner. */
     marksIn(value:unknown):string[] {
       const texts:string[]=[];
-      (function collect(item:unknown){
-        if(item&&typeof item==='object')Object.entries(item).flat().forEach(collect);
-        else if(typeof item==='string'||typeof item==='number')texts.push(String(item));
-      })(value);
+      for(const item of leaves(value,true))if(typeof item==='string'||typeof item==='number')texts.push(String(item));
       return [...sensitive].filter(mark=>texts.some(text=>text.includes(mark)));
     },
     redact(text:string) {
-      return [...sensitive].sort((a,b)=>b.length-a.length).reduce((s,key)=>s.replaceAll(key,'[REDACTED]'),text);
+      if(ordered.length!==sensitive.size)ordered=[...sensitive].sort((a,b)=>b.length-a.length);
+      return ordered.reduce((s,key)=>s.includes(key)?s.replaceAll(key,'[REDACTED]'):s,text);
     },
     user(id:number,scenario:Scope={},plan?:Journey) {
       const block=plan&&blocks.get(plan);

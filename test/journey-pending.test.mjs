@@ -55,11 +55,11 @@ for(const runtime of [false,true])test((runtime?'runtime action':'compiled actio
 test('long polls are capped twice per session and cannot stall subsequent actions', {timeout:20000},async t=>{
   const {EventEmitter}=await import('node:events');
   const {watchPageRequests}=await import('../dist/journey/pending.js');
-  const context=new EventEmitter();
+  const context=Object.assign(new EventEmitter(),{pages:()=>[]});
   const controller=new AbortController();
   const wait=watchPageRequests(context,controller.signal);
   const frame={isDetached:()=>false,page:()=>({isClosed:()=>false})};
-  const request={resourceType:()=>'fetch',frame:()=>frame};
+  const request={resourceType:()=>'fetch',frame:()=>frame,isNavigationRequest:()=>false};
   const warnings=[];
   t.mock.method(process,'emitWarning',(message,options)=>warnings.push([message,options.code]));
   context.emit('request',request);
@@ -67,19 +67,29 @@ test('long polls are capped twice per session and cannot stall subsequent action
   await wait(frame,'type');
   assert.equal(warnings.length,2);
   assert.deepEqual(warnings.map(w=>w[1]),['MINIPERF_SETTLE_CAPPED','MINIPERF_SETTLE_CAPPED']);
-  assert.equal(context.listenerCount('request'),0);
+  // Only the listener for pages that open is left.
+  assert.equal(context.listenerCount('request'),1);
   await wait(frame,'click');
   assert.equal(warnings.length,2);
+  // A page that opens is still waited for.
+  const page=new EventEmitter();
+  context.emit('page',page);
+  let loaded=false;
+  frame.waitForLoadState=()=>new Promise(done=>setTimeout(()=>{loaded=true;done();},300));
+  context.emit('request',{...request,isNavigationRequest:()=>true,response:async()=>null});
+  setTimeout(()=>page.emit('framenavigated',frame),50);
+  await wait(frame,'click');
+  assert.equal(loaded,true);
 });
 
 test('pending requests are frame scoped, failures release them and cancellation is immediate',{timeout:3000},async()=>{
   const {EventEmitter}=await import('node:events');
   const {watchPageRequests}=await import('../dist/journey/pending.js');
-  const context=new EventEmitter();
+  const context=Object.assign(new EventEmitter(),{pages:()=>[]});
   const controller=new AbortController();
   const wait=watchPageRequests(context,controller.signal);
   const frame={isDetached:()=>false,page:()=>({isClosed:()=>false})};
-  const request={resourceType:()=>'xhr',frame:()=>frame};
+  const request={resourceType:()=>'xhr',frame:()=>frame,isNavigationRequest:()=>false};
   context.emit('request',request);
   await wait({...frame},'click');
   context.emit('requestfailed',request);

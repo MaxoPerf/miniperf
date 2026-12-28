@@ -37,6 +37,8 @@ export interface HealOptions extends HealPolicy {
   onHeal?:(event:HealEvent)=>void;
   narrow?:Rung<Locator|ElementHandle>;
   full?:Rung<Locator|ElementHandle>;
+  /** Set in a trusted run: what `type` gives a file input. `false`: its text is not written in the step, so a page could have chosen the file. */
+  typedFile?:string|string[]|false;
 }
 
 class BrowserInputError extends Error {}
@@ -98,7 +100,13 @@ function locator(frame: Frame, target: unknown): Locator {
 
 function alternatives(frame:Frame,target:unknown[]) {
   requireInput(target.length > 0, 'empty locator fallback list');
-  return target.map(s=>locator(frame,s));
+  return target.flatMap(s=>{
+    const words=isObject(s)&&(s.by==='linktext'?s.value:s.linktext);
+    if(typeof words!=='string'||!words.trim()) return [locator(frame,s)];
+    // Link text is what people see: a style may write it in capitals, and a label for screen readers may say something else.
+    const seen=words.trim().split(/\s+/).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s+');
+    return [locator(frame,s),frame.locator('a').filter({hasText:new RegExp('^\\s*'+seen+'\\s*$','i')})];
+  });
 }
 
 /** The target did not get ready in time and nothing was sent to the page: the message says why, and that a second try is safe. */
@@ -138,6 +146,34 @@ function canFill(node:Element) {
     return !['button','checkbox','file','hidden','image','radio','range','reset','submit'].includes(control.type);
   return control instanceof HTMLTextAreaElement || (control instanceof HTMLElement && control.isContentEditable);
 }
+
+const ask=<T,A>(el:Locator|ElementHandle,question:(node:Node,arg:A)=>T,arg:A,timeout:number)=>
+  'count' in el ? el.evaluate(question,arg as never,{timeout}) as Promise<T> : el.evaluate(question,arg as never) as Promise<T>;
+const isFile=(node:Node)=>node instanceof HTMLInputElement&&node.type==='file';
+/** What an element holds: buttons, options and outputs have a value too. */
+const valueOf=(node:Node)=>{
+  const control=node instanceof HTMLLabelElement&&node.control||node;
+  if(!('value' in control)) throw Error('The element has no value');
+  return String(control.value);
+};
+/** Keys go to the end of a field that nobody is in yet, where a click behind its text puts them. */
+function caretToEnd(node:Node) {
+  if(!(node instanceof HTMLElement)||node.ownerDocument.activeElement===node||(node.getRootNode() as Document|ShadowRoot).activeElement===node) return;
+  node.focus();
+  if(node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement) {
+    // Fields such as email have no selection to set.
+    try {node.setSelectionRange(node.value.length,node.value.length);} catch {}
+  } else if(node.isContentEditable) {
+    const range=document.createRange(),selection=getSelection();
+    range.selectNodeContents(node);
+    range.collapse(false);
+    selection?.removeAllRanges();
+    selection?.addRange(range);
+  }
+}
+// The browser shows its own editor for these. A valid value is set, anything else is typed.
+const pickerType=(node:Node)=>node instanceof HTMLInputElement&&['color','date','datetime-local','month','range','time','week'].includes(node.type);
+const typeKeys=(el:Locator|ElementHandle,text:string,timeout:number)=>'pressSequentially' in el ? el.pressSequentially(text,{timeout}) : el.type(text,{timeout});
 
 // A locator can retarget on navigation. Pin the node before checking its document
 // and keep the value out of the browser until every ancestor has passed.
@@ -195,6 +231,50 @@ function obstructed(nodes:Node[]) {
   return !!hit && !node.contains(hit);
 }
 
+/**
+ * One question to the page before an action on a control: `ready` when it can be used at once, `covered` when something lies on a control that a user
+ * can otherwise see (or it is still hidden or disabled where a user needs to press it), `gone` when the page took it away, else `free`. A native control hidden under a styled one is not seen, and its own label is no cover.
+ */
+function look(node:Node,mode:'fill'|'press'|'submit'|undefined) {
+  if(!node.isConnected) return 'gone';
+  const fill=mode==='fill';
+  if(!(node instanceof Element)||node instanceof HTMLFormElement||node instanceof HTMLInputElement&&(node.type==='hidden'||mode==='press'&&node.type==='file')) return 'free';
+  // Keys and a button that sends a form need a control that a user can reach: not hidden, not disabled.
+  if((mode==='press'||mode==='submit'&&node.matches('button,input:is([type=submit],[type=image])'))&&(node.matches(':disabled')||!node.checkVisibility({visibilityProperty:true}))) return 'covered';
+  if(!node.checkVisibility({opacityProperty:true,visibilityProperty:true})) return 'free';
+  const hit=()=>{
+    const rect=node.getBoundingClientRect(),root=node.getRootNode();
+    return (root instanceof ShadowRoot ? root : document).elementFromPoint(rect.x+rect.width/2,rect.y+rect.height/2);
+  };
+  const on=(top:Element|null)=>!!top&&(node.contains(top)||top.closest('label')?.control===node);
+  if(!on(hit())) {
+    node.scrollIntoView({block:'center',inline:'center',behavior:'instant'});
+    const top=hit();
+    if(!on(top)) return top ? 'covered' : 'free';
+  }
+  const text=node instanceof HTMLInputElement||node instanceof HTMLTextAreaElement;
+  const usable=!node.matches(':disabled')&&!node.closest('[aria-disabled]')&&!node.hasAttribute('aria-readonly')
+    &&(!fill||(text ? !node.readOnly : node instanceof HTMLElement&&node.isContentEditable));
+  return usable&&(fill||text||node instanceof HTMLSelectElement||node instanceof HTMLButtonElement) ? 'ready' : 'free';
+}
+
+// Playwright types into, selects in and submits a control under a loading screen, where the page may still replace it. Nobody can do that by hand,
+// so these actions wait until the control is free. A cover that stays does not fail them: after this time they act as before.
+const coverWait=10_000;
+const underCover=new Set(['type','typeSecret','editContent','keys','press','select','submit']);
+/** A page that replaces the control at this moment has no answer yet, so a locator asks again. One element that is gone stays gone. */
+async function lookAt(el:Locator|ElementHandle,mode?:'fill'|'press'|'submit') {
+  if(!('count' in el)) return el.evaluate(look,mode);
+  return el.evaluate(look,mode,{timeout:250}).then(state=>state==='gone' ? 'covered' : state,error=>{if(timedOut(error)) return 'covered' as const;throw error;});
+}
+async function uncovered(el:Locator|ElementHandle,mode:'press'|'submit'|undefined,deadline:number,signal:AbortSignal) {
+  while(Date.now()<deadline) {
+    signal.throwIfAborted();
+    if(await lookAt(el,mode)!=='covered') return;
+    await delay(Math.max(1,Math.min(50,deadline-Date.now())),undefined,{signal});
+  }
+}
+
 // Why a target is not ready, from a closed set. The message never names the selector or a value.
 async function diagnose(el:Locator|ElementHandle,fill:boolean) {
   const probe={timeout:250};
@@ -214,12 +294,14 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
 // a real click or fill must never be replayed against a different element.
 async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
   deadline:number,signal:AbortSignal,found?:(index:number)=>void):Promise<Locator|undefined> {
-  const choices=alternatives(frame,targets).map(choice=>choice.filter({visible:true}));
+  requireInput(targets.length > 0, 'empty locator fallback list');
+  // One entry of the list can look in two ways, and the caller learns the entry.
+  const choices=targets.flatMap((target,position)=>alternatives(frame,[target]).map(choice=>({position,choice:choice.filter({visible:true})})));
   const probe=()=>({timeout:Math.min(250,remaining(deadline))});
   retry: while(true) {
     signal.throwIfAborted();
     let ready:Locator|undefined;
-    search: for(const [position,choice] of choices.entries()) {
+    search: for(const {position,choice} of choices) {
       for(const candidate of await choice.all()) {
         try {
           if(!await candidate.isEnabled(probe())) continue;
@@ -267,7 +349,9 @@ function mismatch(detail:Detail={reason:'assertion did not match'}): never {
 
 async function checkUntil(check:()=>Promise<boolean>, timeout:number, signal:AbortSignal, failure?:()=>Detail) {
   const deadline = Date.now() + timeout;
-  while (!await check()) {
+  // A page that is just being replaced has no answer yet.
+  const holds = () => check().catch(error => {if(error instanceof Error&&error.message.includes('Execution context was destroyed')) return false;throw error;});
+  while (!await holds()) {
     if (Date.now() >= deadline) mismatch(failure?.());
     await delay(Math.min(100, deadline - Date.now()), undefined, {signal});
   }
@@ -728,6 +812,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     }
     return scripts.get(context)!;
   }
+  const pictures=new Map<string,number>();
   let needsSettle = false;
   async function settle(limit = timeout) {
     if (!needsSettle) return;
@@ -738,7 +823,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       signal.throwIfAborted();
       const remaining = Math.max(1,deadline-Date.now());
       try {
-        await frame.waitForLoadState('load',{timeout:remaining});
+        // The action before has waited for its page as long as a step may. What still loads then does not fail the next step: it looks for itself.
+        try {await frame.waitForLoadState('load',{timeout:remaining});}
+        catch(error) {if(timedOut(error)) {needsSettle=false;return;}throw error;}
         // Static fixtures disable the page timers used by the SPA observer.
         if(fixture&&!fixtureScripts||!await scripted(frame)){needsSettle=false;return;}
         await frame.evaluate(cap => new Promise<void>(resolve => {
@@ -876,18 +963,29 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       }
       case 'closeWindow': case 'switchWindow': {
         const target = spec.target ?? value;
+        // A number is the place of the window, anything else the name the page gave it.
+        const find = async(pages:Page[]) => {
+          if (target === true || target === undefined) return pages.indexOf(page);
+          if (typeof target !== 'string' || /^\s*\d+\s*$/.test(target)) return Number(target);
+          const names = await Promise.all(pages.map(tab => tab.evaluate(() => window.name).catch(() => undefined)));
+          return names.indexOf(target);
+        };
         // A click that opens a tab returns before the tab exists.
         const deadline = Date.now()+limit;
-        while (typeof target !== 'boolean' && target !== undefined && !(await journeyWindows(session.pages()))[Number(target)] && Date.now() < deadline)
+        let pages:Page[], index:number;
+        while (true) {
+          pages = await journeyWindows(session.pages());
+          index = await find(pages);
+          if (pages[index] || typeof target === 'boolean' || target === undefined || Date.now() >= deadline) break;
           await delay(50,undefined,{signal});
-        const pages = await journeyWindows(session.pages());
-        const index = target === true || target === undefined ? pages.indexOf(page) : Number(target);
+        }
         requireInput(Number.isInteger(index) && pages[index],'window not found');
         if (action === 'closeWindow') {
-          requireInput(pages.length > 1,'cannot close last window');
           stage=' while closing the window';
           await pages[index].close();
-          if (page === pages[index]) page = (await journeyWindows(session.pages()))[0];
+          // A test may end with its last window. The next iteration starts in an empty one, as every test does.
+          if (pages.length === 1) page = await session.newPage();
+          else if (page === pages[index]) page = (await journeyWindows(session.pages()))[0];
         } else page = pages[index];
         frame = page.mainFrame();
         stage=' while bringing the window to the front';
@@ -900,9 +998,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         else if (target === 'parent') frame = frame.parentFrame() ?? page.mainFrame();
         else {
           const el = typeof target === 'string' && /^index=\d+$/.test(target) ?
-            frame.locator('iframe').nth(Number(target.slice(6))) :
+            frame.locator('iframe,frame').nth(Number(target.slice(6))) :
             typeof target === 'string' && target.startsWith('name=') ?
-              frame.locator('iframe[name=' + JSON.stringify(target.slice(5)) + ']') : locator(frame,target);
+              frame.locator(['iframe','frame'].map(tag=>tag+'[name=' + JSON.stringify(target.slice(5)) + ']').join()) : locator(frame,target);
           const handle = await el.elementHandle(opts);
           requireInput(handle,'frame element not found');
           const child = await handle.contentFrame();
@@ -929,12 +1027,17 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const folder=await sessionDirectory();
         requireInput((await lstat(folder)).isDirectory(),'invalid screenshot directory');
         const bytes=await page.screenshot({...opts,fullPage,type:/\.png$/i.test(filename)?'png':'jpeg'});
-        try { await writeFile(join(folder,filename),bytes,{flag:'wx',mode:0o600}); }
-        catch(error) {
-          throw new BrowserInputError((error as NodeJS.ErrnoException).code==='EEXIST'
-            ? 'screenshot already exists' : 'cannot save screenshot');
+        // A step that runs again keeps every picture: shop.png, shop-2.png, shop-3.png.
+        for(let number=pictures.get(filename)??1;;number++) {
+          const name=number===1 ? filename : filename.replace(/(?=\.\w+$)/,'-'+number);
+          try { await writeFile(join(folder,name),bytes,{flag:'wx',mode:0o600}); }
+          catch(error) {
+            if((error as NodeJS.ErrnoException).code==='EEXIST') continue;
+            throw new BrowserInputError('cannot save screenshot');
+          }
+          pictures.set(filename,number+1);
+          return bytes;
         }
-        return bytes;
       }
       case 'dialog': {
         const mode = spec.mode ?? value;
@@ -956,7 +1059,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'storeString': return string(spec.value ?? value);
       case 'storeEval': return evaluate(spec.expression ?? value);
       case 'scriptEval': return evaluate('(() => {' + string(spec.code ?? value) + '\n})()');
-      case 'assertEval': if (!await evaluate(spec.expression ?? value)) mismatch(); return;
+      case 'assertEval': {
+        // With a time of its own the check repeats until it holds, as the checks of the page do.
+        if (spec.timeout !== undefined) return checkUntil(async () => !!await evaluate(spec.expression ?? value),limit,signal,()=>({reason:'script assertion failed',field:'browser'}));
+        if (!await evaluate(spec.expression ?? value)) mismatch();
+        return;
+      }
       case 'assertTitle': {
         const expected = string(spec.expected ?? value);
         let found='';
@@ -1020,9 +1128,12 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const words=string(spec.message);
       return checkUntil(async()=>(await shownTexts(page)).some(text=>saysMessage(text,words)),limit,signal);
     }
-    const target = spec.locators ?? spec.target ?? spec.selector ?? raw;
-    let el:Locator|ElementHandle;
+    let target = spec.locators ?? spec.target ?? spec.selector ?? raw;
+    // `text` beside another selector is what `keys` and `press` type.
+    if((action==='keys'||action==='press')&&isObject(raw)&&target===raw&&keys.some(key=>key!=='text'&&raw[key]!==undefined)) target={...raw,text:undefined};
+    let el!:Locator|ElementHandle;
     let checked=false; // array targets were already probed by readyAlternative
+    let picker=false;
     if(isObject(target)&&Object.hasOwn(target,'element')){
       const binding=bindings.get(string(target.element));
       requireInput(binding && binding.frame===frame,'element loop binding is unavailable in this frame');
@@ -1033,8 +1144,20 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       const condition=waiting ? string(spec.condition ?? 'visible') : undefined;
       const click=['click','doubleClick','contextClick','download'].includes(action);
       const fill=['type','typeSecret','editContent'].includes(action);
-      if(Array.isArray(target) && (click || fill || condition==='clickable' || condition==='notclickable')) {
-        const deadline=Date.now()+limit;
+      // Typing into a file input gives it the file, also where the page hides the input.
+      if(heal?.typedFile!==undefined&&!heal.narrow&&!heal.full) {
+        const input=(Array.isArray(target) ? alternatives(frame,target).reduce((first,other)=>first.or(other)) : locator(frame,target)).first();
+        picker=await input.evaluate(isFile,undefined,opts).catch(error=>{throw timedOut(error)&&!signal.aborted ? missed(action,limit,'not found') : error;});
+        if(picker) {
+          requireInput(heal.typedFile!==false,'write the name of a project file in the step itself, a file input takes no variable');
+          while(!await input.isEnabled(opts)&&Date.now()<stepDeadline-250) await delay(50,undefined,{signal});
+          opts.timeout=Math.max(250,stepDeadline-Date.now());
+        }
+        el=input;
+      }
+      if(picker) checked=true;
+      else if(Array.isArray(target) && (click || fill || condition==='clickable' || condition==='notclickable')) {
+        const deadline=stepDeadline;
         const mode=fill ? 'fill' : condition==='notclickable' ? 'notclickable' : 'click';
         if(waiting) {
           await readyAlternative(frame,target,mode,deadline,signal);
@@ -1079,10 +1202,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     // A selector probe can safely time out. Once handed to Playwright a
     // mutation may have succeeded even if its acknowledgement never arrives.
     if(!waiting && !action.startsWith('assert') && !action.startsWith('store') && action!=='read') {
-      if(!checked) {
-        await ready(action,el,spec,stepDeadline,limit);
-        opts.timeout=Math.max(250,stepDeadline-Date.now());
-      }
+      const coverable=!picker&&underCover.has(action)&&!(config.frameOrigin&&frame!==page.mainFrame());
+      // The checks below say what is wrong with a target; most targets need none of them.
+      const pressing=action==='submit' ? 'submit' : action==='keys'||action==='press' ? 'press' : undefined;
+      const state=coverable ? await lookAt(el,['type','typeSecret','editContent'].includes(action) ? 'fill' : pressing).catch(()=>'covered' as const) : undefined;
+      if(!checked&&state!=='ready') await ready(action,el,spec,stepDeadline,limit);
+      if(state==='covered') await uncovered(el,pressing,Math.min(Date.now()+coverWait,stepDeadline-250),signal);
+      if(!checked||coverable) opts.timeout=Math.max(250,stepDeadline-Date.now());
       dispatch();
     }
     switch (action) {
@@ -1112,7 +1238,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'uncheck': return el.uncheck(opts);
       case 'submit': {
         function submit(e:Node) {
-          const form = e instanceof HTMLFormElement ? e : (e as HTMLInputElement).form;
+          const form = e instanceof HTMLFormElement ? e : (e as HTMLInputElement).form ?? (e instanceof Element ? e.closest('form') : undefined);
           if (form) form.requestSubmit();
           else (e as HTMLElement).click();
         }
@@ -1121,6 +1247,16 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'type': case 'typeSecret': case 'editContent': {
         const text=string(spec.by ? spec.text : spec.value ?? spec.text);
         if(config.frameOrigin && frame!==page.mainFrame())return fillFrame(el,config.frameOrigin,firstOrigin,text,opts.timeout,action==='editContent');
+        if(picker) return el.setInputFiles(heal!.typedFile as string|string[],opts);
+        if(spec.keystrokes===true&&action!=='editContent') {
+          if(await ask(el,pickerType,undefined,opts.timeout)) {
+            try {return await el.fill(text,opts);}
+            catch(error) {if(!/malformed value/i.test(String((error as Error)?.message))) throw error;}
+          }
+          // Emptying a field presses a key in it, so an empty one is left alone.
+          if(await ask(el,valueOf,undefined,opts.timeout).catch(()=>undefined)!=='') await el.fill('',opts);
+          return typeKeys(el,text,opts.timeout);
+        }
         // Firefox fills newlines into editable content as spaces unless it keeps white space, so type the line breaks.
         if(action==='editContent'&&text.includes('\n')&&await (el as {evaluate(read:(node:HTMLElement)=>boolean):Promise<boolean>}).evaluate(node=>node.isContentEditable)) {
           const [first,...rest]=text.split('\n');
@@ -1131,10 +1267,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         }
         return el.fill(text,opts);
       }
-      case 'keys': case 'press': return el.press(string(spec.key),opts);
+      case 'keys': case 'press': {
+        requireInput((spec.key===undefined)!==(spec.text===undefined),'expected a key or a text');
+        await ask(el,caretToEnd,undefined,opts.timeout);
+        return spec.text===undefined ? el.press(string(spec.key),opts) : typeKeys(el,string(spec.text),opts.timeout);
+      }
       case 'select': {
         const chosen=spec.option ?? spec.value;
-        return el.selectOption(Array.isArray(chosen) ? chosen.map(string) : string(chosen),opts);
+        if(Array.isArray(chosen)) return el.selectOption(chosen.map(string),opts);
+        // People choose by the text they see. The value of another option may be the same word.
+        const words=string(chosen);
+        const seen=await ask(el,(node,text)=>node instanceof HTMLSelectElement&&[...node.options].some(option=>option.label===text),words,opts.timeout);
+        return el.selectOption(seen ? {label:words} : words,opts);
       }
       case 'upload': {
         const files=Array.isArray(spec.files) ? spec.files.map(string) : string(spec.file ?? spec.path);
@@ -1143,7 +1287,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const [chooser]=await Promise.all([frame.page().waitForEvent('filechooser',{timeout:opts.timeout}),el.click(opts)]);
         return chooser.setFiles(files,opts);
       }
-      case 'storeValue': return el.inputValue(opts);
+      case 'storeValue': return ask(el,valueOf,undefined,opts.timeout);
       case 'storeText': return el.innerText(opts);
       case 'storeAttribute': return found(await el.getAttribute(string(spec.attribute),opts));
       case 'read': return spec.attribute ? el.getAttribute(string(spec.attribute),opts) : el.innerText(opts);
@@ -1151,7 +1295,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         const normalize = (s:string) => s.replace(/\s+/g,' ').trim();
         const expected = normalize(string(spec.expected));
         let found:string|undefined,hidden=false;
-        return checkUntil(async () => (found=normalize(await (action === 'assertText' ? el.innerText(opts) : el.inputValue(opts)))) === expected,limit,signal,
+        return checkUntil(async () => (found=normalize(await (action === 'assertText' ? el.innerText(opts) : ask(el,valueOf,undefined,opts.timeout)))) === expected,limit,signal,
           ()=>({reason:'text differs',field:'browser',expected,actual:found,sensitive:hidden}))
           .catch(async error => {
             // The value of a password field stays hidden.
@@ -1242,13 +1386,19 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             for (const armed of dialogs) armed.claimed = true;
           }
           if (read) await settle(limit);
+          // A script runs once and in one page: not in the one that is just leaving. A page that keeps loading does not hold it back for longer than its time.
+          else if(action==='scriptEval'&&needsSettle) await frame.waitForLoadState('load',{timeout:limit}).catch(error=>{if(!timedOut(error)) throw error;});
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
           if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
             requireInput(scope!==undefined,'script variables require a test');
-            changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
-            if(action==='assertEval'&&!changes.ok)mismatch();
-            return changes.value;
+            const run=async()=>changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
+            await run();
+            if(action==='assertEval'&&!changes!.ok){
+              if(spec.timeout===undefined)mismatch();
+              await checkUntil(async()=>(await run()).ok,limit,signal,()=>({reason:'script assertion failed',field:'browser'}));
+            }
+            return changes!.value;
           }
           return perform(action,raw,spec,limit,()=>{dispatched=true;},heal);
         })(),
@@ -1261,7 +1411,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         })
       ]);
       clearTimeout(timer);
-      await waitForEffects(frame,action);
+      await waitForEffects(frame,action,undefined,limit);
       signal.throwIfAborted();
       checkRedirects();
       changes?.commit();

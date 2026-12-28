@@ -4,6 +4,8 @@ import {open,type FileHandle} from 'node:fs/promises';
 export interface StepEvent {
   v:1;ts:number;user:string;iteration:number;transaction:string;step:string;label:string;
   state:'started'|'passed'|'failed'|'skipped';elapsedMs?:number;message?:string;
+  /** The address of a `go` step as the test gives it, without a user name and password, and with secrets masked. */
+  url?:string;
 }
 
 /**
