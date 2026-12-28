@@ -113,3 +113,34 @@ test('a request whose answer the page never reads does not hold up the next step
   const result=await runJourney(file,{signal:t.signal,trustTools:true,directory:join(dir,'out')});
   assert.equal(result.summary?.failed??result.failed??0,0,JSON.stringify(result).slice(0,500));
 });
+
+test('a click that starts a download does not wait for a page',native,async t=>{
+  const playwright=await import('playwright-core');
+  const {watchPageRequests}=await import('../dist/journey/pending.js');
+  const server=createServer((req,res)=>{
+    if(req.url==='/moved')return res.writeHead(302,{location:'/named?moved'}).end();
+    if(req.url.startsWith('/named'))return res.writeHead(200,{'content-type':'text/plain','content-disposition':'attachment; filename=a.txt'}).end('a');
+    if(req.url==='/zip')return res.writeHead(200,{'content-type':'application/zip'}).end('PK');
+    if(req.url==='/page')return setTimeout(()=>res.writeHead(200,{'content-type':'text/html'}).end('<h1>Next</h1>'),500);
+    res.writeHead(200,{'content-type':'text/html'}).end(['named','named#part','zip','moved','page'].map(to=>`<p><a href="/${to}">${to}</a>`).join(''));
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const browser=await playwright[browserName??'chromium'].launch({executablePath});
+  t.after(()=>browser.close());
+  const context=await browser.newContext(),wait=watchPageRequests(context,t.signal),page=await context.newPage();
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  await wait(page.mainFrame(),'go');
+  for(const name of ['named','named#part','zip','moved']){
+    const download=page.waitForEvent('download');
+    await page.getByRole('link',{name,exact:true}).click();
+    const from=performance.now();
+    await wait(page.mainFrame(),'click',5000,20000);
+    assert.ok(performance.now()-from<10000,name+' waited '+Math.round(performance.now()-from)+' ms');
+    await download;
+  }
+  // A page that opens after a download is still waited for.
+  await page.getByRole('link',{name:'page',exact:true}).click();
+  await wait(page.mainFrame(),'click',5000,20000);
+  assert.equal(await page.locator('h1').count(),1);
+});
