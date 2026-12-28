@@ -235,6 +235,13 @@ export const mcpAreas={
         if(reply.action!=='accept'||typeof reply.content?.option!=='string')throw Error('Compilation cancelled');
         return {questionId:question.id,optionId:reply.content.option};
       },extra.signal,httpAi&&(await import('./journey/provider.js')).createProvider({provider:'local',model:httpAi.model,endpoint:httpAi.origin+'/v1',signal:extra.signal,timeoutMs:15000}),scenario,live)));
+      if(httpAi)server.registerTool('project_write_preview',{
+        description:'Turn words into requests, load or failure criteria for a workspace project with the separate local HTTP model. Returns the change as a masked diff and writes nothing. With write access it also returns the file text for project_apply. Secret values in the words are refused. No test runs.',
+        inputSchema:{path:z.string().min(1).max(512).regex(/\.ya?ml$/i),words:z.string().min(1).max(4000),kind:z.enum(['requests','load','criteria']).default('requests')}
+      },async ({path,words,kind},extra)=>wrap(async()=>{
+        const {createProvider}=await import('./journey/provider.js');
+        return service.previewWords(path,words,kind,createProvider({provider:'local',model:httpAi.model,endpoint:httpAi.origin+'/v1',signal:extra.signal,timeoutMs:60000}).ask);
+      }));
       server.registerTool('project_freeze_preview',{
         description:'Check a compiled journey offline. Return source and frozen revisions, counts and any omission of compiler-only tools without exposing source or running AI.',
         inputSchema:freezeInput

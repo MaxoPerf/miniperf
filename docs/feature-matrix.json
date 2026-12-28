@@ -237,6 +237,10 @@
      "doc": "agent-skill/SKILL.md",
      "test": "test/assistant-includes.test.mjs"
     },
+    "project_write_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/from-words-mcp.test.mjs"
+    },
     "project_tools": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/assistant-mcp.test.mjs"
@@ -2578,6 +2582,14 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
    "features": {
+    "into": {
+     "doc": "site/ref/cli.md",
+     "test": "test/from-words.test.mjs"
+    },
+    "kind": {
+     "doc": "site/ref/cli.md",
+     "test": "test/from-words.test.mjs"
+    },
     "platform-run": {
      "doc": "site/ref/cli.md",
      "test": "test/steps-load-behaviour.test.mjs"

@@ -1,0 +1,25 @@
+- {"id":"crit-001","words":"Fail if p95 response time is over 800 ms","want":{"criteria":[{"subject":"p95","condition":">","threshold":"800ms","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-002","words":"fail when p95 is over 800 ms for 30 seconds","want":{"criteria":[{"subject":"p95","condition":">","threshold":"800ms","logic":"for","timeframe":"30s","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-003","words":"Stop the test if error rate exceeds 5%","want":{"criteria":[{"subject":"fail","condition":">","threshold":"5%","stop":true,"fail":true}]},"held":false}
+- {"id":"crit-004","words":"Fail on any 5xx response","want":{"criteria":[{"subject":"rc5??","condition":">","threshold":0,"stop":false,"fail":true}]},"held":false}
+- {"id":"crit-005","words":"Warn when average response time is over 500 ms for 60 seconds","want":{"criteria":[{"subject":"avg-rt","condition":">","threshold":"500ms","logic":"for","timeframe":"60s","stop":false,"fail":false}]},"held":false}
+- {"id":"crit-006","words":"Fail if p99 is over 2 seconds","want":{"criteria":[{"subject":"p99","condition":">","threshold":"2s","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-007","words":"The test fails when more than 10 requests fail","want":{"criteria":[{"subject":"fail","condition":">","threshold":10,"stop":false,"fail":true}]},"held":false}
+- {"id":"crit-008","words":"p95 under 300ms","want":{"criteria":[{"subject":"p95","condition":">","threshold":"300ms","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-009","words":"abort as soon as the median is above 1s for 10 seconds","want":{"criteria":[{"subject":"p50","condition":">","threshold":"1s","logic":"for","timeframe":"10s","stop":true,"fail":true}]},"held":false}
+- {"id":"crit-010","words":"errors must stay below 1 percent","want":{"criteria":[{"subject":"fail","condition":">","threshold":"1%","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-011","words":"fail if the success rate drops under 99%","want":{"criteria":[{"subject":"succ","condition":"<","threshold":"99%","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-012","words":"no more than 3 HTTP 429 answers","want":{"criteria":[{"subject":"rc429","condition":">","threshold":3,"stop":false,"fail":true}]},"held":false}
+- {"id":"crit-013","words":"fail if p95 is over 800 ms or errors exceed 1%","want":{"criteria":[{"subject":"p95","condition":">","threshold":"800ms","stop":false,"fail":true},{"subject":"fail","condition":">","threshold":"1%","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-014","words":"p99.9 above 5s only warns","want":{"criteria":[{"subject":"p99.9","condition":">","threshold":"5s","stop":false,"fail":false}]},"held":false}
+- {"id":"crit-015","words":"latency over 200 ms on average is not acceptable","want":{"criteria":[{"subject":"avg-lt","condition":">","threshold":"200ms","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-016","words":"connect time above 50ms for 2 minutes fails the run","want":{"criteria":[{"subject":"avg-ct","condition":">","threshold":"50ms","logic":"for","timeframe":"2m","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-017","words":"For exactly five hits on the Run list label","want":{"criteria":[{"subject":"hits","condition":"!=","threshold":5,"label":"Run list","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-018","words":"the checkout requests must answer within 1.5 seconds at p90","want":{"criteria":[{"subject":"p90","condition":">","threshold":"1500ms","label":"checkout","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-019","words":"Die Fehlerrate darf 2 % nicht übersteigen","want":{"criteria":[{"subject":"fail","condition":">","threshold":"2%","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-020","words":"stop on more than 100 errors","want":{"criteria":[{"subject":"fail","condition":">","threshold":100,"stop":true,"fail":true}]},"held":false}
+- {"id":"crit-021","words":"Fail if throughput drops below 100 requests per second","want":{"criteria":[{"subject":"throughput","condition":"<","threshold":100,"stop":false,"fail":true}]},"held":false,"unreleased":true}
+- {"id":"crit-022","words":"fail when we never reach 500 concurrent users","want":{"criteria":[{"subject":"concurrency","condition":"<","threshold":500,"stop":false,"fail":true}]},"held":false,"unreleased":true}
+- {"id":"crit-023","words":"Fail if fewer than 20 requests a second go through for one minute","want":{"criteria":[{"subject":"throughput","condition":"<","threshold":20,"logic":"for","timeframe":"1m","stop":false,"fail":true}]},"held":false,"unreleased":true}
+- {"id":"crit-024","words":"Fail if the login label has any error","want":{"criteria":[{"subject":"fail","condition":">","threshold":0,"label":"login","stop":false,"fail":true}]},"held":false}
+- {"id":"crit-025","words":"fail on a p95 over half a second","want":{"criteria":[{"subject":"p95","condition":">","threshold":"500ms","stop":false,"fail":true}]},"held":false}

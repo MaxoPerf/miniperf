@@ -201,7 +201,8 @@ export async function restoreJourney(bundle:ReturnType<typeof checked>,destinati
   }
 }
 
-const help=`miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
+const help=`miniperf project write "WORDS" [--into FILE] [--kind requests|load|criteria] [--provider NAME] [--model NAME]
+miniperf project pin-flows [project.yaml] --scenario NAME [--restore SNAPSHOT | --only PINNED_PATH | --element PAGE.NAME] [--show-source] [--apply --revision SHA256]
 miniperf project fetch-flows [project.yaml] --scenario NAME [--offline] [--check-updates] [--allow-token ENV_NAME=ORIGIN ...]
 miniperf project flow-suggest [project.yaml] --scenario NAME [--show-source] [--apply --revision SHA256]
 miniperf project flow-detach [project.yaml] --scenario NAME --step 'steps[0]' [--show-source] [--apply --revision SHA256]
@@ -220,6 +221,7 @@ miniperf project report RESULTS_DIRECTORY [--output FILE]
 miniperf project diff BUNDLE [project.yaml]
 miniperf project unpack BUNDLE --output NEW_DIRECTORY --revision SHA256
 For external flows, declare them in flow-sources.yaml and run fetch-flows, the only command that downloads sources.
+project write asks your AI provider. Without --into it writes nothing.
 Use --json for automation. No command starts a test.`;
 
 export async function exchangeCommand(args:string[]){
@@ -231,6 +233,7 @@ export async function exchangeCommand(args:string[]){
     console.log(JSON.stringify(contract.schema,null,2));
     return 0;
   }
+  if(args[0]==='write') return (await import('./from-words-cli.js')).writeCommand(args.slice(1));
   if(args[0]==='import-ai') return (await import('./import-ai.js')).importAICommand(args.slice(1));
   if(args[0]==='import-mcp') return (await import('./import-mcp.js')).importMcp(args.slice(1));
   if(args[0]==='add-library') return (await import('./libraries.js')).addLibrary(args.slice(1));
