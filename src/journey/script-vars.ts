@@ -25,11 +25,24 @@ export function scriptAccess(step:Fields):Access|undefined {
   }catch{throw Error('Script variables require read, write and reset lists of distinct ordinary names');}
 }
 
-export async function pageScript(frame:Frame,action:string,code:string,access:Access,scope:Fields){
+/** The page was replaced below a call into it. */
+export const leftPage=(error:unknown)=>error instanceof Error&&error.message.includes('Execution context was destroyed');
+
+export async function pageScript(frame:Frame,action:string,code:string,access:Access,scope:Fields,
+  until:number,opened:(until:number)=>Promise<boolean>){
   const source=action==='scriptEval'?code:'return ('+code.replace(/[;\s]+$/,'')+'\n);';
   // Only Playwright's page context compiles the source. Never concatenate
   // resolved variable values into code, including strings containing quotes.
-  const fn=await frame.evaluateHandle('(function(vars){'+source+'\n})');
+  const compile=()=>frame.evaluateHandle('(function(vars){'+source+'\n})').catch(error=>{if(leftPage(error))return undefined;throw error;});
+  // The browser drops a call that it gets while the next page is on its way. Compiling runs nothing, so it may be repeated in that page.
+  // The call below runs the script and is never repeated.
+  let fn=await compile();
+  while(performance.now()<until&&(await opened(until)||!fn)){
+    await fn?.dispose().catch(()=>{});
+    await frame.waitForLoadState('load',{timeout:Math.max(1,until-performance.now())});
+    fn=await compile();
+  }
+  if(!fn)throw Error('Execution context was destroyed');
   try {
     const payload={...scriptInputs(scope,access.read,access.reset),write:access.write,reset:access.reset};
     const result=await fn.evaluate(async (run,arg)=>{
