@@ -1,0 +1,323 @@
+# Which sentences mean a saved flow: what matchFlows has to answer. `flows` picks one of the catalogues below.
+catalogues:
+  - - name: Login
+      description: Sign in to the shop with a user name and a password
+      params:
+        - user
+        - password
+    - name: Add to cart
+      description: Search a product and put it into the basket
+      params:
+        - product
+    - name: Checkout
+      description: Pay the items of the basket with a card and place the order
+      params:
+        - country
+    - name: Logout
+      description: Sign out of the shop
+      params: []
+    - name: Register
+      description: Create a new customer account
+      params:
+        - email
+    - name: Reset password
+      description: Ask for a mail that sets a new password
+      params:
+        - email
+    - name: Download invoice
+      description: Open the order history and download the invoice of an order
+      params:
+        - order
+    - name: Change address
+      description: Change the delivery address in the profile
+      params:
+        - city
+  - - name: Login
+      description: Sign in to the shop with a user name and a password
+      params:
+        - user
+        - password
+    - name: Add to cart
+      description: Search a product and put it into the basket
+      params:
+        - product
+    - name: Checkout
+      description: Pay the items of the basket with a card and place the order
+      params:
+        - country
+    - name: Logout
+      description: Sign out of the shop
+      params: []
+    - name: Register
+      description: Create a new customer account
+      params:
+        - email
+    - name: Reset password
+      description: Ask for a mail that sets a new password
+      params:
+        - email
+    - name: Download invoice
+      description: Open the order history and download the invoice of an order
+      params:
+        - order
+    - name: Change address
+      description: Change the delivery address in the profile
+      params:
+        - city
+    - name: Login with SSO
+      description: Sign in to the shop with the single sign-on of the company
+      params:
+        - user
+  - - name: Login
+      description: Sign in to the shop with a user name and a password
+      params:
+        - user
+        - password
+    - name: Add to cart
+      description: Search a product and put it into the basket
+      params:
+        - product
+    - name: Checkout
+      description: Pay the items of the basket with a card and place the order
+      params:
+        - country
+    - name: Logout
+      description: Sign out of the shop
+      params: []
+    - name: Register
+      description: Create a new customer account
+      params:
+        - email
+    - name: Reset password
+      description: Ask for a mail that sets a new password
+      params:
+        - email
+    - name: Download invoice
+      description: Open the order history and download the invoice of an order
+      params:
+        - order
+    - name: Change address
+      description: Change the delivery address in the profile
+      params:
+        - city
+    - name: Guest checkout
+      description: Place the order of the basket without an account
+      params:
+        - email
+cases:
+  - id: flow-clear-01
+    words: Sign in to the shop
+    flows: 0
+    want:
+      - use: Login
+  - id: flow-clear-02
+    words: Put a product into the basket after searching for it
+    flows: 0
+    want:
+      - use: Add to cart
+  - id: flow-clear-03
+    words: Pay the basket by card and place the order
+    flows: 0
+    want:
+      - use: Checkout
+  - id: flow-clear-04
+    words: Sign out
+    flows: 0
+    want:
+      - use: Logout
+  - id: flow-clear-05
+    words: Create a new customer account
+    flows: 0
+    want:
+      - use: Register
+  - id: flow-clear-06
+    words: Request a password reset mail
+    flows: 0
+    want:
+      - use: Reset password
+  - id: flow-clear-07
+    words: Get the invoice of my last order from the order history
+    flows: 0
+    want:
+      - use: Download invoice
+  - id: flow-clear-08
+    words: Update where my parcels are delivered
+    flows: 0
+    want:
+      - use: Change address
+  - id: flow-param-01
+    words: Log in as ann
+    flows: 0
+    want:
+      - use: Login
+        with:
+          user: ann
+  - id: flow-param-02
+    words: Log in as ben@example.com
+    flows: 0
+    want:
+      - use: Login
+        with:
+          user: ben@example.com
+  - id: flow-param-03
+    words: Add the Mug to the basket
+    flows: 0
+    want:
+      - use: Add to cart
+        with:
+          product: Mug
+  - id: flow-param-04
+    words: Put a "Blue Kettle" in my cart
+    flows: 0
+    want:
+      - use: Add to cart
+        with:
+          product: Blue Kettle
+  - id: flow-param-05
+    words: Check out with delivery to Norway
+    flows: 0
+    want:
+      - use: Checkout
+        with:
+          country: Norway
+  - id: flow-param-06
+    words: Register with mia@example.com
+    flows: 0
+    want:
+      - use: Register
+        with:
+          email: mia@example.com
+  - id: flow-param-07
+    words: Download the invoice for order 4711
+    flows: 0
+    want:
+      - use: Download invoice
+        with:
+          order: "4711"
+  - id: flow-param-08
+    words: Change my delivery address to Lyon
+    flows: 0
+    want:
+      - use: Change address
+        with:
+          city: Lyon
+  - id: flow-param-09
+    words: Sign in with user carla
+    flows: 0
+    want:
+      - use: Login
+        with:
+          user: carla
+  - id: flow-param-10
+    words: Send a password reset to tom@example.com
+    flows: 0
+    want:
+      - use: Reset password
+        with:
+          email: tom@example.com
+  - id: flow-two-01
+    words: Sign in
+    flows: 1
+    want:
+      - use: Login
+      - use: Login with SSO
+  - id: flow-two-02
+    words: Log me in to the shop
+    flows: 1
+    want:
+      - use: Login
+      - use: Login with SSO
+  - id: flow-two-03
+    words: Authenticate as a customer
+    flows: 1
+    want:
+      - use: Login
+      - use: Login with SSO
+  - id: flow-two-04
+    words: Get into my account
+    flows: 1
+    want:
+      - use: Login
+      - use: Login with SSO
+  - id: flow-two-05
+    words: Place the order
+    flows: 2
+    want:
+      - use: Checkout
+      - use: Guest checkout
+  - id: flow-two-06
+    words: Finish the purchase
+    flows: 2
+    want:
+      - use: Checkout
+      - use: Guest checkout
+  - id: flow-two-07
+    words: Order what is in the basket
+    flows: 2
+    want:
+      - use: Checkout
+      - use: Guest checkout
+  - id: flow-none-01
+    words: Delete my customer account
+    flows: 0
+    want: []
+  - id: flow-none-02
+    words: Write a product review with five stars
+    flows: 0
+    want: []
+  - id: flow-none-03
+    words: Check that the page title is Shop
+    flows: 0
+    want: []
+  - id: flow-none-04
+    words: Wait two seconds
+    flows: 0
+    want: []
+  - id: flow-none-05
+    words: Click the Help link in the footer
+    flows: 0
+    want: []
+  - id: flow-none-06
+    words: Return a delivered item
+    flows: 0
+    want: []
+  - id: flow-none-07
+    words: Compare two products side by side
+    flows: 0
+    want: []
+  - id: flow-none-08
+    words: Switch the language to German
+    flows: 0
+    want: []
+  - id: flow-word-01
+    words: Check that the Login button is visible
+    flows: 0
+    want: []
+  - id: flow-word-02
+    words: Click the Logout link
+    flows: 0
+    want: []
+  - id: flow-word-03
+    words: Verify the text "Checkout" is in the header
+    flows: 0
+    want: []
+  - id: flow-word-04
+    words: The heading says Register
+    flows: 0
+    want: []
+  - id: flow-word-05
+    words: Hover over the Add to cart button
+    flows: 0
+    want: []
+  - id: flow-word-06
+    words: Assert that the URL contains /reset-password
+    flows: 0
+    want: []
+  - id: flow-word-07
+    words: Do not log in, only open the home page
+    flows: 0
+    want: []
+  - id: flow-word-08
+    words: Count the Download invoice links
+    flows: 0
+    want: []
