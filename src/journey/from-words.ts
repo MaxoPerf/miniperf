@@ -114,7 +114,7 @@ function added(after:string[],before:string[]){
 
 /** A hidden value is sent as a numbered mark, so the answer can move it and the value still returns to the right place. */
 const mark=/\[unchanged-(\d+)\]/g;
-const privateStem=/pass|pwd|secret|token|auth(?!or)|cookie|session|credential|bearer|signature/i;
+const privateStem=/pass|pwd|secret|token|auth(?!or(?!i[sz]ation))|cookie|session|credential|bearer|signature/i;
 const privateWord=/(?:^| )(?:key|apikey|pin|sid|sig|otp|jwt|cvv|cvc|code|cards?|iban|ssn)(?: |$)/i;
 // A false alarm only hides a value that the change does not need, so names are read widely: `userPin`, `X_API_KEY`, `cardNumber`.
 const isPrivate=(name:string)=>privateStem.test(name)||privateWord.test(name.replace(/([a-z\d])([A-Z])/g,'$1 $2').replace(/[^A-Za-z]+/g,' '));
@@ -166,7 +166,11 @@ class Kept{
           // `name="password"` says that the value stands beside it, in the same tag, object or part of a form.
           if(!value||value.length>99||!/^(?:name|key|field|id)$/i.test(hit[2])||!isPrivate(value))continue;
           const rest=/[^]*?(?=\n--|>|\}|$)/y;rest.lastIndex=at+value.length;
-          cut(rest.lastIndex,at+value.length+rest.exec(text)![0].length);
+          // The value can also stand before the name in the same tag or object.
+          const start=Math.max(from,text.lastIndexOf('<',hit.index),text.lastIndexOf('{',hit.index));
+          const earlier=/\bvalue\\?["']?\s*[=:]\s*/i.exec(text.slice(start,hit.index));
+          if(earlier)cut(start+earlier.index+earlier[0].length,hit.index);
+          cut(at+value.length,at+value.length+rest.exec(text)![0].length);
         }else if(value)cut(at+(value[0]==='\\'?2:1),at+value.length-(value.length>1&&value.endsWith(value[0]==='\\'?'\\"':value[0])?(value[0]==='\\'?2:1):0));
         else{
           const open=openValue[hit[3] as '='|':'];open.lastIndex=at;
@@ -195,16 +199,11 @@ class Kept{
     if(Array.isArray(value))return value.map(item=>this.restore(item));
     if(record(value))return Object.fromEntries(Object.entries(value).map(([name,item])=>[name,this.restore(item)]));
     if(typeof value!=='string')return value;
+    const own=(all:string,at:string)=>this.own.has(+at)?this.values[+at-1]:all;
     const whole=/^\[unchanged-(\d+)\]$/.exec(value);
-    if(whole&&this.own.has(+whole[1])&&typeof this.values[+whole[1]-1]!=='string')return this.values[+whole[1]-1];
     // A kept text can hold an earlier mark, never a later one.
-    let text=value;
-    for(let left=this.values.length;left>0&&text.includes('[unchanged-');){
-      const last=Math.max(0,...[...text.matchAll(mark)].map(hit=>+hit[1]).filter(at=>at<=left&&this.own.has(at)));
-      if(!last)break;
-      text=text.split('[unchanged-'+last+']').join(String(this.values[last-1]));left=last-1;
-    }
-    return text;
+    const back=(text:string,below:number):string=>text.replace(mark,(all,at:string)=>+at<below&&this.own.has(+at)?back(String(this.values[+at-1]),+at):all);
+    return whole&&typeof own(value,whole[1])!=='string'?own(value,whole[1]):back(value,Infinity);
   }
 }
 

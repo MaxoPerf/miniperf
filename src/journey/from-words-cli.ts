@@ -33,7 +33,7 @@ function replaceFile(file:string,before:string|undefined,text:string){
   if(now!==before)throw Error(file+' changed while the AI answered. Nothing was written. Run the command again.');
   const target=now===undefined?file:realpathSync(file),temporary=target+'.'+process.pid+'.tmp';
   try{
-    writeFileSync(temporary,before?.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text,{flag:'wx'});
+    writeFileSync(temporary,before?.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text,{flag:'wx',mode:now===undefined?0o666:0o600});
     if(now!==undefined)chmodSync(temporary,statSync(target).mode);
     renameSync(temporary,target);
   }finally{rmSync(temporary,{force:true});}

@@ -78,12 +78,15 @@ test('no private value of the file reaches the provider, and each one stays in t
     post('/e',{body:'--b\r\nContent-Disposition: form-data; name="password"\r\n\r\nPRIV34\r\n--b--'}),
     {request:'/cb?token=PRIV35'},{request:'https://u:PRIV36@example.com/x'},
     {request:{url:'/x/sk-abcdefghPRIV37000000'}},{request:{url:'/hook/T0PRIV38aaaaaaaaaa'}},
+    post('/g?authorization=PRIV40',{json:{authorization:'PRIV41',proxyAuthorization:'PRIV42',author:'ann'}}),
+    post('/h',{body:'Authorization: ApiKey PRIV43'}),post('/i',{form:{Authorization:'PRIV44'}}),
+    post('/j',{body:'<input value="PRIV45" name="password"><input value="open" name="city">'}),
     {request:{url:'/f','assert-jsonpath':[{jsonpath:'$.token','expected-value':'PRIV39'}]}},
   ].map((step,i)=>({id:'s'+i,...step}));
   const file=project(steps),{ask,seen}=echo();
   const written=parse(writeWords(file,await fromWords({kind:'requests',words:'expect 299 everywhere',current:file,ask})));
   assert.deepEqual(seen.text.match(/PRIV\d\d|71234\d+/g),null);
-  for(const open of ['page=7','text/html','Mug','ann','user=ann'])assert.ok(seen.text.includes(open),open);
+  for(const open of ['page=7','text/html','Mug','ann','user=ann','open'])assert.ok(seen.text.includes(open),open);
   // A model that gives every step back leaves every value as it was, also numbers.
   assert.deepEqual(written.scenarios.main.steps,steps.map(step=>({...step,request:{...(typeof step.request==='string'?{url:step.request}:step.request),status:299}})));
 });
@@ -109,7 +112,7 @@ test('what a step on a page types stays out of the request to the provider',asyn
 });
 
 test('long texts are read in one pass',{timeout:20_000},async()=>{
-  for(const part of ['a','.','=','<','"','/','<a','eyJ-','a=','a:"','key=','<token>','//','name="pin"',' ','a ','bearer ','[','\\"','1a']){
+  for(const part of ['a','.','=','<','"','/','<a','eyJ-','a=','a:"','key=','<token>','//','name="pin"',' ','a ','bearer ','[','\\"','1a','key=1&','a1b2c3d4e5f6a7b8c9d0 ']){
     const file=project([{request:{url:'/a',method:'POST',body:part.repeat(100_000/part.length)}}]),{ask}=echo(),started=Date.now();
     await fromWords({kind:'requests',words:'expect 299',current:file,ask});
     assert.ok(Date.now()-started<1500,JSON.stringify(part)+' took '+(Date.now()-started)+' ms');
