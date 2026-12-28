@@ -380,6 +380,7 @@ test('filesOfStep names the files of one step',()=>{
     [{ai:{instruction:'Open the document "Report.pdf"'}},[]],
     [{ai:{instruction:'upload report.csv'}},['report.csv']],
     [{upload:{css:'input',file:'${name}.png'}},[]],
+    [{request:{url:'https://a.test/',upload:{file:'photo.png'}}},['photo.png']],
     [{click:{css:'#a'}},[]],
   ])assert.deepEqual(filesOfStep(row),files,JSON.stringify(row));
   assert.deepEqual(filesOfStep({ai:'upload a.png'}),namedFiles('upload a.png'));
