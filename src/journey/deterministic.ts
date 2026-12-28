@@ -1,3 +1,16 @@
+import {Script} from 'node:vm';
+
+/** A sentence that already is an expression: the author wrote it, so no AI reads it. One that names a reference is left to the engine. */
+export function written(line:string):unknown[]|undefined{
+  const check=/^(?:check|assert|verify|ensure|confirm)\s+(?:in|with|using)\s+javascript\s+that\s+(\S[\s\S]*?)\s*$/i.exec(line.trim())?.[1];
+  if(check)return check.includes('${')?undefined:[{assertEval:{expression:check,vars:{}}}];
+  const [,expression,save]=/^(?:please\s+)?(?:use|with|using|in|run)\s+javascript\s*(?:to\s+|,\s*)?(?:remember|store|save|keep)\s+(\S[\s\S]*?)\s+as\s+@?([A-Za-z_]\w{0,63})\s*\.?$/i.exec(line.trim())??[];
+  // "use JavaScript to save the order total as @total" describes a value: that sentence is for the AI.
+  if(!expression||expression.includes('${')||!(/[.()[\]=+*<>!?"'`]/.test(expression)||/^(?:inner|outer|screen|page|scroll|device)[A-Z]\w*$/.test(expression)))return;
+  try{new Script('('+expression+'\n)');}catch{return;} // read, never run
+  return [{storeEval:{expression,vars:{}},save}];
+}
+
 const units:Record<string,number>={ms:1,millisecond:1,s:1000,sec:1000,second:1000,m:60000,min:60000,minute:60000};
 const words:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,
   eleven:11,twelve:12,fifteen:15,twenty:20,thirty:30,sixty:60};
@@ -36,5 +49,5 @@ export function deterministic(line:string): unknown[] | undefined {
   if (button) return [{click:{role:'button',name:button[1]}}];
   const type = /^type "([^"]+)" into (?:css )?([#.][\w-]+)$/i.exec(line);
   if (type) return [{type:{css:type[2],value:type[1]}}];
-  return undefined;
+  return written(line);
 }

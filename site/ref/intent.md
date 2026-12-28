@@ -532,7 +532,8 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 | `secrets` | `{name, value}`. A line reaches one by name (`Type the password using the secret CODE`). The value is typed on the page and hidden from the provider, events, errors and results. |
 | `references` | `{kind, name, value?, masked?}` for `secret`, `config`, `tunnel`, `vs`, `data`, `env` and `variable`. `config` and `vs` values are used while compiling and the step keeps the name (`${config.NAME}`, `${vs.NAME}`). `env` is a value that the platform fills in at run time (`${env.NAME}`) and `variable` is a variable that an earlier script forwarded (`${name}`): the caller gives the value by name, and both need `value`. The values of `secret`, `data` and `env` are always hidden. `masked: true` hides the value of any other kind the same way: it is typed on the page and never reaches the provider, the events, the results or the errors. |
 | `files` | `{name, path}`: files a line may upload by the name it writes. A copy lives in the private folder for the length of the call. |
-| `flows`, `pages` | Flows that a `Use` line calls, and page maps by name, as in a project. |
+| `flows`, `pages` | Flows that a `Use` line calls, and page maps by name, as in a project. A flow can have a `description`, which helps to [recognise a sentence that means it](#sentences-that-mean-a-saved-flow). |
+| `busyTimeout` | How long to wait, in milliseconds, for a busy notice (`aria-busy="true"` or a progress bar) that a line brought up and that is still there when the next action is due. When it ends, the line gets a `wait` step for it. Default 30000. 0 does not wait. A notice that does not end in time is left, and the compile goes on. |
 | `origins` | Origins the page may visit, beside the ones the lines name and the one the page is on. A frame on another origin is read only when its origin is here. The entry `"*"` lets links lead to any `http` or `https` address, so a click that opens a window or tab and the lines after it work; a secret is still typed only on a named origin. |
 | `directive`, `notes` | Guidance for the whole test, and from the project, a flow or the run. |
 | `budget` | `{tokens?, calls?}`. Over it, the line fails with `reason: "budget"`. `tokens` needs a provider with a `tokens()` method. |
@@ -574,6 +575,31 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 - **An `If` or `While` that the AI decides** (`If Does the page contain Order 7?:`) is decided in the call on the page as the lines before it left it. The provider turns the question into a rule with `compilePredicate` or, when that answers `needs-runtime` or is missing, decides it on the page with `decideControl(question, evidence)`, which answers `{schemaVersion: 3, kind: 'decision', observationId: evidence.observationId, value: true}`.
 - **A page without JavaScript** (a context created with `javaScriptEnabled: false`) compiles go, click, type, select and checks on a static page. The compile does not wait for page timers there.
 - **Cookies and storage** (`Clear the cookies`, `Set cookie N to V`, `Remember the cookie N as @v`, `Remember localStorage K as @v`) compile without the provider.
+
+### Sentences that mean a saved flow
+
+A sentence can ask for what a saved flow already does, without naming it. MiniPerf then asks before it uses the flow. The AI never decides that alone. With this flow in `flows/Login.yaml`:
+
+```yaml
+description: Sign in to the shop with a user name
+parameters:
+  user: string
+steps:
+  - type: {css: '#user', value: '${user}'}
+  - click: {role: button, name: Sign in}
+```
+
+the line `Log in as Ann` asks `Use the flow "Login" with user Ann?`.
+
+- **On your machine**, `miniperf compile` asks on a terminal. `use` stops the compile and shows the sentence to write in place of yours, `Use Login with user=Ann`. MiniPerf does not edit your file. `no` compiles the sentence. Without a terminal, or with `--allow-generated`, nothing is asked and the sentence is compiled.
+- **In `compileLines`** the line comes back as a `question` with `kind: 'flow'`. A choice with `use` names the flow, with the arguments in `with`. Answer with its id, or send the line back as that `Use` line. `no` compiles the sentence.
+
+When two flows fit, both are offered. Only a value that the sentence itself says is passed. A secret or a variable is never filled in this way. A project without flows costs no extra AI call. Otherwise it is one call for all sentences that are not compiled yet, with the names, descriptions and parameter names of the flows.
+
+### Questions and sentences that need no AI
+
+- A sentence that already is an expression is compiled as written: `Assert in JavaScript that document.title === "Shop"` and `use JavaScript to remember document.title as @name`.
+- `Type the password into the password field` names no secret. `compileLines` asks which of the given `secrets` it is. It is never guessed.
 
 ### A page that answers by messages
 
