@@ -776,6 +776,33 @@ test('SDK and CLI share review digests and reject changed approvals before dispa
   }
 });
 
+test('a registration waits while the service is busy, and repeats nothing else',{timeout:90000},async t=>{
+  const {managedJourneys}=await import('../dist/index.js');
+  process.env.MINIPERF_SDK_BUSY_TOKEN=token;
+  t.after(()=>{delete process.env.MINIPERF_SDK_BUSY_TOKEN});
+  const registration={key:'sdk-save-0001',revision:'7'.repeat(64),region:'us-east-1',workers:1,seconds:3600};
+  // Registers against a service that gives the listed answers first.
+  const register=async answers=>{
+    const {origin,state}=await fixture(t);
+    const sdk=managedJourneys({origin,account:'account-1',project:'proj-1',name:'e2e',tokenEnv:'MINIPERF_SDK_BUSY_TOKEN'});
+    state.override=(_req,_res,send)=>answers.length?send(answers.shift(),{message:'private-response'}):
+      send(200,{...state.calls.at(-1).body,users:1,count:1,estimatedVuHours:1,browsers:[],proof:'c'.repeat(64),testId:'tst-0000000001'});
+    const result=await sdk.register(registration).then(value=>value.test.testId,error=>error.message);
+    return {result,calls:state.calls};
+  };
+  const [soon,never,broken]=await Promise.all([register([503]),register([503,503,503,503]),register([500])]);
+  assert.equal(soon.result,'tst-0000000001');
+  assert.equal(soon.calls.length,2);
+  assert.match(never.result,/HTTP 503/);
+  assert.equal(never.calls.length,4);
+  for(const {calls} of [soon,never])for(const call of calls){
+    assert.equal(call.headers['idempotency-key'],registration.key);
+    assert.deepEqual(call.body,calls[0].body);
+  }
+  assert.match(broken.result,/HTTP 500/);
+  assert.equal(broken.calls.length,1);
+});
+
 test('cloud help and offline registration require explicit decision and origin approval',async t=>{
   const {cli,state}=await fixture(t);
   const {stdout}=await promisify(execFile)(process.execPath,['dist/cli.js','cloud','--help']);
