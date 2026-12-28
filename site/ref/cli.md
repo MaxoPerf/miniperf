@@ -223,7 +223,7 @@ Look for two transactions with zero known failures and both book names in the se
 
 ## Write parts of a project from words
 
-`miniperf project write` turns a sentence into requests, load or failure criteria. It needs an [AI provider](../guides/ai-providers.md): the one saved with `miniperf ai use`, or an installed agent. It sends no request of your test. Start with your file:
+`miniperf project write` turns a sentence into requests, load or failure criteria. It needs an [AI provider](../guides/choose-provider.md): the one saved with `miniperf ai use`, or an installed agent. It sends no request of your test. Start with your file:
 
 <!-- file: test.yaml -->
 ```yaml
