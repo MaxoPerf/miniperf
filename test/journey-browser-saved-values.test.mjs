@@ -301,3 +301,43 @@ test('assertEval with a timeout repeats until it holds, with and without vars',n
   await assert.rejects(session.execute({assertEval:{expression:'vars.nothing==1',vars:{read:['nothing']},timeout:'5s'}},scope));
   assert.ok(Date.now()-start<2000);
 });
+
+test('an object that holds itself, a very deep one and a very long list are hidden like any other', () => {
+  const vars=createVariables({},'.',{secrets:{PIN:'Tr0ub4dor'}});
+  const own={token:'a token/77'};own.own=own;
+  let deep={token:'deep-value'};
+  for(let i=0;i<50_000;i++)deep={deep};
+  vars.mark('deep-value');
+  assert.deepEqual(vars.marksIn(own),[]);
+  assert.deepEqual(vars.marksIn(deep),['deep-value']);
+  for(const [value,text] of [[own,'a token/77'],[Array.from({length:100_000},(_,i)=>'entry-'+i),'entry-99999']]) {
+    assert.equal(vars.contains(value),false);
+    vars.mark(value);
+    assert.equal(vars.contains(value),true);
+    assert.ok(vars.marksIn(text).includes(text));
+    assert.equal(vars.redact('seen '+text),'seen [REDACTED]');
+  }
+  const start=performance.now();
+  for(let i=0;i<20;i++)vars.redact('Browser click: timed out after 5000ms waiting for the target');
+  assert.ok(performance.now()-start<5000,'masking a line must stay fast after many values');
+});
+
+test('a link in a locator list is found by the text people see',native,async t=>{
+  const {session,read}=await fixture(t,`<h2>Hello Bob</h2><a href="#a" aria-label="Account">Hello  <b>Bob</b></a>
+    <a href="#b" style="text-transform:uppercase">Your orders (2)</a><a href="#c">15" screen</a>`);
+  for(const [value,hash] of [['Hello Bob','#a'],['YOUR ORDERS (2)','#b'],['15" screen','#c']]) {
+    await session.execute({click:{locators:[{by:'linktext',value}]}});
+    assert.equal(await read(()=>location.hash),hash);
+  }
+});
+
+test('frames of a frameset are found by name and by number',native,async t=>{
+  const origin=await serve(t,(req,res)=>html(res,req.url==='/'?'<frameset cols="50%,50%"><frame name="menu" src="/menu"><frame name="main" src="/main"></frameset>':'<title>x</title><p id="here">'+req.url));
+  const {session}=await fixture(t);
+  await session.execute({go:origin});
+  for(const [frame,text] of [['name=main','/main'],['index=0','/menu']]) {
+    await session.execute({switchFrame:frame});
+    await session.execute({assertText:{target:'#here',expected:text}});
+    await session.execute({switchFrame:'default'});
+  }
+});

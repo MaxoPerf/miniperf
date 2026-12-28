@@ -99,7 +99,7 @@ Use a selector directly, inside `target` or inside `selector`. Use only one targ
 | `{placeholder: Search}` | Exact placeholder. |
 | `{testId: reserve}` | Playwright test ID, normally `data-testid`. |
 | `{id: reserve}`, `{name: email}` | Exact HTML attribute. A `name` alongside `role` is the accessible name. |
-| `{linktext: Catalogue}` | Link role and exact accessible name. |
+| `{linktext: Catalogue}` | Link role and exact accessible name. In a `locators` list also the text of the link, whatever its case. |
 | `{text: Reserved}` | Exact text under Playwright text matching rules. |
 | `{element: book}` | Current node from an enclosing element loop in the same frame. |
 
@@ -174,8 +174,8 @@ The examples in the tables are individual step mappings. Prefix each with `- ` i
 | `closeWindow: true`, `closeWindow: 1`, `closeWindow: receipt` | Close the current, indexed or named tab. Closing the active tab selects the first remaining tab. Closing the last tab leaves an empty one in its place. |
 | `resizeWindow: {width: 900, height: 700}` | Set viewport size in pixels. Use positive integers. |
 | `maximizeWindow: true` | Size the viewport to the available screen dimensions. |
-| `switchFrame: "index=0"` | Select a child iframe by zero-based index in the current frame. |
-| `switchFrame: "name=payment"` | Select an iframe by its name attribute. |
+| `switchFrame: "index=0"` | Select a child iframe or frame by zero-based index in the current frame. |
+| `switchFrame: "name=payment"` | Select an iframe or frame by its name attribute. |
 | `switchFrame: {css: "iframe.checkout"}` | Resolve a frame element by direct selector and enter its content frame. |
 | `switchFrame: parent`, `switchFrame: default` | Move up one frame or return to the main frame. |
 | `dialog: {mode: accept, prompt: Ada}` | Arm a one-shot handler **before** the triggering step. Optional prompt text is a string. Use `dialog: dismiss` to cancel. |
