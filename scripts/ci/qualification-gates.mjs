@@ -25,6 +25,7 @@ async function pages(path, key, signal) {
     url.searchParams.set('page', page);
     const response = await fetch(url, {headers: {Authorization: 'Bearer ' + GH_TOKEN}, redirect: 'error', signal});
     requireCheck(![401, 403, 404].includes(response.status), 'Metadata access denied. Check actions: read and API limits.');
+    if (response.status >= 500) throw new AwaitingChecks('GitHub answered ' + response.status + '. Check GitHub status and retry.');
     requireCheck(response.ok, 'Cannot read Actions metadata. Check GitHub status and retry.');
     const data = await response.json();
     if (page === 1) total = data.total_count;

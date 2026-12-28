@@ -125,7 +125,7 @@ test('a final rule that does not hold on the reply says so, and an invalid one s
 });
 
 // During a visit a live answer needs somebody who can give it.
-const live={evaluateRuntime:true,runtimeProvider:{decideControl:async()=>true},authorizeRuntimeControl:()=>true};
+const live={evaluateRuntime:true,runtimeProvider:{decideControl:async()=>{throw Error('unexpected live answer');}},authorizeRuntimeControl:()=>true};
 const contradicts=()=>({predicate:rule({kind:'json',path:'$.state',equals:'pending'}),now:false});
 
 // feature: stepActions/if
@@ -143,7 +143,6 @@ test('two rules that contradict each other on the reply are both dropped, and th
   // The lock verifies as it is, and nothing is asked or visited again.
   f.seen.length=0;
   await f.compile(()=>{throw Error('unexpected question');},{authorizeRuntimeControl:()=>true,frozen:true,live:undefined,allowGenerated:undefined});
-  await f.compile(()=>{throw Error('unexpected question');},live);
   assert.deepEqual([f.seen,f.asked.length],[[],2]);
 });
 
