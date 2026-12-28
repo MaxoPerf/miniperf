@@ -147,7 +147,7 @@ Validation returns these before any traffic. Fix the file and validate again.
 
 ## Compiler in a program
 
-[The compiler used from a program](../site/ref/utilities.md#use-the-compiler-in-your-program) gives these. Nothing was written. Fix the input and call again.
+[The compiler used from a program](https://miniperf.io/library/ref-utilities.html#use-the-compiler-in-your-program) gives these. Nothing was written. Fix the input and call again.
 
 | Code | Meaning |
 | --- | --- |

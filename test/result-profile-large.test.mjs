@@ -123,8 +123,9 @@ test('text that does not hold a value of 64 KiB, or nearly holds it, is searched
       const took = performance.now() - started;
       assert.ok(took < 1000, `${name} text ${index}: ${took} ms`);
     }
-    const slowest = python(value, 'texts = json.load(sys.stdin)\nspent = []\nfor text in texts:\n    started = time.time()\n    assert mask(text) == text\n    spent.append(time.time() - started)\nprint(json.dumps(max(spent)))', texts);
-    assert.ok(slowest < 1, `${name} in Python: ${slowest} s`);
+    // A slow machine is slow at everything: beside each search it reads the same text letter by letter, which takes about 0.017 s on a usual one.
+    const slowest = python(value, 'texts = json.load(sys.stdin)\nspent = []\nfor text in texts:\n    started = time.time()\n    assert mask(text) == text\n    took = time.time() - started\n    started = time.time()\n    sum(map(ord, text))\n    spent.append([took, max(1, 60 * (time.time() - started))])\nprint(json.dumps(max(spent, key=lambda pair: pair[0] / pair[1])))', texts);
+    assert.ok(slowest[0] < slowest[1], `${name} in Python: ${slowest[0]} s, limit ${slowest[1]} s`);
   }
 });
 
