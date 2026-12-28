@@ -66,7 +66,9 @@ function simulatedApi({ci, jobNames, repository, sha, fault}) {
       throw Error('unexpected request');
     if (fault === 'denied') return new Response('secretPayload', {status: 403});
     if (fault === 'outage then green' && !elapsed || fault === 'outage') return new Response('secretPayload', {status: 502});
-    if (fault === 'offline') throw Error('secretPayload');
+    if (fault === 'offline then green' && !elapsed || fault === 'offline') throw TypeError('secretPayload');
+    if (fault === 'cut off then green' && !elapsed)
+      return new Response(new ReadableStream({start: stream => stream.error(TypeError('secretPayload'))}));
     if (fault === 'invalid') return new Response('secretPayload');
     const page = Number(query.get('page'));
     const list = (key, rows) => Response.json({total_count: rows.length, [key]: rows.slice(page - 1, page)});
@@ -157,14 +159,15 @@ test('automatic promotion waits for pending checks and the exact successful reru
   // Bug: the push gate exited at the first failed attempt, stranding a later green rerun.
   // Fix: keep waiting within the original deadline and require all jobs on the new attempt.
   const check = gate(t);
-  for (const [fault, number] of [['pending then green', 2], ['failed then green', 3], ['outage then green', 2]]) {
+  for (const [fault, number] of [['pending then green', 2], ['failed then green', 3], ['outage then green', 2],
+    ['offline then green', 2], ['cut off then green', 2]]) {
     const result = check(fault, push);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /elapsed 60000/);
     if (number === 3) assert.match(result.stdout, /::warning::ci.yml attempt 2 failed.*re-run/i);
     assert.deepEqual(result.stdout.match(/jobs \d+/g), ['jobs ' + number]);
   }
-  for (const fault of ['pending', 'failed run', 'outage']) {
+  for (const fault of ['pending', 'failed run', 'outage', 'offline']) {
     const result = check(fault, push);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /timed out/i);
@@ -174,7 +177,7 @@ test('automatic promotion waits for pending checks and the exact successful reru
   for (const ref of [workflowRef('image-publish'), workflowRef('cli-publish').replace('/main', '/other')])
     assert.equal(check('', {...push, GITHUB_WORKFLOW_REF: ref}).status, 1);
   assert.match(check('late response', push).stderr, /timed out/i);
-  for (const fault of ['fork', 'stale', 'denied']) {
+  for (const fault of ['fork', 'stale', 'denied', 'invalid']) {
     const result = check(fault, push);
     assert.equal(result.status, 1);
     assert.doesNotMatch(result.stdout, /elapsed/);
