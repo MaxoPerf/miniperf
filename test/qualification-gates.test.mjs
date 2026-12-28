@@ -65,6 +65,7 @@ function simulatedApi({ci, jobNames, repository, sha, fault}) {
         options.headers.Authorization !== 'Bearer secretPayload' || !options.signal || options.method)
       throw Error('unexpected request');
     if (fault === 'denied') return new Response('secretPayload', {status: 403});
+    if (fault === 'outage then green' && !elapsed || fault === 'outage') return new Response('secretPayload', {status: 502});
     if (fault === 'offline') throw Error('secretPayload');
     if (fault === 'invalid') return new Response('secretPayload');
     const page = Number(query.get('page'));
@@ -139,7 +140,7 @@ test('only a successful ci-result on the latest attempt for the exact main commi
   const passed = check();
   assert.equal(passed.status, 0, passed.stderr);
   for (const fault of ['workflow', 'fork', 'sha', 'branch', 'event', 'stale', 'other run', 'other commit', 'skipped',
-    'newer retry', 'missing job', 'duplicate', 'missing run', 'failed run', 'truncated', 'invalid', 'offline']) {
+    'newer retry', 'missing job', 'duplicate', 'missing run', 'failed run', 'truncated', 'invalid', 'offline', 'outage']) {
     assert.equal(check(fault).status, 1, fault);
   }
   for (const [fault, guidance] of [['denied', /denied.*actions: read/i], ['pending', /ci\.yml pending.*wait/i],
@@ -156,14 +157,14 @@ test('automatic promotion waits for pending checks and the exact successful reru
   // Bug: the push gate exited at the first failed attempt, stranding a later green rerun.
   // Fix: keep waiting within the original deadline and require all jobs on the new attempt.
   const check = gate(t);
-  for (const [fault, number] of [['pending then green', 2], ['failed then green', 3]]) {
+  for (const [fault, number] of [['pending then green', 2], ['failed then green', 3], ['outage then green', 2]]) {
     const result = check(fault, push);
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /elapsed 60000/);
     if (number === 3) assert.match(result.stdout, /::warning::ci.yml attempt 2 failed.*re-run/i);
     assert.deepEqual(result.stdout.match(/jobs \d+/g), ['jobs ' + number]);
   }
-  for (const fault of ['pending', 'failed run']) {
+  for (const fault of ['pending', 'failed run', 'outage']) {
     const result = check(fault, push);
     assert.equal(result.status, 1);
     assert.match(result.stderr, /timed out/i);

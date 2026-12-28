@@ -19,7 +19,7 @@ export function gatlingGroups(...sources: Record<string, unknown>[]): GatlingGro
 // next outer summary consumes the pending messages for that outer label.
 // Bound retained state even for an indefinitely tailed or corrupt stream.
 export class GatlingTransactions {
-  private pending = new Map<string, { errors: Set<string>; bytes: number }>();
+  private pending = new Map<string, { errors: Set<string>; bytes: number; start: number; end: number }>();
   private bytes = 0;
   private errors = 0;
   private completed = false;
@@ -36,9 +36,11 @@ export class GatlingTransactions {
       this.bytes += Buffer.byteLength(label);
       if (this.pending.size >= 100000 || this.bytes > 8 * 1024 * 1024)
         throw Error('Gatling group capacity exceeded');
-      group = { errors: new Set(), bytes: 0 };
+      group = { errors: new Set(), bytes: 0, start: Infinity, end: 0 };
       this.pending.set(label, group);
     }
+    group.start = Math.min(group.start, row.timestampMs - row.elapsedMs);
+    group.end = Math.max(group.end, row.timestampMs);
     const message = row.message || (row.passed ? '' : 'request failed');
     if (message && !group.errors.has(message)) {
       const size = Buffer.byteLength(message) + (group.errors.size ? 1 : 0);
@@ -88,9 +90,15 @@ export class GatlingTransactions {
     return this.summary(groups, integer(from), integer(to), integer(elapsed), status === 'OK');
   }
 
-  finish() {
-    // A timed simulation can stop between a successful child and its
-    // summary. Count completed transactions only, but never hide failures.
-    if (this.errors || (!this.completed && this.pending.size)) throw Error('Incomplete Gatling group: missing outer summary');
+  /** The failed groups that never got a summary. */
+  finish(): GatlingRequest[] {
+    // A timed simulation can stop between a child and its summary. A group with a failed
+    // child has failed whatever would have followed, so it counts, up to its last request.
+    const failed = [...this.pending].filter(([, group]) => group.errors.size);
+    if (!this.completed && this.pending.size && !failed.length) throw Error('Incomplete Gatling group: missing outer summary');
+    return failed.map(([label, group]) => ({
+      label, groups: [], timestampMs: group.end, elapsedMs: group.end - group.start,
+      passed: false, message: [...group.errors].join(';'), groupSummary: true as const,
+    }));
   }
 }
