@@ -373,7 +373,11 @@ test('filesOfStep names the files of one step',()=>{
     [{'for-each':{file:'rows.csv'},as:'row',steps:[]},['rows.csv']],
     [{forEach:{file:'rows.csv'},steps:[]},['rows.csv']],
     [{'for-each':['a.png'],steps:[]},[]],
-    [{ai:'Upload avatar.png and "my photo.jpg"'},['avatar.png','photo.jpg','my photo.jpg']],
+    [{ai:'Upload avatar.png and "my photo.jpg"'},['avatar.png','my photo.jpg']],
+    [{ai:'Attach "photo.jpg" to the message'},['photo.jpg']],
+    // Words that look like a file are none when nothing is given to the page.
+    [{ai:'Check that example.com links to Node.js'},[]],
+    [{ai:{instruction:'Open the document "Report.pdf"'}},[]],
     [{ai:{instruction:'upload report.csv'}},['report.csv']],
     [{upload:{css:'input',file:'${name}.png'}},[]],
     [{click:{css:'#a'}},[]],

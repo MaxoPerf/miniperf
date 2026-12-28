@@ -20,6 +20,14 @@ export function sentenceFiles(step:Record<string,unknown>) {
   return typeof line==='string'&&line.length<=2000?namedFiles(line):[];
 }
 
+/** The files that a sentence gives to the page. Only one that uploads or attaches does: "example.com" elsewhere is no file. */
+export function sentenceUploads(text:unknown):string[] {
+  if(typeof text!=='string'||text.length>2000||!/\b(?:upload|attach)/i.test(text))return [];
+  const names=namedFiles(text);
+  // "my photo.png" in quotes is one name, and its last word is none.
+  return names.filter(name=>!names.some(other=>other.endsWith(' '+name)));
+}
+
 export function protoFiles(step:Record<string,unknown>):string[]|undefined {
   if(!Object.hasOwn(step,'grpc'))return;
   const proto=(step.grpc as {proto?:unknown}|null)?.proto;
@@ -34,6 +42,6 @@ export function filesOfStep(row:Record<string,unknown>):string[] {
   const read=(files:()=>string[]|undefined)=>{try{return files()??[];}catch{return [];}};
   const each=row['for-each']??row.forEach;
   const data=mapping(each)&&typeof each.file==='string'?[each.file]:[];
-  return [...new Set([...read(()=>uploadFiles(row)),...read(()=>protoFiles(row)),...data,...sentenceFiles(row)])]
+  return [...new Set([...read(()=>uploadFiles(row)),...read(()=>protoFiles(row)),...data,...sentenceUploads(mapping(row.ai)?row.ai.instruction:row.ai)])]
     .filter(file=>file&&!file.includes('${'));
 }

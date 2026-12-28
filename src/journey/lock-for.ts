@@ -4,7 +4,8 @@ import {tmpdir} from 'node:os';
 import {dirname,join,posix,relative,resolve,sep} from 'node:path';
 import {parse} from 'yaml';
 import {writeSignedLock} from './compile.js';
-import {namedFiles,protoFiles,uploadFiles} from './dependencies.js';
+import {protoFiles,uploadFiles} from './dependencies.js';
+import {sentenceUploads} from '../steps/files.js';
 import {blocking,describeProblem,validateProject,type Problem} from './validate.js';
 import {InvalidJourney,parseProject} from './project.js';
 import {isPluginFile} from './tool-pins.js';
@@ -25,13 +26,12 @@ export class LockError extends Error{
 type Row=Record<string,unknown>;
 const record=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const attempt=(read:()=>string[]|undefined)=>{try{return read()??[];}catch{return [];}};
-const sentence=(text:unknown)=>typeof text==='string'&&text.length<=2000&&/\b(?:upload|attach)/i.test(text)?namedFiles(text):[];
 
 /** The files that the steps of a YAML text name: uploads, proto files, CSV loops, data sets and files that a sentence gives to the page. */
 function named(value:unknown,found:Set<string>){
   const add=(names:unknown[])=>{for(const name of names)if(typeof name==='string'&&name&&!name.includes('${'))found.add(posix.normalize(name));};
   if(Array.isArray(value)){
-    for(const item of value){add(sentence(item));named(item,found);}
+    for(const item of value){add(sentenceUploads(item));named(item,found);}
     return;
   }
   if(!record(value))return;
@@ -40,7 +40,7 @@ function named(value:unknown,found:Set<string>){
   const loop=value['for-each']??value.forEach;
   if(record(loop))add([loop.file]);
   if(record(value.datasets))add(Object.values(value.datasets).map(set=>record(set)?set.file:undefined));
-  add(sentence(record(value.ai)?value.ai.instruction:value.ai));
+  add(sentenceUploads(record(value.ai)?value.ai.instruction:value.ai));
   for(const item of Object.values(value))named(item,found);
 }
 const documents=(files:Record<string,string>)=>Object.entries(files).flatMap(([name,text])=>{
