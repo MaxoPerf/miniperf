@@ -10,7 +10,7 @@ import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
 import {setTimeout as delay} from 'node:timers/promises';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomInt} from 'node:crypto';
 
 const cli=resolve('dist/cli.js'),exec=promisify(execFile);
 const jmeter=process.env.MINIPERF_JMETER_PATH,java=process.env.MINIPERF_NATIVE_JAVA;
@@ -39,8 +39,9 @@ test('two TLS JMeter servers execute distributed requests with forwarded propert
   const stops=[];
   async function start(id){
     const reserve=createServer();
-    reserve.listen(0,'127.0.0.1');await once(reserve,'listening');
-    const port=reserve.address().port;
+    // Java binds the port seconds after this check. Below the ephemeral range no parallel test gets it from listen(0) in between.
+    const port=randomInt(20000,32000);
+    reserve.listen(port,'127.0.0.1');await once(reserve,'listening');
     await new Promise(resolve=>reserve.close(resolve));
     const remote=spawn(java,['-Djava.rmi.server.hostname=127.0.0.1','-jar',join(jmeter,'..','ApacheJMeter.jar'),'-s','-q',props,
       '-Jserver_port='+port,'-Jserver.rmi.localport=0','-Jworker.id='+id,'-j',join(dir,id+'.log')],{cwd:dir,env});
