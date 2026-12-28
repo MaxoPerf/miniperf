@@ -195,6 +195,8 @@ def declared_type(field):
     """The type column must include every alternative and documented bound."""
     if '$ref' in field:
         return field['$ref'].rsplit('/', 1)[1]
+    if 'prefixItems' in field:
+        return 'list of ' + ', '.join(map(declared_type, field['prefixItems']))
     if 'enum' in field:
         return ' or '.join(map(str, field['enum']))
     if 'const' in field:
