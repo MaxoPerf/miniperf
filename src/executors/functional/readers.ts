@@ -270,7 +270,8 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
         : item.status === 'broken' || item.status === 'unknown' || (item.status === 'failed' && (item.failureKind === undefined || item.failureKind === 'unknown'));
       const failure = platform && failed ? caseFailure(item, identity.executor) : undefined;
       const outcome = item.status === 'passed' ? 'passed' : item.failureKind === 'error-code' ? 'failed_error_code'
-        : failure ? sampleOutcome(false, failure.code, failure.message) : 'failed_assertion';
+        // A failed expect is an assertion, whatever status the page had answered.
+        : failure && !(identity.executor === 'playwright' && item.failureKind === 'assertion') ? sampleOutcome(false, failure.code, failure.message) : 'failed_assertion';
       events.push({
         kind:unknown ? 'replay-unclassified' : 'observation', ...tx, sampleKind:'transaction',
         ...(item.verdictCode && {verdictCode:item.verdictCode}),
