@@ -139,3 +139,25 @@ scenarios:
     assert.ok(rows.every(row=>row.label===origin+'/books'&&row.concurrency===2&&row.bytes===2*row.count));
     assert.match(await readFile(join(dir,'out','miniperf.log'),'utf8'),/WARNING.*Siege.*label/i);
   });
+
+// integration feature: executors/siege
+for(const [name,rows,expected] of [['keeps the saved rows of',1,'warning'],['reports',0,'error']])
+  test(`a Siege that does not end by itself is stopped after its time: ${name} a stuck run`,{skip:process.platform==='win32'},async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'siege-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+    const row='   0,HTTP/1.1,200,  0.05,      2,https://shop.example/one,0,2026-12-28 01:16:36';
+    const fake=join(dir,'siege');
+    // Like the real one: it ignores SIGINT, and its last row is half written.
+    await writeFile(fake,`#!${process.execPath}\nprocess.on('SIGINT',()=>{});process.stdout.write(${JSON.stringify(rows?row+'\n'+row.slice(0,-9):'')});setInterval(()=>{},1000);\n`,{mode:0o755});
+    const events=[],ctx={signal:t.signal,emit:async e=>events.push(e)};
+    const task=classicExecutors.siege.create({scenarioId:'s',artifactsDir:dir,concurrency:1,'hold-for':'1s',moduleSettings:{path:fake},scenario:{requests:['https://shop.example/one']}},ctx);
+    await task.prepare(ctx);const before=performance.now();await task.startup(ctx);t.after(()=>task.shutdown(ctx));
+    assert.ok(task.deadline>=before+11_000&&task.deadline<before+13_000,'one planned second and ten more');
+    while(rows&&!(await readFile(join(task.dir,'stdout.log'),'utf8')).includes('\n'))await new Promise(r=>setTimeout(r,20));
+    assert.equal(await task.check(ctx),false);assert.equal(task.stuck,false,'not before its time');
+    task.deadline=0;
+    const end=async()=>{while(!await task.check(ctx))await new Promise(r=>setTimeout(r,20));};
+    if(expected==='error')return assert.rejects(end(),/did not end 10 seconds after its planned time.*not saved any results/);
+    await end();
+    assert.equal(events.filter(e=>e.kind==='observation').length,1);
+    assert.match(events.find(e=>e.severity==='warning').message,/did not end 10 seconds after its planned time.*can be missing/);
+  });
