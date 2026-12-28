@@ -196,7 +196,7 @@ The [browser recorder](../../site/guides/record-browser.md#start-from-a-browser)
 | `mouseDown: "#handle"`, `mouseUp: "#slot"` | Hover over the selected target, then press or release the primary button. |
 | `drag: {source: "#handle", target: "#slot"}` | Drag between selectors in the current frame. Either endpoint also accepts a bare selector list. |
 | `scroll: "#footer"` | Scroll the element into view if needed. |
-| `type: {label: Email, value: "reader@example.org"}` | Fill with a string, replacing the current value. An empty string clears the control. With `--trust-tools`, a file input takes the value as the project file to set. Write the name in the step: a variable is refused, because a page could have chosen it. A file outside the project folder is refused too. |
+| `type: {label: Email, value: "reader@example.org"}` | Fill with a string, replacing the current value. An empty string clears the control. With `--trust-tools`, a file input takes the value as the project file to set, and `/dev/null` as an empty file. Write the name in the step: a variable is refused, because a page could have chosen it. A file outside the project folder is refused too. |
 | `typeSecret: {css: "#password", value: "${secret.PASSWORD}"}` | Fill from a secret supplied with `--secret PASSWORD`. The page receives the value. Review any recordings. |
 | `editContent: {css: ".editor", value: Draft}` | Fill an editable element, including a contenteditable region. |
 | `press: {css: "#search", key: Enter}`, `keys: {css: "#search", key: "Control+A"}` | Press one Playwright key or chord on the target. |
