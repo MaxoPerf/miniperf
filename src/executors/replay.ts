@@ -1,5 +1,5 @@
 import { gatlingGroups } from './classic/gatling-groups.js';
-import { GatlingTextLog } from './classic/gatling-log.js';
+import { GatlingTextLog, type GatlingRequest } from './classic/gatling-log.js';
 import { koFailure } from './classic/gatling-generated.js';
 import {hostPart,type ReplayReader} from '../builtin-hosts.js';
 import {maxShardBytes,streamBlockBytes,type ReportBlock} from './import-shards.js';
@@ -160,6 +160,18 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   async function flushK6(ctx:LifecycleContext,final=false) {
     await k6.flush(async sample=>send(ctx,{...sample,scenarioId,scenarioRef,executor:'external-results-loader',evidenceAvailability:'unavailable'}),final);
   }
+  async function sendGatling(row:GatlingRequest,ctx:LifecycleContext) {
+    const message = row.message || 'request failed';
+    const code = row.groupSummary ? undefined : /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
+    const sample = event(row.timestampMs,gatlingText(row.label),row.elapsedMs,row.passed ? 'passed' : koFailure(message).outcome,{
+      groups: row.groups.map(gatlingText),
+      ...(!row.passed && {
+        failureObserved:true, error:{code:code ?? 'N/A',message:gatlingText(message)}, ...(code ? {responseCode:code} : {}),
+      }),
+    });
+    if (externalReplayCriteria && gatling.countOmittedConnect) omittedReplayConnect.add(sample);
+    await send(ctx,sample);
+  }
   async function processRecord(line:string,ctx:LifecycleContext) {
     if(functional){
       let row:unknown;
@@ -224,17 +236,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
     if(format==='ab') {if(!header){header=[];return;} const f=line.split('\t'); if(f.length<6)throw new Error('Invalid AB row');await send(ctx,event(numeric(f[1],'seconds')*1000,'N/A',numeric(f[4],'duration'),'unknown',{connectMs:numeric(f[2],'connect'),latencyMs:numeric(f[5],'latency')}));return;}
     if (format === 'gatling') {
       const row = gatling.read(line);
-      if (!row) return;
-      const message = row.message || 'request failed';
-      const code = row.groupSummary ? undefined : /\b(?:found|actually)\s+(\d{3})\b/i.exec(message)?.[1];
-      const sample = event(row.timestampMs,gatlingText(row.label),row.elapsedMs,row.passed ? 'passed' : koFailure(message).outcome,{
-        groups: row.groups.map(gatlingText),
-        ...(!row.passed && {
-          failureObserved:true, error:{code:code ?? 'N/A',message:gatlingText(message)}, ...(code ? {responseCode:code} : {}),
-        }),
-      });
-      if (externalReplayCriteria && gatling.countOmittedConnect) omittedReplayConnect.add(sample);
-      await send(ctx,sample);
+      if (row) await sendGatling(row,ctx);
       return;
     }
     if(format==='ldjson') {let value:unknown;try{value=JSON.parse(line);}catch{throw new Error('Invalid replay LDJSON');} const row=mapping(value,'replay row'); if(isUntimedMarker(row)) needsSidecar = true; if(row.source_kind!=='kpi' && row.source_kind!=='error')throw new Error('Unsupported replay LDJSON record'); const id=row.source_kind==='kpi'?'scenario-kpi':'scenario-error';const errors=validate(id,inferVersion(id,row),row);if(errors.length)throw new Error(`Invalid replay record: ${errors.join('; ')}`); const ts=typeof row.timestamp==='number'?row.timestamp*1000:Date.parse(String(row.timestamp));if(!Number.isFinite(ts))throw new Error('Invalid replay timestamp'); await send(ctx,{kind:row.source_kind==='kpi'?'replay-aggregate':'replay-error',timestamp:ts,evidenceAvailability:'unavailable',row});}
@@ -293,7 +295,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
       }
     }
     if(final&&pending.trim()){checkRecord(pending);const line=pending.replace(/\r$/,'');pending='';await processRecord(line,ctx);}
-    if(final && format==='gatling') gatling.finish();
+    if(final && format==='gatling') for(const row of gatling.finish()) await sendGatling(row,ctx);
     if(k6Format()) await flushK6(ctx,final);
   }
   return {

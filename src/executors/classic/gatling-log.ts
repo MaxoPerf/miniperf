@@ -57,7 +57,7 @@ export function gatlingBinaryReader(mode:GatlingGroups='requests') {
     }
     if(!partial){
       if(start===undefined)throw new Error('Missing Gatling run');
-      transactions?.finish();
+      for(const row of transactions?.finish()??[])requests.push(row);
     }
     return requests;
   };
@@ -121,8 +121,8 @@ export class GatlingTextLog {
     return this.transactions ? this.transactions.request(row) : row;
   }
 
-  finish() {
+  finish(): GatlingRequest[] {
     if (!this.started) throw Error('Missing Gatling run');
-    this.transactions?.finish();
+    return this.transactions?.finish() ?? [];
   }
 }
