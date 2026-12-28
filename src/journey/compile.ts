@@ -1706,11 +1706,24 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   let rule:ReturnType<typeof validatePredicate>;
                   try{rule=validatePredicate(output.predicate,first);}
                   catch(error){kept1('the later rule is not valid ('+String((error as Error).message).split('\n')[0]+')');return false;}
+                  let answer:boolean|string,later:boolean|string;
+                  try{answer=answerOn(row.predicate!,domain,seen.seen);later=answerOn(rule,domain,seen.seen);}catch{return false;}
+                  // Two answers for one reply: one of the rules is wrong, and nothing here can tell which. Neither is stored.
+                  if((output.now??later)!==answer){
+                    const both=(options.locate?.(pathId)??where)+': the AI gave two rules for "'+control.question+'" that contradict each other on the same reply, so neither was kept';
+                    if(await options.authorizeRuntimeControl?.(first)!==true)
+                      throw Error(both+'. Deciding the question while the test runs is not allowed here. Write what to look at: a field and its value, the status, or the exact words in quotes.');
+                    options.onWarning?.(both+'. It is answered while the test runs.');
+                    delete (row as {predicate?:Predicate}).predicate;Object.assign(row,{mode:'runtime'});
+                    bindPreparedControl(copy,{mode:'runtime'});bindPreparedControl(step,{mode:'runtime'});
+                    const line=heldLines.get(pathId);
+                    if(line){delete line.predicate;line.live='unclear';}
+                    return true;
+                  }
                   try{
-                    const answer=answerOn(row.predicate!,domain,seen.seen);
                     if(isDeepStrictEqual(rule,row.predicate))return false;
-                    if(!choosable(rule,again)||answerOn(rule,domain,seen.seen)!==answer||!ruleHolds(rule,first,answer,seen.seen)||
-                      output.now!==undefined&&output.now!==answer||output.now===undefined&&!ruleNamed(rule,first)){kept1('the later rule does not give the same answer as the first one on the reply of the question');return false;}
+                    if(!choosable(rule,again)||later!==answer||!ruleHolds(rule,first,answer,seen.seen)||
+                      output.now===undefined&&!ruleNamed(rule,first)){kept1('the later rule does not give the same answer as the first one on the reply of the question');return false;}
                     row.predicate=rule;
                     const final:PreparedControl={mode:'compiled',predicate:rule};
                     bindPreparedControl(copy,final);bindPreparedControl(step,final);

@@ -110,6 +110,8 @@ At most six looks are allowed for one question. A refused look counts too, and t
 
 The AI first chooses with the steps after the question only as you wrote them, because they have not run yet. When the visit has ended, each question that got a fixed rule and has a step after it is asked once more. This time the AI also gets what those steps returned. The new rule replaces the first one only if it is valid, is a rule that may be kept over a live answer, and answers the same as the first one on the step before the question. Otherwise the first rule stays, and a failed call only shows a warning. It does not change the answer on the reply the compile saw, only the rule that gives it.
 
+If the AI now gives the opposite answer for that same step, its two rules contradict each other and one of them is wrong. MiniPerf then keeps neither. A warning names the question, and the question is answered while the test runs. Where that is not allowed, the compile stops and asks you to write what to look at.
+
 This costs at most one more AI call for each such question, with no looks. It makes no visit and sends nothing to your target: no step runs again. Each result of a later step is bounded to 4 KiB, at most 32 steps are sent and they share what is left of the 96 KiB, the nearest first. A step that does not fit is listed without its content. A question that was answered live, a question with a mode, a question that follows the last step, a lock that already answers and a test with page sharing off get no second call. The lock is made as usual and verifies with `--frozen`.
 
 ### Make the same visit in the cloud

@@ -111,8 +111,18 @@ test('invalid or incomplete transactions cannot silently discard measurements', 
   }
 });
 
-test('a timed stop can leave a final group unfinished without inventing a transaction or hiding errors', () => {
+test('a timed stop inside a group omits a group without failures and counts a group with a failed request', () => {
   const partial = log + '\nREQUEST\tshop\topen\t1041\t1044\t';
   assert.equal(parseGatling395(Buffer.from(partial+'OK'),'transactions').length,2);
-  assert.throws(()=>parseGatling395(Buffer.from(partial+'KO\tmissing'),'transactions'),/Incomplete Gatling group/);
+  // One failed request decides the group: it counts as failed, up to its last request.
+  const rows=parseGatling395(Buffer.from(partial+'OK\nREQUEST\tshop\tpay\t1050\t1060\tKO\tmissing'),'transactions');
+  assert.deepEqual(rows.slice(2).map(row=>[row.label,row.timestampMs,row.elapsedMs,row.passed,row.message]),[['shop',1060,19,false,'missing']]);
+  assert.throws(()=>parseGatling395(Buffer.from('RUN\ttest\tcheck\t900\t\t3.9.5\nREQUEST\tshop\topen\t1\t2\tOK'),'transactions'),/Incomplete Gatling group/);
+});
+
+test('a replayed log that stops inside a failed group reports the failed transaction once', async t => {
+  const reader=createReplayReader({scenarioId:'a','data-file':'simulation.log','gatling-groups':'transactions'});
+  const events=[];
+  await reader.completed(Buffer.from('RUN\ttest\t3.9.5\nREQUEST\tshop\topen\t10\t14\tKO\tdeclined'),{signal:t.signal,emit:async e=>events.push(e)});
+  assert.deepEqual(events.map(e=>[e.label,e.elapsedMs,e.error?.message]),[['shop',4,'declined']]);
 });

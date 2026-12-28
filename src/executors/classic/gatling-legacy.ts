@@ -77,6 +77,6 @@ export function parseGatling395(data: Buffer, mode: GatlingGroups = 'requests'):
     const row = reader.read(line);
     if (row) rows.push(row);
   }
-  reader.finish();
+  rows.push(...reader.finish());
   return rows;
 }

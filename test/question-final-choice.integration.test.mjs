@@ -123,3 +123,53 @@ test('a final rule that does not hold on the reply says so, and an invalid one s
   assert.match(bad.join('\n'),/the first rule was kept: the later rule is not valid \(/);
   assert.deepEqual((await invalid.lock()).controls[0].predicate,provisional);
 });
+
+// During a visit a live answer needs somebody who can give it.
+const live={evaluateRuntime:true,runtimeProvider:{decideControl:async()=>true},authorizeRuntimeControl:()=>true};
+const contradicts=()=>({predicate:rule({kind:'json',path:'$.state',equals:'pending'}),now:false});
+
+// feature: stepActions/if
+test('two rules that contradict each other on the reply are both dropped, and the question is answered while the test runs',async t=>{
+  const f=await journey(t),warnings=[],lines=[];
+  await f.compile(contradicts,{...live,onWarning:w=>warnings.push(w),onLine:line=>lines.push(line)});
+  assert.equal(f.asked.length,2);
+  assert.match(warnings.join('\n'),/two rules for "Is the order confirmed\?" that contradict each other on the same reply, so neither was kept\. It is answered while the test runs/);
+  const [control]=(await f.lock()).controls;
+  assert.equal(control.mode,'runtime');
+  assert.equal('predicate' in control,false);
+  const [line]=lines.filter(item=>item.instruction==='Is the order confirmed?');
+  assert.equal(line.live,'unclear');
+  assert.equal(line.predicate,undefined);
+  // The lock verifies as it is, and nothing is asked or visited again.
+  f.seen.length=0;
+  await f.compile(()=>{throw Error('unexpected question');},{authorizeRuntimeControl:()=>true,frozen:true,live:undefined,allowGenerated:undefined});
+  await f.compile(()=>{throw Error('unexpected question');},live);
+  assert.deepEqual([f.seen,f.asked.length],[[],2]);
+});
+
+test('two rules that contradict each other stop the compile where a live answer is not allowed, and no lock is written',async t=>{
+  const f=await journey(t);
+  await assert.rejects(f.compile(contradicts,{...live,authorizeRuntimeControl:()=>false}),/contradict each other on the same reply, so neither was kept\. Deciding the question while the test runs is not allowed here\. Write what to look at/);
+  await assert.rejects(f.lock(),{code:'ENOENT'});
+});
+
+const chrome=process.env.MINIPERF_TEST_CHROME;
+const words='Order status: pending',pageRule=test=>({version:2,domain:'browser',cases:[{test:{kind:'text',contains:words,...test},value:true}]});
+for(const [name,first,now,mode] of [
+  ['an inverted first rule and a correct final rule for exact words leave no rule',{not:true},true,'runtime'],
+  ['a first and a final rule for exact words that agree leave a rule',{},false,'compiled']])
+  test(name,{skip:!chrome&&'Set MINIPERF_TEST_CHROME'},async t=>{
+    const dir=await mkdtemp(join(tmpdir(),'question-page-')),asked=[];
+    const server=createServer((request,response)=>response.writeHead(200,{'content-type':'text/html'}).end('<title>Order</title><p>Order status: '+(request.url==='/later'?'pending':'shipped')+'</p>'));
+    await new Promise(done=>server.listen(0,'127.0.0.1',done));
+    t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+    const file=join(dir,'page.yaml'),origin='http://127.0.0.1:'+server.address().port;
+    await writeFile(file,stringify({version:1,baseURL:origin,execution:[{scenario:'shop',executor:'browser'}],scenarios:{shop:{steps:[
+      {go:origin+'/now'},{id:'choice',if:{ai:`Does the visible page text contain the exact string "${words}"?`},then:[]},{go:origin+'/later'}]}}}));
+    await compileJourney(file,{signal:t.signal,allowGenerated:true,live:true,...live,compileProvider:{replies:2,compile:async()=>{throw Error('unexpected step');},
+      compilePredicate:async request=>{asked.push(request);return {kind:'compiled',...(request.evidence?.after?{predicate:pageRule({}),now:false}:{predicate:pageRule(first),now})};}}});
+    assert.equal(asked.length,2,'one choice and one final choice');
+    const [control]=parse(await readFile(lockPath(file),'utf8')).scenarios.shop.controls;
+    assert.equal(control.mode,mode);
+    if(mode==='compiled')assert.deepEqual(control.predicate,pageRule({}));else assert.equal('predicate' in control,false);
+  });
