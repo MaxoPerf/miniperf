@@ -11,6 +11,8 @@ import {siegeSamples} from '../import-siege.js';
 export {siegeReportLines} from '../import-siege.js';
 import {durationMs,mapping} from '../../plan.js';
 type Obj=Record<string,unknown>;
+// Siege cancels its threads when the time is over. Over HTTPS that can lock it up for good, and then it ignores SIGINT too.
+const endGraceMs=10_000;
 const positive=(v:unknown,fallback:number,label:string)=>{const n=v===undefined?fallback:v;if(typeof n!=='number'||!Number.isSafeInteger(n)||n<1||n>1000000)throw new Error(`${label} must be a positive integer`);return n;};
 // Raw whitespace in a Siege URL file separates the URL from a native
 // method and payload. Reserve that syntax for explicit script files.
@@ -31,6 +33,7 @@ function siegeUrl(item:Obj):string {
 }
 class Siege implements LifecycleInstance {
   private child?:ChildProcess;private done=false;private code:number|null=null;private signalName:NodeJS.Signals|null=null;private failure?:Error;private drained=false;
+  private planMs=0;private deadline=Infinity;private stuck=false;
   private readonly partitionId=randomUUID();
   private concurrency=1;
   private binary='';private dir='';private args:string[]=[];private env:NodeJS.ProcessEnv={};
@@ -55,6 +58,7 @@ class Siege implements LifecycleInstance {
     const limit=this.config.iterations===undefined
       ? ['--time',`${Math.ceil(duration/1000)}S`]
       : ['--reps',String(positive(this.config.iterations,1,'iterations'))];
+    if(this.config.iterations===undefined)this.planMs=Math.ceil(duration/1000)*1000;
     const root=resolve(typeof this.config.artifactsDir==='string'?this.config.artifactsDir:tmpdir());await mkdir(root,{recursive:true});this.dir=await mkdtemp(join(root,'siege-'));
     this.concurrency=concurrency;
     let rc=join(this.dir,'siegerc');
@@ -87,23 +91,35 @@ class Siege implements LifecycleInstance {
     this.env={...process.env,SIEGERC:rc,TZ:'UTC',...(this.config['rc-file']===undefined&&{HOME:this.dir})};
     if(this.config.captureErrorBodies===true)await context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:'Siege output does not contain failed-exchange bodies'});
   }
-  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:this.env,stdio:['ignore',out,err],detached:process.platform!=='win32'});this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
+  async startup(context:LifecycleContext){if(context.signal.aborted)throw context.signal.reason??new Error('Run aborted');const out=openSync(join(this.dir,'stdout.log'),'w',0o600),err=openSync(join(this.dir,'stderr.log'),'w',0o600);try{this.child=spawn(this.binary,this.args,{cwd:this.dir,env:this.env,stdio:['ignore',out,err],detached:process.platform!=='win32'});if(this.planMs)this.deadline=performance.now()+this.planMs+endGraceMs;this.child.once('error',e=>{this.failure=e;});this.child.once('close',(code,signal)=>{this.code=code;this.signalName=signal;this.done=true;});}finally{closeSync(out);closeSync(err);}}
   async check(context:LifecycleContext){
-    if(!this.done)return false;if(this.failure)throw new Error(`Failed to start siege: ${this.failure.message}`);
+    if(!this.done){
+      if(!this.stuck&&this.child?.pid&&performance.now()>this.deadline){this.stuck=true;this.kill('SIGKILL');}
+      return false;
+    }
+    if(this.failure)throw new Error(`Failed to start siege: ${this.failure.message}`);
     if(!this.drained){
       this.drained=true;
       const path=join(this.dir,'stdout.log');
       if((await stat(path)).size>64*1024*1024)throw new Error('siege output exceeds 64 MiB limit');
       const ref=typeof this.config.scenarioName==='string'?this.config.scenarioName:undefined;
       let seen=0;
-      for(const row of siegeSamples(await readFile(path),this.config.scenarioId as string,ref,this.env.HOME)){
+      let data=await readFile(path);
+      // A killed Siege leaves its last row half written.
+      if(this.signalName==='SIGKILL')data=data.subarray(0,data.lastIndexOf(10)+1);
+      for(const row of siegeSamples(data,this.config.scenarioId as string,ref,this.env.HOME)){
         context.signal.throwIfAborted();
         await context.emit({...row,concurrency:this.concurrency,partitionId:this.partitionId});
         seen++;
       }
+      if(this.stuck){
+        const late=`Siege did not end ${endGraceMs/1000} seconds after its planned time, so MiniPerf stopped it`;
+        if(!seen)throw new Error(`${late}. It had not saved any results; see ${this.dir}`);
+        await context.emit({kind:'diagnostic',severity:'warning',timestamp:Date.now(),executor:'siege',message:`${late}. Its last requests (up to 4 KB of results) can be missing.`});
+      }
       if(!seen&&this.code===0)throw new Error('siege completed without per-request result records');
     }
-    if(this.code!==0)throw new Error(`siege exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
+    if(this.code!==0&&!this.stuck)throw new Error(`siege exited ${this.code??`on ${this.signalName}`}; see ${this.dir}`);return true;
   }
   async postProcess(context:LifecycleContext){
     if(!this.done||this.drained)return;
@@ -112,7 +128,8 @@ class Siege implements LifecycleInstance {
     // the verdict, so the stopped process is not a second failure.
     await this.check({...context,signal:AbortSignal.timeout(10_000)}).catch(error=>context.emit({kind:'diagnostic',timestamp:Date.now(),executor:'siege',message:`Interrupted siege results: ${(error as Error).message}`}));
   }
+  private kill(signal:NodeJS.Signals){try{if(process.platform!=='win32')process.kill(-this.child!.pid!,signal);else this.child!.kill(signal);}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}}
   // Siege flushes its buffered result rows on SIGINT; SIGTERM discards them.
-  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGINT');else child.kill('SIGINT');}catch(e){if((e as NodeJS.ErrnoException).code!=='ESRCH')throw e;}await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{if(process.platform!=='win32')process.kill(-child.pid!,'SIGKILL');else child.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
+  async shutdown(){if(!this.child||this.done||!this.child.pid)return;const child=this.child;this.kill('SIGINT');await new Promise<void>(resolve=>{if(this.done)return resolve();const timer=setTimeout(()=>{try{this.kill('SIGKILL');}catch{}},3000);child.once('close',()=>{clearTimeout(timer);resolve();});});}
 }
 export const siegeExecutor:LifecycleModule={create(config){const engine=new Siege(mapping(config,'siege execution'));return masksItsFiles(engine,()=>engine['dir']);}};
