@@ -122,10 +122,10 @@ test('named screenshots stay in the private session and never overwrite files',n
   assert.deepEqual(await readdir(dir),[]);
   await session.execute({screenshot:{name:'first.png',fullPage:true}});
   await session.execute({screenshot:{path:'second.jpg'}});
-  await assert.rejects(session.execute({screenshot:'first.png'}),/already exists/);
+  await session.execute({screenshot:'first.png'});
   const [name]=await readdir(dir);
   const folder=join(dir,name);
-  assert.deepEqual((await readdir(folder)).sort(),['first.png','second.jpg']);
+  assert.deepEqual((await readdir(folder)).sort(),['first-2.png','first.png','second.jpg']);
   assert.equal((await readFile(join(folder,'first.png'))).subarray(1,4).toString(),'PNG');
   assert.equal((await readFile(join(folder,'second.jpg'))).subarray(0,2).toString('hex'),'ffd8');
   await session.close();
