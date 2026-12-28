@@ -1159,7 +1159,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           const code=runsScript(action)?String(spec.code??spec.expression??inner):undefined;
           const reading=code===undefined?['storeCookie','storeStorage'].includes(String(verb)):
             readsStorage.test(code)||vars.contains(code)||!!access?.read.some(name=>Object.hasOwn(scope,name)&&vars.contains(scope[name]));
-          const hide=(value:unknown)=>{if(!/^(?:true|false|null|undefined)$/.test(String(value)))onSensitive(value,false);};
+          const hide=(value:unknown)=>{if(typeof value==='object'&&value||!/^(?:true|false|null|undefined)$/.test(String(value)))onSensitive(value,false);};
           const kept=async()=>{
             const result=await execute();
             if(reading||verb==='storeString'&&vars.contains(result))hide(result);

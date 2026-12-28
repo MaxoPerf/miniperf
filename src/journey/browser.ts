@@ -100,7 +100,13 @@ function locator(frame: Frame, target: unknown): Locator {
 
 function alternatives(frame:Frame,target:unknown[]) {
   requireInput(target.length > 0, 'empty locator fallback list');
-  return target.map(s=>locator(frame,s));
+  return target.flatMap(s=>{
+    const words=isObject(s)&&(s.by==='linktext'?s.value:s.linktext);
+    if(typeof words!=='string'||!words.trim()) return [locator(frame,s)];
+    // Link text is what people see: a style may write it in capitals, and a label for screen readers may say something else.
+    const seen=words.trim().split(/\s+/).map(word=>word.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s+');
+    return [locator(frame,s),frame.locator('a').filter({hasText:new RegExp('^\\s*'+seen+'\\s*$','i')})];
+  });
 }
 
 /** The target did not get ready in time and nothing was sent to the page: the message says why, and that a second try is safe. */
@@ -288,12 +294,14 @@ async function diagnose(el:Locator|ElementHandle,fill:boolean) {
 // a real click or fill must never be replayed against a different element.
 async function readyAlternative(frame:Frame,targets:unknown[],mode:'click'|'fill'|'notclickable',
   deadline:number,signal:AbortSignal,found?:(index:number)=>void):Promise<Locator|undefined> {
-  const choices=alternatives(frame,targets).map(choice=>choice.filter({visible:true}));
+  requireInput(targets.length > 0, 'empty locator fallback list');
+  // One entry of the list can look in two ways, and the caller learns the entry.
+  const choices=targets.flatMap((target,position)=>alternatives(frame,[target]).map(choice=>({position,choice:choice.filter({visible:true})})));
   const probe=()=>({timeout:Math.min(250,remaining(deadline))});
   retry: while(true) {
     signal.throwIfAborted();
     let ready:Locator|undefined;
-    search: for(const [position,choice] of choices.entries()) {
+    search: for(const {position,choice} of choices) {
       for(const candidate of await choice.all()) {
         try {
           if(!await candidate.isEnabled(probe())) continue;
@@ -990,9 +998,9 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
         else if (target === 'parent') frame = frame.parentFrame() ?? page.mainFrame();
         else {
           const el = typeof target === 'string' && /^index=\d+$/.test(target) ?
-            frame.locator('iframe').nth(Number(target.slice(6))) :
+            frame.locator('iframe,frame').nth(Number(target.slice(6))) :
             typeof target === 'string' && target.startsWith('name=') ?
-              frame.locator('iframe[name=' + JSON.stringify(target.slice(5)) + ']') : locator(frame,target);
+              frame.locator(['iframe','frame'].map(tag=>tag+'[name=' + JSON.stringify(target.slice(5)) + ']').join()) : locator(frame,target);
           const handle = await el.elementHandle(opts);
           requireInput(handle,'frame element not found');
           const child = await handle.contentFrame();
