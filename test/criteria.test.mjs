@@ -69,6 +69,17 @@ test('sustained observations span an absent label and reset on an unavailable me
   }
 });
 
+test('a rule that fired stays fired when a later second has no data', () => {
+  const data = new ResultAggregator();
+  const evaluator = new CriteriaEvaluator(['avg-ct>0 for 2s']);
+  for (const [second, connectMs] of [[1,10], [2,10], [3,undefined]]) {
+    data.add({...sample('passed'), timestampMs: second * 1000, connectMs});
+    evaluator.observeSecond(second * 1000, data);
+  }
+  assert.equal(evaluator.finish(data).unavailable.length, 0);
+  assert.deepEqual(evaluator.reports().map(({triggered, unavailable}) => [triggered, unavailable]), [[true, false]]);
+});
+
 test('a measured zero and an absent connect time give different cumulative verdicts', () => {
   for (const connectMs of [0, undefined]) {
     const data = new ResultAggregator();

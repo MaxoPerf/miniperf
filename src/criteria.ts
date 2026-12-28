@@ -270,12 +270,12 @@ export class CriteriaEvaluator {
     return this.entries.map(entry => {
       const {criterion: c, triggered, unavailable, actual, missingLabel} = entry;
       return { rule: ruleText(entry), name: c.message || `${c.subject}${c.condition}${c.threshold}${c.percentage ? '%' : ''}`,
-        triggered, fail: c.fail, unavailable, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c) };
+        triggered, fail: c.fail, unavailable: unavailable && !triggered, ...(missingLabel && { missingLabel }), ...(missingLabel && c.optional && !triggered && { skipped: true as const }), message: c.message, actual, unit: unitOf(c) };
     });
   }
   state(): CriteriaState {
     const triggered = this.entries.filter(e => e.triggered).map(e => e.criterion);
     return { triggered, shouldStop: triggered.some(c => c.stop), failed: triggered.some(c => c.fail),
-      unavailable: this.entries.filter(e => e.unavailable).map(e => e.criterion) };
+      unavailable: this.entries.filter(e => e.unavailable && !e.triggered).map(e => e.criterion) };
   }
 }
