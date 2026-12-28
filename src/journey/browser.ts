@@ -1377,6 +1377,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     const budget = (action === 'pauseFor' ? ms(spec.duration ?? raw) : limit) + 1000 + (read ? Math.min(limit,4000) : 0);
     let timer: NodeJS.Timeout | undefined;
     let dispatched=false,expired=false;
+    let expire=()=>{};
+    // The search for the element may use up the time of the step. A repair by the model has limits of its own, so the clock stops meanwhile.
+    const untimed=(rung:HealOptions['full'])=>rung&&(async(attempt:number)=>{
+      clearTimeout(timer);
+      try {return await rung(attempt);}
+      finally {timer=setTimeout(expire,budget);}
+    });
+    const repair=heal&&{...heal,narrow:untimed(heal.narrow),full:untimed(heal.full)};
     try {
       const result=await Promise.race([
         (async () => {
@@ -1404,14 +1412,15 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             }
             return changes!.value;
           }
-          return perform(action,raw,spec,limit,()=>{dispatched=true;},heal);
+          return perform(action,raw,spec,limit,()=>{dispatched=true;},repair);
         })(),
         new Promise<never>((_,reject) => {
-          timer = setTimeout(() => {
+          expire=() => {
             expired=true;
             cancel();
             reject(new BrowserInputError('deadline exceeded'+stage+', session closed'));
-          },budget);
+          };
+          timer = setTimeout(expire,budget);
         })
       ]);
       clearTimeout(timer);
