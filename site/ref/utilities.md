@@ -297,7 +297,7 @@ console.log(lock);
 | --- | --- |
 | `checkFiles({files, entry})` | `problems` with file, line and column, and `missing`, the named files that are not in `files`. |
 | `stepLines({files, entry, scenario})` | One entry for each sentence: `id`, `text`, `depth`, `mode`, `directives` and `path`. |
-| `lockFor({files, inputs, entry, results})` | The text of the lock file. It compiles nothing. `inputs` holds the bytes of uploads, CSV files, data sets and proto files. A named file that you leave out stops it with `file_missing`. A project with tools or plugin files stops it with `not_hosted`. |
+| `lockFor({files, inputs, entry, results})` | The text of the lock file. It compiles nothing. `inputs` holds the bytes of uploads, CSV files, data sets and proto files. A named file that you leave out stops it with `file_missing`. A file that only a sentence names is needed when a result uploads it. A project with tools or plugin files stops it with `not_hosted`. |
 | `createJourneyProvider({provider: 'transport', transport, vision})` | A provider for the compiler. `vision: false` means that no picture of a page is made or offered. |
 
 The function `compileLines` from `@maxoperf/miniperf/compiler/server` takes such a provider and returns the lock rows of each line, ready to pass to `lockFor`. A request to your transport holds content of the page under test, so keep it out of your logs.

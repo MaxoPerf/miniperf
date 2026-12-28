@@ -50,6 +50,46 @@ test('a step is replaced or removed, secrets stay with the file and comments sta
   assert.match(lineDiff(current,text),/- +- request: \/health/);
 });
 
+test('no private value of the file reaches the provider, and each one stays in the file',async()=>{
+  const file=stringify({version:1,baseURL:'https://shop.example',scenarios:{main:{steps:[
+    {id:'a',request:{url:'https://bob:URLPW@shop.example/a?access_token=QUERY1&next=/b?sid=QUERY2&page=7',method:'POST',
+      headers:{'X-Auth':'HEADER1','X-Trace':'HEADER2',Accept:'text/html'},body:'user=ann&password=BODY1&pin=4711'}},
+    {id:'b',request:{url:'/b',method:'POST',json:{pwd:'JSON1',pin:12345,name:'Mug',nested:{sessionId:'JSON2'}}}},
+    {id:'c',request:{url:'/c',method:'POST',body:'{"password": "two WORDS1", "note": "Authorization: Bearer abc.DEF.1234"}'}},
+    {id:'d',request:{url:'/d',method:'POST',body:'<login><token>XML1</token><name>ann</name></login>'}},
+  ]}}});
+  const step=(id,request)=>({op:'replace',id,step:{id,request}});
+  const {ask,asked}=recorded({steps:[
+    step('a',{url:'https://[unchanged]@shop.example/v2?next=/b?sid=[unchanged]&access_token=[unchanged]&page=8',method:'POST',
+      headers:{'X-Auth':'[unchanged]','X-Trace':'[unchanged]',Accept:'text/html'},body:'user=ann&password=[unchanged]&pin=[unchanged]'}),
+    step('b',{url:'/b',method:'POST',json:{pwd:'[unchanged]',pin:'[unchanged]',name:'Cup',nested:{sessionId:'[unchanged]'}}}),
+  ]});
+  const result=await fromWords({kind:'requests',words:'use /v2 and page 8 in the first, and Cup in the second',current:file,ask});
+  const sent=JSON.stringify(asked[0].data);
+  assert.doesNotMatch(sent,/URLPW|QUERY|HEADER\d|BODY1|4711|JSON\d|12345|WORDS1|DEF|XML1/);
+  assert.match(sent,/page=7/);assert.match(sent,/text\/html/);assert.match(sent,/"Mug"/);assert.match(sent,/ann<\/name>/);
+  const [a,b]=result.steps.map(change=>change.step.request);
+  assert.equal(a.url,'https://bob:URLPW@shop.example/v2?next=/b?sid=QUERY2&access_token=QUERY1&page=8');
+  assert.deepEqual([a.body,a.headers],['user=ann&password=BODY1&pin=4711',{'X-Auth':'HEADER1','X-Trace':'HEADER2',Accept:'text/html'}]);
+  assert.deepEqual(b.json,{pwd:'JSON1',pin:12345,name:'Cup',nested:{sessionId:'JSON2'}});
+  // A mark where the file had no secret is refused, not written.
+  const wrong={steps:[step('d',{url:'/d?token=[unchanged]'})]};
+  await assert.rejects(fromWords({kind:'requests',words:'change d',current:file,ask:recorded(wrong,wrong).ask}),/only where the step had it/);
+});
+
+test('a typed value stays out of the request to the provider',async()=>{
+  const file='version: 1\nbrowser: {name: chrome}\nscenarios:\n  main:\n    steps:\n      - type: {css: "#password", value: TYPED1}\n';
+  const {ask,asked}=recorded({left:['x']});
+  await fromWords({kind:'requests',words:'nothing',current:file,ask});
+  assert.match(JSON.stringify(asked[0].data),/#password/);assert.doesNotMatch(JSON.stringify(asked[0].data),/TYPED1/);
+});
+
+test('a rule without a time window does not replace one that has it',()=>{
+  const rule=(more)=>({subject:'fail',condition:'>',threshold:'50%',stop:true,fail:true,...more});
+  const once=writeWords(current,{criteria:[rule({timeframe:'10s',logic:'for'})]});
+  assert.deepEqual(parse(writeWords(once,{criteria:[rule({threshold:'1%'})]})).reporting[0].criteria.map(row=>row.threshold),['50%','1%']);
+});
+
 test('load changes the first execution row and drops the keys that contradict it',async()=>{
   const {ask}=recorded({execution:{concurrency:50,rampUp:'30s',holdFor:'5m'},left:['from Frankfurt']});
   const result=await fromWords({kind:'load',words:'50 users for 5 minutes, ramp up 30 seconds, from Frankfurt',current,ask});

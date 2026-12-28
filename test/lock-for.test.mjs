@@ -119,9 +119,16 @@ test('files that steps name are part of the lock, as with the command',{timeout:
     const changed=make({...shopInputs,[name]:shopInputs[name]+'x\n'});
     assert.notEqual(changed,lock,name+' is part of the lock');
     const {[name]:_,...rest}=shopInputs;
+    if(name==='notes.txt')continue;
     assert.throws(()=>make(rest),{code:'file_missing',message:'file_missing: '+name});
   }
   assert.throws(()=>make(shopInputs,{files:{'shop.yaml':shop+'tools: {}\n'}}),{code:'not_hosted'});
+  // A file that only a sentence names, and a name in the body of a request, do not stop the command either.
+  const words=shop.replace('notes.txt','example.com').replace('      - id: loop','      - request: {url: https://a.test/, method: POST, json: {datasets: {a: {file: report.csv}}, upload: {file: x.png}}}\n      - id: loop');
+  const other=await folder(t,{'shop.yaml':words,...shopInputs});
+  await offline(join(other,'shop.yaml'));
+  const wanted=await readFile(join(other,'shop.lock.yaml'),'utf8');
+  assert.equal(make(shopInputs,{files:{'shop.yaml':words},results:resultsOf(wanted)}),wanted);
   assert.throws(()=>make(shopInputs,{results:{main:{steps:[]}}}),/hold no row/);
   assert.throws(()=>make({...shopInputs,'../out.txt':''}),/below the project/);
   assert.equal(leftovers(),before,'no folder is left, also after an error');

@@ -79,6 +79,13 @@ export function actionSequence(ai:Record<string,unknown>,mode:unknown,where:stri
 
 const childId=z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/);
 
+/** A pinned address is a web page or one that starts at the base address or with a variable. */
+const pinnedAddress=(fields:Record<string,unknown>)=>{
+  if(typeof fields.go!=='string'||!URL.canParse(fields.go)||fields.go==='about:blank')return true;
+  const url=new URL(fields.go);
+  return ['http:','https:'].includes(url.protocol)&&!url.username&&!url.password;
+};
+
 /** Validate every alternative before visiting any browser, including inactive pins. */
 export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown,where:string){
   if(ai.compiled===undefined) return;
@@ -90,7 +97,7 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
   // that they know. The others, such as doubleClick, are taken from such a list as they are.
   const plain=(raw:unknown)=>{const {id,...fields}=raw as Record<string,unknown>;return fields;};
   const held=list.every(raw=>raw&&typeof raw==='object'&&!Array.isArray(raw))&&
-    lockedActions.safeParse(list.map(plain)).success&&
+    lockedActions.safeParse(list.map(plain)).success&&list.every(raw=>pinnedAddress(plain(raw)))&&
     // A read that names no variable, on a step without `save`, would keep its value nowhere.
     list.every(raw=>!('storeText' in (raw as object)||'storeValue' in (raw as object))||[(raw as {save?:unknown}).save,save].some(name=>typeof name==='string'&&!!name.trim()));
   const locked=held&&ai.action===undefined&&ai.input===undefined;

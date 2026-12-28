@@ -22,7 +22,7 @@ export function sentenceFiles(step:Record<string,unknown>) {
 
 /** The files that a sentence gives to the page. Only one that uploads or attaches does: "example.com" elsewhere is no file. */
 export function sentenceUploads(text:unknown):string[] {
-  if(typeof text!=='string'||text.length>2000||!/\b(?:upload|attach)/i.test(text))return [];
+  if(typeof text!=='string'||text.length>2000||!/\b(?:upload|attach)(?:s|es|ed|ing)?\b/i.test(text))return [];
   const names=namedFiles(text);
   // "my photo.png" in quotes is one name, and its last word is none.
   return names.filter(name=>!names.some(other=>other.endsWith(' '+name)));

@@ -1,13 +1,17 @@
 import {Script} from 'node:vm';
 
+// "the cart shows 3 items" describes a check or a value: that sentence is for the AI. An expression looks like one and can be read as one.
+const expressionLike=(text:string)=>{
+  if(!(/[.()[\]=+*<>!?"'`]/.test(text)||/^(?:inner|outer|screen|page|scroll|device)[A-Z]\w*$/.test(text)))return false;
+  try{new Script('('+text+'\n)');return true;}catch{return false;} // read, never run
+};
+
 /** A sentence that already is an expression: the author wrote it, so no AI reads it. One that names a reference is left to the engine. */
 export function written(line:string):unknown[]|undefined{
   const check=/^(?:check|assert|verify|ensure|confirm)\s+(?:in|with|using)\s+javascript\s+that\s+(\S[\s\S]*?)\s*$/i.exec(line.trim())?.[1];
-  if(check)return check.includes('${')?undefined:[{assertEval:{expression:check,vars:{}}}];
+  if(check)return check.includes('${')||!expressionLike(check)?undefined:[{assertEval:{expression:check,vars:{}}}];
   const [,expression,save]=/^(?:please\s+)?(?:use|with|using|in|run)\s+javascript\s*(?:to\s+|,\s*)?(?:remember|store|save|keep)\s+(\S[\s\S]*?)\s+as\s+@?([A-Za-z_]\w{0,63})\s*\.?$/i.exec(line.trim())??[];
-  // "use JavaScript to save the order total as @total" describes a value: that sentence is for the AI.
-  if(!expression||expression.includes('${')||!(/[.()[\]=+*<>!?"'`]/.test(expression)||/^(?:inner|outer|screen|page|scroll|device)[A-Z]\w*$/.test(expression)))return;
-  try{new Script('('+expression+'\n)');}catch{return;} // read, never run
+  if(!expression||expression.includes('${')||!expressionLike(expression))return;
   return [{storeEval:{expression,vars:{}},save}];
 }
 

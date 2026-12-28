@@ -52,6 +52,9 @@ test('pins beside an action take each form that a lock row holds',()=>{
   assert.deepEqual(twin('act',twice,click),[twice,click]);
   assert.deepEqual(twin('act',twice),[twice]);
   assert.throws(()=>twin('assert',click),/does not match the runtime action/);
+  for(const go of ['javascript:alert(1)','file:///etc/passwd','https://u:p@a.test/'])for(const action of [undefined,'act'])
+    assert.throws(()=>twin(action,{go}),/expected one supported browser action/,go);
+  for(const go of ['/cart','${env.URL}/a','about:blank'])assert.deepEqual(twin('act',{go}),[{go}]);
   assert.throws(()=>twin('act',{go:{adress:'https://a.test/'}}),/expected one supported browser action/);
 });
 

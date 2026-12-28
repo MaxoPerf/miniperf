@@ -48,7 +48,8 @@ const currentSteps=(data:Row)=>{
   return leaves((data.scenarios as Record<string,Row>|undefined)?.[name]?.steps,['scenarios',name,'steps'],'steps');
 };
 
-const sameRule=(a:Row,b:Row)=>['subject','label','condition','stop','fail'].every(key=>(a[key]??'')===(b[key]??''));
+// A rule with a time window judges something else than one without, so it is never replaced by one.
+const sameRule=(a:Row,b:Row)=>!a.timeframe===!b.timeframe&&['subject','label','condition','stop','fail'].every(key=>(a[key]??'')===(b[key]??''));
 
 /** The current file with the result written into it. Comments and everything that the result does not name stay. */
 export function writeWords(text:string,result:WordsResult):string{
@@ -112,13 +113,48 @@ function added(after:string[],before:string[]){
 // ---- secrets of the current steps ------------------------------------------------------------------------------
 
 const hidden='[unchanged]';
-const privateKey=/pass|secret|token|authorization|cookie|api.?key|credential|bearer|signature/i;
+const privateKey=/pass|pwd|secret|token|auth(?!or)|cookie|session|api.?key|credential|bearer|signature|cvv|cvc|(?:^|[^a-z])(?:pin|sid|sig|otp|jwt)(?:$|[^a-z])/i;
+// Headers that say nothing private. The value of every other one is left out, because its name need not tell.
+const openHeaders=/^(?:accept(?:-\w+)?|content-type|content-language|cache-control|user-agent|origin|referer)$/i;
+const headerKeys=/^headers$/i;
+/** Secrets inside a text: `//user:password@`, `Bearer …`, known forms of keys, `<token>…</token>`, `"name": "value"` and `name=value`. */
+const spots=new RegExp([
+  /(?<user>\/\/)(?<login>[^/\s@"']+)(?=@)/,
+  /\b(?<scheme>(?:bearer|basic)\s+)(?<credential>[\w.~+/=-]{8,}|\[unchanged\])/,
+  /(?<shape>\bsk-[\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+)/,
+  /(?<open><(?<tag>[\w:.-]+)[^<>]*>)(?<content>[^<>]+)(?=<\/)/,
+  /(?<quoted>"(?<field>[\w.-]+)"\s*:\s*")(?<string>(?:[^"\\]|\\.)+)(?=")/,
+  /(?<left>(?<name>[\w.-]+)["']?\s*[=:]\s*["']?)(?<value>(?:(?:bearer|basic)\s+)?[^\s"'&;,<>{}]+)/,
+].map(part=>part.source).join('|'),'gi');
+/** The text with each secret replaced by what `change` gives for it. `key` says where it stands. */
+const secretsIn=(text:string,change:(key:string,secret:string)=>string):string=>text.replace(spots,(...match)=>{
+  const at=match.at(-1) as Record<string,string|undefined>;
+  const [before,key,secret]=at.user?[at.user,'//',at.login!]:at.scheme?[at.scheme,'bearer',at.credential!]:at.shape?['','shape',at.shape]:
+    at.open?[at.open,at.tag!,at.content!]:at.quoted?[at.quoted,at.field!,at.string!]:[at.left!,at.name!,at.value!];
+  if(secret.includes('${'))return match[0] as string;
+  if(at.user||at.scheme||at.shape||privateKey.test(key))return before+change(key.toLowerCase(),secret);
+  // An address in a value can hold one, too.
+  return before+secretsIn(secret,change);
+});
+const maskText=(text:string)=>secretsIn(text,()=>hidden);
 const mask=(value:unknown,key=''):unknown=>Array.isArray(value)?value.map(item=>mask(item,key)):
-  record(value)?Object.fromEntries(Object.entries(value).map(([name,item])=>[name,mask(item,privateKey.test(name)?name:key)])):
-  key&&typeof value==='string'&&!value.includes('${')?hidden:value;
-const restore=(value:unknown,old:unknown):unknown=>value===hidden&&old!==undefined?old:
-  Array.isArray(value)?value.map((item,i)=>restore(item,(old as unknown[]|undefined)?.[i])):
-  record(value)?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,restore(item,record(old)?old[key]:undefined)])):value;
+  record(value)?Object.fromEntries(Object.entries(value).map(([name,item])=>[name,
+    headerKeys.test(name)&&record(item)?Object.fromEntries(Object.entries(item).map(([header,text])=>[header,mask(text,openHeaders.test(header)?'':header)])):
+    // What a step types can be a password, whatever the field is called.
+    (name==='type'||name==='typeSecret')&&record(item)?Object.fromEntries(Object.entries(item).map(([part,text])=>[part,mask(text,part==='value'||part==='text'?part:'')])):
+    mask(item,privateKey.test(name)?name:key)])):
+  key&&(typeof value==='number'||typeof value==='string'&&!value.includes('${'))?hidden:typeof value==='string'?maskText(value):value;
+const restore=(value:unknown,old:unknown):unknown=>{
+  if(value===hidden&&old!==undefined)return old;
+  if(typeof value==='string'&&value.includes(hidden)&&typeof old==='string'){
+    // The same secret in a changed text: found again by its name, in order.
+    const known=new Map<string,string[]>();
+    secretsIn(old,(key,secret)=>{known.set(key,[...known.get(key)??[],secret]);return secret;});
+    return secretsIn(value,(key,secret)=>secret===hidden?known.get(key)?.shift()??hidden:secret);
+  }
+  return Array.isArray(value)?value.map((item,i)=>restore(item,(old as unknown[]|undefined)?.[i])):
+    record(value)?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,restore(item,record(old)?old[key]:undefined)])):value;
+};
 
 // ---- the three prompts -----------------------------------------------------------------------------------------
 
@@ -256,15 +292,15 @@ export async function fromWords({kind,words,current,ask,file}:WordsInput):Promis
   const data=(parseDocument(base).toJS()??{}) as Row;
   const found=current===undefined?[]:currentSteps(data);
   const input:Row={words,...(current!==undefined&&(
-    kind==='requests'?{...(data.baseURL!==undefined&&{baseURL:data.baseURL}),steps:found.map(({id,step})=>({id,step:mask(step)}))}:
-    kind==='load'?{execution:rows(data.execution)[0]??{}}:
-    {criteria:rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[],
+    kind==='requests'?{...(data.baseURL!==undefined&&{baseURL:mask(data.baseURL)}),steps:found.map(({id,step})=>({id,step:mask(step)}))}:
+    kind==='load'?{execution:mask(rows(data.execution)[0]??{})}:
+    {criteria:mask(rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[]),
       labels:found.flatMap(({step})=>record(step)&&record(step.request)&&typeof step.request.label==='string'?[step.request.label]:[])}))};
   const prompt=kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema);
   let problems:string[]=[],previous:unknown;
   for(let attempt=0;attempt<2;attempt++){
     let reply:unknown;
-    try{reply=await ask(prompt,JSON.stringify(attempt?{...input,previous,problems}:input));}
+    try{reply=await ask(prompt,JSON.stringify(attempt?{...input,previous,problems:problems.map(maskText)}:input));}
     catch(error){
       // A reply that is no JSON is an answer to repair. Everything else is a failure of the provider.
       if(!(error as Error).message.includes('invalid_response'))throw error;

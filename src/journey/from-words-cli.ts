@@ -1,5 +1,5 @@
 // `miniperf project write "words"`: show what the words add to a project file, and write it with --into.
-import {existsSync,readFileSync,writeFileSync} from 'node:fs';
+import {existsSync,readFileSync,realpathSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {stringify} from 'yaml';
 import {parseArgs} from '../cli-options.js';
@@ -25,6 +25,17 @@ export function lineDiff(before:string,after:string){
   }
   const near=(at:number)=>lines.slice(Math.max(0,at-2),at+3).some(line=>line[0]!==' ');
   return lines.filter((_,at)=>near(at)).join('\n');
+}
+
+/** Replaces the file in one step, so that a stop in between leaves the old one. It keeps the line ends, the rights and a link. */
+function replaceFile(file:string,before:string|undefined,text:string){
+  const now=existsSync(file)?readFileSync(file,'utf8'):undefined;
+  if(now!==before)throw Error(file+' changed while the AI answered. Nothing was written. Run the command again.');
+  const target=now===undefined?file:realpathSync(file),temporary=target+'.'+process.pid+'.tmp';
+  try{
+    writeFileSync(temporary,before?.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text,{flag:'wx',mode:now===undefined?0o666:statSync(target).mode});
+    renameSync(temporary,target);
+  }finally{rmSync(temporary,{force:true});}
 }
 
 export async function writeCommand(args:string[]){
@@ -61,10 +72,10 @@ export async function writeCommand(args:string[]){
           '\nA new file has no baseURL. Name full addresses in the words.');
       }
     }
-    if(text!==undefined)writeFileSync(file!,text);
+    if(text!==undefined)replaceFile(file!,current,text);
     const show=(value:string)=>console.log(value.split('\n').map(line=>safe(line)).join('\n'));
     if(result.question)show(result.question);
-    else if(changes)show(text===undefined?stringify({...result,left:undefined}).trimEnd():lineDiff(current??'',text));
+    else if(changes)show(text===undefined?stringify({...result,left:undefined}).trimEnd():lineDiff((current??'').replaceAll('\r\n','\n'),text));
     if(result.left)show('Not written: '+result.left.join('; '));
     if(text!==undefined)show('Wrote '+into);
     return changes?0:1;

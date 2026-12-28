@@ -440,7 +440,14 @@ async function offerFlows(bundle:Project,options:CompileSettings){
   // The open lines are the ones that no lock and no fixed reading answers.
   const open=(await openInTargets(bundle,targets,batch,{...options,liveQuestions:true})).filter(line=>!line.question&&!/^\s*use\s/i.test(line.instruction));
   const lines=open.map((line,index)=>({lineId:String(index),text:line.instruction}));
-  const found=await matchFlows(lines,flows,(prompt,data,stop)=>ask.ask!(prompt,data,stop),signal);
+  let found:Awaited<ReturnType<typeof matchFlows>>;
+  try{found=await matchFlows(lines,flows,(prompt,data,stop)=>ask.ask!(prompt,data,stop),signal);}
+  catch(error){
+    signal?.throwIfAborted();
+    // The question is an offer. Without it, the sentences are compiled as before.
+    options.onWarning?.('Not asked whether a sentence means a saved flow: '+(error as Error).message);
+    return;
+  }
   for(const {lineId,text} of lines){
     const uses=found.get(lineId);
     if(!uses)continue;

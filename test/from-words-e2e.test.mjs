@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {execFile} from 'node:child_process';
-import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {chmod,mkdtemp,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -12,6 +12,8 @@ import {StdioClientTransport} from '@modelcontextprotocol/sdk/client/stdio.js';
 import {model} from './from-words-model.mjs';
 
 const cli=resolve('dist/cli.js');
+/** Runs before the model answers. */
+let change;
 const answers={
   'GET /health and expect 200':{steps:[{op:'add',step:{request:{method:'GET',url:'/health',status:200}}}]},
   '2 users, 2 times each':{execution:{concurrency:2,iterations:2}},
@@ -21,7 +23,7 @@ const answers={
 async function project(t){
   const folder=await mkdtemp(join(tmpdir(),'mini-words-'));
   t.after(()=>rm(folder,{recursive:true,force:true}));
-  const peer=await model(t,({words})=>answers[words]);
+  const peer=await model(t,async({words})=>{await change?.();return answers[words];});
   const file=join(folder,'test.yaml');
   await writeFile(file,'# my test\nversion: 1\nbaseURL: '+peer.origin+'\nscenarios:\n  main:\n    steps:\n      - request: /start\n');
   return {folder,file,peer};
@@ -48,6 +50,17 @@ test('project write adds requests, load and criteria to a file that then passes 
   await assert.rejects(write('token=abc123secret','--into','test.yaml'),error=>/secret value/.test(error.stderr));
   await assert.rejects(write('GET /health and expect 200','--into','new.yaml'),error=>/A new file has no baseURL/.test(error.stderr));
   assert.equal(await readFile(file,'utf8'),written);
+  // The line ends and the rights of the file stay.
+  await writeFile(file,written.replaceAll('\n','\r\n'));await chmod(file,0o600);
+  await write('no failed requests','--kind','criteria','--into','test.yaml');
+  assert.equal(await readFile(file,'utf8'),written.replaceAll('\n','\r\n'));
+  assert.equal((await stat(file)).mode&0o777,process.platform==='win32'?0o666:0o600);
+  // What a person writes while the AI answers is not lost.
+  change=()=>writeFile(file,'# edited\n'+written);
+  await assert.rejects(write('GET /health and expect 200','--into','test.yaml'),error=>/changed while the AI answered/.test(error.stderr));
+  change=undefined;
+  assert.equal(await readFile(file,'utf8'),'# edited\n'+written);
+  assert.deepEqual((await readdir(folder)).filter(name=>name!=='.miniperf'),['test.yaml']);
 });
 
 // feature: mcpTools/project_write_preview

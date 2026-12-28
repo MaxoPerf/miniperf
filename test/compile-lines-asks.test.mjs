@@ -1,5 +1,6 @@
 // tier: integration
 // What a compile of lines does before and beside the AI: saved flows, written expressions, unnamed secrets and busy pages.
+import {written} from '../dist/journey/deterministic.js';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createServer} from 'node:http';
@@ -126,4 +127,16 @@ test('a compile on a terminal asks about a flow of the project once, and writes 
   await assert.rejects(readFile(join(dir,'shop.lock.yaml')),{code:'ENOENT'});
   await compile('use',{allowGenerated:true});
   assert.equal(asked.length,1,'--allow-generated compiles the sentence');
+  // The question is an offer: without it the compile goes on and says so.
+  await rm(join(dir,'shop.lock.yaml'),{force:true});
+  const warnings=[];
+  await compile('use',{compileProvider:{compile:async()=>[{click:{role:'button',name:'Sign in'}}],ask:async()=>{throw Error('no answer');}},live:undefined,confirmPage:async()=>{},onWarning:text=>warnings.push(text)});
+  assert.equal(asked.length,1);
+  assert.match(warnings.join(),/saved flow: .*no answer/);
+});
+
+test('an English sentence that only mentions JavaScript is left to the AI',()=>{
+  for(const line of ['Check with JavaScript that the cart shows 3 items','assert in javascript that all images loaded.','Verify using JavaScript that the total is correct','use JavaScript to save the order total as @total'])
+    assert.equal(written(line),undefined,line);
+  assert.deepEqual(written('Check with JavaScript that cart.items.length === 3'),[{assertEval:{expression:'cart.items.length === 3',vars:{}}}]);
 });

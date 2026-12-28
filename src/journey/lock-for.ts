@@ -27,11 +27,13 @@ type Row=Record<string,unknown>;
 const record=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const attempt=(read:()=>string[]|undefined)=>{try{return read()??[];}catch{return [];}};
 
-/** The files that the steps of a YAML text name: uploads, proto files, CSV loops, data sets and files that a sentence gives to the page. */
-function named(value:unknown,found:Set<string>){
+// What a request sends is data. A name in it is no file of the project.
+const payload=['json','body','form','params','headers'];
+/** The files that the steps of a YAML text name: uploads, proto files, CSV loops and data sets, with `sentences` also files that a sentence gives to the page. */
+function named(value:unknown,found:Set<string>,sentences:boolean){
   const add=(names:unknown[])=>{for(const name of names)if(typeof name==='string'&&name&&!name.includes('${'))found.add(posix.normalize(name));};
   if(Array.isArray(value)){
-    for(const item of value){add(sentenceUploads(item));named(item,found);}
+    for(const item of value){if(sentences)add(sentenceUploads(item));named(item,found,sentences);}
     return;
   }
   if(!record(value))return;
@@ -40,8 +42,9 @@ function named(value:unknown,found:Set<string>){
   const loop=value['for-each']??value.forEach;
   if(record(loop))add([loop.file]);
   if(record(value.datasets))add(Object.values(value.datasets).map(set=>record(set)?set.file:undefined));
-  add(sentenceUploads(record(value.ai)?value.ai.instruction:value.ai));
-  for(const item of Object.values(value))named(item,found);
+  if(sentences)add(sentenceUploads(record(value.ai)?value.ai.instruction:value.ai));
+  for(const [key,item] of Object.entries(value))
+    named(key==='request'&&record(item)?Object.fromEntries(Object.entries(item).filter(([name])=>!payload.includes(name))):item,found,sentences);
 }
 const documents=(files:Record<string,string>)=>Object.entries(files).flatMap(([name,text])=>{
   if(!/\.ya?ml$/i.test(name)||/\.lock\.ya?ml$/i.test(name))return [];
@@ -76,7 +79,7 @@ const has=(files:object,name:string)=>Object.keys(files).some(key=>posix.normali
  */
 export function checkFiles({files,entry}:{files:Record<string,string>;entry:string}):{problems:Problem[];missing:string[]}{
   const found=new Set<string>();
-  for(const document of documents(files))named(document,found);
+  for(const document of documents(files))named(document,found,true);
   const missing=new Set([...found].filter(name=>!has(files,name)));
   return inFolder(files,{},entry,(dir,file)=>{
     const stand=(name:string)=>{
@@ -118,7 +121,8 @@ export function lockFor({files,inputs={},entry,results}:{files:Record<string,str
     // Tools and plugin files are read from the machine that runs the test.
     if(record(document)&&(document.tools!==undefined||Array.isArray(document.plugins)&&document.plugins.some(item=>typeof item==='string'&&isPluginFile(item))))
       throw new LockError({code:'not_hosted',detail:'A project with tools or plugin files cannot be locked without its machine'});
-    named(document,found);
+    // The command goes on without a file that only a sentence names. One that a result uploads is needed.
+    named(document,found,false);
   }
   for(const name of uploaded(results))found.add(posix.normalize(name));
   const absent=[...found].find(name=>!has(files,name)&&!has(inputs,name));
