@@ -93,11 +93,11 @@ test('a page cannot choose the file that a file input gets',native,async t=>{
   assert.deepEqual((await events.read()).filter(event=>event.state!=='started').map(event=>event.state),['passed','passed','failed']);
 });
 
-test('a file input takes no file outside the project and no folder, and an empty value clears it',native,async t=>{
+test('a file input takes no file outside the project and no folder, an empty value clears it, and /dev/null is an empty file',native,async t=>{
   for(const [body,value] of [['<input type="file">','/etc/hostname'],['<input type="file">','../package.json'],['<input type="file" webkitdirectory>','.'],['<input type="file">','missing.txt']])
     await assert.rejects(run(t,body,()=>[{type:{css:'input',value}}]),/write the name of a project file/,value);
   const cleared=await run(t,'<input type="file" onchange="document.title=\'files \'+this.files.length">',
-    ()=>[{type:{css:'input',value:'a.txt'}},{assertTitle:'files 1'},{type:{css:'input',value:''}},{assertTitle:'files 0'}]);
+    ()=>[{type:{css:'input',value:'a.txt'}},{assertTitle:'files 1'},{type:{css:'input',value:''}},{assertTitle:'files 0'},{type:{css:'input',value:'/dev/null'}},{assertTitle:'files 1'}]);
   assert.equal(cleared.failed,0);
 });
 
