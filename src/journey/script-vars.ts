@@ -1,5 +1,6 @@
 import type {Frame} from 'playwright-core';
 import {isObject} from '../plan.js';
+import {noteFailure} from './failures.js';
 import {assign,resetNames,resetVariables,scriptInputs,unsetVariable} from './variables.js';
 
 type Fields=Record<string,unknown>;
@@ -23,6 +24,19 @@ export function scriptAccess(step:Fields):Access|undefined {
     };
     return {read:names('read'),write:names('write'),reset:names('reset')};
   }catch{throw Error('Script variables require read, write and reset lists of distinct ordinary names');}
+}
+
+export class UnknownScriptVariable extends Error {}
+/** Names come from the script as it is written, never from the page. */
+function unknownVariable(code:string,access:Access,scope:Fields){
+  const used=new Set([...code.matchAll(/\bvars\.([A-Za-z_]\w*)/g)].map(match=>match[1]));
+  const list=(names:string[])=>names.join(', ');
+  const missing=[...used].filter(name=>access.read.includes(name)?!Object.hasOwn(scope,name):
+    name!=='reset'&&!access.write.includes(name)&&!Object.hasOwn(scope,name));
+  const unlisted=[...used].filter(name=>!access.read.includes(name)&&!access.write.includes(name)&&Object.hasOwn(scope,name));
+  const text=missing.length?'unknown variable: '+list(missing):unlisted.length?'vars.read does not list '+list(unlisted):
+    'the script reads a variable that has no value or is not in vars.read';
+  return noteFailure(new UnknownScriptVariable(text),{reason:text});
 }
 
 /** The page was replaced below a call into it. */
@@ -75,7 +89,9 @@ export async function pageScript(frame:Frame,action:string,code:string,access:Ac
       });
       const value=await (run as (vars:unknown)=>unknown)(vars);
       return {ok:!!value,value:encode(value)??null,changes:[...changes]};
-    },payload);
+    },payload).catch(error=>{
+      throw error instanceof Error&&error.message.includes('Unknown script variable')?unknownVariable(code,access,scope):error;
+    });
     // Treat everything returned by the page as untrusted, even Proxy effects.
     if(typeof result.ok!=='boolean'||(result.value!==null&&typeof result.value!=='string')||
       !Array.isArray(result.changes)||result.changes.some(change=>{

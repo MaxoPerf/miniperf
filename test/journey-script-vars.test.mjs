@@ -17,6 +17,7 @@ async function fixture(t,steps,chrome=false){
     scenarios:{checkout:{steps}}
   }));
   const run=trustTools=>runJourney(file,{signal:AbortSignal.timeout(20000),trustTools,directory:join(dir,'results')});
+  run.results=join(dir,'results');
   run.compile=trustTools=>compileJourney(file,{signal:AbortSignal.timeout(20000),trustTools,live:true});
   return run;
 }
@@ -49,6 +50,23 @@ test('page script reads, changes, stores and resets named values with literal Ja
 test('a page script cannot write outside its declared names',live,async t=>{
   const run=await fixture(t,[{scriptEval:{code:'vars.other="wrong"',vars:{write:['name']}}}],true);
   await assert.rejects(run(true),/script|failed/i);
+});
+
+test('a script that reads an unknown or unlisted variable names it, in the error and in the results',live,async t=>{
+  const {readdir,readFile}=await import('node:fs/promises');
+  for(const [step,text] of [
+    [{scriptEval:{code:'return vars.x',vars:{read:['x']}}},'unknown variable: x'],
+    [{assertEval:{expression:'vars.typo === vars.name',vars:{read:['name']}}},'unknown variable: typo'],
+    [{storeEval:{expression:'vars.privateValue',vars:{read:['name']}},save:'a'},'vars.read does not list privateValue'],
+    // A name that the script puts together at run time is not repeated: it could hold text of the page.
+    [{scriptEval:{code:'return vars["pag"+"eText"]',vars:{}}},'the script reads a variable that has no value or is not in vars.read'],
+  ]){
+    const run=await fixture(t,[step],true);
+    await assert.rejects(run(true),error=>error.message.endsWith(': '+text)&&!error.message.includes('never sent')||assert.fail(error.message));
+    const files=(await readdir(run.results,{recursive:true})).filter(name=>/json/.test(name));
+    const results=(await Promise.all(files.map(name=>readFile(join(run.results,name),'utf8').catch(()=>'')))).join('\n');
+    assert.match(results,new RegExp('"responseMessage":"'+text+'"','i'));
+  }
 });
 
 test('frozen inspection requires browser action permission without running page scripts',async()=>{
