@@ -80,10 +80,11 @@ for (const [name, options, skip] of [
     assert.equal(await readFile(join(dir, saved[0]), 'utf8'), 'payload');
     await assert.rejects(execute({download: {css: '#dl', file: 'got.txt'}}), /already exists/);
     await assert.rejects(execute({download: {css: '#dl', file: '../x.txt'}}), /without directories/);
-    // screenshot: png bytes, saved once, rejects traversal and duplicates
+    // screenshot: png bytes, rejects traversal, keeps both pictures of one name
     const bytes = await execute({screenshot: {name: 'shot.png'}});
     assert.equal(Buffer.from(bytes).subarray(1, 4).toString(), 'PNG');
-    await assert.rejects(execute({screenshot: {name: 'shot.png'}}), /already exists/);
+    await execute({screenshot: {name: 'shot.png'}});
+    assert.ok((await readdir(dir, {recursive: true})).some(f => f.endsWith('shot-2.png')));
     await assert.rejects(execute({screenshot: {name: '../shot.png'}}), /PNG or JPEG/);
     // shadow root: locators pierce open shadow roots
     await execute({click: {css: '#sb'}});
@@ -91,7 +92,7 @@ for (const [name, options, skip] of [
     // settling: assertion after click waits for delayed DOM change
     await execute({click: '#late'});
     await execute({assertText: {css: '#late-out', expected: 'done'}});
-    // tabs: openWindow, switchWindow by index, closeWindow, last window protected
+    // tabs: openWindow, switchWindow by index, closeWindow
     const first = s.page;
     await execute({openWindow: '/second'});
     await execute({assertTitle: 'Second'});
@@ -103,7 +104,9 @@ for (const [name, options, skip] of [
     await execute({closeWindow: true});
     assert.equal(second.isClosed(), true);
     assert.equal(s.page, first);
-    await assert.rejects(execute({closeWindow: true}), /last window/);
+    // Closing the last window leaves an empty one in its place.
+    await execute({closeWindow: true});
+    assert.equal(await execute({storeUrl: true}), 'about:blank');
     await assert.rejects(execute({switchWindow: 9}), /window not found/);
   });
 }
@@ -147,7 +150,9 @@ test('chrome: a page target without a browser window is not a journey window', {
   assert.equal(await s.page.title(), 'Second');
   await execute({closeWindow: true});
   assert.equal(s.page, first);
-  await assert.rejects(execute({closeWindow: true}), /last window/);
+  // Closing the last window leaves an empty one in its place.
+  await execute({closeWindow: true});
+  assert.equal(await execute({storeUrl: true}), 'about:blank');
 });
 
 // TASK-1936 AC3: unavailable combinations are refused before any allocation or traffic.

@@ -55,6 +55,9 @@ test('profile on plain labels, outcomes and errors per executor',()=>platform(()
   assert.equal(pw.label,'spec');assert.deepEqual(pw.error,{code:'500',message:'timeout'});assert.equal(pw.outcome,'failed_error_code');
   assert.equal(tx([failed('spec',{failureKind:'unknown',responseCode:'404'})],'playwright').error.code,'404');
   assert.equal(tx([failed('spec',{failureKind:'unknown',responseCode:'200'})],'playwright').error.code,'500');
+  // A failed expect is an assertion, with or without an error status of the page.
+  for(const responseCode of [undefined,'200','404'])
+    assert.equal(tx([failed('spec',{failureKind:'assertion',responseCode,message:'expect(received).toBe(expected)'})],'playwright').outcome,'failed_assertion');
   const selenium=tx([failed('Open',{failureKind:'assertion',message:'AssertionError: title was X'})],'selenium');
   assert.equal(selenium.label,'Open');assert.equal(selenium.outcome,'failed_assertion');assert.deepEqual(selenium.error,{code:'',message:'AssertionError: title was X'});
   const coded=tx([failed('x::y',{failureKind:'error-code',responseCode:'503',message:'down'})],'pytest');

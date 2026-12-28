@@ -102,6 +102,43 @@ test('a load run reports every request with its address, users, bytes, latency a
   });
 });
 
+// feature: executors/apiritif
+test('a unittest check fails the last request before it, and only that one',live,async t=>{
+  const {base}=await server(t);
+  const checked=async body=>{
+    const {dir}=await workspace(t);
+    return withProfile({MINIPERF_RESULT_PROFILE:'platform',MINIPERF_REDACT_ENV:'PROBE_SECRET',PROBE_SECRET:'hidden-value'},async()=>{
+      const script=join(dir,'test_own.py');
+      await writeFile(script,`import unittest, apiritif
+from apiritif import http
+
+class Journey(unittest.TestCase):
+    def test_journey(self):
+${body.replace(/^/gm,'        ')}
+`);
+      const run=await prepareApiritif(dir,{},1,1,0,0,script);
+      const {code,output,drains}=await execute(dir,run);
+      assert.equal(code,0,output);
+      return caseEvents([...drains.flat(),...await finishApiritif(run)],identity).filter(event=>event.kind==='observation')
+        .map(event=>[event.label.replace(base,''),event.outcome,event.error?.message ?? '']);
+    });
+  };
+  const both=await checked(`with apiritif.smart_transaction('both'):
+    first = http.get('${base}/ok')
+    self.assertRegex(str(first.status_code), '2..')
+    second = http.get('${base}/missing')
+    self.assertRegex(str(second.status_code), '2..')`);
+  assert.deepEqual(both.map(row=>row.slice(0,2)),[['/ok','passed'],['/missing','failed_error_code']]);
+  assert.match(both[1][2],/Regex.*404/);
+  const outside=await checked(`response = http.get('${base}/ok')
+self.assertEqual(response.status_code, 201, 'wanted 201 hidden-value')`);
+  assert.deepEqual(outside.map(row=>row.slice(0,2)),[['/ok','failed_assertion']]);
+  assert.match(outside[0][2],/wanted 201/);
+  assert.doesNotMatch(outside[0][2],/hidden-value/);
+  assert.deepEqual((await checked(`with apiritif.smart_transaction('fine'):
+    self.assertEqual(http.get('${base}/ok').status_code, 200)`)).map(row=>row.slice(0,2)),[['/ok','passed']]);
+});
+
 async function files(root){
   const out=[];
   for(const name of await readdir(root,{recursive:true,withFileTypes:true}))

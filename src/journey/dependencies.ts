@@ -1,6 +1,6 @@
 import {childSlots} from './control.js';
 import {createHash} from 'node:crypto';
-import {closeSync,constants,fstatSync,openSync,readSync,realpathSync} from 'node:fs';
+import {closeSync,constants,fstatSync,openSync,readSync,realpathSync,statSync} from 'node:fs';
 import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {fields,stepLocations,type Project,type Journey} from './project.js';
 import {authoredInputs} from './authored-inputs.js';
@@ -22,6 +22,14 @@ export function localFile(root:string,name:string) {
   if(!key||isAbsolute(name)||isAbsolute(key)||key==='..'||key.startsWith('..'+sep)||realpathSync(file)!==file)
     throw Error('Expected a project-local dependency');
   return file;
+}
+
+/** The regular file inside the project that a relative or absolute name means, else false. */
+export function projectFile(root:string,name:string):string|false {
+  try {
+    const file=localFile(root,isAbsolute(name) ? relative(realpathSync(root),realpathSync(name)) : name);
+    return statSync(file).isFile()&&file;
+  } catch { return false; }
 }
 
 function filePin(root:string,name:string) {

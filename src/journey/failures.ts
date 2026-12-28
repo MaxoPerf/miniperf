@@ -12,6 +12,7 @@ import {preparedHttpAssertion} from './control.js';
 import {privateField} from './api-native-payload.js';
 import {interruption,networkCode} from './outcomes.js';
 import {browserActions} from './declarations.js';
+import {MissingVariable} from './variables.js';
 
 export interface StepFailure {
   step:string; path:string; file:string; line?:number; scenario:string; action:string;
@@ -190,7 +191,8 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
   const interrupted=interruption(error);
   const detail=failureOf(error);
   let message:string;
-  const own=error instanceof Error&&(error as {safeMessage?:boolean}).safeMessage===true?error.message:undefined;
+  // A missing variable is known by the name that the file gives it. It has no value to show.
+  const own=error instanceof Error&&((error as {safeMessage?:boolean}).safeMessage===true||error instanceof MissingVariable)?error.message:undefined;
   // A page check may compare with a value that a step read from the page, so its text is the one in the file.
   const wantedText=detail?.field==='browser'?step&&authored(step,detail).expected:detail?.expected;
   if(interrupted==='uncertain')message='Result unknown. Check for side effects before you run it again.';

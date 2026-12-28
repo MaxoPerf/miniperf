@@ -3,27 +3,26 @@ import { createReadStream } from 'node:fs';
 import { open, readdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { LifecycleContext } from '@maxoperf/miniperf-sdk';
-import { MASK, redactValues, secretPattern } from '../../result-profile.js';
+import { maskSecrets, redactValues, secretMatches } from '../../result-profile.js';
 
 /** The file in pieces, masked. A piece ends before any text that the next one could turn into a (longer) secret. */
 async function* masked(path: string, values: readonly string[], size: number): AsyncGenerator<{ text: string; found: boolean }> {
-  const secret = secretPattern(values, true);
-  // The longest spelling of one character has 12, and a line feed can have a carriage return before it.
-  const longest = 24 * Math.max(...values.map(value => value.length));
+  // The longest spelling of one character has 34, and a line feed with its carriage return has 58.
+  const longest = 64 * Math.max(...values.map(value => value.length));
   let rest = '';
   // One character per byte keeps every other byte as it is.
   for await (const chunk of createReadStream(path, { encoding: 'latin1', highWaterMark: size })) {
     const raw = rest + chunk;
     let end = Math.max(0, raw.length - longest + 1);
-    for (const match of raw.matchAll(secret)) {
-      if (match.index >= end) break;
-      end = Math.max(end, match.index + match[0].length);
+    for (const [start, after] of secretMatches(raw, values, true)) {
+      if (start >= end) break;
+      end = Math.max(end, after);
     }
-    const piece = raw.slice(0, end), text = piece.replace(secret, MASK);
+    const piece = raw.slice(0, end), text = maskSecrets(piece, values, true);
     rest = raw.slice(end);
     yield { text, found: text !== piece };
   }
-  const text = rest.replace(secret, MASK);
+  const text = maskSecrets(rest, values, true);
   yield { text, found: text !== rest };
 }
 

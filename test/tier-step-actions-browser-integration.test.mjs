@@ -118,5 +118,7 @@ test('upload, download and screenshot move real files and never replace one',nat
   const heights=[];
   for(const name of ['whole.png','view.png'])heights.push((await saved(name)).readUInt32BE(20));
   assert.ok(heights[0]>=3000&&heights[1]===720,String(heights));
-  await assert.rejects(execute({screenshot:'view.png'}),/screenshot already exists/);
+  // A second picture of the same name keeps the first one.
+  await execute({screenshot:'view.png'});
+  assert.equal((await saved('view-2.png')).readUInt32BE(20),720);
 });
