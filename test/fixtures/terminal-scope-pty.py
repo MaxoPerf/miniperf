@@ -27,12 +27,13 @@ proc = subprocess.Popen(sys.argv[1:], stdin=slave, stdout=slave, stderr=slave, c
 os.close(slave)
 screen = '\x1b[H\x1b[2J'
 frames = []
-suite_deadline = time.monotonic() + 25
+suite_deadline = time.monotonic() + 35
 
 
 def expect(needles):
     data = b''
-    deadline = min(suite_deadline, time.monotonic() + 8)
+    # Only a limit for a hang: Node alone can need ten seconds on a crowded CI machine.
+    deadline = min(suite_deadline, time.monotonic() + 25)
     while time.monotonic() < deadline:
         if select.select([master], [], [], 0.1)[0]:
             try:
