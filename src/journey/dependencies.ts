@@ -26,6 +26,8 @@ export function localFile(root:string,name:string) {
 
 /** The regular file inside the project that a relative or absolute name means, else false. */
 export function projectFile(root:string,name:string):string|false {
+  // An empty file. It holds nothing of the machine.
+  if(name==='/dev/null')return name;
   try {
     const file=localFile(root,isAbsolute(name) ? relative(realpathSync(root),realpathSync(name)) : name);
     return statSync(file).isFile()&&file;
