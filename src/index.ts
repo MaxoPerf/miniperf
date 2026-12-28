@@ -26,6 +26,7 @@ export {createProvider as createJourneyProvider,type JourneyProviderOptions,type
 export {checkFiles,lockFor,LockError,type LockRow,type ControlRow,type ScenarioLock} from './journey/lock-for.js';
 export type {Problem} from './journey/validate.js';
 export {stepLines,type StepLine} from './journey/step-lines.js';
+export {fromWords,writeWords,type StepChange,type WordsInput,type WordsKind,type WordsResult} from './journey/from-words.js';
 export type {CompileFlow,ParameterType} from './compiler/server.js';
 /** The two shapes of an AI answer to a question: a rule over the page or the reply, or a request to look at more of the visit. */
 export {anyPredicateSchema} from './journey/predicate.js';

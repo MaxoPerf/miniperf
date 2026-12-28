@@ -1,0 +1,25 @@
+- {"id":"load-001","words":"100 users for 10 minutes, ramp up over 1 minute","want":{"execution":{"concurrency":100,"rampUp":"1m","holdFor":"10m"}},"held":false}
+- {"id":"load-002","words":"50 users for 5 minutes","want":{"execution":{"concurrency":50,"holdFor":"5m"}},"held":false}
+- {"id":"load-003","words":"Ramp to 2000 users over 5 minutes and hold for 30 minutes","want":{"execution":{"concurrency":2000,"rampUp":"5m","holdFor":"30m"}},"held":false}
+- {"id":"load-004","words":"Soak test: 200 users for 2 hours","want":{"execution":{"concurrency":200,"holdFor":"2h"}},"held":false}
+- {"id":"load-005","words":"20 users, 100 iterations each","want":{"execution":{"concurrency":20,"iterations":100}},"held":false}
+- {"id":"load-006","words":"one user, once","want":{"execution":{"concurrency":1,"iterations":1}},"held":false}
+- {"id":"load-007","words":"1.5k users for 15 minutes","want":{"execution":{"concurrency":1500,"holdFor":"15m"}},"held":false}
+- {"id":"load-008","words":"half a thousand users for one hour with a 10 minute ramp","want":{"execution":{"concurrency":500,"rampUp":"10m","holdFor":"1h"}},"held":false}
+- {"id":"load-009","words":"2 thousand virtual users, warm up 90 seconds, then steady for 20 minutes","want":{"execution":{"concurrency":2000,"rampUp":"90s","holdFor":"20m"}},"held":false}
+- {"id":"load-010","words":"2 Minuten lang 30 Nutzer","want":{"execution":{"concurrency":30,"holdFor":"2m"}},"held":false}
+- {"id":"load-011","words":"300 usuarios durante 10 minutos con rampa de 2 minutos","want":{"execution":{"concurrency":300,"rampUp":"2m","holdFor":"10m"}},"held":false}
+- {"id":"load-012","words":"twenty five users for ninety seconds","want":{"execution":{"concurrency":25,"holdFor":"90s"}},"held":false}
+- {"id":"load-013","words":"40 VUs, ramp 0, hold 45s","want":{"execution":{"concurrency":40,"holdFor":"45s"}},"held":false}
+- {"id":"load-014","words":"run 500 concurrent users for an hour and a half","want":{"execution":{"concurrency":500,"holdFor":"90m"}},"held":false}
+- {"id":"load-015","words":"5 users each doing the flow 3 times, start them over 15 seconds","want":{"execution":{"concurrency":5,"iterations":3,"rampUp":"15s"}},"held":false}
+- {"id":"load-016","words":"80 users for half an hour from Frankfurt","want":{"execution":{"concurrency":80,"holdFor":"30m"},"left":["from Frankfurt"]},"held":false}
+- {"id":"load-017","words":"1000 users split 60/40 between us-east-1 and eu-west-1 for 15 minutes","want":{"execution":{"concurrency":1000,"holdFor":"15m"},"left":["split"]},"held":false}
+- {"id":"load-018","words":"250 users for 8 minutes on 5 runners","want":{"execution":{"concurrency":250,"holdFor":"8m"},"left":["5 runners"]},"held":false}
+- {"id":"load-019","words":"100 users for 10 minutes, at most 200 requests per second","want":{"execution":{"concurrency":100,"holdFor":"10m"},"left":["requests per second"]},"held":false}
+- {"id":"load-020","words":"60 users, ramp up in one minute, run for a quarter of an hour, cap at 50 rps","want":{"execution":{"concurrency":60,"rampUp":"1m","holdFor":"15m"},"left":["requests per second"]},"held":false}
+- {"id":"load-021","words":"100 new requests every second for 5 minutes, no matter how slow the answers are","want":{"execution":{"arrivalRate":100,"holdFor":"5m"}},"held":false}
+- {"id":"load-022","words":"Spike: get to 800 users within 10 seconds and keep them for 2 minutes","want":{"execution":{"concurrency":800,"rampUp":"10s","holdFor":"2m"}},"held":false}
+- {"id":"load-023","words":"Smoke test with 2 users for 30 seconds","want":{"execution":{"concurrency":2,"holdFor":"30s"}},"held":false}
+- {"id":"load-024","words":"10k users over 30 min ramp, 1h hold","want":{"execution":{"concurrency":10000,"rampUp":"30m","holdFor":"1h"}},"held":false}
+- {"id":"load-025","words":"75 users for 1h 15m","want":{"execution":{"concurrency":75,"holdFor":"75m"}},"held":false}
