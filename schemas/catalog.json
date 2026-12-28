@@ -34956,10 +34956,13 @@
             ]
           }
         }
-      ]
+      ],
+      "patternProperties": {
+        "^x-": {}
+      }
     },
-    "digest": "sha256:b4041cc67c7686a91d1924d8907db4b6ff89c2c3242c97ade7990262daea6d48",
-    "changes": "ai.compiled takes every action that a row of the lock holds, such as storeTitle, doubleClick or a request. Failure criteria take the subjects throughput and concurrency."
+    "digest": "sha256:4437334da5c22488145dec57d9842a332b8d71ae87183f809a58d0919dc313d7",
+    "changes": "ai.compiled takes every action that a row of the lock holds, such as storeTitle, doubleClick or a request. Failure criteria take the subjects throughput and concurrency. A key that starts with x- at the top level is a note of the author."
   },
   {
     "id": "journey-project",

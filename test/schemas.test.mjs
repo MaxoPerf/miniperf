@@ -204,3 +204,12 @@ test('plugin manifest optionalCapabilities is additive in 1.1.0', () => {
   assert.equal(minimumVersion('plugin-manifest',{...base,optionalCapabilities:['x']}),'1.1.0');
   assert.equal(minimumVersion('plugin-manifest',base),'1.0.0');
 });
+
+test('new name patterns are additive only on a closed object and beside its known keys',()=>{
+  const closed={type:'object',properties:{name:{type:'string'}},additionalProperties:false};
+  const check=(before,after)=>checkCompatibility(before,after,'1.0.0','1.1.0','Notes of the author in keys that start with x-.');
+  assert.deepEqual(check(closed,{...closed,patternProperties:{'^x-':{}}}),[]);
+  assert.match(check(closed,{...closed,patternProperties:{'^n':{type:'number'}}}).join(),/patternProperties changed/);
+  const open={type:'object',properties:closed.properties};
+  assert.match(check(open,{...open,patternProperties:{'^x-':{type:'string'}}}).join(),/patternProperties changed/);
+});

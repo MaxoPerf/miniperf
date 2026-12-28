@@ -86,12 +86,14 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
   const list=Array.isArray(ai.compiled)?ai.compiled:[ai.compiled];
   if(!list.length||list.length>maxCompiledActions)
     throw Error(where+': ai.compiled needs 1 to '+maxCompiledActions+' actions');
-  // Without a runtime intent, a list that a lock row can hold is taken as the lock takes it. With one, the narrow rules below stay.
+  // Without a runtime intent, a list that a lock row can hold is taken as the lock takes it. With one, the rules below stay for each action
+  // that they know. The others, such as doubleClick, are taken from such a list as they are.
   const plain=(raw:unknown)=>{const {id,...fields}=raw as Record<string,unknown>;return fields;};
-  const locked=ai.action===undefined&&ai.input===undefined&&list.every(raw=>raw&&typeof raw==='object'&&!Array.isArray(raw))&&
+  const held=list.every(raw=>raw&&typeof raw==='object'&&!Array.isArray(raw))&&
     lockedActions.safeParse(list.map(plain)).success&&
     // A read that names no variable, on a step without `save`, would keep its value nowhere.
     list.every(raw=>!('storeText' in (raw as object)||'storeValue' in (raw as object))||[(raw as {save?:unknown}).save,save].some(name=>typeof name==='string'&&!!name.trim()));
+  const locked=held&&ai.action===undefined&&ai.input===undefined;
   const ids=new Set<string>();
   return list.map((raw,index)=>{
     const at=where+'.ai.compiled['+index+']';
@@ -103,6 +105,7 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     }
     if(locked)return {id:id as string|undefined,action:fields as z.infer<typeof twin>};
     const parsed=twin.safeParse(fields);
+    if(!parsed.success&&held&&ai.action==='act')return {id:id as string|undefined,action:fields as z.infer<typeof twin>};
     if(!parsed.success)throw Error(at+': expected one supported browser action');
     const action=parsed.data;
     const kind='pauseFor' in action||'scriptEval' in action||'click' in action||'go' in action||'press' in action||'wait' in action||'select' in action||'hover' in action||'drag' in action||'upload' in action||'switchFrame' in action||'dialog' in action?'act':'type' in action?'type':

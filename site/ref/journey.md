@@ -147,6 +147,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `workspace` | Project | Portable defaults for `ai.mode`, `directives` and `instructions`. |
 | `ai`, `directives`, `instructions` | Project or scenario | Set `ai.mode` here. Place shared guidance alongside `ai`. |
 | `plugins` | Project | Installed packages or project files such as `./plugins/burst.ts`, whose parts the journey can name. Preview. See [Engine plugins](../guides/engine-plugins.md). |
+| `x-…` | Project | Notes of your own, such as `x-owner: shop team`. MiniPerf accepts them and does nothing with them. |
 | `outputs` | Project | List of `{plugin, with}` entries that receive every sample. MiniPerf still writes its own result files. |
 | `transport` | Scenario | `{plugin, with}` that sends this scenario's HTTP `request` steps. `websocket` and `grpc` steps bypass it. |
 | `requestHooks` | Scenario | List of `{plugin, with}` entries that change each request and response of HTTP `request` steps. `websocket` and `grpc` steps bypass them. |

@@ -1060,6 +1060,9 @@ export function checkCompatibility(before: Schema, after: Schema, oldVersion: st
         if (key === 'default') { errors.push(`${path} default changed`); breaking = true; }
         else if (key !== '$id') metadata = true;
       } else if (key === 'items' && a[key] && b[key] && typeof a[key] === 'object' && typeof b[key] === 'object') walk(a[key] as Schema, b[key] as Schema, `${path}/*`);
+      // On a closed object, names that no pattern allowed before were refused. A pattern that fits a known key would narrow that key.
+      else if(key==='patternProperties'&&a[key]===undefined&&a.additionalProperties===false&&
+          !Object.keys(b[key] as Schema).some(pattern=>Object.keys(newProps).some(name=>new RegExp(pattern,'u').test(name))))additive=true;
       // A guard for a newly introduced wire discriminator cannot narrow the old version.
       else if(key==='allOf'&&a.allOf===undefined&&oldRequired.includes('schemaVersion')&&
           typeof oldProps.schemaVersion?.const==='string'&&Array.isArray(b.allOf)&&b.allOf.every(guard=>{

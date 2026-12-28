@@ -1083,6 +1083,8 @@ function earlyStopSchema(){
 function lockPinsSchema(){
   const schema=structuredClone(earlyStopSchema()) as unknown as Shape;
   schema.$id='urn:miniperf:journey-project:1.38.0';
+  // Notes of the author, which nothing reads.
+  schema.patternProperties={'^x-':{}};
   // The lock has a list for each release of it. A pin is one action of any of them, with or without an id.
   const found=new Map<string,Shape>();
   (function collect(node:unknown){
@@ -1109,7 +1111,7 @@ function lockPinsSchema(){
 export const journeyContracts = [
   {
     kind:'project', version:'1.38.0' as const,
-    changes:'ai.compiled takes every action that a row of the lock holds, such as storeTitle, doubleClick or a request. Failure criteria take the subjects throughput and concurrency.',
+    changes:'ai.compiled takes every action that a row of the lock holds, such as storeTitle, doubleClick or a request. Failure criteria take the subjects throughput and concurrency. A key that starts with x- at the top level is a note of the author.',
     schema:lockPinsSchema(),
   },
   {

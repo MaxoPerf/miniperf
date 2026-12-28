@@ -444,7 +444,7 @@ function dependencyReader(root:string,options:FlowOptions){
     expandShortForms(data);
     if (!record(data)) throw Error(`Expected mapping in ${key}`);
     if(options.nativeApi&&kind==='flow'){
-      const supported=['steps','parameters','outputs','mode','directives','instructions'];
+      const supported=['description','steps','parameters','outputs','mode','directives','instructions'];
       if(Object.keys(data).some(field=>!supported.includes(field)))throw Error('Unsupported native API flow field in '+key);
     }
     documents.set(cacheKey,data);
@@ -717,13 +717,13 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
               step.ai=ai={...ai,action:verb};
               action=verb;
             }
-            // Workspace pins are versioned alternatives. Fresh compilation ignores
-            // them after validating their structure and compatibility.
-            if(chosen?.mode==='compile-on-run' && ai.compiled!==undefined){
-              compiledTwin(ai,step.save,'compiled',output);
-              const {compiled,...fresh}=ai;
-              step.ai=ai=fresh;
-            }
+          }
+          // Pins are alternatives. A test, a flow or a call that compiles afresh ignores
+          // them after validating their structure and compatibility.
+          if(chosen?.mode==='compile-on-run' && ai.mode===undefined && (step.mode===undefined||file.startsWith('maxoperf://')) && ai.compiled!==undefined){
+            compiledTwin(ai,step.save,'compiled',output);
+            const {compiled,...fresh}=ai;
+            step.ai=ai=fresh;
           }
           actionSequence(ai,chosen?.mode,output);
           if(Array.isArray(ai.tools)&&ai.tools.some(t=>typeof t!=='string'))runtimeTools(ai.tools,chosen?.mode??'auto');

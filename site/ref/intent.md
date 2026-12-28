@@ -60,7 +60,7 @@ Guidance accumulates in the same scope order. Put `directives` and `instructions
 | --- | --- | --- |
 | `auto` | Use an inline pin, matching lock, or AI compile. | A plain unresolved visual instruction may compile to the single lock action `runtime: assert`. Check for `runtime (lock)` in the plan. |
 | `compiled` | Use reviewed actions, matching lock, or AI compile. | No automatic deferral to visual evaluation. Use `--frozen` to require existing compiled results. |
-| `compile-on-run` | Ask the AI provider again before each run. | Rejects inline pins and frozen replay. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
+| `compile-on-run` | Ask the AI provider again before each run. | Rejects frozen replay, and inline pins on a step that sets this mode itself. When a test, a flow or a `use` sets it, the pins of the steps inside are ignored. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
 | `runtime` | Evaluate the current browser observation. | Inline alternatives remain validated but inactive. A live evaluator is still required with `--frozen`. |
 
 Automatic visual deferral requires `auto` mode with no pinned action, explicit action, input, tools, form data, or save destination. Use explicit runtime mode when the test must inspect pixels. The lock marker belongs in generated output. In source, write `mode: runtime`.
