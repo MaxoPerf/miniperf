@@ -79,6 +79,8 @@
   "frame-origin": "Also record frames from this origin.",
   "git": "Add a code library from this Git repository URL.",
   "library": "Add a published library as NAME with an optional version.",
+  "into": "With project write, the project file to change. Without it nothing is written.",
+  "kind": "With project write, what the words describe: requests (default), load or criteria.",
   "offline": "Use only flow sources already on disk. Download nothing.",
   "path": "Use this directory inside the Git repository.",
   "step": "Select the step to change, for example steps[0].",

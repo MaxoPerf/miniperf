@@ -283,6 +283,10 @@ values or third-party configuration. Repeat actions as separate list entries.
    locally because the diff can hide sensitive lines. Only after a valid preview use
    `project_apply` with identical path and content, returned `baseDigest` and `previewId`,
    and `confirmed: true`. Both creation and application require `--allow-writes` and a form.
+   To add requests, load or failure criteria from a person's words, call
+   `project_write_preview` with `path`, `words` and `kind` (`requests`, `load` or `criteria`).
+   It needs `--allow-http-ai` and writes nothing. Show `diff`, `left` and `question`, then apply
+   the returned `content` with `project_apply`. Keep secret values out of the words.
 3. Preview a scenario dependency update with `flow_compare` before `flow_pin`.
    Use `compilation_compare` before `compilation_activate` to restore reviewed actions
    from a trusted bundle. Supply a new private backup filename. Both writes require
