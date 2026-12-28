@@ -269,6 +269,7 @@ With a `vars` mapping, the runner treats JavaScript as literal source. Pass valu
 - `write` allows assignment and deletion. It grants no access to the previous value. Strings stay strings. Other JSON values become JSON text. Use `JSON.parse` to read structured data.
 - `reset` allows `vars.reset("quantity")` to restore the current iteration’s starting value. With no arguments, `vars.reset()` restores all names on that list. A variable without a starting value becomes unset.
 - A successful step commits changes for the current virtual user. With `variablesLifetime: virtualUser`, assignments and deletions persist until reset. A failed assertion discards variable changes. Browser side effects can still occur.
+- A script waits for a page that is already opening, for example after a click. It runs once: when the page changes while it runs, the step fails with "the page changed while the script ran" and the script is not repeated. If the click opens the page late, put a `wait` for an element of the new page before the script.
 
 MaxoPerf exports static variable references for these three actions. Convert computed access such as `vars[key]` and embedded configuration placeholders to explicit names before export. Keep scripts separate from AI-generated actions. The MaxoPerf managed runner currently rejects projects requiring the browser script permission.
 
