@@ -14,7 +14,7 @@ import {providerHint} from './provider-defaults.js';
 import {executeNativeJourney} from './native-journey.js';
 import {resourceReview} from './resource-review.js';
 import {runtimeTools} from './runtime-tools.js';
-import {scriptAccess} from './script-vars.js';
+import {runsScript,scriptAccess} from './script-vars.js';
 import {SharedOperations} from './shared-operations.js';
 import {connectShared} from './coordinator.js';
 import {traceSession} from './trace.js';
@@ -30,7 +30,7 @@ import {aiAccount,budgetCounter,decisionClock,decisionsPerRun,decisionsPerStep} 
 import {evidenceKey,runtimeGate,sampledOutReceipt,type RuntimeAiPolicy} from './runtime-sampling.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {lifecycle,validateHooks} from './hooks.js';
-import {uploadFiles,protoFiles,localFile,coordinationDigest} from './dependencies.js';
+import {uploadFiles,protoFiles,localFile,projectFile,coordinationDigest} from './dependencies.js';
 import {journeyPool} from './pool.js';
 import {stepEventWriter} from './step-events.js';
 import {MixedState} from './mixed-load.js';
@@ -478,6 +478,8 @@ function usedParts(bundle:Project,options:RunOptions,run:{signal:AbortSignal;run
 // The user that the running code belongs to, as step events name it. Code that a process preloads
 // (an instrumented browser, for example) reads it to tell the users of one process apart.
 const userScope=new AsyncLocalStorage<string>();
+/** A page script that reads what the browser keeps for a signed-in user. */
+const readsStorage=/\bdocument\s*(?:\.\s*cookie\b|\[\s*['"]cookie['"]\s*\])|\b(?:localStorage|sessionStorage)\b/;
 Object.defineProperty(globalThis,Symbol.for('miniperf.user'),{value:userScope,configurable:true});
 
 export async function executeProject(bundle:Project,options:RunOptions,assignment?:Assignment,
@@ -525,6 +527,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   const run={id:assignment?.runId??options.runId??options.controls?.runId??randomUUID()};
   const partition=assignment?.partition??options.core?.partition??{index:0,count:1};
   const vars=createVariables(project,root,{datasets,partition,tunnel:options.tunnel,profile:options.profile,secrets:options.secrets,env:options.env,run});
+  // Code that a process preloads (an instrumented browser, for example) hides what this run hides.
+  const alsoHides=(globalThis as Record<symbol,unknown>)[Symbol.for('miniperf.hides')];
+  if(typeof alsoHides==='function'){
+    const mark=vars.mark;
+    vars.mark=(value,explicit)=>{mark(value,explicit);alsoHides(value);};
+  }
   // Each thread and runner may use its share of the different values that one written label may take in a run.
   const labels=labelBook(Math.max(1,Math.floor(labelValues/partition.count)),warn);
   const grant=assignment?.resourceGrant;
@@ -688,9 +696,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       skipSteps(steps,prefix,record,start,step=>{passedOver=step as Fields;observeOperation(step,'skipped');}).finally(()=>{passedOver=undefined;});
     // The user and what it is in now, as the events of its steps name them.
     const eventUser='w'+partition.index+'-u'+id;
-    let transactionName='',currentStep='';
+    let transactionName='',currentStep='',opened:string|undefined;
     const measured=new WeakSet<object>();
-    const stepEvent=(state:'started'|'passed'|'failed'|'skipped',step:string,label:string,timestampMs:number,rest:{elapsedMs?:number;message?:string}={})=>
+    const stepEvent=(state:'started'|'passed'|'failed'|'skipped',step:string,label:string,timestampMs:number,rest:{elapsedMs?:number;message?:string;url?:string}={})=>
       stepEvents?.event({v:1,ts:timestampMs,user:eventUser,iteration:iterationNumber,transaction:transactionName,step,label,state,...rest});
     // What this user received and how long its connections took to open, so a step or transaction reports its own share.
     let received=0,connecting=0;
@@ -712,7 +720,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
       const timing:Pick<SampleObservation,'latencyMs'|'bytes'|'connectMs'>={};
       const stepId=String(authoredStep?.id??position);
       if(kind==='transaction')transactionName=label;
-      if(kind==='step'){currentStep=stepLabel!;stepEvent('started',stepId,stepLabel!,Date.now());}
+      if(kind==='step'){currentStep=stepLabel!;opened=undefined;stepEvent('started',stepId,stepLabel!,Date.now());}
       let error:unknown,code:string|undefined,preview:FailurePreview|undefined,exchanged:WireExchange|undefined;
       try {
         const result=await fn(timing,exchanges&&kind==='request'?(item,wire)=>{preview=item;exchanged=wire;}:undefined);
@@ -753,7 +761,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         const [seen,seenTemplate]=kind==='request'?[stepLabel??label,stepTemplate]:[label,labelTemplate];
         if(error&&typeof error==='object'&&kind!=='step'&&(options.tolerates?.(kind,seen)||seenTemplate&&options.tolerates?.(kind,seenTemplate)))counted.add(error);
         if(kind==='step')stepEvent(error===undefined?'passed':cutOff?'skipped':'failed',stepId,stepLabel!,sample.timestampMs,
-          {elapsedMs:Number(sample.elapsedMs),...(message!==undefined&&{message})});
+          {elapsedMs:Number(sample.elapsedMs),...(message!==undefined&&{message}),...(opened!==undefined&&{url:opened})});
         const add=()=>writer.add(sample);
         if(!cutOff)await (options.pluginHooks?options.pluginHooks.around('Sample',userSignal,add,{run},true):add());
         if(used?.outputs&&!cutOff)await used.outputs.add(sample);
@@ -1117,7 +1125,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           // can express escalate; a secret entry never reaches a provider.
           const inner=resolved[verb??''];
           const spec=inner&&typeof inner==='object'?inner as Fields:resolved;
+          if(verb==='go')opened=mask(String(spec.url??inner)).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/?#]*@/i,'$1');
           const typed=verb==='type'&&typeof (spec.text??spec.value)==='string'?String(spec.text??spec.value):undefined;
+          const authored=action.action===undefined?action[verb??'']:action;
+          const written=typeof authored==='string'?undefined:(authored as Fields|undefined)?.text??(authored as Fields|undefined)?.value;
+          // A trusted test may name a project file to type, as `upload` does. A page may not, so the name holds no variable.
+          const typedFile=options.trustTools&&typed!==undefined?typed===''?[]:written===typed&&projectFile(root,typed):undefined;
           const loopMode=['click','doubleClick','contextClick'].includes(String(verb))?'act' as const:typed!==undefined?'type' as const:undefined;
           const rung=(decisions:number):Rung<never>|undefined=>evaluator&&loopMode&&typeof intent==='string'&&(async()=>{
             const rungClock=decisionClock();
@@ -1136,7 +1149,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             return {performed:true,to:{instruction:intent},confidence:1,reason:'the runtime decision loop performed the step'};
           })||undefined;
           const runStep=()=>{currentSignal().throwIfAborted();return active.execute(resolved,scope,{
-            narrow:rung(1),full:rung(decisionsPerStep),
+            narrow:rung(1),full:rung(decisionsPerStep),typedFile,
             aiFallback:typeof aiFallback==='boolean'?aiFallback:undefined,frozen:s.mode==='frozen'||options.frozen===true,step:stepName,
             heal:healSetting==='forbidden'?healSetting:healFromStep(healSetting),
             // A heal rides the receipt channel as a row with its own step and heal fields.
@@ -1150,7 +1163,19 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
             await afterStep(det,active.page,name,next,Number(browserConfiguration(project,scenario).options.timeout??30000),Array.isArray(visualIgnore)?visualIgnore.map(String):[]);
             return result;
           }:runStep;
-          return loads?hooks.phase('Navigation',execute):opens?openPage(execute):execute();
+          // What a step makes of a hidden value is hidden as a whole, before a page or a line can show it.
+          const access=scriptAccess(action);
+          const code=runsScript(action)?String(spec.code??spec.expression??inner):undefined;
+          const reading=code===undefined?['storeCookie','storeStorage'].includes(String(verb)):
+            readsStorage.test(code)||vars.contains(code)||!!access?.read.some(name=>Object.hasOwn(scope,name)&&vars.contains(scope[name]));
+          const hide=(value:unknown)=>{if(!/^(?:true|false|null|undefined)$/.test(String(value)))onSensitive(value,false);};
+          const kept=async()=>{
+            const result=await execute();
+            if(reading||verb==='storeString'&&vars.contains(result))hide(result);
+            if(reading)for(const name of access?.write??[])if(Object.hasOwn(scope,name))hide(scope[name]);
+            return result;
+          };
+          return loads?hooks.phase('Navigation',kept):opens?openPage(kept):kept();
         }
       };
       let next=0;

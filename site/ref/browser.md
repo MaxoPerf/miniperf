@@ -170,7 +170,8 @@ The examples in the tables are individual step mappings. Prefix each with `- ` i
 | `back: true`, `forward: true`, `reload: true` | Traverse history or reload the active page. |
 | `openWindow: /record` | Open and activate a new tab. Relative URLs resolve against the current page. |
 | `switchWindow: 0` | Activate a tab by zero-based index in the current context and return to its main frame. |
-| `closeWindow: true`, `closeWindow: 1` | Close the current or indexed tab. Closing the active tab selects the first remaining tab. The last tab must stay open. |
+| `switchWindow: receipt` | Activate the window that the page named `receipt` (its `window.name`). |
+| `closeWindow: true`, `closeWindow: 1`, `closeWindow: receipt` | Close the current, indexed or named tab. Closing the active tab selects the first remaining tab. Closing the last tab leaves an empty one in its place. |
 | `resizeWindow: {width: 900, height: 700}` | Set viewport size in pixels. Use positive integers. |
 | `maximizeWindow: true` | Size the viewport to the available screen dimensions. |
 | `switchFrame: "index=0"` | Select a child iframe by zero-based index in the current frame. |
@@ -180,6 +181,8 @@ The examples in the tables are individual step mappings. Prefix each with `- ` i
 | `dialog: {mode: accept, prompt: Ada}` | Arm a one-shot handler **before** the triggering step. Optional prompt text is a string. Use `dialog: dismiss` to cancel. |
 
 Element actions, storage reads and page scripts use the selected frame. URL and title reads refer to the current tab.
+
+An action that opens another page in the same tab, such as a click on a link, ends when that page has loaded. It waits at most the step's timeout. A page that never finishes loading does not fail the step, and the next check looks at what is there. A download or an HTTP 204 or 205 answer opens no page, so there is nothing to wait for.
 
 The [browser recorder](../../site/guides/record-browser.md#start-from-a-browser) adds `switchFrame` steps for nested same-origin frames. Interacting with a cross-origin frame or a frame inside a shadow root prevents saving. Before replay, verify each frame destination and review the return to the main page.
 
@@ -193,19 +196,33 @@ The [browser recorder](../../site/guides/record-browser.md#start-from-a-browser)
 | `mouseDown: "#handle"`, `mouseUp: "#slot"` | Hover over the selected target, then press or release the primary button. |
 | `drag: {source: "#handle", target: "#slot"}` | Drag between selectors in the current frame. Either endpoint also accepts a bare selector list. |
 | `scroll: "#footer"` | Scroll the element into view if needed. |
-| `type: {label: Email, value: "reader@example.org"}` | Fill with a string, replacing the current value. An empty string clears the control. |
+| `type: {label: Email, value: "reader@example.org"}` | Fill with a string, replacing the current value. An empty string clears the control. With `--trust-tools`, a file input takes the value as the project file to set. Write the name in the step: a variable is refused, because a page could have chosen it. A file outside the project folder is refused too. |
 | `typeSecret: {css: "#password", value: "${secret.PASSWORD}"}` | Fill from a secret supplied with `--secret PASSWORD`. The page receives the value. Review any recordings. |
 | `editContent: {css: ".editor", value: Draft}` | Fill an editable element, including a contenteditable region. |
 | `press: {css: "#search", key: Enter}`, `keys: {css: "#search", key: "Control+A"}` | Press one Playwright key or chord on the target. |
-| `select: {css: "#size", option: large}` | Select one option by string value or label. |
+| `keys: {css: "#search", text: "two books"}` | Type the words key by key. Give `key` or `text`, not both. |
+| `select: {css: "#size", option: large}` | Select one option by string value or label. A matching visible text wins over another option with that value. |
 | `check: "#agree"`, `uncheck: "#agree"` | Set the checked state on a compatible control. |
-| `submit: "#order"` | Request form submission on a form or its associated control. Otherwise invoke the element's click method. |
+| `submit: "#order"` | Send a form, named by the form itself or by an element in it or tied to it. Outside a form, click the element. |
 | `screenshot: receipt.png` | Capture the page in a new PNG or JPEG file. Requires trust. |
 | `scriptEval: {code: "return document.title"}`, `storeEval: {expression: document.title}` | Run trusted JavaScript. See [script permissions](#scripts-and-recording). |
 | `download: {css: "#receipt", file: receipt.pdf}` | Click the target and save the download. Requires journey-project 1.20.0, `--trust-tools` and a new filename without directories. |
 | `upload: {css: "#file", file: "fixtures/book.txt"}` | Set a file input. If a button opens a file picker, target that button and set `chooser: true`. Use `files: [a.txt, b.txt]` for multiple files. Requires trust and literal paths inside the project. Recompile after editing files. |
 
 For a fill with a `by` selector, write `type: {target: {by: name, value: email}, value: Ada}`. This keeps the selector value separate from the string to fill.
+
+`type` and `typeSecret` fill a field at once. A page that reacts to single keys, such as a search box with suggestions, needs `keystrokes: true`:
+
+```yaml
+- type: {target: {label: Search}, value: "two books", keystrokes: true}
+- keys: {target: {label: Search}, text: " in stock"}
+```
+
+With `keystrokes: true` a line end presses Enter. Date, time, color and range fields still get a valid value set. `keys` and `press` put the cursor at the end of a field that does not have the focus.
+
+### Covered controls
+
+`type`, `typeSecret`, `editContent`, `keys`, `press`, `select` and `submit` wait while something such as a loading screen covers the control. `keys` and `press`, and `submit` on a button, also wait while the control is hidden or disabled, except on a file input. `submit` on a form or a hidden input acts at once. The wait lasts up to 10 seconds, within the step's timeout. If the cover stays, the action is still tried.
 
 ## Waits and assertions
 
@@ -236,10 +253,11 @@ For selector waits, `wait` and `waitFor` accept the same target, optional `condi
 | `pauseFor: 250ms` | Pause for a duration instead of waiting for a change. |
 | `assertText: {css: h1, expected: Books}` | Required selector or named target and `expected` string. Collapse whitespace and trim both strings, then compare rendered inner text exactly. Optional `timeout` overrides `browser.timeout` (default `15s`). On timeout, check the [selector](guide-selectors.html) and the [expected page state](#a-complete-browser-journey). |
 | `assert: {css: h1, text: Books}` | Compact CSS-only version of `assertText`. |
-| `assertValue: {css: "#quantity", expected: "2"}` | Input value using the same whitespace normalization. |
+| `assertValue: {css: "#quantity", expected: "2"}` | Value of an input, list, button, option or output, using the same whitespace normalization. |
 | `assertTitle: {expected: Library}` | Exact tab title, including whitespace. Also accepts `assertTitle: Library`. |
 | `assertPageContains: {text: "sold out", ignoreCase: true, negate: true}` | Substring of the selected frame's rendered body text. Both booleans default to false. Use `match: regex` for a JavaScript regular expression string or `match: contains` for a literal substring. |
 | `assertEval: {expression: "document.readyState === 'complete'", vars: {}}` | Evaluate once and require a truthy result. Requires trust. |
+| `assertEval: {expression: "window.ready === true", timeout: 10s}` | Repeat until the result is truthy or the time ends. An unset variable fails at once. Requires trust. |
 
 Text, value, title and page-content assertions poll for a match within the configured timeout. Reads and assertions after a change also allow a short DOM settling period. After navigation and many interactions MiniPerf checks pending fetch and XHR requests in the active frame for up to five seconds. Two capped waits disable that automatic request check for the session. Explicit waits still work. Timers, background workers and WebSockets may update the page later.
 
@@ -251,7 +269,7 @@ Add `save: variableName` beside the action to retain its result. Reference it as
 | --- | --- |
 | `read: {css: h1}`, `storeText: h1` | Rendered inner text. |
 | `read: {css: a, attribute: href}`, `storeAttribute: {css: a, attribute: href}` | Attribute string or null. |
-| `storeValue: "#quantity"` | Input value string. |
+| `storeValue: "#quantity"` | Value of an input, list, button, option or output, as a string. |
 | `storeTitle: true` | Current page title. |
 | `storeUrl: true`, `storeUrl: {queryParam: item}` | Full URL or first matching query parameter, null if absent. |
 | `storeStorage: {area: local, key: cart}` | Value or null from `local` or `session` storage. |
@@ -260,6 +278,8 @@ Add `save: variableName` beside the action to retain its result. Reference it as
 | `storeCookie: {cookie: theme, required: true}` | The same, but the step fails with `Cookie "theme" was not found` when it is absent. `storeUrl` with `queryParam`, `storeStorage` and `storeAttribute` also take `required: true`. |
 | `clearCookies: true` | Clear cookies across this user's browser context. |
 | `storeString: {value: Ready}`, `echoString: Ready` | Return a string for use with `save`. |
+
+A value that `storeCookie`, `storeStorage` or a page script takes from cookies or web storage counts as secret: results, logs and reports show it as `[redacted]`. The same holds for a string or a script result made of a secret. The next steps use the real value.
 
 On an API `request`, use `cookieTransfer: to-browser` to import response cookies into the browser, `from-browser` to send browser cookies with the API request or `both` for both directions. This does not transfer authorization headers or web storage.
 
@@ -293,7 +313,7 @@ browser:
 
 Run with `--trust-tools --output out` after review. Each session writes under `out/user-N/session-*/`. Use `browser.recording` booleans instead of top-level recording paths. Video needs the Playwright FFmpeg build. `network.har` keeps origins, paths, methods, status and timings while omitting queries, headers, cookies and bodies. Paths, `trace.zip` snapshots and video may still reveal sensitive information.
 
-Use `screenshot: receipt.png` or `screenshot: {path: receipt.jpg, fullPage: true}` for a named capture. Choose a unique PNG or JPEG filename without directory components. Existing files cannot be overwritten. `screenshot: true` captures bytes without naming a file. All screenshot forms require trust.
+Use `screenshot: receipt.png` or `screenshot: {path: receipt.jpg, fullPage: true}` for a named capture. Choose a PNG or JPEG filename without directory components. Existing files are never overwritten. A name that is taken again in the same session is saved as `receipt-2.png`, `receipt-3.png` and so on. `screenshot: true` captures bytes without naming a file. All screenshot forms require trust.
 
 ## Browser action options
 

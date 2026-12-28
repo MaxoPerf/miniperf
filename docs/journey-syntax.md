@@ -224,6 +224,14 @@ Name a target as CSS text or as `{css: …}`, `{xpath: …}`, `{role: button, na
 | `storeText`, `storeValue`, `storeAttribute`, `storeCookie`, `storeStorage`, `storeTitle`, `storeUrl`, `storeString`, `storeEval`, `read` | Save a value as a variable. | `- {storeText: {css: "#status"}, save: state}` |
 | `setCookie`, `clearCookies`, `dialog`, `download`, `screenshot`, `scriptEval`, `echoString` | Cookies, dialogs, files and scripts. | `- screenshot: true` |
 
+| Option | Meaning | Example |
+| --- | --- | --- |
+| `keystrokes` | `type` and `typeSecret` press each key. | `- type: {target: "#q", value: Ada, keystrokes: true}` |
+| `text` | `keys` and `press` type words at the end of a field, in place of `key`. | `- keys: {target: "#q", text: " Lovelace"}` |
+| `timeout` | `assertEval` repeats until the expression holds. | `- assertEval: {expression: window.ready, timeout: 10s}` |
+
+`switchWindow` and `closeWindow` also take the name of a window. Typing, keys, `select` and `submit` wait up to 10 seconds for a control under a cover.
+
 ## Recipes
 
 Both recipes expect an app where `POST /login` answers `{"token": "…"}` and the other addresses want `Authorization: Bearer TOKEN`. Change `baseURL` and the addresses to yours.

@@ -29,7 +29,7 @@ const actions={
   switchWindow:['',[{openWindow:'/tab'},{switchWindow:0},report('switchWindow','location.pathname'),{closeWindow:1}],['/switchWindow'],
     {switchWindow:{target:7,timeout:'100ms'}},/^step failed$/],
   closeWindow:['<button onclick="tab=window.open(\'/tab\')">Open</button>',
-    [{click:'button'},{switchWindow:1},{closeWindow:true},report('closeWindow','tab.closed')],['true'],{closeWindow:true},/^step failed$/],
+    [{click:'button'},{switchWindow:1},{closeWindow:true},report('closeWindow','tab.closed')],['true'],{closeWindow:{target:9,timeout:'100ms'}},/^step failed$/],
   maximizeWindow:['',[report('maximizeWindow','innerWidth'),{maximizeWindow:true},report('maximizeWindow',"innerWidth+'x'+innerHeight")],['1280','1920x1080']],
   resizeWindow:['',[{resizeWindow:{width:640,height:480}},report('resizeWindow',"innerWidth+'x'+innerHeight"),{resizeWindow:{width:1920,height:1080}}],['640x480'],
     {resizeWindow:{width:0,height:480}},/^step failed$/],
@@ -90,7 +90,7 @@ const actions={
   assertPageContains:['<p>In stock</p>',[{assertPageContains:'stock'},{assertPageContains:{text:'sold out',negate:true}}],[],
     {assertPageContains:{text:'sold out',timeout:'100ms'}},/expected text not found/],
   assertEval:['',[{assertEval:{expression:'1<2'}}],[],{assertEval:{expression:'1>2'}},/assertion did not match/],
-  screenshot:['<h1>Receipt</h1>',[{screenshot:'receipt.png'}],[],{screenshot:'receipt.png'},/^step failed$/],
+  screenshot:['<h1>Receipt</h1>',[{screenshot:'receipt.png'}],[],{screenshot:'receipt.txt'},/^step failed$/],
   download:['<a href=/file download>Get</a>',[{download:{css:'a',file:'ticket.txt'}}],[],{download:{css:'a',file:'ticket.txt'}},/^step failed$/],
 };
 
