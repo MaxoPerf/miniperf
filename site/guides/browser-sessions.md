@@ -265,7 +265,7 @@ Expect five steps, one completed iteration and zero failures. Both commands exec
 
 With a `vars` mapping, the runner treats JavaScript as literal source. Pass values through `vars.name` instead of splicing values into code. An empty mapping gives the script no journey variables. Scripts without this mapping retain the earlier interpolation behavior during ordinary replay.
 
-- `read` supplies only the named ordinary variables. The page can see their values. Keep credentials out of these lists. Accessing a missing value fails the step.
+- `read` supplies only the named ordinary variables. The page can see their values. Keep credentials out of these lists. Accessing a missing value fails the step. The error names the variable, for example "unknown variable: quantity".
 - `write` allows assignment and deletion. It grants no access to the previous value. Strings stay strings. Other JSON values become JSON text. Use `JSON.parse` to read structured data.
 - `reset` allows `vars.reset("quantity")` to restore the current iteration’s starting value. With no arguments, `vars.reset()` restores all names on that list. A variable without a starting value becomes unset.
 - A successful step commits changes for the current virtual user. With `variablesLifetime: virtualUser`, assignments and deletions persist until reset. A failed assertion discards variable changes. Browser side effects can still occur.

@@ -1,6 +1,6 @@
 import '../installers/playwright-platform.js';
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
-import {leftPage,pageScript,runsScript,scriptAccess} from './script-vars.js';
+import {leftPage,pageScript,runsScript,scriptAccess,UnknownScriptVariable} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
 import {rememberTexts,shownTexts} from './page-look.js';
 import {saysMessage} from './check-lines.js';
@@ -1433,7 +1433,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       // Playwright refuses to pick one of several equal elements. The message says so and the caller can tell it from other failures.
       const several=/strict mode violation/i.test(String((error as Error)?.message));
       const left=runsScript(step)&&leftPage(error);
-      const message = error instanceof BrowserInputError ? error.message :
+      const message = error instanceof BrowserInputError || error instanceof UnknownScriptVariable ? error.message :
         timedOut(error) ? 'timed out after ' + limit + 'ms' :
         !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' :
         left ? 'the page changed while the script ran, so it may have run only in part. Wait for the new page before the script' : 'failed, check the page and selector';
