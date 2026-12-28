@@ -23,6 +23,7 @@ import {randomUUID} from 'node:crypto';
 import type {DataSource,DataSourceFactory} from '@maxoperf/miniperf-sdk';
 import {compiledTwin,runtimeAction} from './twin.js';
 import {deterministic} from './deterministic.js';
+import {flowQuestion,matchFlows,projectFlows,useLine} from './flow-match.js';
 import {nativeDemand} from './native-journey.js';
 import {isDeepStrictEqual} from 'node:util';
 import {resourceReview} from './resource-review.js';
@@ -426,6 +427,33 @@ export async function openJourneyLines(path:string,options:{signal:AbortSignal;s
   return openInTargets(bundle,targets,batch,options);
 }
 
+/**
+ * A sentence that means a flow of the project is asked about once, before it is compiled. Only a terminal asks, and not with
+ * --allow-generated. "use" stops with the call to write in place of the sentence: the file is the author's.
+ */
+async function offerFlows(bundle:Project,options:CompileSettings){
+  const {askUser,signal}=options,ask=(options.compileProvider??options.provider) as {ask?:(prompt:string,data:string,signal?:AbortSignal)=>Promise<unknown>}|undefined;
+  if(!askUser||!ask?.ask||options.allowGenerated||options.frozen||options.preview)return;
+  const flows=projectFlows(bundle.root);
+  if(!flows.length)return;
+  const {targets,batch}=compilationSession(bundle);
+  // The open lines are the ones that no lock and no fixed reading answers.
+  const open=(await openInTargets(bundle,targets,batch,{...options,liveQuestions:true})).filter(line=>!line.question&&!/^\s*use\s/i.test(line.instruction));
+  const lines=open.map((line,index)=>({lineId:String(index),text:line.instruction}));
+  const found=await matchFlows(lines,flows,(prompt,data,stop)=>ask.ask!(prompt,data,stop),signal);
+  for(const {lineId,text} of lines){
+    const uses=found.get(lineId);
+    if(!uses)continue;
+    const asked=flowQuestion(uses),question={id:randomUUID(),path:open[Number(lineId)].path,prompt:asked.text.slice(0,-1)+' for "'+text+'"?',
+      options:asked.choices.map(({id,label})=>({id,label}))};
+    const reply=await askUser(question,signal);
+    const chosen=question.options.find(option=>option.id===reply?.optionId);
+    if(!chosen||reply.questionId!==question.id)throw Error('Invalid or stale compilation answer');
+    const use=uses.find(item=>chosen.label==='Use '+item.name);
+    if(use)throw Error('Write "'+useLine(use)+'" in place of "'+text+'" in the file and compile again. Nothing was written.');
+  }
+}
+
 async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?:boolean;suggestions?:PageSuggestion[];tunnel?:Record<string,string>},
   {targets,batch,explicit}=compilationSession(bundle)) {
   if(options.provider&&options.compileProvider) throw Error('Choose a shared provider or separate providers');
@@ -445,6 +473,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
     const open=await openInTargets(bundle,targets,batch,{...options,liveQuestions:true});
     if(open.length)throw new ProviderRequired(open,gateMessage(open,'Compile it in a terminal first: '+compileCommand(bundle.file)));
   }
+  await offerFlows(bundle,{...options,frozen});
   // One driver per scenario. Auto uses the first browser of a scenario.
   const drivers=new Map<string,LiveDriver>(),legacy=new Set<string>();
   const driver=(plan:Project['plans'][number]):LiveDriver=>{
