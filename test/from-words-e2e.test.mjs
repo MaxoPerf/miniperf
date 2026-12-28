@@ -51,10 +51,10 @@ test('project write adds requests, load and criteria to a file that then passes 
   await assert.rejects(write('GET /health and expect 200','--into','new.yaml'),error=>/A new file has no baseURL/.test(error.stderr));
   assert.equal(await readFile(file,'utf8'),written);
   // The line ends and the rights of the file stay.
-  await writeFile(file,written.replaceAll('\n','\r\n'));await chmod(file,0o600);
+  await writeFile(file,written.replaceAll('\n','\r\n'));await chmod(file,0o666);
   await write('no failed requests','--kind','criteria','--into','test.yaml');
   assert.equal(await readFile(file,'utf8'),written.replaceAll('\n','\r\n'));
-  assert.equal((await stat(file)).mode&0o777,process.platform==='win32'?0o666:0o600);
+  assert.equal((await stat(file)).mode&0o777,0o666);
   // What a person writes while the AI answers is not lost.
   change=()=>writeFile(file,'# edited\n'+written);
   await assert.rejects(write('GET /health and expect 200','--into','test.yaml'),error=>/changed while the AI answered/.test(error.stderr));

@@ -40,48 +40,80 @@ test('requests are added with the content type of their body',async()=>{
   assert.deepEqual(asked[0].data.steps.map(row=>row.id),['steps[0]','pay']);
 });
 
+/** Answers like a model that gives every step back with one change, and shows what it was sent. */
+const echo=(change=step=>step)=>{
+  const seen={};
+  return {seen,ask:async(_,text)=>{
+    seen.text=text;
+    return {steps:JSON.parse(text).steps.filter(({step})=>step.request!==undefined).map(({id,step})=>{
+      const request=typeof step.request==='string'?{url:step.request}:step.request;
+      return {op:'replace',id,step:change({...step,request:{...request,status:299}})};
+    })};
+  }};
+};
+const project=steps=>stringify({version:1,baseURL:'https://shop.example',scenarios:{main:{steps}}});
+
 test('a step is replaced or removed, secrets stay with the file and comments stay',async()=>{
-  const {ask,asked}=recorded({steps:[{op:'replace',id:'pay',step:{id:'pay',request:{url:'/pay',method:'POST',headers:{Authorization:'[unchanged]',Accept:'text/html'},status:200}}},{op:'remove',id:'steps[0]'}]});
-  const result=await fromWords({kind:'requests',words:'expect 200 from pay and drop the health check',current,ask});
-  assert.ok(!JSON.stringify(asked[0]).includes('abc.def'));
-  const text=writeWords(current,result);
+  const ask=async(_,text)=>{
+    assert.ok(!text.includes('abc.def'));
+    const {id,step}=JSON.parse(text).steps[1];
+    assert.match(step.request.headers.Authorization,/^\[unchanged-\d+\]$/);
+    return {steps:[{op:'replace',id,step:{id,request:{...step.request,status:200}}},{op:'remove',id:'steps[0]'}]};
+  };
+  const text=writeWords(current,await fromWords({kind:'requests',words:'expect 200 from pay and drop the health check',current,ask}));
   assert.match(text,/^# the shop/);
   assert.deepEqual(parse(text).scenarios.main.steps,[{id:'pay',request:{url:'/pay',method:'POST',headers:{Authorization:'Bearer abc.def-123',Accept:'text/html'},status:200}}]);
   assert.match(lineDiff(current,text),/- +- request: \/health/);
 });
 
 test('no private value of the file reaches the provider, and each one stays in the file',async()=>{
-  const file=stringify({version:1,baseURL:'https://shop.example',scenarios:{main:{steps:[
-    {id:'a',request:{url:'https://bob:URLPW@shop.example/a?access_token=QUERY1&next=/b?sid=QUERY2&page=7',method:'POST',
-      headers:{'X-Auth':'HEADER1','X-Trace':'HEADER2',Accept:'text/html'},body:'user=ann&password=BODY1&pin=4711'}},
-    {id:'b',request:{url:'/b',method:'POST',json:{pwd:'JSON1',pin:12345,name:'Mug',nested:{sessionId:'JSON2'}}}},
-    {id:'c',request:{url:'/c',method:'POST',body:'{"password": "two WORDS1", "note": "Authorization: Bearer abc.DEF.1234"}'}},
-    {id:'d',request:{url:'/d',method:'POST',body:'<login><token>XML1</token><name>ann</name></login>'}},
-  ]}}});
-  const step=(id,request)=>({op:'replace',id,step:{id,request}});
-  const {ask,asked}=recorded({steps:[
-    step('a',{url:'https://[unchanged]@shop.example/v2?next=/b?sid=[unchanged]&access_token=[unchanged]&page=8',method:'POST',
-      headers:{'X-Auth':'[unchanged]','X-Trace':'[unchanged]',Accept:'text/html'},body:'user=ann&password=[unchanged]&pin=[unchanged]'}),
-    step('b',{url:'/b',method:'POST',json:{pwd:'[unchanged]',pin:'[unchanged]',name:'Cup',nested:{sessionId:'[unchanged]'}}}),
-  ]});
-  const result=await fromWords({kind:'requests',words:'use /v2 and page 8 in the first, and Cup in the second',current:file,ask});
-  const sent=JSON.stringify(asked[0].data);
-  assert.doesNotMatch(sent,/URLPW|QUERY|HEADER\d|BODY1|4711|JSON\d|12345|WORDS1|DEF|XML1/);
-  assert.match(sent,/page=7/);assert.match(sent,/text\/html/);assert.match(sent,/"Mug"/);assert.match(sent,/ann<\/name>/);
-  const [a,b]=result.steps.map(change=>change.step.request);
-  assert.equal(a.url,'https://bob:URLPW@shop.example/v2?next=/b?sid=QUERY2&access_token=QUERY1&page=8');
-  assert.deepEqual([a.body,a.headers],['user=ann&password=BODY1&pin=4711',{'X-Auth':'HEADER1','X-Trace':'HEADER2',Accept:'text/html'}]);
-  assert.deepEqual(b.json,{pwd:'JSON1',pin:12345,name:'Cup',nested:{sessionId:'JSON2'}});
-  // A mark where the file had no secret is refused, not written.
-  const wrong={steps:[step('d',{url:'/d?token=[unchanged]'})]};
-  await assert.rejects(fromWords({kind:'requests',words:'change d',current:file,ask:recorded(wrong,wrong).ask}),/only where the step had it/);
+  const post=(url,rest)=>({request:{url,method:'POST',...rest}});
+  const steps=[
+    post('https://bob:PRIV01@shop.example/a?access_token=PRIV02&next=/b?sid=PRIV03&page=7&key=PRIV04&access_key=PRIV05&pinCode=PRIV06&code=PRIV07',
+      {headers:{'X-Auth':'PRIV08','X-Trace':'PRIV09',Accept:'text/html'},body:'user=ann&password=PRIV10;PRIV11&token=PRIV12,PRIV13&secret=PRIV14{PRIV15&note=PRIV16 PRIV17'.replace('note','pwd')}),
+    post('/b',{json:{pwd:'PRIV18',pin:7123451,name:'Mug',nested:{sessionId:'PRIV19'},privateKey:'PRIV20',accessKey:'PRIV21',userPin:'PRIV22',otpCode:'PRIV23',cardNumber:'PRIV24',tokens:['PRIV25'],
+      fields:[{name:'password',value:'PRIV26'}],link:'https://x.test/?token=PRIV27'}}),
+    post('/c',{body:'{"password": "PRIV28 \\"PRIV29", "pin":712345, "name":"Mug", "note": "Authorization: Bearer PRIV30.x"}'}),
+    post('/d',{body:'<login><password><![CDATA[PRIV31]]></password><token id="1">PRIV32</token><name>ann</name><item name="secret" value="PRIV33"/></login>'}),
+    post('/e',{body:'--b\r\nContent-Disposition: form-data; name="password"\r\n\r\nPRIV34\r\n--b--'}),
+    {request:'/cb?token=PRIV35'},{request:'https://u:PRIV36@example.com/x'},
+    {request:{url:'/x/sk-abcdefghPRIV37000000'}},{request:{url:'/hook/T0PRIV38aaaaaaaaaa'}},
+    {request:{url:'/f','assert-jsonpath':[{jsonpath:'$.token','expected-value':'PRIV39'}]}},
+  ].map((step,i)=>({id:'s'+i,...step}));
+  const file=project(steps),{ask,seen}=echo();
+  const written=parse(writeWords(file,await fromWords({kind:'requests',words:'expect 299 everywhere',current:file,ask})));
+  assert.deepEqual(seen.text.match(/PRIV\d\d|71234\d+/g),null);
+  for(const open of ['page=7','text/html','Mug','ann','user=ann'])assert.ok(seen.text.includes(open),open);
+  // A model that gives every step back leaves every value as it was, also numbers.
+  assert.deepEqual(written.scenarios.main.steps,steps.map(step=>({...step,request:{...(typeof step.request==='string'?{url:step.request}:step.request),status:299}})));
 });
 
-test('a typed value stays out of the request to the provider',async()=>{
-  const file='version: 1\nbrowser: {name: chrome}\nscenarios:\n  main:\n    steps:\n      - type: {css: "#password", value: TYPED1}\n';
+test('a private value follows its mark to another place of its step, and to no other step',async()=>{
+  const file=project([{id:'a',request:{url:'/a?token=PRIV1&page=7',headers:{'X-Auth':'PRIV2'}}},{id:'b',request:'/b'}]);
+  const moved=echo(step=>step.id==='a'?{id:'a',request:{url:'/v2?page=8&'+/token=\S+?\]/.exec(step.request.url)[0],headers:{'X-New':step.request.headers['X-Auth']}}}:step);
+  const {steps}=await fromWords({kind:'requests',words:'use /v2',current:file,ask:moved.ask});
+  assert.deepEqual(steps[0].step.request,{url:'/v2?page=8&token=PRIV1',headers:{'X-New':'PRIV2'}});
+  for(const answer of [{op:'replace',id:'b',step:{request:{url:'/b?x=[unchanged-1]'}}},{op:'add',step:{request:{url:'/c?x=[unchanged-1]'}}}]){
+    const {ask,asked}=recorded({steps:[answer]},{steps:[answer]});
+    await assert.rejects(fromWords({kind:'requests',words:'change b',current:file,ask}),/only in the step that had it/);
+    assert.doesNotMatch(JSON.stringify(asked),/PRIV/);
+  }
+});
+
+test('what a step on a page types stays out of the request to the provider',async()=>{
+  const file='version: 1\nbrowser: {name: chrome}\nscenarios:\n  main:\n    steps:\n'+
+    '      - type: {css: "#password", value: PRIV1}\n      - {action: type, css: "#user", value: PRIV2}\n      - ai: Log in with password PRIV3\n';
   const {ask,asked}=recorded({left:['x']});
   await fromWords({kind:'requests',words:'nothing',current:file,ask});
-  assert.match(JSON.stringify(asked[0].data),/#password/);assert.doesNotMatch(JSON.stringify(asked[0].data),/TYPED1/);
+  assert.match(JSON.stringify(asked[0].data),/#password/);assert.doesNotMatch(JSON.stringify(asked[0].data),/PRIV/);
+});
+
+test('long texts are read in one pass',{timeout:20_000},async()=>{
+  for(const part of ['a','.','=','<','"','/','<a','eyJ-','a=','a:"','key=','<token>','//','name="pin"',' ','a ','bearer ','[','\\"','1a']){
+    const file=project([{request:{url:'/a',method:'POST',body:part.repeat(100_000/part.length)}}]),{ask}=echo(),started=Date.now();
+    await fromWords({kind:'requests',words:'expect 299',current:file,ask});
+    assert.ok(Date.now()-started<1500,JSON.stringify(part)+' took '+(Date.now()-started)+' ms');
+  }
 });
 
 test('a rule without a time window does not replace one that has it',()=>{

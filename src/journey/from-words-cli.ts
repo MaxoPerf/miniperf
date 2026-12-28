@@ -1,5 +1,5 @@
 // `miniperf project write "words"`: show what the words add to a project file, and write it with --into.
-import {existsSync,readFileSync,realpathSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {chmodSync,existsSync,readFileSync,realpathSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {stringify} from 'yaml';
 import {parseArgs} from '../cli-options.js';
@@ -33,7 +33,8 @@ function replaceFile(file:string,before:string|undefined,text:string){
   if(now!==before)throw Error(file+' changed while the AI answered. Nothing was written. Run the command again.');
   const target=now===undefined?file:realpathSync(file),temporary=target+'.'+process.pid+'.tmp';
   try{
-    writeFileSync(temporary,before?.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text,{flag:'wx',mode:now===undefined?0o666:statSync(target).mode});
+    writeFileSync(temporary,before?.includes('\r\n')?text.replace(/\r?\n/g,'\r\n'):text,{flag:'wx'});
+    if(now!==undefined)chmodSync(temporary,statSync(target).mode);
     renameSync(temporary,target);
   }finally{rmSync(temporary,{force:true});}
 }

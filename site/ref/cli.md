@@ -245,7 +245,7 @@ miniperf project write "stop when p95 is over 800 ms for 30 seconds" --kind crit
 
 With `--into`, the command prints the changed lines and writes the file. Comments stay, though spacing can change. Without `--into`, it prints the YAML of the change and writes nothing. `--kind` is `requests` (the default), `load` or `criteria`.
 
-The provider receives your words and the part of the file that they can change. Values that can be private are replaced by `[unchanged]` first: under keys such as `password`, `token` or `session`, also inside an address or a text body, in all headers except common ones such as `Accept`, and what a step types. A private value under a name that does not tell is not recognised, so keep it in a secret. Words that hold a secret value are refused: store it with `miniperf secret set NAME` and write `${secret.NAME}`.
+The provider receives your words and the part of the file that they can change. Values that can be private are replaced by marks such as `[unchanged-1]` first: under names such as `password`, `token`, `key` or `code`, also inside an address or a text body, in all headers except common ones such as `Accept`, long keys and random ids, and what a step types. A private value under a name that does not tell is not recognised, so keep it in a secret. Words that hold a secret value are refused: store it with `miniperf secret set NAME` and write `${secret.NAME}`.
 
 MiniPerf takes an answer only when the changed file passes the same checks as `miniperf check`. It asks once more after a refused answer, then fails without writing. Words that are no part of a test, such as a location, are listed after `Not written:`. The exit code is 1 when nothing can be written.
 

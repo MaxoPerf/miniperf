@@ -112,49 +112,101 @@ function added(after:string[],before:string[]){
 
 // ---- secrets of the current steps ------------------------------------------------------------------------------
 
-const hidden='[unchanged]';
-const privateKey=/pass|pwd|secret|token|auth(?!or)|cookie|session|api.?key|credential|bearer|signature|cvv|cvc|(?:^|[^a-z])(?:pin|sid|sig|otp|jwt)(?:$|[^a-z])/i;
+/** A hidden value is sent as a numbered mark, so the answer can move it and the value still returns to the right place. */
+const mark=/\[unchanged-(\d+)\]/g;
+const privateStem=/pass|pwd|secret|token|auth(?!or)|cookie|session|credential|bearer|signature/i;
+const privateWord=/(?:^| )(?:key|apikey|pin|sid|sig|otp|jwt|cvv|cvc|code|cards?|iban|ssn)(?: |$)/i;
+// A false alarm only hides a value that the change does not need, so names are read widely: `userPin`, `X_API_KEY`, `cardNumber`.
+const isPrivate=(name:string)=>privateStem.test(name)||privateWord.test(name.replace(/([a-z\d])([A-Z])/g,'$1 $2').replace(/[^A-Za-z]+/g,' '));
 // Headers that say nothing private. The value of every other one is left out, because its name need not tell.
 const openHeaders=/^(?:accept(?:-\w+)?|content-type|content-language|cache-control|user-agent|origin|referer)$/i;
-const headerKeys=/^headers$/i;
-/** Secrets inside a text: `//user:password@`, `Bearer …`, known forms of keys, `<token>…</token>`, `"name": "value"` and `name=value`. */
-const spots=new RegExp([
-  /(?<user>\/\/)(?<login>[^/\s@"']+)(?=@)/,
-  /\b(?<scheme>(?:bearer|basic)\s+)(?<credential>[\w.~+/=-]{8,}|\[unchanged\])/,
-  /(?<shape>\bsk-[\w-]{16,}|\bgh[pousr]_\w{20,}|\bAKIA[0-9A-Z]{16}|\beyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+)/,
-  /(?<open><(?<tag>[\w:.-]+)[^<>]*>)(?<content>[^<>]+)(?=<\/)/,
-  /(?<quoted>"(?<field>[\w.-]+)"\s*:\s*")(?<string>(?:[^"\\]|\\.)+)(?=")/,
-  /(?<left>(?<name>[\w.-]+)["']?\s*[=:]\s*["']?)(?<value>(?:(?:bearer|basic)\s+)?[^\s"'&;,<>{}]+)/,
-].map(part=>part.source).join('|'),'gi');
-/** The text with each secret replaced by what `change` gives for it. `key` says where it stands. */
-const secretsIn=(text:string,change:(key:string,secret:string)=>string):string=>text.replace(spots,(...match)=>{
-  const at=match.at(-1) as Record<string,string|undefined>;
-  const [before,key,secret]=at.user?[at.user,'//',at.login!]:at.scheme?[at.scheme,'bearer',at.credential!]:at.shape?['','shape',at.shape]:
-    at.open?[at.open,at.tag!,at.content!]:at.quoted?[at.quoted,at.field!,at.string!]:[at.left!,at.name!,at.value!];
-  if(secret.includes('${'))return match[0] as string;
-  if(at.user||at.scheme||at.shape||privateKey.test(key))return before+change(key.toLowerCase(),secret);
-  // An address in a value can hold one, too.
-  return before+secretsIn(secret,change);
-});
-const maskText=(text:string)=>secretsIn(text,()=>hidden);
-const mask=(value:unknown,key=''):unknown=>Array.isArray(value)?value.map(item=>mask(item,key)):
-  record(value)?Object.fromEntries(Object.entries(value).map(([name,item])=>[name,
-    headerKeys.test(name)&&record(item)?Object.fromEntries(Object.entries(item).map(([header,text])=>[header,mask(text,openHeaders.test(header)?'':header)])):
-    // What a step types can be a password, whatever the field is called.
-    (name==='type'||name==='typeSecret')&&record(item)?Object.fromEntries(Object.entries(item).map(([part,text])=>[part,mask(text,part==='value'||part==='text'?part:'')])):
-    mask(item,privateKey.test(name)?name:key)])):
-  key&&(typeof value==='number'||typeof value==='string'&&!value.includes('${'))?hidden:typeof value==='string'?maskText(value):value;
-const restore=(value:unknown,old:unknown):unknown=>{
-  if(value===hidden&&old!==undefined)return old;
-  if(typeof value==='string'&&value.includes(hidden)&&typeof old==='string'){
-    // The same secret in a changed text: found again by its name, in order.
-    const known=new Map<string,string[]>();
-    secretsIn(old,(key,secret)=>{known.set(key,[...known.get(key)??[],secret]);return secret;});
-    return secretsIn(value,(key,secret)=>secret===hidden?known.get(key)?.shift()??hidden:secret);
-  }
-  return Array.isArray(value)?value.map((item,i)=>restore(item,(old as unknown[]|undefined)?.[i])):
-    record(value)?Object.fromEntries(Object.entries(value).map(([key,item])=>[key,restore(item,record(old)?old[key]:undefined)])):value;
+// What a step on a page types, sends or passes on can be a password, whatever the field is called.
+const typed=/^(?:value|text|with|keys|expected(?:-?value)?)$/i;
+const shapes=[
+  /(?<=\/\/)[^/\s@"'<>]+(?=@)/g,
+  /(?<=\b(?:bearer|basic)\s{1,9})[\w.~+/=-]{8,}/gi,
+  /\bsk-[\w-]{16,}|\bAKIA[0-9A-Z]{16}|(?<![\w-])eyJ[\w-]{8,}\.[\w-]{8,}\.[\w-]+/g,
+  // A long run of letters and digits is a key or a random id.
+  /(?<![a-z\d_])(?=[a-z_]*\d)(?=\d*[a-z_])[a-z\d_]{16,}/gi,
+  /(?<=\b(?:password|passwd|passcode|token|secret|pin) (?:is |of )?)["']?[^\s"',]*\d[^\s"',]*/gi,
+];
+/** What belongs to a private name in a text, from the place behind the name and its `=` or `:`. */
+const quotedValue=/"(?:[^"\\]|\\.)*"?|'[^'\n]*'?|\\"[^]*?(?:\\"|$)/y,openValue={
+  // A form value ends at `&` only. Other characters can be part of a password.
+  '=':/[^&\n]+/y,
+  ':':/-?\d[\d.]*(?=\s*[,}\]])|(?:true|false|null)\b|[[{][^\]}]*[\]}]?|[^\n&]+/y,
 };
+const placeholder=/^\s*["']?(?:(?:bearer|basic)\s+)?\$\{[^{}]*\}["']?\s*$/i;
+
+/** The values that one step or the rest of the file kept back. */
+class Kept{
+  readonly values:unknown[];
+  constructor(values:unknown[]){this.values=values;}
+  own=new Set<number>();
+  hide(value:unknown):string{
+    if(typeof value==='string'&&(!value||placeholder.test(value)))return value;
+    this.values.push(value);this.own.add(this.values.length);
+    return '[unchanged-'+this.values.length+']';
+  }
+  /** The text without its private parts: XML elements, `name=value`, `"name": "value"`, then known forms of keys. */
+  text(text:string):string{
+    let out='',from=0;
+    const cut=(start:number,end:number)=>{if(end>start){out+=text.slice(from,start)+this.hide(text.slice(start,end));from=end;}};
+    const names=/<([\w:.-]+)(?![\w:.-])[^<>]*>|(?<![\w.-])([\w.-]+)\\?["']?\s*([=:])\s*/g;
+    for(let hit;(hit=names.exec(text));){
+      const at=names.lastIndex;
+      if(hit[1]){
+        if(!isPrivate(hit[1])||hit[0].endsWith('/>')){names.lastIndex=hit.index+1+hit[1].length;continue;}
+        const end=text.indexOf('</'+hit[1],at);
+        cut(at,end<0?text.length:end);
+      }else{
+        const quoted=quotedValue;quoted.lastIndex=at;
+        const value=quoted.exec(text)?.[0];
+        if(!isPrivate(hit[2])){
+          // `name="password"` says that the value stands beside it, in the same tag, object or part of a form.
+          if(!value||value.length>99||!/^(?:name|key|field|id)$/i.test(hit[2])||!isPrivate(value))continue;
+          const rest=/[^]*?(?=\n--|>|\}|$)/y;rest.lastIndex=at+value.length;
+          cut(rest.lastIndex,at+value.length+rest.exec(text)![0].length);
+        }else if(value)cut(at+(value[0]==='\\'?2:1),at+value.length-(value.length>1&&value.endsWith(value[0]==='\\'?'\\"':value[0])?(value[0]==='\\'?2:1):0));
+        else{
+          const open=openValue[hit[3] as '='|':'];open.lastIndex=at;
+          cut(at,at+(open.exec(text)?.[0].length??0));
+        }
+      }
+      names.lastIndex=Math.max(at,from);
+    }
+    out+=text.slice(from);
+    return shapes.reduce((all,shape)=>all.replace(shape,found=>found.includes('${')||found.includes('[unchanged-')?found:this.hide(found)),out);
+  }
+  /** `page` is true in a step that works on a page. */
+  mask(value:unknown,secret=false,page=false):unknown{
+    if(Array.isArray(value))return value.map(item=>this.mask(item,secret,page));
+    if(record(value)){
+      // {name: password, value: …}
+      const beside=['name','key','field','css','label','jsonpath'].some(name=>typeof value[name]==='string'&&isPrivate(value[name]));
+      return Object.fromEntries(Object.entries(value).map(([name,item])=>[name,
+        /^headers$/i.test(name)&&record(item)?Object.fromEntries(Object.entries(item).map(([header,text])=>[header,this.mask(text,!openHeaders.test(header))])):
+        this.mask(item,secret||isPrivate(name)||(beside||page)&&typed.test(name)||page&&/^type/.test(name)&&!record(item)&&!('action' in value),page)]));
+    }
+    return typeof value==='string'?secret?this.hide(value):this.text(value):secret&&typeof value==='number'?this.hide(value):value;
+  }
+  /** Puts the values back. A mark of another step stays and is refused. */
+  restore(value:unknown):unknown{
+    if(Array.isArray(value))return value.map(item=>this.restore(item));
+    if(record(value))return Object.fromEntries(Object.entries(value).map(([name,item])=>[name,this.restore(item)]));
+    if(typeof value!=='string')return value;
+    const whole=/^\[unchanged-(\d+)\]$/.exec(value);
+    if(whole&&this.own.has(+whole[1])&&typeof this.values[+whole[1]-1]!=='string')return this.values[+whole[1]-1];
+    // A kept text can hold an earlier mark, never a later one.
+    let text=value;
+    for(let left=this.values.length;left>0&&text.includes('[unchanged-');){
+      const last=Math.max(0,...[...text.matchAll(mark)].map(hit=>+hit[1]).filter(at=>at<=left&&this.own.has(at)));
+      if(!last)break;
+      text=text.split('[unchanged-'+last+']').join(String(this.values[last-1]));left=last-1;
+    }
+    return text;
+  }
+}
 
 // ---- the three prompts -----------------------------------------------------------------------------------------
 
@@ -179,7 +231,7 @@ function requestFields(){
 const requestsPrompt=()=>shared+`
 You write HTTP requests. Reply {"steps":[{"op":"add","step":{"request":{...}}}],"left":[]} with the changes in the order in which they run.
 Ops: "add" appends a new step at the end. {"op":"replace","id":"...","step":{...}} gives a step of "steps" back complete, with the change. {"op":"remove","id":"..."} drops one.
-Words that describe requests add them: add each one that the words name, also when "steps" already has one like it. Change or remove a step only when the words speak of changing, extending or removing what is there; without a name they mean the last step. Keep "${hidden}" values as they are.
+Words that describe requests add them: add each one that the words name, also when "steps" already has one like it. Change or remove a step only when the words speak of changing, extending or removing what is there; without a name they mean the last step. Keep values such as "[unchanged-1]" as they are.
 Fields of "request" (method and url are required):
 ${requestFields()}
 Rules:
@@ -234,7 +286,7 @@ One rule for each limit. "any" error or status code is > 0. "exactly N" is a rul
 // ---- ask, check, ask once more ---------------------------------------------------------------------------------
 
 /** The answer as a result, or what is wrong with its form. */
-function read(kind:WordsKind,reply:unknown,found:Found[]):{result:WordsResult;problems:string[]}{
+function read(kind:WordsKind,reply:unknown,found:Found[],kept:Map<string,Kept>):{result:WordsResult;problems:string[]}{
   const problems:string[]=[],answer=record(reply)?reply:{};
   const left=Array.isArray(answer.left)?answer.left.filter((item):item is string=>typeof item==='string'&&!!item):[];
   const result:WordsResult={...(left.length&&{left})};
@@ -262,17 +314,18 @@ function read(kind:WordsKind,reply:unknown,found:Found[]):{result:WordsResult;pr
         request.form!==undefined&&before.form===undefined?'application/x-www-form-urlencoded':undefined;
       const headers=record(request.headers)?request.headers:{};
       if(type&&!Object.keys(headers).some(key=>key.toLowerCase()==='content-type'))request.headers={...headers,'Content-Type':type};
-      const written=restore({...step,request},old?.step) as Row;
-      if(JSON.stringify(written).includes(hidden))problems.push('Write "'+hidden+'" only where the step had it');
-      return op==='add'?{op,step:written}:{op:op as 'replace',id:id as string,step:written};
+      const written=(op==='replace'?kept.get(id as string)?.restore({...step,request}):undefined)??{...step,request};
+      const foreign=JSON.stringify(written).match(mark);
+      if(foreign)problems.push('Write "'+foreign[0]+'" only in the step that had it');
+      return op==='add'?{op,step:written as Row}:{op:op as 'replace',id:id as string,step:written as Row};
     });
   }else if(kind==='load'){
     if(!record(value)||!Object.keys(value).length||Object.keys(value).some(key=>!(key in loadMeaning)))
       problems.push('execution is a mapping of '+Object.keys(loadMeaning).join(', '));
-    else result.execution=value;
+    else result.execution=kept.get('')!.restore(value) as Row;
   }else{
     if(!Array.isArray(value)||!value.every(record))problems.push('criteria is a list of mappings');
-    else result.criteria=value.map(rule=>({...rule,stop:rule.stop??false,fail:rule.fail??true}));
+    else result.criteria=(kept.get('')!.restore(value) as Row[]).map(rule=>({...rule,stop:rule.stop??false,fail:rule.fail??true}));
   }
   return {result,problems};
 }
@@ -291,23 +344,29 @@ export async function fromWords({kind,words,current,ask,file}:WordsInput):Promis
   catch(error){throw Error('The current file is not valid: '+(error as Error).message);}
   const data=(parseDocument(base).toJS()??{}) as Row;
   const found=current===undefined?[]:currentSteps(data);
+  const values:unknown[]=[],rest=new Kept(values),kept=new Map([['',rest]]);
   const input:Row={words,...(current!==undefined&&(
-    kind==='requests'?{...(data.baseURL!==undefined&&{baseURL:mask(data.baseURL)}),steps:found.map(({id,step})=>({id,step:mask(step)}))}:
-    kind==='load'?{execution:mask(rows(data.execution)[0]??{})}:
-    {criteria:mask(rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[]),
-      labels:found.flatMap(({step})=>record(step)&&record(step.request)&&typeof step.request.label==='string'?[step.request.label]:[])}))};
+    kind==='requests'?{...(data.baseURL!==undefined&&{baseURL:rest.mask(data.baseURL)}),steps:found.map(({id,step})=>{
+      const own=new Kept(values);kept.set(id,own);
+      return {id,step:own.mask(step,false,!record(step)||step.request===undefined)};
+    })}:
+    kind==='load'?{execution:rest.mask(rows(data.execution)[0]??{})}:
+    {criteria:rest.mask(rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[]),
+      labels:found.flatMap(({step})=>record(step)&&record(step.request)&&typeof step.request.label==='string'?[rest.mask(step.request.label)]:[])}))};
   const prompt=kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema);
+  // A problem of the project check can quote a value that was put back.
+  const told=(text:string)=>rest.text(values.reduce<string>((all,value,at)=>String(value).length>3?all.replaceAll(String(value),'[unchanged-'+(at+1)+']'):all,text));
   let problems:string[]=[],previous:unknown;
   for(let attempt=0;attempt<2;attempt++){
     let reply:unknown;
-    try{reply=await ask(prompt,JSON.stringify(attempt?{...input,previous,problems:problems.map(maskText)}:input));}
+    try{reply=await ask(prompt,JSON.stringify(attempt?{...input,previous,problems:problems.map(told)}:input));}
     catch(error){
       // A reply that is no JSON is an answer to repair. Everything else is a failure of the provider.
       if(!(error as Error).message.includes('invalid_response'))throw error;
       problems=['The answer was not one JSON object'];continue;
     }
     previous=reply;
-    const answer=read(kind,reply,found);
+    const answer=read(kind,reply,found,kept);
     problems=answer.problems;
     const {result}=answer;
     if(!problems.length&&(result.steps||result.execution||result.criteria)){
