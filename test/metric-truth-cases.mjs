@@ -231,7 +231,7 @@ class Ui(unittest.TestCase):
   playwright: { ...script('playwright', { users: 2, iterations: 2 }, 'shop.spec.ts', `import { test, expect } from '@playwright/test';
 test('open page', async ({ page }) => { const response = await page.goto('$PAGE'); expect(response!.status()).toBe(200); });
 test('missing page', async ({ page }) => { const response = await page.goto('$MISSING'); expect(response!.status()).toBe(200); });
-`), labels: { 'open page': { path: '/page', bytes: [150, 300], timed: true }, 'missing page': { path: '/missing', bytes: [100, 300], timed: true, fail: ['404', 'error', /^Error: expect\(received\)\.toBe/] } } },
+`), labels: { 'open page': { path: '/page', bytes: [150, 300], timed: true }, 'missing page': { path: '/missing', bytes: [100, 300], timed: true, fail: ['404', 'assertion', /^Error: expect\(received\)\.toBe/] } } },
 };
 
 // ── Secret cases ─────────────────────────────────────────────────────────────

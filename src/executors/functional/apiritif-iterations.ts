@@ -51,6 +51,15 @@ class RequestRows(loadgen.JTLSampleWriter):
         self.writer = self.out_stream = self
         self.rows = []
 
+    def _write_request_subsamples(self, sample):
+        start = len(self.rows)
+        super()._write_request_subsamples(sample)
+        rows = self.rows[start:]
+        # assertRegex and other unittest checks fail the transaction or the test, never the request
+        # they read. The last request before the failure is the one they checked.
+        if sample.status == "FAILED" and rows and all(row["success"] == "true" for row in rows):
+            rows[-1].update(success="false", responseMessage=mask(str(sample.error_msg or "")))
+
     def _write_single_sample(self, sample):
         super()._write_single_sample(sample)
         if self._get_sample_type(sample) == "request":
