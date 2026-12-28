@@ -13,7 +13,9 @@ export function watchPageRequests(context:BrowserContext,signal:AbortSignal){
   // The page that an action opens: asked for, then arrived. Its own `load` ends the wait.
   const opening=new Map<Frame,{request:Request;arrived:boolean}>();
   const arrive=(frame:Frame)=>{const next=opening.get(frame);if(next)next.arrived=true;};
-  const watch=(page:Page)=>{page.on('framenavigated',arrive);page.on('framedetached',frame=>opening.delete(frame));page.on('close',()=>opening.delete(page.mainFrame()));};
+  const watch=(page:Page)=>{page.on('framenavigated',arrive);page.on('framedetached',frame=>opening.delete(frame));page.on('close',()=>opening.delete(page.mainFrame()));
+    // Firefox does not fail the request of a download. Only the download has the `#part` of the address.
+    page.on('download',download=>{const url=download.url().split('#')[0];for(const [frame,next] of opening)if(next.request.url()===url)opening.delete(frame);});};
   context.pages().forEach(watch);
   context.on('page',watch);
   let caps=0;
