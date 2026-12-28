@@ -130,6 +130,9 @@ test('a pinned file of Maven Central or Apache has a second host', () => {
     ['https://repo1.maven.org/maven2/g/a/1/a-1.jar', 'https://maven-central.storage-download.googleapis.com/maven2/g/a/1/a-1.jar']);
   assert.deepEqual(pinnedUrls('https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz'),
     ['https://dlcdn.apache.org/jmeter/binaries/apache-jmeter-5.6.3.tgz', 'https://archive.apache.org/dist/jmeter/binaries/apache-jmeter-5.6.3.tgz']);
+  // Bug: the pinned Maven is no longer on Apache's CDN, so its archive was the only host.
+  const maven = 'https://archive.apache.org/dist/maven/maven-3/3.9.9/binaries/apache-maven-3.9.9-bin.zip';
+  assert.deepEqual(pinnedUrls(maven), ['https://repo1.maven.org/maven2/org/apache/maven/apache-maven/3.9.9/apache-maven-3.9.9-bin.zip', maven]);
   assert.deepEqual(pinnedUrls('https://example.org/a.tgz'), ['https://example.org/a.tgz']);
 });
 
