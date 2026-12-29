@@ -58,7 +58,7 @@ test('autodetect order is codex, claude, cursor-agent as provider cursor, agy; o
 });
 
 test('ai use stores 0600 names only, supports roles, show and reset',async t=>{
-  const {env}=await sandbox(t);
+  const {env}=await sandbox(t,['codex']);
   const secret='sk-live-should-never-be-stored';
   await assert.rejects(useCommand(['local','--api-key-env',secret],env),/environment variable name/);
   await quiet(()=>useCommand(['local','--endpoint','http://h/v1','--model','m','--api-key-env','MY_KEY','--compile-only'],{...env,MY_KEY:secret}));
@@ -106,7 +106,7 @@ test('a project with no AI step neither needs nor detects a provider',async t=>{
 });
 
 test('saved settings apply to run and an explicit flag still wins',async t=>{
-  const {cli}=await cliFixture(t,[],runtimeSteps);
+  const {cli}=await cliFixture(t,['agy'],runtimeSteps);
   assert.equal((await cli(['ai','use','agy'])).code,0);
   const saved=await cli(['run','--frozen']);
   assert.doesNotMatch(saved.stderr+saved.stdout,/Runtime AI requires/);
@@ -181,7 +181,7 @@ test('invalid profile names and fields are rejected and leave the file unchanged
 });
 
 test('legacy saves keep profiles and write no marker',async t=>{
-  const {env}=await sandbox(t);
+  const {env}=await sandbox(t,['codex']);
   await quiet(()=>useCommand(gatewayArgs,env));
   await quiet(()=>useCommand(['codex','--compile-only'],env));
   assert.deepEqual(await saved(env),{compile:{provider:'codex'},profiles:{gateway}});
@@ -207,4 +207,40 @@ test('expandProfile returns kinds untouched and overlays a saved profile without
   assert.throws(()=>expandProfile({provider:'claudeapi',endpoint:other},env),/--endpoint differs from AI profile "claudeapi", so its key is not reused\. Pass --api-key-env\./);
   for(const provider of ['nosuch','constructor'])assert.throws(()=>expandProfile({provider},env),{message:`Unknown provider or profile "${provider}". Run miniperf ai use --show.`});
   for(const provider of ['bad','worse'])assert.throws(()=>expandProfile({provider},env),new RegExp('AI profile "'+provider+'"'));
+});
+
+test('ai use refuses an agent whose command is not installed and saves nothing',async t=>{
+  for(const [kind,command] of [['codex','codex'],['claude','claude'],['cursor','cursor-agent'],['agy','agy']]){
+    const {env}=await sandbox(t);
+    await assert.rejects(quiet(()=>useCommand([kind],env)),{message:`${command} is not installed, so nothing was saved. Install it and run this again. Installed agents: miniperf ai discover`});
+    await assert.rejects(stat(configPath(env)),{code:'ENOENT'});
+    await assert.rejects(quiet(()=>useCommand(['--json',kind],env)),/is not installed/);
+    await assert.rejects(stat(configPath(env)),{code:'ENOENT'});
+  }
+});
+
+test('ai use refuses a profile and a saved profile that need a missing command, and keeps the file',async t=>{
+  const {env}=await sandbox(t);
+  await quiet(()=>useCommand(gatewayArgs,env));
+  const before=await readFile(configPath(env),'utf8');
+  await assert.rejects(quiet(()=>useCommand(['p','--provider','claude'],env)),/claude is not installed/);
+  assert.equal(await readFile(configPath(env),'utf8'),before);
+  const {env:withAgent}=await sandbox(t,['claude']);
+  await quiet(()=>useCommand(['p','--provider','claude'],withAgent));
+  await rm(join(withAgent.PATH,'claude'));
+  const kept=await readFile(configPath(withAgent),'utf8');
+  await assert.rejects(quiet(()=>useCommand(['p'],withAgent)),/claude is not installed/);
+  assert.equal(await readFile(configPath(withAgent),'utf8'),kept);
+});
+
+test('ai use saves an installed agent, cursor through cursor-agent, and needs no command for the other providers',async t=>{
+  const {env}=await sandbox(t,['cursor-agent','codex']);
+  await quiet(()=>useCommand(['cursor'],env));
+  await quiet(()=>useCommand(['codex','--runtime-only'],env));
+  assert.deepEqual(await saved(env),{compile:{provider:'cursor'},runtime:{provider:'codex'}});
+  const {env:bare}=await sandbox(t);
+  for(const args of [['local','--model','m','--endpoint','http://127.0.0.1:1/v1'],['maxoperf','--runtime-only'],['openai','--model','m','--api-key-env','K']]){
+    await quiet(()=>useCommand(args,bare));
+    assert.equal((await saved(bare))[args[1]==='--runtime-only'?'runtime':'compile'].provider,args[0]);
+  }
 });
