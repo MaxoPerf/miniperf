@@ -203,7 +203,8 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
   const closed=(value:Fields,allowed:string[],where:string,at:(string|number)[])=>{
     if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
   };
-  closed(project,['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs','baseURL'],'project',[]);
+  // `x-` keys are the author's own notes, as in an OpenAPI or a Compose file.
+  closed(Object.fromEntries(Object.entries(project).filter(([key])=>!key.startsWith('x-'))),['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs','baseURL'],'project',[]);
   let criteria:ReturnType<typeof journeyCriteria>;
   try{criteria=journeyCriteria(project.reporting);}
   catch(error){

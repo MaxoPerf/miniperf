@@ -1,12 +1,14 @@
 import {histogramPercentiles} from './consolidator-percentiles.js';
 import { partialCodes, ResultAggregator, sampleKinds, type SampleKind, type ResultSummary } from './results.js';
 
+/** Set by the steps grammar: `concurrency` without a window is the peak of the run. Workload files keep the latest reading. */
+export const peakOfRun: unique symbol = Symbol('peak of the run');
 export interface Criterion {
   subject: string; condition: '=' | '==' | '!=' | '>' | '>=' | '<' | '<=';
   threshold: number; percentage: boolean; tier: SampleKind; label: string; logic: 'for' | 'within' | 'over';
   timeframeSeconds: number; stop: boolean; fail: boolean; message?: string; optional?: boolean;
 }
-export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string; optional?: boolean; actionWritten?: boolean }
+export interface CriterionConfig { subject: string; condition: Criterion['condition']; threshold: string | number; tier?: SampleKind; label?: string; logic?: Criterion['logic']; timeframe?: string | number; stop?: boolean; fail?: boolean; message?: string; class?: string; optional?: boolean; actionWritten?: boolean; [peakOfRun]?: true }
 export interface WrittenRule { subject: string; condition: string; threshold: string; label?: string; logic?: string; timeframe?: string }
 export interface CriterionReport {
   rule: string; name: string; triggered: boolean; fail: boolean; unavailable: boolean; missingLabel?: string; skipped?: true; missingFails?: true;
@@ -14,9 +16,9 @@ export interface CriterionReport {
   label?: string; threshold?: number; written?: WrittenRule;
 }
 export interface CriteriaState { triggered: Criterion[]; shouldStop: boolean; failed: boolean; unavailable: Criterion[] }
-interface Entry { criterion: Criterion; written: WrittenRule; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; points: { timestamp: number; low: number; high: number }[]; seconds: number; gaps: number }
+interface Entry { criterion: Criterion; written: WrittenRule; thresholdText: string; timeframeText: string; actual: number | null; missingLabel?: string; countingSeconds: number; matchesCode?: (code: string) => boolean; triggered: boolean; unavailable: boolean; start?: number; peak?: number; sampled?: true; points: { timestamp: number; low: number; high: number }[]; seconds: number; gaps: number }
 
-const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
+const validSubject = (subject: string) => /^(avg-rt|avg-lt|avg-ct|stdev-rt|concurr(?:ency)?|hits|throughput|bytes|succ(?:ess(?:es)?)?|fail(?:ure(?:s)?)?|p(?:100(?:\.0+)?|\d{1,2}(?:\.\d+)?))$/.test(subject);
 function duration(text: string): number {
   const units: Record<string, number> = { ms: 0.001, s: 1, m: 60, h: 3600, d: 86400 };
   const parser = /(\d+(?:\.\d+)?)(ms|s|m|h|d)?/gy;
@@ -51,8 +53,9 @@ function normalizeCriterion(config: CriterionConfig): Criterion {
   const text = String(config.threshold);
   const exactHits = subject === 'hits' && condition === '!=';
   const percentage = !exactHits && text.endsWith('%');
+  if (subject === 'throughput' && !/^\d+(?:\.\d+)?(?:\/s)?$/.test(text)) throw new TypeError('throughput takes a number or a rate such as 20/s.');
   if (percentage && !/^(succ|fail|rc)/.test(subject)) throw new TypeError('percentage not supported for subject');
-  const raw = percentage ? text.slice(0, -1) : text;
+  const raw = percentage ? text.slice(0, -1) : subject === 'throughput' ? text.replace('/s', '') : text;
   const threshold = exactHits ? hitCount(config.threshold) : subject === 'bytes' ? byteCount(raw) : duration(raw);
   const timeframeSeconds = config.timeframe === undefined ? 0 : duration(String(config.timeframe));
   if (!Number.isFinite(threshold) || !Number.isInteger(timeframeSeconds) || timeframeSeconds < 0) throw new TypeError('invalid criterion threshold or timeframe');
@@ -143,7 +146,8 @@ function valueFor(entry: Entry, s: ResultSummary, data:ResultAggregator, second?
   if (subject === 'avg-ct') return s.avgConnectSeconds;
   if (subject === 'stdev-rt') return s.stddevRtMs === null ? null : s.stddevRtMs / 1000;
   if (subject.startsWith('concurr')) return c.tier === 'transaction' ? data.reportConcurrency(s, c.label, second, fromMs) : s.concurrency;
-  if (subject === 'hits') return s.count;
+  // Of one second here. finish() divides by the seconds of the run for a rule without a window.
+  if (subject === 'hits' || subject === 'throughput') return s.count;
   if (subject === 'bytes') return s.bytes;
   let count: number;
   if ((subject.startsWith('succ') || subject.startsWith('fail')) && s.unknownVerdicts) return null;
@@ -204,7 +208,7 @@ export class CriteriaEvaluator {
       const matchesCode = criterion.subject.startsWith('rc') ? responseCodeMatcher(criterion.subject.slice(2)) : undefined;
       const written = { subject: String(config.subject), condition: String(config.condition), threshold: String(config.threshold),
         ...Object.fromEntries((['label', 'logic', 'timeframe'] as const).filter(key => config[key] !== undefined).map(key => [key, String(config[key])])) } as WrittenRule;
-      return { criterion, written, thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [], seconds: 0, gaps: 0 };
+      return { criterion, written, ...(config[peakOfRun] && { peak: 0 }), thresholdText: String(config.threshold), timeframeText: String(config.timeframe), actual: null, countingSeconds: 0, matchesCode, triggered: false, unavailable: false, points: [], seconds: 0, gaps: 0 };
     });
     this.tiers = new Set(this.entries.map(entry => entry.criterion.tier));
   }
@@ -212,40 +216,50 @@ export class CriteriaEvaluator {
   observeSecond(timestampMs: number, data: ResultAggregator): CriteriaState {
     if (this.finished) throw new Error('criteria already finished');
     if (!Number.isSafeInteger(timestampMs) || timestampMs < 0 || timestampMs % 1000 || timestampMs <= this.lastSecond) throw new RangeError('closed seconds must be increasing');
+    const previous = this.lastSecond;
     this.lastSecond = timestampMs;
     for (const entry of this.entries) {
       const c = entry.criterion;
-      if (!c.timeframeSeconds) continue;
+      // The peak is read while the second is still kept apart from the folded total.
+      if (!c.timeframeSeconds && entry.peak === undefined) continue;
+      // A second without samples has none to report. Throughput counts it as zero once the rule has had a sample.
+      if (entry.sampled) for (let empty = previous + 1000; empty < timestampMs; empty += 1000) this.judge(entry, empty, 0, 0);
       const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs: timestampMs, toMs: timestampMs + 1000 });
-      const value = valueFor(entry, summary,data,timestampMs);
+      const value = entry.sampled && !summary.count && !summary.selectionUnavailable ? 0 : valueFor(entry, summary,data,timestampMs);
+      if (!c.timeframeSeconds) { entry.peak = Math.max(entry.peak!, value ?? 0); continue; }
       if (value === null) {
         entry.unavailable = true;
         // An absent label supplies no new point. An unmeasured value for an observed population breaks its streak.
         if (summary.count > 0 || summary.selectionUnavailable) this.gap(entry);
         continue;
       }
-      let observed = value, high = value + slackFor(entry, summary);
-      if (c.logic !== 'for') {
-        entry.points.push({ timestamp: timestampMs, low: value, high });
-        entry.points = entry.points.filter(p => p.timestamp > timestampMs - c.timeframeSeconds * 1000);
-        const share = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject) ? 1 : entry.points.length;
-        observed = entry.points.reduce((n,p) => n+p.low,0) / share;
-        high = entry.points.reduce((n,p) => n+p.high,0) / share;
-      }
-      if (!decided(observed,high,c)) { this.gap(entry); continue; }
-      entry.unavailable = false;
-      entry.seconds++;
-      // A triggered rule keeps the value it triggered with.
-      if (!entry.triggered) entry.actual = observed;
-      const state = matches(observed,c.condition,c.threshold);
-      if (c.logic === 'for' && !state) entry.start = undefined;
-      if (!state) continue;
-      if (c.logic === 'for') entry.start ??= timestampMs;
-      else entry.start = c.logic === 'over' ? entry.points[0]!.timestamp : timestampMs - (c.timeframeSeconds - 1) * 1000;
-      entry.countingSeconds = (timestampMs - entry.start) / 1000 + 1;
-      if (entry.countingSeconds >= c.timeframeSeconds) entry.triggered = true;
+      if (c.subject === 'throughput') entry.sampled = true;
+      this.judge(entry, timestampMs, value, slackFor(entry, summary));
     }
     return this.state();
+  }
+  private judge(entry: Entry, timestampMs: number, value: number, slack: number): void {
+    const c = entry.criterion;
+    let observed = value, high = value + slack;
+    if (c.logic !== 'for') {
+      entry.points.push({ timestamp: timestampMs, low: value, high });
+      entry.points = entry.points.filter(p => p.timestamp > timestampMs - c.timeframeSeconds * 1000);
+      const share = !c.percentage && /^(hits|succ|fail|rc)/.test(c.subject) ? 1 : entry.points.length;
+      observed = entry.points.reduce((n,p) => n+p.low,0) / share;
+      high = entry.points.reduce((n,p) => n+p.high,0) / share;
+    }
+    if (!decided(observed,high,c)) { this.gap(entry); return; }
+    entry.unavailable = false;
+    entry.seconds++;
+    // A triggered rule keeps the value it triggered with.
+    if (!entry.triggered) entry.actual = observed;
+    const state = matches(observed,c.condition,c.threshold);
+    if (c.logic === 'for' && !state) entry.start = undefined;
+    if (!state) return;
+    if (c.logic === 'for') entry.start ??= timestampMs;
+    else entry.start = c.logic === 'over' ? entry.points[0]!.timestamp : timestampMs - (c.timeframeSeconds - 1) * 1000;
+    entry.countingSeconds = (timestampMs - entry.start) / 1000 + 1;
+    if (entry.countingSeconds >= c.timeframeSeconds) entry.triggered = true;
   }
   /** A second with samples that cannot be judged. It breaks a streak. */
   private gap(entry: Entry): void {
@@ -271,8 +285,16 @@ export class CriteriaEvaluator {
         if (entry.gaps && !entry.triggered) entry.actual = null;
         continue;
       }
-      const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs:c.tier==='transaction' ? cumulativeStartMs : undefined });
+      // Throughput and the peak cover the whole run, ramp included.
+      const whole = c.subject === 'throughput' || entry.peak !== undefined;
+      const summary = data.snapshot({ sampleKind:c.tier, label: c.label || undefined, fromMs: whole ? 0 : c.tier==='transaction' ? cumulativeStartMs : undefined });
       let value = valueFor(entry, summary,data,undefined,cumulativeStartMs);
+      if (value !== null && c.subject === 'throughput') value /= data.scopeIndex(c.tier).spanMs! / 1000 + 1;
+      if (value !== null && entry.peak !== undefined) {
+        // Seconds that no observeSecond() call has read are still apart in the data.
+        const seconds = data.groups({ sampleKind:c.tier, label: c.label || undefined, fromMs: 0 }, sample => sample.timestampMs);
+        value = [...seconds.values()].reduce((peak, second) => Math.max(peak, second.concurrency ?? 0), Math.max(value, entry.peak));
+      }
       if (value !== null && !decided(value, value + slackFor(entry, summary), c)) value = null;
       if (value === null && summary.count > 0) entry.gaps++;
       entry.actual = value;

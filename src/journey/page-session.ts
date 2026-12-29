@@ -1,4 +1,5 @@
 import type {Frame,FrameLocator,Page} from 'playwright-core';
+import {pageImage} from './page-look.js';
 
 /** Ways to find one element of a page. Plain data: it crosses a network unchanged. */
 export type Locator={css:string}|{role:string;name:string}|{text:string};
@@ -18,7 +19,9 @@ export interface SnapshotElement {
 export interface PageSnapshot {
   url:string;title:string;truncated:boolean;elements:SnapshotElement[];
   /** Every frame of the page, at any depth. An element is read from a frame whose origin the compile may use. */
-  frames?:{url:string;name:string;frame?:FramePath}[];screenshot?:string;
+  frames?:{url:string;name:string;frame?:FramePath}[];
+  /** Only when it was asked for: what the window shows, as PNG or JPEG in base64. The page covers its fields and every secret first. */
+  screenshot?:string;
 }
 export type StepOutcome={ok:true;value?:unknown}|{ok:false;error:string};
 /** What the compiler needs of a page. Every message is JSON, so the page can be a remote browser or the Chrome of a customer. */
@@ -141,7 +144,7 @@ export function playwrightPageSession(page:Page,run:(step:Record<string,unknown>
         for(const row of found.rows)elements.push({idx:elements.length,...(row as Omit<SnapshotElement,'idx'>),...(path.length&&{frame:path})});
       }
       return {url:page.url(),title:await page.title(),truncated:truncated||elements.length>MAX_ELEMENTS,elements:elements.slice(0,MAX_ELEMENTS),frames:frames.slice(0,50),
-        ...(options?.screenshot&&{screenshot:(await page.screenshot()).toString('base64')})};
+        ...(options?.screenshot&&{screenshot:(await pageImage(page,[],{signal:AbortSignal.timeout(SESSION_LIMITS.callMs)})).png.toString('base64')})};
     },
     async execute(step,{timeoutMs}){
       let timer:NodeJS.Timeout|undefined;
@@ -210,6 +213,7 @@ function snapshotOf(raw:unknown):PageSnapshot{
     const row=plain(frame,'snapshot'),path=framePath(row.frame,'snapshot');
     return {url:clip(row.url,'snapshot',SHORT),name:clip(row.name,'snapshot'),...(path&&{frame:path})};
   }):undefined;
+  if(snap.screenshot!==undefined&&(typeof snap.screenshot!=='string'||!/^(?:iVBORw0KGgo|\/9j\/)[A-Za-z0-9+/]+={0,2}$/.test(snap.screenshot)))throw bad('snapshot','the screenshot is not a PNG or JPEG in base64');
   return {url:clip(snap.url,'snapshot',SHORT),title:clip(snap.title,'snapshot'),truncated:snap.truncated===true||snap.elements.length>SESSION_LIMITS.elements,elements,
     ...(frames&&{frames}),...(typeof snap.screenshot==='string'&&{screenshot:snap.screenshot})};
 }

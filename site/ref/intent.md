@@ -60,7 +60,7 @@ Guidance accumulates in the same scope order. Put `directives` and `instructions
 | --- | --- | --- |
 | `auto` | Use an inline pin, matching lock, or AI compile. | A plain unresolved visual instruction may compile to the single lock action `runtime: assert`. Check for `runtime (lock)` in the plan. |
 | `compiled` | Use reviewed actions, matching lock, or AI compile. | No automatic deferral to visual evaluation. Use `--frozen` to require existing compiled results. |
-| `compile-on-run` | Ask the AI provider again before each run. | Rejects inline pins and frozen replay. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
+| `compile-on-run` | Ask the AI provider again before each run. | Rejects frozen replay, and inline pins on a step that sets this mode itself. When a test, a flow or a `use` sets it, the pins of the steps inside are ignored. Review a lock and use `miniperf project freeze FILE --json` to preview a separate frozen copy. |
 | `runtime` | Evaluate the current browser observation. | Inline alternatives remain validated but inactive. A live evaluator is still required with `--frozen`. |
 
 Automatic visual deferral requires `auto` mode with no pinned action, explicit action, input, tools, form data, or save destination. Use explicit runtime mode when the test must inspect pixels. The lock marker belongs in generated output. In source, write `mode: runtime`.
@@ -532,7 +532,8 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 | `secrets` | `{name, value}`. A line reaches one by name (`Type the password using the secret CODE`). The value is typed on the page and hidden from the provider, events, errors and results. |
 | `references` | `{kind, name, value?, masked?}` for `secret`, `config`, `tunnel`, `vs`, `data`, `env` and `variable`. `config` and `vs` values are used while compiling and the step keeps the name (`${config.NAME}`, `${vs.NAME}`). `env` is a value that the platform fills in at run time (`${env.NAME}`) and `variable` is a variable that an earlier script forwarded (`${name}`): the caller gives the value by name, and both need `value`. The values of `secret`, `data` and `env` are always hidden. `masked: true` hides the value of any other kind the same way: it is typed on the page and never reaches the provider, the events, the results or the errors. |
 | `files` | `{name, path}`: files a line may upload by the name it writes. A copy lives in the private folder for the length of the call. |
-| `flows`, `pages` | Flows that a `Use` line calls, and page maps by name, as in a project. |
+| `flows`, `pages` | Flows that a `Use` line calls, and page maps by name, as in a project. A flow can have a `description`, which helps to [recognise a sentence that means it](#sentences-that-mean-a-saved-flow). |
+| `busyTimeout` | How long to wait, in milliseconds, for a busy notice (`aria-busy="true"` or a progress bar) that a line brought up and that is still there when the next action is due. When it ends, the line gets a `wait` step for it. Default 30000. 0 does not wait. A notice that does not end in time is left, and the compile goes on. |
 | `origins` | Origins the page may visit, beside the ones the lines name and the one the page is on. A frame on another origin is read only when its origin is here. The entry `"*"` lets links lead to any `http` or `https` address, so a click that opens a window or tab and the lines after it work; a secret is still typed only on a named origin. |
 | `directive`, `notes` | Guidance for the whole test, and from the project, a flow or the run. |
 | `budget` | `{tokens?, calls?}`. Over it, the line fails with `reason: "budget"`. `tokens` needs a provider with a `tokens()` method. |
@@ -575,12 +576,39 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 - **A page without JavaScript** (a context created with `javaScriptEnabled: false`) compiles go, click, type, select and checks on a static page. The compile does not wait for page timers there.
 - **Cookies and storage** (`Clear the cookies`, `Set cookie N to V`, `Remember the cookie N as @v`, `Remember localStorage K as @v`) compile without the provider.
 
+### Sentences that mean a saved flow
+
+A sentence can ask for what a saved flow already does, without naming it. MiniPerf then asks before it uses the flow. The AI never decides that alone. With this flow in `flows/Login.yaml`:
+
+```yaml
+description: Sign in to the shop with a user name
+parameters:
+  user: string
+steps:
+  - type: {css: '#user', value: '${user}'}
+  - click: {role: button, name: Sign in}
+```
+
+the line `Log in as Ann` asks `Use the flow "Login" with user Ann?`.
+
+- **On your machine**, `miniperf compile` asks on a terminal. `use` stops the compile and shows the sentence to write in place of yours, `Use Login with user=Ann`. MiniPerf does not edit your file. `no` compiles the sentence. Without a terminal, or with `--allow-generated`, nothing is asked and the sentence is compiled.
+- **In `compileLines`** the line comes back as a `question` with `kind: 'flow'`. A choice with `use` names the flow, with the arguments in `with`. Answer with its id, or send the line back as that `Use` line. `no` compiles the sentence.
+
+When two flows fit, both are offered. Only a value that the sentence itself says is passed. A secret or a variable is never filled in this way. A project without flows costs no extra AI call. Otherwise it is one call for all sentences that are not compiled yet, with the names, descriptions and parameter names of the flows.
+
+### Questions and sentences that need no AI
+
+- A sentence that already is an expression is compiled as written: `Assert in JavaScript that document.title === "Shop"` and `use JavaScript to remember document.title as @name`.
+- `Type the password into the password field` names no secret. `compileLines` asks which of the given `secrets` it is. It is never guessed.
+
 ### A page that answers by messages
 
 Give `page` a `PageSession` when the page is not a Playwright page, for example the Chrome of a customer behind an extension. It has four methods that take and return JSON text, each ending within 10 seconds (a step within its own timeout): `snapshot()`, `execute(step, {timeoutMs})`, `count(locators, frame?)` and `findText(text)`. Every answer is checked for shape and size (2 MB at most) and a late answer is dropped. A lost page, a wrong shape and a late answer end the line with a clear error. A page behind a slow connection can ask for more time with `limits: {callMs, stepExtraMs}`: the time for one read, and what a step may take beyond its own timeout, both in milliseconds.
 
 The snapshot carries `url`, `title`, `truncated` and up to 500 `elements`: `role`, `visible`, `text`, `element` (`tag`, `attributes`, `accessibleName`, `textContent`, `locators`, `options`) and `frame`. Controls come first. Visible text outside controls (a paragraph, a table cell, a message) follows as elements with `role: 'text'`, so that `Verify "Order 7 is ready" is shown` works. A `select` lists the labels of its `options`, up to 100. `frame` is the list of selectors from the top page down to the frame of the element, each inside the one around it, and `frames` lists every frame with its url and that list. `locators` are in the order a live compile tries them, CSS first by `#id` and `name`, then role and name, then the rest (Playwright CSS, so `p:text-is("Order 7 is ready")` works). The attribute `value` of a field never leaves the page, whatever the snapshot says.
 
-What works over messages: every kind of line that needs controls, text, options of a list or frames (same steps as on a page), questions, references, flows, cookies, `applied`, `base`, `only` and `upTo`, cancel and budget. What does not, and the compile goes on without it: screenshots and the DOM of the page (a provider that asks gets "not available"), the messages of the browser (`dialog` answers), a click on one of several equal buttons by element id inside a frame. What is refused with a clear error: page scripts (a block is returned for review and never run), file uploads, hooks, header rules, requests, controls and loops that need the page. `pageElements` is not reported.
+When the AI asks for a picture, the call is `snapshot({screenshot: true})`. Answer with `screenshot`: what the window shows, as PNG or JPEG in base64. The whole answer may have 2 MB, so prefer JPEG for a large or sharp screen. **Your code has to cover all fields and every secret on the page before it takes the picture**, because MiniPerf cannot do that over messages. Leave `screenshot` out when there is no picture. The AI is then told that none is available, and the compile goes on.
+
+What works over messages: every kind of line that needs controls, text, options of a list or frames (same steps as on a page), questions, references, flows, cookies, `applied`, `base`, `only` and `upTo`, cancel and budget. What does not, and the compile goes on without it: the DOM of the page (a provider that asks gets "not available"), the messages of the browser (`dialog` answers), a click on one of several equal buttons by element id inside a frame. What is refused with a clear error: page scripts (a block is returned for review and never run), file uploads, hooks, header rules, requests, controls and loops that need the page. `pageElements` is not reported.
 
 Over a Playwright page the compile also reads the page itself, so these limits do not apply there.

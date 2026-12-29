@@ -67,7 +67,14 @@ async function fixture(t, { environment = false, mode = 'ready', skipService = f
   };
   const launch = async () => {
     await writeFile(join(dir, 'run.yml'), stringify(config));
-    return run(process.execPath, [cli, '-n', 'run.yml'], { cwd: dir, env, timeout: 14000 });
+    try {
+      return await run(process.execPath, [cli, '-n', 'run.yml'], { cwd: dir, env, timeout: 14000 });
+    } catch (error) {
+      // A run that hangs is killed without a word, so tell how far it came.
+      const log = await readFile(join(dir, 'out', 'miniperf.log'), 'utf8').catch(() => 'no log');
+      error.message += `\n${JSON.stringify(await trace())}\n${log}`;
+      throw error;
+    }
   };
   const trace = async () => {
     try {

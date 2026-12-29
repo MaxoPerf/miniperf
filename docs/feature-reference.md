@@ -97,6 +97,7 @@ Failure recovery: `docs/errors.md`.
 | `project_preview` | `agent-skill/SKILL.md` | `test/assistant-includes.test.mjs` | CLI author and external stdio MCP compile nested workspace inputs and bind approval to their contents |
 | `project_tools` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | project_tools exposes offline signatures without importing code or forwarding project details |
 | `project_validate` | `agent-skill/SKILL.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
+| `project_write_preview` | `agent-skill/SKILL.md` | `test/from-words-mcp.test.mjs` | the MCP tool shows what words change and writes nothing |
 | `results_explain` | `agent-skill/SKILL.md` | `test/assistant-comparison.test.mjs` | library and stdio MCP return the same opt-in aggregate comparison, retaining existing defaults |
 | `results_export_preview` | `agent-skill/SKILL.md` | `test/assistant-mcp.test.mjs` | workspace exchange previews omit contents, raw identifiers and evidence even with write access |
 | `results_import_preview` | `agent-skill/SKILL.md` | `test/mcp-import-preview.test.mjs` | results_import_preview summarizes a saved capture offline over stdio MCP and reports a bad path |
@@ -825,12 +826,14 @@ Failure recovery: `docs/errors.md`.
 | `http` | `docs/cli-boundaries.md` | `test/tier-flags-journey-e2e.test.mjs` | plan, tools, record and compile write what their options select |
 | `http-port` | `docs/assistants.md` | `test/tier-flags-connect-e2e.test.mjs` | mcp serves HTTP on the chosen port, asks for the token and keeps evidence closed without its flag |
 | `http-token-env` | `docs/assistants.md` | `test/tier-flags-connect-e2e.test.mjs` | mcp serves HTTP on the chosen port, asks for the token and keeps evidence closed without its flag |
+| `into` | `site/ref/cli.md` | `test/from-words.test.mjs` | project write refuses a kind it does not know and load for a file that is not there |
 | `json` | `site/guides/bind-project.md` | `test/journey-live-compile.test.mjs` | CLI answers through JSON stdin without restarting the live session |
 | `judge-api-key-env` | `docs/judge-assertions.md` | `test/tier-flags-journey-e2e.test.mjs` | a run takes only the values that its options name, and ci compares it with the named baseline |
 | `judge-endpoint` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | miniperf run --judge-* flags configure the judge with no test seam |
 | `judge-model` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | miniperf run --judge-* flags configure the judge with no test seam |
 | `judge-provider` | `docs/judge-assertions.md` | `test/journey-judge-runtime.test.mjs` | miniperf run --judge-* flags configure the judge with no test seam |
 | `key` | `site/guides/launch.md` | `test/journey-cloud.test.mjs` | register a frozen revision and approve one exact launch with an account-scoped retry key |
+| `kind` | `site/ref/cli.md` | `test/from-words.test.mjs` | project write refuses a kind it does not know and load for a file that is not there |
 | `lease` | `site/guides/browser-sessions.md` | `test/journey-session-cli.test.mjs` | browser serve hands out a usable endpoint and closes it when the lease ends |
 | `library` | `site/guides/project-tools.md` | `test/journey-libraries.test.mjs` | a workspace library is downloaded from MaxoPerf with hash checks |
 | `live` | `site/guides/compile-review.md` | `test/tier-flags-journey-e2e.test.mjs` | live compilation, generated steps and a pinned resource each need their option |
@@ -977,6 +980,7 @@ Failure recovery: `docs/errors.md`.
 | `conflicting_yaml_keys` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `criterion_target` | `docs/errors.md` | `test/journey-criteria.test.mjs` | native run evaluates the final criterion verdict |
 | `dataset_exhausted` | `docs/errors.md` | `test/agent-parity.test.mjs` | MCP validates dataset capacity without returning names or row contents |
+| `file_missing` | `docs/errors.md` | `test/lock-for.test.mjs` | files that steps name are part of the lock, as with the command |
 | `free_exhausted` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | free_exhausted stops the run with the reset time before its first request |
 | `invalid_action_sequence` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_criterion` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | invalid_criterion lists every refused rule at its line and stops the run |
@@ -985,6 +989,7 @@ Failure recovery: `docs/errors.md`.
 | `invalid_request` | `docs/errors.md` | `test/journey-validate.test.mjs` | every invalid fixture is reported with its code, position and hint |
 | `invalid_runtime_action` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | <code> is reported for the file and stops its run before any request |
 | `invalid_step_action` | `docs/errors.md` | `test/assistant-mcp.test.mjs` | planning and authoring reject unknown journey actions before approval without compiling AI |
+| `not_hosted` | `docs/errors.md` | `test/lock-for.test.mjs` | files that steps name are part of the lock, as with the command |
 | `reserved_variable` | `docs/errors.md` | `test/journey-criteria-stop.test.mjs` | the check refuses a variable with a reserved name, as the run does |
 | `score_regression` | `docs/errors.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | score_regression fails the run whose judge score fell below the last one |
 | `tool_error` | `site/guides/project-tools.md` | `test/tier-errors-diagnostics-e2e.test.mjs` | tool_error is saved for a tool call that the server refuses, without its text |

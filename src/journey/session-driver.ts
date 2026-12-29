@@ -204,7 +204,12 @@ export function sessionDriver(bundle:Project,options:Settings):LiveDriver{
     },
     async gone(){return [];},
     async dom(){throw na('The DOM');},
-    async image(){throw na('A screenshot');},
+    async image(){
+      // The page hides its fields and secrets before it takes the picture. One that cannot take pictures leaves the field out.
+      const {screenshot}=await session.snapshot({screenshot:true});
+      if(!screenshot)throw na('A screenshot');
+      return screenshot;
+    },
     frame:undefined as string[]|undefined,
     async disarm(){return 0;},
     async onlyKnown(){},

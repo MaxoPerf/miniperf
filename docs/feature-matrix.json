@@ -237,6 +237,10 @@
      "doc": "agent-skill/SKILL.md",
      "test": "test/assistant-includes.test.mjs"
     },
+    "project_write_preview": {
+     "doc": "agent-skill/SKILL.md",
+     "test": "test/from-words-mcp.test.mjs"
+    },
     "project_tools": {
      "doc": "agent-skill/SKILL.md",
      "test": "test/assistant-mcp.test.mjs"
@@ -2578,6 +2582,14 @@
    "recovery": "docs/errors.md",
    "qualification": "docs/releasing.md",
    "features": {
+    "into": {
+     "doc": "site/ref/cli.md",
+     "test": "test/from-words.test.mjs"
+    },
+    "kind": {
+     "doc": "site/ref/cli.md",
+     "test": "test/from-words.test.mjs"
+    },
     "platform-run": {
      "doc": "site/ref/cli.md",
      "test": "test/steps-load-behaviour.test.mjs"
@@ -3551,6 +3563,14 @@
     "score_regression": {
      "doc": "docs/errors.md",
      "test": "test/tier-errors-diagnostics-e2e.test.mjs"
+    },
+    "file_missing": {
+     "doc": "docs/errors.md",
+     "test": "test/lock-for.test.mjs"
+    },
+    "not_hosted": {
+     "doc": "docs/errors.md",
+     "test": "test/lock-for.test.mjs"
     }
    },
    "expected": "The code appears with its retry guidance in docs/errors.md."

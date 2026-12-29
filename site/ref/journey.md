@@ -4,6 +4,8 @@ A journey combines named scenarios, a schedule and ordered steps in one YAML fil
 
 Compare [Journey YAML and Workload YAML](ref-cli.html#choose-a-yaml-format). Follow [API requests and variables](guide-api-data.html) or open the [runnable Books lookup](examples-journey-lookup-yaml.html).
 
+See [all steps and their fields](ref-steps.html).
+
 ## Smallest useful API journey
 
 Save this as `books.yaml` next to the unpacked `examples` directory. Start `node examples/api/journey/server.mjs` in another terminal. This lookup runs without a browser, model or account.
@@ -145,6 +147,7 @@ Use camelCase or kebab-case for MiniPerf’s multiword keys. Pick one spelling p
 | `workspace` | Project | Portable defaults for `ai.mode`, `directives` and `instructions`. |
 | `ai`, `directives`, `instructions` | Project or scenario | Set `ai.mode` here. Place shared guidance alongside `ai`. |
 | `plugins` | Project | Installed packages or project files such as `./plugins/burst.ts`, whose parts the journey can name. Preview. See [Engine plugins](../guides/engine-plugins.md). |
+| `x-…` | Project | Notes of your own, such as `x-owner: shop team`. MiniPerf accepts them and does nothing with them. |
 | `outputs` | Project | List of `{plugin, with}` entries that receive every sample. MiniPerf still writes its own result files. |
 | `transport` | Scenario | `{plugin, with}` that sends this scenario's HTTP `request` steps. `websocket` and `grpc` steps bypass it. |
 | `requestHooks` | Scenario | List of `{plugin, with}` entries that change each request and response of HTTP `request` steps. `websocket` and `grpc` steps bypass them. |

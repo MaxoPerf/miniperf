@@ -145,6 +145,16 @@ Validation returns these before any traffic. Fix the file and validate again.
 | <a id="dataset_exhausted"></a>`dataset_exhausted` | A dataset has too few rows for the planned users, or ran out of rows during the run. |
 | <a id="free_exhausted"></a>`free_exhausted` | The free runtime allowance is used up. |
 
+## Compiler in a program
+
+[The compiler used from a program](https://miniperf.io/library/ref-utilities.html#use-the-compiler-in-your-program) gives these. Nothing was written. Fix the input and call again.
+
+| Code | Meaning |
+| --- | --- |
+| <a id="file_missing"></a>`file_missing` | `lockFor` needs the bytes of a file that a step names. Pass it in `inputs`. |
+| <a id="not_hosted"></a>`not_hosted` | `lockFor` was given a project with tools or plugin files, which are read from the machine that runs the test. Use `miniperf compile` there. |
+| <a id="flow_cycle"></a>`flow_cycle` | `compileLines` gives this reason for a line that calls a flow which uses itself. Remove the loop between the flows. |
+
 ## Judge outcomes
 
 A step with a `judge` block ends in one of these when it does not pass. See [judge assertions](judge-assertions.md). Only `judge_unavailable` and a `budget_exhausted` caused by a timeout can be tried again.

@@ -120,7 +120,7 @@ export async function acpVision(launch:{command:string;args:string[]}, command:s
       }
     }
     const result=await call('session/prompt',{sessionId,prompt:[
-      {type:'text',text},{type:'image',mimeType:'image/png',data:image}
+      {type:'text',text},{type:'image',mimeType:image.startsWith('/9j/')?'image/jpeg':'image/png',data:image}
     ]});
     if(result.stopReason!=='end_turn'||!answer.trim()) throw invalid();
     return answer;

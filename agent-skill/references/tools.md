@@ -244,6 +244,13 @@ Review the optional generated native driver, local GET targets, runtime act, typ
 Inputs · `schemaVersion*`, `path*`
 <!-- contract 7b6f4392815c89fe99b45d0e62546183aad23c5ccaa776ba17e49e51d8921789 -->
 
+### `project_write_preview`
+
+Turn words into requests, load or failure criteria for a workspace project with the separate local HTTP model. Returns the change as a masked diff and writes nothing. With write access it also returns the file text for project_apply. Secret values in the words are refused. No test runs.
+
+Inputs · `path*`, `words*`, `kind`
+<!-- contract 3b4c31f652eb386f9205d82428d5da6eee03cef099ae4829d98f7b9a7356d836 -->
+
 ## --allow-browser-debug
 
 ### `browser_session`

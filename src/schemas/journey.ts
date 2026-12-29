@@ -5,7 +5,7 @@ import {exactTemplate} from '../journey/header-template.js';
 import {nativeApiEngines} from '../journey/project.js';
 import {withYamlAliases} from './yaml-aliases.js';
 import {fallbackPress,fallbackWait,generatedKinds,pauseAction,scriptAction,locators,maxCompiledActions} from '../journey/twin.js';
-import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions,nextActions} from '../journey/artifacts.js';
+import { controlEntry,compiledControlEntry,archiveSchema, readActions, httpAssertionActions, lockedActions, deferredLockSchema, pauseActions, scriptActions, requestActions, locatorLockSchema, originalLockSchema ,currentActions,answeredActions,nextActions} from '../journey/artifacts.js';
 import { z } from 'zod';
 import {
   browserActions,
@@ -1079,7 +1079,41 @@ function earlyStopSchema(){
     },['subject','condition','threshold'])]};
   return schema;
 }
+// ai.compiled takes every action that a row of the lock can hold.
+function lockPinsSchema(){
+  const schema=structuredClone(earlyStopSchema()) as unknown as Shape;
+  schema.$id='urn:miniperf:journey-project:1.38.0';
+  // Notes of the author, which nothing reads.
+  schema.patternProperties={'^x-':{}};
+  // The lock has a list for each release of it. A pin is one action of any of them, with or without an id.
+  const found=new Map<string,Shape>();
+  (function collect(node:unknown){
+    if(Array.isArray(node))return node.forEach(collect);
+    if(!node||typeof node!=='object')return;
+    const shape=node as Shape&{properties?:Shape};
+    if(shape.type==='object'&&shape.properties&&shape.additionalProperties===false){
+      const item={...shape,properties:{id:{type:'string',minLength:1},...shape.properties}};
+      found.set(JSON.stringify(item),withYamlAliases(item) as Shape);
+    }else Object.values(shape).forEach(collect);
+  })(z.toJSONSchema(lockedActions));
+  const pins=(schema.$defs as unknown as {ai:{anyOf:{properties:{compiled:{anyOf:Shape[]}}}[]}}).ai.anyOf[1].properties.compiled.anyOf;
+  const items=[...found.values()];
+  // Appended, so that the choices of earlier readers stay unchanged.
+  pins.push({anyOf:items},{type:'array',minItems:1,maxItems:maxCompiledActions,items:{anyOf:[...items,...pins.filter(pin=>pin.type==='object')]}});
+  const rules=(schema.properties as unknown as {reporting:{items:{properties:{criteria:{items:{anyOf:(Shape&{properties:Record<string,Shape>})[]}}}}}})
+    .reporting.items.properties.criteria.items.anyOf;
+  const mapping=rules.at(-1)!;
+  // A branch for each new subject, because each takes its own threshold.
+  for(const [subject,unit] of [['throughput','(?:/s)?'],['concurrency','']] as const)rules.push({...mapping,properties:{...mapping.properties,
+    subject:{const:subject},threshold:{anyOf:[{type:'string',maxLength:128,pattern:'^[0-9]+(?:\\.[0-9]+)?'+unit+'$'},{type:'number',minimum:0}]}}});
+  return schema;
+}
 export const journeyContracts = [
+  {
+    kind:'project', version:'1.38.0' as const,
+    changes:'ai.compiled takes every action that a row of the lock holds, such as storeTitle, doubleClick or a request. Failure criteria take the subjects throughput and concurrency. A key that starts with x- at the top level is a note of the author.',
+    schema:lockPinsSchema(),
+  },
   {
     kind:'project', version:'1.37.0' as const,
     changes:'Judge failure criteria while a steps run goes on: a time window, stop as failed or non-failed, continue as non-failed, and the subjects bytes, avg-lt and avg-ct. A pinned pause and a pinned page script take an id.',

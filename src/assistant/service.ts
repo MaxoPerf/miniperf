@@ -1,4 +1,5 @@
 import type {WorkerGroup} from '../journey/worker-groups.js';
+import type { WordsInput, WordsKind } from '../journey/from-words.js';
 import {gateMessage,NeedsPage,ProviderRequired} from '../journey/gate.js';
 import {shellQuote} from '../journey/failures.js';
 import {canPackageApi,nativeApiExecutorList} from '../portable-executors.js';
@@ -608,6 +609,15 @@ export class AssistantService {
     if (this.previews.size >= 100) this.previews.delete(this.previews.keys().next().value!);
     this.previews.set(previewId,{path:file.path,base:baseDigest,content:digest(content),review:changedLines(file.text,content)});
     return {...validation,baseDigest,previewId,diff:displayDiff(file.text,content)};
+  }
+  /** What words add to a project file, as a preview. The file text is in the reply only for a client that may write it. */
+  async previewWords(path: string, words: string, kind: WordsKind, ask: WordsInput['ask']) {
+    const file = await this.read(path, true);
+    const {fromWords, writeWords} = await import('../journey/from-words.js');
+    const {steps, execution, criteria, ...rest} = await fromWords({kind, words, current:file.text, file:file.path, ask});
+    if (!steps && !execution && !criteria) return rest;
+    const content = writeWords(file.text, {steps, execution, criteria});
+    return {...rest, ...(await this.preview(path, content)), ...(this.allowWrites && {content})};
   }
   /** The change a person must see before apply. Refuse what a prompt cannot show in full. */
   reviewApply(content:string, previewId:string) {

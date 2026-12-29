@@ -41,7 +41,12 @@ const targets={target:choices,source:choices,selector:choices,locators:choices};
 const action:Rule={aliases:aliases(...actionOptions),fields:targets,items:selector};
 const actions=Object.fromEntries(browserActions.map(name=>[name,action]));
 const formInputs:Rule={};
-const compiled:Rule={aliases:aliases(...browserActions),fields:actions};
+// A pin may be any action of a lock row, also one that is no step of its own.
+const lockOnly=['doubleClick','contextClick','mouseDown','mouseUp','mouseOut','editContent','openWindow','switchWindow','closeWindow','resizeWindow',
+  'maximizeWindow','switchFrame','echoString','storeAttribute','storeTitle','storeString','storeUrl','storeStorage','storeCookie','setCookie','clearCookies',
+  'resetVariables','storeEval','assertEval','assertPageContains','httpAssert'].filter(name=>!browserActions.includes(name as never));
+const compiled:Rule={aliases:aliases(...browserActions,...lockOnly),
+  fields:{...actions,...Object.fromEntries(lockOnly.map(name=>[name,action])),request:{aliases:aliases('followRedirects')}}};
 const steps:Rule={};
 steps.items={
   aliases:aliases(...browserActions,...controlActions,...actionOptions,'maxAttempts','visualIgnore'),

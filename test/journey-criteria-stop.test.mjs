@@ -124,16 +124,23 @@ test('the schema, the check and the run accept the same rules',()=>{
     'avg-rt > 250ms for 5s, stop as failed','bytes > 1kb, stop as non-failed','avg-lt > 1s for 10s, continue','avg-ct > 1s',
     {subject:'avg-rt',condition:'>',threshold:'250ms',timeframe:5,stop:true},{subject:'bytes',condition:'>',threshold:'1kb'},
     {subject:'avg-ct',condition:'>',threshold:'1s',timeframe:'10s',logic:'over',fail:false},{subject:'fail',condition:'>',threshold:'1%',tier:'request',stop:true},
+    {subject:'throughput',condition:'<',threshold:'20/s',timeframe:'30s',stop:true},{subject:'concurrency',condition:'<',threshold:50},
   ];
   for(const rule of accepted){
     const project={version:1,scenarios:{shop:{steps:[{request:'http://localhost/'}]}},reporting:[{module:'passfail',criteria:[rule]}]};
     assert.equal(journeyCriteria(project.reporting).length,1,JSON.stringify(rule));
     assert.deepEqual(validate('journey-project',minimumVersion('journey-project',project),project),[],JSON.stringify(rule));
   }
+  // Both subjects came with 1.38.0, as text and as a mapping.
+  for(const rule of ['throughput < 20/s',{subject:'concurrency',condition:'<',threshold:50}]){
+    const project={version:1,scenarios:{shop:{steps:[{request:'http://localhost/'}]}},reporting:[{module:'passfail',criteria:[rule]}]};
+    assert.equal(minimumVersion('journey-project',project),'1.38.0',JSON.stringify(rule));
+    assert.match(validate('journey-project','1.37.0',project).join(),/throughput or concurrency, require journey-project 1\.38\.0/);
+  }
   // The text of a rule with no action never stops, and a mapping with no stop does not either.
   assert.deepEqual(withStops(journeyCriteria([{module:'passfail',criteria:['avg-rt > 1s for 5s',{subject:'avg-rt',condition:'>',threshold:'1s',timeframe:5},
     'avg-rt > 1s for 5s, stop','avg-rt > 1s for 5s, continue',{subject:'avg-rt',condition:'>',threshold:'1s',timeframe:5,stop:true}]}])).map(rule=>rule.stop),[false,false,true,false,true]);
-  for(const rule of ['concurrency > 1',{subject:'bytes',condition:'>',threshold:'fast'},'p95 > 1s for soon','avg-rt > 1s for 5s, halt',
+  for(const rule of ['concurr > 1',{subject:'bytes',condition:'>',threshold:'fast'},'p95 > 1s for soon','avg-rt > 1s for 5s, halt',
     {subject:'avg-rt',condition:'>',threshold:'1s',timeframe:5,stop:'yes'}]){
     assert.throws(()=>journeyCriteria([{module:'passfail',criteria:[rule]}]),JSON.stringify(rule));
     const project={version:1,scenarios:{shop:{steps:[{request:'http://localhost/'}]}},reporting:[{module:'passfail',criteria:[rule]}]};

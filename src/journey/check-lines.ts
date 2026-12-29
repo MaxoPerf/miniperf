@@ -232,7 +232,9 @@ export function provesLine(action:object,sentence:string,name=''){
     // "The cart is empty" claims "empty". That the element says "cart" is no proof.
     const verbs=[...line.matchAll(copula)],verb=verbs.findLast(row=>content(line.slice(row.index+row[0].length)).length);
     const said=new Set([...content(text),...content(text.replace(/[^\p{L}\p{N}.,:]+/gu,' '))]);
-    if(!verb)return (line.match(/\d+(?:[.,:]\d+)*/g)??[]).every(number=>said.has(number)||knownWords(name,assertText?.css??assertValue?.css).has(number));
+    // Without a verb every number has to be there: "10kg" as "10kg" or "10 kg", and "K7" only as "K7".
+    if(!verb)return [...line.matchAll(/([\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}]*)(\d+(?:[.,:]\d+)*)([\p{Script=Latin}\p{Script=Cyrillic}\p{Script=Greek}\d]*)/gu)].every(([whole,before,number])=>
+      [whole,...before?[]:[number]].some(word=>said.has(word)||knownWords(name,assertText?.css??assertValue?.css).has(word)));
     // "The total is 10 in the cart": where it stands is no claim of its own.
     const claimText=line.slice(verb.index+verb[0].length),place=/\s(?:in|on|at|inside|within)\s(?:the|my|your|this)\s.+$/.exec(claimText);
     // "Unpaid in the paid list" says nothing about an element that reads "paid".

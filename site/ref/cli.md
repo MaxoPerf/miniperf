@@ -40,7 +40,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf bench` | Run the repository benchmark corpus with `bench run` or diff two summaries with `bench compare`. Checkout only; see [bench](../../docs/bench.md). |
 | `miniperf sdk` | Create a plugin from an SDK template with `sdk scaffold` and test it with `sdk check`. |
 | `miniperf cloud` | Exchange projects and results with MaxoPerf, review a managed run or authorize a launch. |
-| `miniperf project` | Inspect, validate, freeze and pack a project. |
+| `miniperf project` | Inspect, validate, freeze and pack a project, or [write parts of it from words](#write-parts-of-a-project-from-words). `project write "WORDS"` takes `--into FILE` and `--kind requests\|load\|criteria`. |
 | `miniperf doctor` | Check the environment before a run. |
 | `miniperf ai` | Discover, probe and choose AI providers. |
 | `miniperf tool` | Run a command contributed by a plugin. |
@@ -220,6 +220,38 @@ Look for two transactions with zero known failures and both book names in the se
 - Use one of `--compare` and `--html` at a time. Both are described in [why did my run fail](https://miniperf.io/library/docs-result-diagnosis.html#why-did-my-run-fail).
 
 `miniperf check` exits 1 for any error, including a lint error in a workload file, and 0 when a file has warnings only. A problem inside a flow names the flow file and line.
+
+## Write parts of a project from words
+
+`miniperf project write` turns a sentence into requests, load or failure criteria. It needs an [AI provider](../guides/choose-provider.md): the one saved with `miniperf ai use`, or an installed agent. It sends no request of your test. Start with your file:
+
+<!-- file: test.yaml -->
+```yaml
+version: 1
+baseURL: https://shop.example.com
+execution:
+  - {scenario: main, executor: http, iterations: 1}
+scenarios:
+  main:
+    steps:
+      - request: /products
+```
+
+```sh
+miniperf project write "POST /orders with name Mug as JSON and expect 201" --into test.yaml
+miniperf project write "50 users for 5 minutes, ramp up 30 seconds" --kind load --into test.yaml
+miniperf project write "stop when p95 is over 800 ms for 30 seconds" --kind criteria --into test.yaml
+```
+
+With `--into`, the command prints the changed lines and writes the file. Comments stay, though spacing can change. Without `--into`, it prints the YAML of the change and writes nothing. `--kind` is `requests` (the default), `load` or `criteria`.
+
+The provider receives your words and the part of the file that they can change. Values that can be private are replaced by marks such as `[unchanged-1]` first: under names such as `password`, `token`, `key` or `code`, also inside an address or a text body, in all headers except common ones such as `Accept`, long keys and random ids, and what a step types. A private value under a name that does not tell is not recognised, so keep it in a secret. Words that hold a secret value are refused: store it with `miniperf secret set NAME` and write `${secret.NAME}`.
+
+MiniPerf takes an answer only when the changed file passes the same checks as `miniperf check`. It asks once more after a refused answer, then fails without writing. Words that are no part of a test, such as a location, are listed after `Not written:`. The exit code is 1 when nothing can be written.
+
+A new file from `--into` can only hold requests with full addresses, because it has no `baseURL`. Load and criteria change the first `execution` row, and requests change the scenario of that row.
+
+Over [MCP](../guides/mcp.md), `project_write_preview` shows the same change without writing it.
 
 ## Additional command options
 
