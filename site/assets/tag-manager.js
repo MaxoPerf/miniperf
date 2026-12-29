@@ -10,4 +10,14 @@
   tag.async = true;
   tag.src = src;
   document.head.appendChild(tag);
+  // Google Ads counts this event as a conversion. The copied text itself is never sent.
+  window.trackCopy = (text, copy_method) => {
+    const command = /^.*\b(npm|npx)\b.*[^/]@maxoperf\/miniperf(?![\w-])/m.exec(text);
+    if (command) window.gtag('event', 'miniperf_command_copy', {command_type: command[1], copy_method});
+  };
+  document.addEventListener('copy', () => {
+    const text = String(getSelection());
+    // Someone who copies a whole page is not installing.
+    if (text.length <= 500) window.trackCopy(text, 'manual');
+  });
 })();
