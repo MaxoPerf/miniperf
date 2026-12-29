@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {createSocket} from 'node:dgram';
 import {createServer} from 'node:http';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -277,6 +278,34 @@ test('an answer that stalls does not hold the command, also when memory is clean
     assert.equal(status,0,mode);assert.equal(r.raw.length,1,mode);
     for(const res of r.collector.hold)res.destroy();
   }
+});
+
+test('a name server that never answers holds the command for a second at most; one that answers does not stop the message',async t=>{
+  const r=await rig(t);
+  const names=createSocket('udp4');names.bind(0,'127.0.0.1');await once(names,'listening');t.after(()=>names.close());
+  let asked=0,answer=false;
+  // Answers "no such name" by setting the answer bit and code 3 in the question.
+  names.on('message',(m,from)=>{asked++;if(answer){m[2]|=0x80;m[3]=(m[3]&0xf0)|3;names.send(m,from.port,from.address);}});
+  const patch=join(r.dir,'names.mjs');
+  // The name points to the collector here, so only the first question goes to the name server above.
+  writeFileSync(patch,`import dns from 'node:dns';const {Resolver}=dns.promises,ask=Resolver.prototype.resolve4;
+Resolver.prototype.resolve4=function(name){this.setServers(['127.0.0.1:${names.address().port}']);return ask.call(this,name);};
+dns.lookup=(name,options,done)=>process.nextTick(done,null,options.all?[{address:'127.0.0.1',family:4}]:'127.0.0.1',4);`);
+  const env={NODE_OPTIONS:'--import '+pathToFileURL(patch).href,MINIPERF_TELEMETRY_URL:`http://collector.example.test:${r.port}/v1/miniperf/usage`};
+  const base=await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY:'0'}});
+  const held=await r.run(['check',r.project],{env});
+  assert.deepEqual([held.status,held.stdout,held.stderr],[base.status,base.stdout,base.stderr]);
+  assert.ok(asked>0);assert.equal(r.raw.length,0);
+  assert.ok(held.ms<base.ms+2500,held.ms+' against '+base.ms);
+  assert.ok(JSON.parse(readFileSync(r.state,'utf8')).failedAt>0);
+  rmSync(r.state);answer=true;
+  await r.run(['check',r.project],{env});
+  assert.equal(r.raw.length,1);
+});
+
+test('the scripts that start the command with an environment of their own turn usage data off',()=>{
+  for(const file of ['qualify-npm','journey-peers','agent-provider'])
+    assert.match(readFileSync('scripts/ci/'+file+'.mjs','utf8'),/MINIPERF_TELEMETRY: ?'0'/,file);
 });
 
 test('M10 a child that the assistant starts reports as the assistant with the state of its parent, and is silent when the parent is',async t=>{

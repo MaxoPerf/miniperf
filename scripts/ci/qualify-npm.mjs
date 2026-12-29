@@ -75,7 +75,7 @@ try{
   }
   await verifyTag();
   // Consumer installs get no publisher credentials, workspace links or user npm settings.
-  const env={PATH:process.env.PATH,HOME:cwd,TMPDIR:cwd,npm_config_userconfig:join(cwd,'empty.npmrc'),
+  const env={PATH:process.env.PATH,HOME:cwd,TMPDIR:cwd,MINIPERF_TELEMETRY:'0',npm_config_userconfig:join(cwd,'empty.npmrc'),
     npm_config_registry:registry,npm_config_globalconfig:join(cwd,'empty-global.npmrc'),npm_config_cache:join(cwd,'cache'),
     npm_config_audit:'false',npm_config_fund:'false',npm_config_fetch_retries:'1',npm_config_yes:'true'};
   const run=async(cmd,...args)=>(await promisify(execFile)(cmd,args,{cwd,env,timeout:120000})).stdout.trim();

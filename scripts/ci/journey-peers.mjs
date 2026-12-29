@@ -50,7 +50,7 @@ async function cli(tag, cwd, ...args) {
       cwd,
       // Invoke Node by absolute path. A contributor's installed AI agents
       // must not change provider selection in this offline compatibility test.
-      env: { PATH: '', HOME: cwd, TMPDIR: root },
+      env: { PATH: '', HOME: cwd, TMPDIR: root, MINIPERF_TELEMETRY: '0' },
       timeout: 30000,
     },
   );
