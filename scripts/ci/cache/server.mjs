@@ -149,6 +149,8 @@ const server = http.createServer(async (request, reply) => {
     try {
       let text = '';
       for await (const chunk of response.setEncoding('utf8')) text += chunk;
+      // NuGet accepts this one address only over https. The lock files of the projects check the packages.
+      if (path === '/v3/index.json') { const index = JSON.parse(text); index.resources = index.resources.filter(entry => !entry['@type'].startsWith('RepositorySignatures')); text = JSON.stringify(index); }
       delete headers['content-length'];
       delete headers['transfer-encoding'];
       reply.writeHead(response.statusCode, headers).end(text.replace(/https:\/\/(files\.pythonhosted\.org|api\.nuget\.org)\//g, `${origin}/$1/`));
