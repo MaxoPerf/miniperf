@@ -36,13 +36,14 @@ async function done(dir: string, marker: string, check: string): Promise<boolean
   return await readFile(join(dir, '.miniperf-pin'), 'utf8').catch(() => '') === marker && await exists(join(dir, check));
 }
 
-/** The hosts that serve one pinned file, in order. Maven Central has a second host. Apache's own CDN is faster than its archive, but holds current releases only: an older Maven comes from Maven Central, whose second host refuses its ZIP. */
+/** The hosts that serve one pinned file, in order. Maven Central has a second host. Apache's own CDN is faster than its archive, but holds current releases only: an older Maven comes from Maven Central, whose second host refuses its ZIP. The last address holds the same files as Apache's archive, which can be down or very slow. The pinned SHA-256 decides whether a file is accepted. */
 export function pinnedUrls(url: string): string[] {
   const at = new URL(url);
   if (at.hostname === 'repo1.maven.org') return [url, `https://maven-central.storage-download.googleapis.com${at.pathname}`];
+  const copy = `https://repo.huaweicloud.com/apache${at.pathname.replace(/^\/dist/, '')}`;
   const maven = /^\/dist\/maven\/maven-3\/([^/]+)\/binaries\/([^/]+)$/.exec(at.pathname);
-  if (at.hostname === 'archive.apache.org' && maven) return [`https://repo1.maven.org/maven2/org/apache/maven/apache-maven/${maven[1]}/${maven[2]}`, url];
-  if (at.hostname === 'archive.apache.org') return [`https://dlcdn.apache.org${at.pathname.replace(/^\/dist/, '')}`, url];
+  if (at.hostname === 'archive.apache.org' && maven) return [`https://repo1.maven.org/maven2/org/apache/maven/apache-maven/${maven[1]}/${maven[2]}`, url, copy];
+  if (at.hostname === 'archive.apache.org') return [`https://dlcdn.apache.org${at.pathname.replace(/^\/dist/, '')}`, url, copy];
   return [url];
 }
 

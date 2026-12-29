@@ -22,6 +22,7 @@ import type { RunSummary } from './journey/failures.js';
 import { attachTerminal, terminalFilters, type TerminalFilter } from './terminal/index.js';
 import { selectScopedEvidence } from './selected-evidence.js';
 import { plainActivity, plainScenarios, plainSummary } from './terminal/plain.js';
+import {miniperf} from './command.js';
 
 const MIB = 1024*1024;
 const streamLimit = 64*MIB;
@@ -270,8 +271,8 @@ async function lastRun():Promise<string[]> {
 }
 const isFolder=async(path:string|undefined)=>!!path&&await stat(path).then(info=>info.isDirectory(),()=>false);
 const sameFolder=async(a:string,b:string)=>await realpath(a).catch(()=>resolve(a))===await realpath(b).catch(()=>resolve(b));
-const noRun='No run found here. Run a test first, or give a results folder: miniperf inspect PATH';
-const nameEarlier='Name the earlier run: miniperf inspect DIR --compare EARLIER_DIR';
+const noRun='No run found here. Run a test first, or give a results folder: '+miniperf+' inspect PATH';
+const nameEarlier='Name the earlier run: '+miniperf+' inspect DIR --compare EARLIER_DIR';
 function refuse(message:string,code:number){process.stderr.write(message+'\n');return code;}
 async function compare(path:string|undefined,earlier:string|undefined):Promise<number> {
   const [last,previous]=await lastRun();

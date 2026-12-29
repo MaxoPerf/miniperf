@@ -16,6 +16,7 @@ import {collect,replacePaths,type CloudWorkload} from './cloud-assets.js';
 import {builtinClass,builtinClassNames} from '../builtin-modules.js';
 import {badKey,headerSafe,HostedClient,HostedError} from './provider.js';
 import {extractWorkspaceApm,isSavedCriterion,isSavedReference} from '../workspace-apm.js';
+import {miniperf} from '../command.js';
 
 type Row=Record<string,unknown>;
 export interface CloudFinalReport {
@@ -605,7 +606,7 @@ export function createMaxoPerfReporter(spec:Row,moduleSettings:Row,options:MaxoP
         const {api,timeoutMs}=endpoints(settings);
         const stored=await uploadAnonymous(api,report,timeoutMs,output);
         link(`MaxoPerf results (anyone with the link can read them until ${stored.expiresAt}): ${stored.url}`);
-        link(`Keep them with an account: miniperf cloud claim ${stored.digest} --apply (claim token saved in ${stored.file})`);
+        link(`Keep them with an account: ${miniperf} cloud claim ${stored.digest} --apply (claim token saved in ${stored.file})`);
         return;
       }
       const call=(path:string,method?:string,body?:unknown)=>session.call(path,method,body,undefined,AbortSignal.timeout(60000));

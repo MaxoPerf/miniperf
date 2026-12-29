@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import {miniperf} from '../command.js';
 
 /** Adapters shared with compile and runtime. Without one, the request is OpenAI-compatible chat. */
 export const assistantAdapters = ['anthropic','codex','claude','agy','cursor'] as const;
@@ -18,7 +19,7 @@ export function redactProviderText(text:string): string {
     .replace(/\b(?:Bearer|Basic)\s+\S+/gi,'[REDACTED]');
 }
 export function providerEndpoint(options:Pick<ProviderOptions,'endpoint'|'mode'>) {
-  if (options.mode === 'hosted') throw new Error('Hosted provider is unavailable for generic chat. See miniperf assistant hosted --help');
+  if (options.mode === 'hosted') throw new Error('Hosted provider is unavailable for generic chat. See '+miniperf+' assistant hosted --help');
   if (options.mode !== 'local' && options.mode !== 'byo') throw new Error('Unknown provider mode');
   const url = new URL(options.endpoint);
   if (url.username || url.password || url.search || url.hash) throw new Error('Provider endpoint cannot contain credentials, query, or fragment');

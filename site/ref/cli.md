@@ -51,7 +51,7 @@ For `cloud register`, choose `--region REGION --workers N` for one managed regio
 | `miniperf mcp` | Serve the MCP tools over standard input and output. |
 | `miniperf plan` | Show what a project would do without sending requests. |
 | `miniperf compile` | Write the reviewed lock for AI steps. |
-| `miniperf run` | Run a journey or a workload. |
+| `miniperf run` | Run a journey, a workload, a URL, a JMeter `.jmx` plan or a k6 `.js` script. A plan or script keeps its own load. |
 | `miniperf runtime` | [Run a reviewed native export](#native-ai-control-exports) with a scoped loopback host. |
 | `miniperf jmx2yaml` | Convert a JMeter plan to YAML. |
 | `miniperf soapui2yaml` | Convert a SoapUI project to YAML. |

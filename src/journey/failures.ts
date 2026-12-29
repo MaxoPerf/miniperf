@@ -13,6 +13,7 @@ import {privateField} from './api-native-payload.js';
 import {interruption,networkCode} from './outcomes.js';
 import {browserActions} from './declarations.js';
 import {MissingVariable} from './variables.js';
+import {miniperf} from '../command.js';
 
 export interface StepFailure {
   step:string; path:string; file:string; line?:number; scenario:string; action:string;
@@ -380,8 +381,8 @@ export function closingLines({directory,startedAt,inspect,end,samples,compare}:
   const name=createHash('sha256').update(directory+'\n'+startedAt).digest('hex').slice(0,8);
   return ['Results: '+directory,
     end==='failed'&&'Next: '+inspect,
-    samples>0&&'Report: miniperf inspect '+shellQuote(near.startsWith('..')||isAbsolute(near)?directory:near)+' --html report-'+name+'.html',
-    end==='failed'&&compare&&'Compare with the run before: miniperf inspect --compare',
+    samples>0&&'Report: '+miniperf+' inspect '+shellQuote(near.startsWith('..')||isAbsolute(near)?directory:near)+' --html report-'+name+'.html',
+    end==='failed'&&compare&&'Compare with the run before: '+miniperf+' inspect --compare',
   ].filter(Boolean).join('\n')+'\n';
 }
 

@@ -252,14 +252,17 @@ function describeFailure(error: Error): string {
   return message;
 }
 
-/** Aborts when the file has not grown for `budgetMs`; any new bytes (or a restart after a failed attempt) reset the clock. */
-function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(): void} {
+/** Aborts when the file has not grown for `budgetMs`; any new bytes (or a restart after a failed attempt) reset the clock. Also aborts when the file grew by less than `minRate` bytes per second since the start. */
+function stallGuard(file: string, budgetMs: number, minRate: number): {signal: AbortSignal, stop(): void} {
   const controller = new AbortController();
-  let size = -2, since = Date.now();
+  const start = Date.now();
+  let size = -2, since = start;
   const timer = setInterval(() => {
     void stat(file).then(info => info.size, () => -1).then(now => {
       if (now !== size) { size = now; since = Date.now(); }
       else if (Date.now() - since >= budgetMs) controller.abort(new DOMException('The download made no progress.', 'TimeoutError'));
+      const elapsed = Date.now() - start;
+      if (elapsed >= budgetMs && now < minRate * elapsed / 1000) controller.abort(new DOMException('The download is too slow.', 'TimeoutError'));
     });
   }, Math.max(50, Math.min(1000, budgetMs / 4))).unref();
   return {signal: controller.signal, stop: () => clearInterval(timer)};
@@ -269,7 +272,7 @@ function stallGuard(file: string, budgetMs: number): {signal: AbortSignal, stop(
 const stalledHosts = new Map<string, number>();
 
 /** Publish a digest-pinned package in the shared cache and recover any interrupted download. */
-export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number}): Promise<string> {
+export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOptions, 'sha256' | 'urls' | 'signal' | 'proxy' | 'offline'> & {hostBudgetMs?: number, minRate?: number}): Promise<string> {
   checkAbort(opts.signal);
   if (!validDigest(opts.sha256)) throw new PrerequisiteError('Invalid package SHA-256');
   const pin = opts.sha256.toLowerCase();
@@ -298,9 +301,9 @@ export async function cachedPackageFile(file: string, opts: Pick<ToolInstallOpti
     for (const [index, url] of urls.entries()) {
       // Every host serves the same pinned bytes, so a host that hangs or keeps failing must not starve the next one.
       const last = index === urls.length - 1;
-      // A slow host that keeps delivering bytes keeps its place; only a host that makes no progress is abandoned.
+      // A host that makes no progress is abandoned, and so is one that stays under 100 KB per second while there is another.
       // The last host is only watched when the caller asks for it by passing a stall budget.
-      const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000);
+      const stall = last && opts.hostBudgetMs === undefined ? undefined : stallGuard(pending, opts.hostBudgetMs ?? 60_000, last ? 0 : opts.minRate ?? 100_000);
       const signal = stall ? AbortSignal.any([stall.signal, ...(opts.signal ? [opts.signal] : [])]) : opts.signal;
       try {
         await download(url, pending, {...opts, signal}, last);

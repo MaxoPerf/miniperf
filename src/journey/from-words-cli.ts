@@ -8,6 +8,7 @@ import {fromWords,writeWords,type WordsKind} from './from-words.js';
 import {createProvider} from './provider.js';
 import {applyAiDefaults,expandProfile} from './provider-defaults.js';
 import {blocking,describeProblem,validateProject} from './validate.js';
+import {miniperf} from '../command.js';
 
 export const writeUsage='miniperf project write "WORDS" [--into FILE] [--kind requests|load|criteria] [--provider NAME] [--model NAME]';
 
@@ -52,7 +53,7 @@ export async function writeCommand(args:string[]){
   const flags:Record<string,any>={};
   for(const name of ['provider','model','endpoint','api-key-env','api-key-header','stream'] as const)flags['compile-'+name]=values[name];
   applyAiDefaults(flags,{role:'compile',needed:true,managed:false,detect:true});
-  if(!flags['compile-provider'])throw Error('This needs an AI provider. Run "miniperf ai use" or pass --provider.');
+  if(!flags['compile-provider'])throw Error('This needs an AI provider. Run "'+miniperf+' ai use" or pass --provider.');
   const settings=expandProfile({provider:flags['compile-provider'],model:flags['compile-model'],endpoint:flags['compile-endpoint'],
     apiKeyEnv:flags['compile-api-key-env'],apiKeyHeader:flags['compile-api-key-header'],stream:flags['compile-stream']});
   const {apiKeyEnv,...options}=settings;

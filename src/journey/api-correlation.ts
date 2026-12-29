@@ -7,6 +7,7 @@ import {types} from 'node:util';
 import {redactProviderText} from '../assistant/provider.js';
 import {redactEvidenceText} from '../evidence.js';
 import {apiCorrelationHeader,apiCorrelationKey,apiNativePlan,type ApiNativePlan} from './api-native-plan.js';
+import {miniperf} from '../command.js';
 
 export interface ApiCorrelationCandidate {
   id:string;
@@ -220,7 +221,7 @@ function responseHeaders(step:Step,value:unknown,body:string,hidden:Set<string>)
 export function discoverApiCorrelation(yaml:string,recordings:unknown){
   text(yaml,512*1024);
   let steps:Step[];
-  try {steps=apiNativePlan(yaml).steps;} catch(error) {throw Error('Invalid API correlation plan: '+(error instanceof Error?error.message.replace(/unsupported option [^.]*\./,'unsupported option.'):String(error))+'. Correlation needs one http execution with explicit request steps, or a compiled lock for sentence steps (miniperf compile).');}
+  try {steps=apiNativePlan(yaml).steps;} catch(error) {throw Error('Invalid API correlation plan: '+(error instanceof Error?error.message.replace(/unsupported option [^.]*\./,'unsupported option.'):String(error))+'. Correlation needs one http execution with explicit request steps, or a compiled lock for sentence steps ('+miniperf+' compile).');}
   check(steps.length<=256,'API correlation supports at most 256 requests');
   const origins=steps.map(s=>origin(s.url));
   const privateValues=requestEchoes(steps,512);

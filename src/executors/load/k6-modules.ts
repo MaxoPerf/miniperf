@@ -1,7 +1,8 @@
 import {createRequire} from 'node:module';
-import {isObject} from '../../plan.js';
 
 const requireParser=createRequire(import.meta.url);
+// Not from plan.js: the command line loads this file at startup, and plan.js brings the YAML parser with it.
+const isObject=(value:unknown):value is Record<string,unknown>=>typeof value==='object'&&value!==null&&!Array.isArray(value);
 
 /** The literal module specifiers and open() paths of a k6 script. A real parser keeps
  * comments and strings out, and stays linear on untrusted bundle content. */
