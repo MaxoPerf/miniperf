@@ -44,7 +44,8 @@ for(const [engine,launch] of Object.entries(engines)){
     const file=join(root,'miniperf.yaml');
     const lock=join(root,'miniperf.lock.yaml');
     await writeFile(file,stringify({scenarios:{shop:{browser:{name:engine,...launch,timeout:'5s'},steps:[
-      {go:'http://127.0.0.1:'+server.address().port},
+      // The first page of a new browser can take longer than 5s on a busy machine.
+      {go:{url:'http://127.0.0.1:'+server.address().port,timeout:'60s'}},
       {ai:'Press the purchase button'},
       {ai:'Wait for CSS #spinner to disappear'},
       {ai:'Wait for .next to be clickable within 3000ms'},

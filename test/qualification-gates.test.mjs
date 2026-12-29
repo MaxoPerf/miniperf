@@ -69,6 +69,8 @@ function simulatedApi({ci, jobNames, repository, sha, fault}) {
     if (fault === 'offline then green' && !elapsed || fault === 'offline') throw TypeError('secretPayload');
     if (fault === 'cut off then green' && !elapsed)
       return new Response(new ReadableStream({start: stream => stream.error(TypeError('secretPayload'))}));
+    // GitHub answers a larger page of a repeated run with 502.
+    if (Number(query.get('per_page')) > 30) return new Response('secretPayload', {status: 502});
     if (fault === 'invalid') return new Response('secretPayload');
     const page = Number(query.get('page'));
     const list = (key, rows) => Response.json({total_count: rows.length, [key]: rows.slice(page - 1, page)});
@@ -198,6 +200,17 @@ test('checkout-free writer confirmation checks the exact main workflow and rejec
       assert.equal(denied.status, 1, fault);
       assert.doesNotMatch(denied.stdout, /elapsed/);
     }
+    // Bug: one 502 from GitHub ended the publish job, and every release job had to run again.
+    // Fix: a writer asks again for five minutes, and only while GitHub gives no answer.
+    for (const fault of ['outage then green', 'offline then green', 'cut off then green']) {
+      const passed = check(fault, env, 'confirm');
+      assert.equal(passed.status, 0, passed.stderr);
+      assert.match(passed.stdout, /elapsed 60000/);
+    }
+    const down = check('outage', env, 'confirm');
+    assert.equal(down.status, 1);
+    assert.match(down.stdout, /elapsed 300000\s*$/);
+    assert.match(down.stderr, /timed out waiting for GitHub/i);
   }
   for (const env of [{...push, GITHUB_WORKFLOW_SHA: 'b'.repeat(40)}, {...push, GITHUB_WORKFLOW_REF: workflowRef('image-publish')},
     {...dispatch, GITHUB_WORKFLOW_REF: workflowRef('ci')}, {...dispatch, GITHUB_WORKFLOW_SHA: ''}])
