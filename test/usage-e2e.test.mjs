@@ -1,17 +1,31 @@
 // tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
-import {mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {mkdirSync,mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 
-const cli=resolve('dist/cli.js');
+const dist=resolve('dist/cli.js');
+
+/** The command of the packed archive, beside the dependencies of this checkout. Nothing is installed. */
+function packed(t){
+  const work=mkdtempSync(join(tmpdir(),'mp-usage-pack-'));
+  t.after(()=>rmSync(work,{recursive:true,force:true}));
+  const name=execFileSync('npm',['pack','--silent','--ignore-scripts','--pack-destination',work],{encoding:'utf8',shell:process.platform==='win32'}).trim();
+  execFileSync('tar',['-xzf',name],{cwd:work});
+  const modules=join(work,'node_modules');mkdirSync(join(modules,'@maxoperf'),{recursive:true});
+  const link=(name)=>symlinkSync(resolve('node_modules',name),join(modules,name),'junction');
+  for(const entry of readdirSync('node_modules',{withFileTypes:true}))if(entry.name!=='@maxoperf'&&!entry.name.startsWith('.')&&!entry.isFile())link(entry.name);
+  link('@maxoperf/miniperf-sdk');
+  renameSync(join(work,'package'),join(modules,'@maxoperf','miniperf'));
+  return join(modules,'@maxoperf','miniperf','dist','cli.js');
+}
 
 /** The real command against a local target and a local collector. A run that cannot start its engine still tells which engine the plan named. */
-async function rig(t){
+async function rig(t,cli=dist){
   const dir=mkdtempSync(join(tmpdir(),'mp-usage-e2e-'));
   t.after(()=>rmSync(dir,{recursive:true,force:true}));
   const listen=async handler=>{const server=createServer(handler);server.listen(0,'127.0.0.1');await once(server,'listening');
@@ -33,8 +47,8 @@ async function rig(t){
   return {dir,home,base,events,run,one};
 }
 
-test('M13 a URL run: the built-in engine, the user count and a passed result',async t=>{
-  const r=await rig(t);
+test('M13 a URL run of the packed command: the built-in engine, the user count and a passed result',async t=>{
+  const r=await rig(t,packed(t));
   const {event,status}=await r.one(['run',r.base+'/','--users','2','--duration','2s']);
   assert.equal(status,0);
   assert.deepEqual([event.command,event.script,event.executors,event.browsers,event.users,event.result,event.error,event.ai],['run','journey',['http'],[],'2-10','passed',null,'none']);
@@ -44,25 +58,28 @@ test('M13 a URL run: the built-in engine, the user count and a passed result',as
 });
 
 test('M13 M14 a script of each kind names its engine, before the engine starts',async t=>{
-  const r=await rig(t);
-  writeFileSync(join(r.dir,'plan.jmx'),'<jmeterTestPlan/>');
-  writeFileSync(join(r.dir,'load.js'),"import http from 'k6/http';\nexport default function(){http.get('http://127.0.0.1:1/');}\n");
-  const row=(executor,scenario)=>({execution:[{executor,scenario:'s',concurrency:3,'hold-for':'30s'}],scenarios:{s:scenario}});
-  const configs={
-    gatling:row('gatling',{script:'Simulation.scala'}),
-    locust:row('locust',{script:'locustfile.py'}),
-    selenium:row('selenium',{script:'test_page.py'}),
-    playwright:row('playwright',{script:'page.spec.js'}),
-    jmeter:row('jmeter',{script:'plan.jmx'}),
-  };
-  for(const [name,config] of Object.entries(configs))writeFileSync(join(r.dir,name+'.json'),JSON.stringify(config));
-  const cases=[[['plan.jmx'],'jmx','jmeter'],[['load.js'],'k6','k6'],...Object.keys(configs).map(name=>[[name+'.json'],'yaml',name])];
-  for(const [args,script,executor] of cases){
-    const {event}=await r.one(args);
-    assert.deepEqual([event.command,event.script,event.executors],['run',script,[executor]],args.join(' '));
-    assert.equal(event.result,'error',args.join(' ')+' has no engine here, so it ends in an error');
+  const row=(executor,scenario)=>JSON.stringify({execution:[{executor,scenario:'s',concurrency:3,'hold-for':'1s'}],scenarios:{s:scenario}});
+  const jmx='<jmeterTestPlan/>';
+  const cases=[
+    ['plan.jmx','jmx','jmeter',jmx],
+    ['load.js','k6','k6',"import http from 'k6/http';\nexport default function(){http.get('http://127.0.0.1:1/');}\n"],
+    ['gatling.json','yaml','gatling',row('gatling',{script:'Simulation.scala'})],
+    ['locust.json','yaml','locust',row('locust',{script:'locustfile.py'})],
+    ['selenium.json','yaml','selenium',row('selenium',{script:'test_page.py'})],
+    ['playwright.json','yaml','playwright',row('playwright',{script:'page.spec.js'})],
+    ['jmeter.json','yaml','jmeter',row('jmeter',{script:'plan.jmx'})],
+  ];
+  // Each case has its own machine and collector, so they run four at a time.
+  const check=async([file,script,executor,text])=>{
+    const r=await rig(t);
+    writeFileSync(join(r.dir,'plan.jmx'),jmx);
+    writeFileSync(join(r.dir,file),text);
+    const {event}=await r.one([file]);
+    assert.deepEqual([event.command,event.script,event.executors],['run',script,[executor]],file);
+    assert.equal(event.result,'error',file+' has no engine here, so it ends in an error');
     assert.equal(event.error,null);
-  }
+  };
+  for(let at=0;at<cases.length;at+=4)await Promise.all(cases.slice(at,at+4).map(check));
 });
 
 test('M14 a journey names its engine and browsers from the plan',async t=>{
@@ -82,6 +99,12 @@ test('M14 a journey names its engine and browsers from the plan',async t=>{
   }
   assert.deepEqual(seen['api.yaml'],['journey',['k6'],[]]);
   assert.deepEqual(seen['browser.yaml'],['journey',['journey'],['chromium','webkit']]);
+  // The other browser drivers only run projects that ask the AI something. The provider here refuses, after the plan is known.
+  for(const driver of ['k6-browser','selenium']){
+    writeFileSync(join(r.dir,driver+'.yaml'),JSON.stringify({version:1,scenarios:{s:{steps:[...steps,{decide:{ai:'Ready?'},save:'ready'}]}},execution:[{scenario:'s',executor:'browser',driver}]}));
+    const {event}=await r.one(['run',driver+'.yaml','--allow-generated','--compile-provider','local','--compile-endpoint',r.base+'/v1','--compile-model','none']);
+    assert.deepEqual([event.executors,event.browsers,event.ai,event.result],[[driver],['chrome'],'compile','error'],driver);
+  }
 });
 
 // feature: workloadKeys/telemetry
