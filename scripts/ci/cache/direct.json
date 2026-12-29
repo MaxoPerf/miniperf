@@ -7,5 +7,6 @@
   {"host": "search\\.maven\\.org", "why": "Gatling asks for its newest version by itself when it starts. Nothing depends on the answer."},
   {"host": "(.+\\.)?invalid(\\..+\\.internal\\.cloudapp\\.net)?|.+\\.(test|example|localhost)|(.+\\.)?example\\.(com|org|net)", "why": "Made-up names in our tests."},
   {"host": "miniperf\\.io", "why": "The check of the site compares with the pages that are live."},
-  {"host": "stats\\.grafana\\.org", "why": "k6 counts its runs there by itself. Nothing depends on the answer."}
+  {"host": "stats\\.grafana\\.org", "why": "k6 counts its runs there by itself. Nothing depends on the answer."},
+  {"host": ".+\\.in-addr\\.arpa", "why": "A program asks for the name of an address. Nothing is downloaded."}
 ]

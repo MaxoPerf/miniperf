@@ -28,6 +28,7 @@ const secure = cache.protocol === 'https:' ? https : http;
 
 // start.mjs closes the names of the sources on this machine, so this process asks the name server itself and not the system.
 // The one that systemd puts in between would answer from the same closed list.
+const sleep = ms => new Promise(done => setTimeout(done, ms));
 const resolver = new Resolver({timeout: 3000, tries: 3});
 try { resolver.setServers([...readFileSync('/run/systemd/resolve/resolv.conf', 'utf8').matchAll(/^nameserver (\S+)$/gm)].map(([, address]) => address)); } catch { /* not systemd */ }
 const lookup = (host, options, done) => resolver.resolve4(host, (error, all = []) => {
@@ -119,7 +120,11 @@ const server = http.createServer(async (request, reply) => {
     if (!response) {
       // Answers with addresses in them are changed below, and that needs plain text.
       if (mirror) request.headers['accept-encoding'] = 'identity';
-      response = await fromSource(new URL(`${scheme}//${host}${path}`), request, read ? undefined : request);
+      // GitHub's machines lose their network for up to a minute now and then.
+      for (const wait of read ? [5, 10, 20, 0] : [0]) {
+        try { response = await fromSource(new URL(`${scheme}//${host}${path}`), request, read ? undefined : request); break; }
+        catch (error) { if (!wait || error.code === 'ENOTFOUND' || reply.destroyed) throw error; await sleep(wait * 1000); }
+      }
     }
   } catch (error) {
     write({status: 0, bytes: 0, error: error.code ?? error.message});
