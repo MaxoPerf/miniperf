@@ -5,6 +5,7 @@ import {createServer} from 'node:http';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {checkedSession,playwrightPageSession,SESSION_LIMITS} from '../dist/journey/page-session.js';
 import {compileLines} from '../dist/compiler/server.js';
+import {imageType} from '../dist/journey/provider.js';
 
 // Every message crosses JSON text and back, as it would between a server and the Chrome of a customer.
 const wire=value=>value===undefined?undefined:JSON.parse(JSON.stringify(value));
@@ -154,6 +155,9 @@ test('no secret value and no field value is in a provider request',{timeout:120_
 
 test('a look that a message cannot give answers "not available" and the compile goes on',{timeout:60_000},async t=>{
   const w=await shop(t);
+  // An extension that knows no pictures leaves the field out.
+  const {snapshot}=w.over;
+  w.over.snapshot=async()=>snapshot();
   const notes=[];
   const seeing={replies:2,compile:async(text,access,page)=>{
     if(/Go to/.test(String(text).split('\n').at(-1)))return page.done.length?[{done:true,left:[]}]:[{go:w.base+'/'},{done:true,left:[]}];
@@ -165,6 +169,31 @@ test('a look that a message cannot give answers "not available" and the compile 
   assert.equal(out.lines[0].status,'compiled',errors(out));
   assert.match(notes[0],/screenshot is not available|Screenshots are not available/i);
   assert.ok(notes.some(note=>/DOM is not available on this page/.test(note)),notes.join('|'));
+});
+
+test('a page that answers messages can send a picture, and a wrong one ends in a note',{timeout:60_000},async t=>{
+  const w=await shop(t);
+  const {snapshot}=w.over,asked=[];
+  const run=async change=>{
+    const seen=[];
+    w.over.snapshot=async options=>{asked.push(options?.screenshot===true);const snap=await snapshot(options);return options?.screenshot?{...snap,screenshot:change(snap.screenshot)}:snap;};
+    const seeing={replies:2,compile:async(text,access,page)=>{
+      if(/Go to/.test(String(text).split('\n').at(-1)))return page.done.length?[{done:true,left:[]}]:[{go:w.base+'/'},{done:true,left:[]}];
+      if(page.done.length)return [{done:true,left:[]}];
+      if(!page.image&&!page.note)return [{look:'screenshot'}];
+      seen.push(page.image??page.note);
+      return [{click:{role:'button',name:'Sign in'}},{done:true,left:[]}];
+    }};
+    const out=await compile(w,[line('a','Go to '+w.base+'/'),line('b','Sign in please')],{provider:seeing});
+    assert.deepEqual(shown(out),['a:compiled','b:compiled'],errors(out));
+    return seen[0];
+  };
+  const png=await run(picture=>picture);
+  assert.match(png,/^iVBORw0KGgo/);
+  assert.equal(imageType(png),'image/png');
+  assert.equal(asked.filter(Boolean).length,1,'a picture is taken only when the AI asks');
+  assert.equal(imageType(await run(()=>'/9j/4AAQSkZJRg==')),'image/jpeg');
+  assert.match(await run(()=>'https://a.test/x.png'),/not a PNG or JPEG/);
 });
 
 // A server that only has a page that answers messages: it builds that page from Playwright here, the way an extension would.

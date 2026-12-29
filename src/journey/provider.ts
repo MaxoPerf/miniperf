@@ -32,7 +32,9 @@ import {cliLauncher} from '../native-tools.js';
 import {agentNames,providerPart,type InferenceEntry} from './builtin-providers.js';
 
 /** A picture that goes with a request to the AI. */
-export interface AiImage {type:'image/png';base64:string}
+export interface AiImage {type:'image/png'|'image/jpeg';base64:string}
+/** MiniPerf takes PNG. A page that answers messages may send JPEG, which starts with these letters in base64. */
+export const imageType=(base64:string)=>base64.startsWith('/9j/')?'image/jpeg':'image/png';
 /**
  * Sends one request to the AI of the caller, in place of an HTTP address. It gets everything that MiniPerf would send and returns the text of the
  * answer with its tokens. The request holds page content: do not log it or put it into an error.
@@ -415,7 +417,7 @@ Return {"judge":{"score":0.92,"verdict":"pass","reasoning":"one short sentence"}
 // open: replies of more than one form, which a strict response schema cannot state.
 type ReplyShape={key:'trusted'|'target'|'steps'|'decision'|'ids'|'link'|'predicate'|'judge';schema:z.ZodType;open?:boolean;careful?:boolean};
 async function chat(url:URL, options:JourneyProviderOptions, signal:AbortSignal, prompt:string, data:string, image?:string, tools:string[]=[],shape?:ReplyShape,usage?:Partial<Usage>) {
-  const content = image ? [{type:'text',text:data},{type:'image_url',image_url:{url:'data:image/png;base64,'+image}}] : data;
+  const content = image ? [{type:'text',text:data},{type:'image_url',image_url:{url:'data:'+imageType(image)+';base64,'+image}}] : data;
   const structured=!shape?.open&&(options.provider==='local'||(!tools.length&&options.provider!=='byo'));
   const answer=shape?.schema??(image?z.strictObject({decision}):z.strictObject({steps:z.array(z.union([...compilable,visualAssertion])).max(40)}));
   // Local decoders can enforce a choice between one host request and a final answer.
@@ -457,7 +459,7 @@ async function transported(options:JourneyProviderOptions,signal:AbortSignal,sys
   let stop=()=>{};
   const stopped=new Promise<never>((_,reject)=>{stop=()=>reject(signal.reason);signal.addEventListener('abort',stop,{once:true});});
   try{
-    const answer=await Promise.race([options.transport!({system,user,...(image&&{images:[{type:'image/png' as const,base64:image}]}),...(schema&&{schema}),signal}),stopped]);
+    const answer=await Promise.race([options.transport!({system,user,...(image&&{images:[{type:imageType(image),base64:image}]}),...(schema&&{schema}),signal}),stopped]);
     if(typeof answer?.text!=='string')throw invalid();
     if(Buffer.byteLength(answer.text)>maxReply)throw new InferenceFailure('limit_exceeded');
     if(usage){usage.inputTokens=count(answer.inputTokens);usage.outputTokens=count(answer.outputTokens);}
@@ -474,7 +476,7 @@ export async function messagesText(url:URL,options:Pick<JourneyProviderOptions,'
     headers:{'content-type':'application/json','anthropic-version':'2023-06-01',
       ...credentialHeaders(options.apiKey,options.apiKeyHeader??'x-api-key')},
     body:JSON.stringify({model:options.model,max_tokens:8192,system:prompt,messages:[{role:'user',content:[
-      ...(image?[{type:'image',source:{type:'base64',media_type:'image/png',data:image}}]:[]),
+      ...(image?[{type:'image',source:{type:'base64',media_type:imageType(image),data:image}}]:[]),
       {type:'text',text:data},
     ]}]})
   });
@@ -535,7 +537,7 @@ async function agent(command:string,options:JourneyProviderOptions,signal:AbortS
         '--output-format',image?'stream-json':'text',...model];
       if(image) {
         args.push('--input-format','stream-json','--verbose');
-        input=JSON.stringify({type:'user',message:{role:'user',content:[{type:'text',text},{type:'image',source:{type:'base64',media_type:'image/png',data:image}}]}})+'\n';
+        input=JSON.stringify({type:'user',message:{role:'user',content:[{type:'text',text},{type:'image',source:{type:'base64',media_type:imageType(image),data:image}}]}})+'\n';
       }
     } else if(command==='agy') {
       args=['--input-format','stream-json','--output-format','stream-json','--disable-slash-commands','--sandbox','--mode','plan',...model];

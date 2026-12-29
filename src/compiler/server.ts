@@ -122,7 +122,7 @@ export interface CompileLinesInput{
   only?:string;upTo?:string;
   /**
    * An open Playwright page, or a `PageSession`: a page that answers JSON messages, such as the Chrome of a customer.
-   * Over messages there is no screenshot, no DOM and no messages of the browser, and no frames, scripts, files, header rules,
+   * It covers its fields and secrets before it takes a screenshot. Over messages there is no DOM and no messages of the browser, and no frames, scripts, files, header rules,
    * requests or controls.
    */
   page:Page|PageSession;

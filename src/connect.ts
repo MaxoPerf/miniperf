@@ -67,15 +67,15 @@ const mcpSchema=z.strictObject({
 const manifestSchema=z.strictObject({version:z.literal(1),capabilities:z.record(name,z.union([appSchema,mcpSchema,browserSchema,agentSchema]))});
 type Capability=z.infer<typeof manifestSchema>['capabilities'][string];
 
-/** The subset of Chat Completions that MiniPerf sends: text parts and at most one PNG. */
+/** The subset of Chat Completions that MiniPerf sends: text parts and at most one picture. */
 function chatRequest(body:unknown){
   const part=z.union([z.object({type:z.literal('text'),text:z.string()}),
-    z.object({type:z.literal('image_url'),image_url:z.object({url:z.string().startsWith('data:image/png;base64,')})})]);
+    z.object({type:z.literal('image_url'),image_url:z.object({url:z.string().regex(/^data:image\/(?:png|jpeg);base64,/)})})]);
   const parsed=z.object({stream:z.literal(false).optional(),
     messages:z.array(z.object({role:z.enum(['system','user']),content:z.union([z.string(),z.array(part)])})).min(1).max(8)}).safeParse(body);
   if(!parsed.success)return;
   const parts=parsed.data.messages.flatMap(m=>typeof m.content==='string'?[{type:'text' as const,text:m.content}]:m.content);
-  const images=parts.flatMap(p=>p.type==='image_url'?[p.image_url.url.slice('data:image/png;base64,'.length)]:[]);
+  const images=parts.flatMap(p=>p.type==='image_url'?[p.image_url.url.slice(p.image_url.url.indexOf(',')+1)]:[]);
   const text=parts.flatMap(p=>p.type==='text'?[p.text]:[]).join('\n');
   if(images.length>1||!text||Buffer.byteLength(text)>131072)return;
   return {text,image:images[0]};
