@@ -1,7 +1,7 @@
 // tier: e2e
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {spawn, spawnSync} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {existsSync} from 'node:fs';
 import {mkdtemp, mkdir, writeFile, readFile, rm} from 'node:fs/promises';
@@ -30,10 +30,19 @@ async function fixture(t) {
     const env = {...process.env, HOME:dir};
     delete env.MINIPERF_EXIT_CODE;
     delete env.MINIPERF_STOPPING_REASON;
-    const run = spawnSync(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,env,encoding:'utf8',timeout:15000});
-    assert.ifError(run.error);
-    const events = (await readFile(join(dir,'events.jsonl'),'utf8')).trim().split('\n').map(JSON.parse);
-    return {code:run.status, events, log:run.stdout + run.stderr};
+    const child = spawn(process.execPath,[resolve('dist/cli.js'),'-n','run.json'],{cwd:dir,env});
+    let log = '', begun = Date.now(), stage = 'start';
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', text => { log += text; });
+    // A busy machine can need long before the program does anything. Its own work, from the startup command on, takes two seconds.
+    const watch = setInterval(() => {
+      if (stage === 'start' && existsSync(join(dir,'events.jsonl'))) [begun, stage] = [Date.now(), 'work'];
+      if (Date.now() - begun > (stage === 'start' ? 60000 : 15000)) { stage += ' took too long'; child.kill('SIGKILL'); }
+    }, 50);
+    const [code] = await once(child,'close');
+    clearInterval(watch);
+    const events = existsSync(join(dir,'events.jsonl')) ? (await readFile(join(dir,'events.jsonl'),'utf8')).trim().split('\n').map(JSON.parse) : [];
+    assert.ok(code !== null, `${stage}, after ${JSON.stringify(events)}: ${log}`);
+    return {code, events, log};
   }};
 }
 

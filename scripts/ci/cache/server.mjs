@@ -93,6 +93,8 @@ const server = http.createServer(async (request, reply) => {
   else if (request.headers.host !== `127.0.0.1:${port}`) host = request.headers.host.replace(/:443$/, '');
   else if (path.startsWith('/v2/')) host = 'docker';
   else { mirror = true; [, host, path] = /^\/([^/]+)(\/.*)$/.exec(path) ?? []; }
+  // GitHub's machines name the nearest mirror of Ubuntu. They all hold the same files.
+  host = host?.replace(/^.+\.(archive|ports)\.ubuntu\.com$/, '$1.ubuntu.com');
   if (!host) { reply.writeHead(404).end(); return; }
 
   const read = request.method === 'GET' || request.method === 'HEAD';

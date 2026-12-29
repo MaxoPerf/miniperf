@@ -18,7 +18,8 @@ const cache = downloads.filter(({via}) => via === 'cache'), stored = cache.filte
 const source = downloads.filter(({via}) => via === 'source');
 // Two ways to miss the cache: its list does not have the file, or a program asked for a host that nobody listed.
 const unknown = source.filter(({why, status, host, path}) => status === 200 && (why === 'not listed' || why === 'cache answered 404') && !allowed(host) && !allowed(host + path));
-const names = lines('names.ndjson').flatMap(({question}) => question ?? []).map(({name}) => name?.replace(/\.$/, '')).filter(Boolean);
+// After an alias, `question` is the name behind it and `collectedQuestions` starts with the name the program asked for.
+const names = lines('names.ndjson').map(({question, collectedQuestions}) => (collectedQuestions?.[0] ?? question?.[0])?.name?.replace(/\.$/, '')).filter(Boolean);
 const outside = [...new Set(names)].filter(name => name.includes('.') && !allowed(name)).sort();
 
 const count = list => Object.entries(Object.groupBy(list, ({host, why}) => `${host} (${why})`)).map(([key, all]) => `${key}: ${all.length} files, ${megabytes(all)} MB`).sort();
@@ -33,6 +34,9 @@ if (process.env.REPORTS) {
 }
 if (source.some(({why}) => why === 'cache answered 401')) console.log('::warning::The download cache refused the password CI_CACHE_PASSWORD.');
 if (unknown.length || outside.length) {
+  // The next round of a pull request then repeats this job.
+  const report = join(process.env.REPORTS ?? '', process.argv[2] + '.ndjson');
+  if (process.env.REPORTS && existsSync(report)) appendFileSync(report, JSON.stringify({leg: process.argv[2], ok: false}) + '\n');
   for (const {host, path} of unknown) console.log(`::error::The download cache does not know https://${host}${path}. Add it to scripts/ci/cache/sources.json and to the cache itself.`);
   for (const name of outside) console.log(`::error::This job reached ${name} directly. Download it through the cache (sources.json), or list the host with the reason in scripts/ci/cache/direct.json.`);
   process.exit(1);

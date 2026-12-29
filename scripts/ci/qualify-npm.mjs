@@ -38,6 +38,8 @@ const archivePath='/'+name+'/-/'+name.split('/').at(-1)+'-'+version+'.tgz';
 const example=resolve('examples/api/journey/miniperf.yaml');
 const cwd=mkdtempSync(join(tmpdir(),'mini-npm-'));
 let registry;
+// The consumer below has an environment of its own, so our CI's download cache is named here.
+const upstream=process.env.CI_CACHE_LOCAL?process.env.CI_CACHE_LOCAL+'/registry.npmjs.org':'https://registry.npmjs.org';
 const hits=[];
 const target=createServer((req,res)=>{
   hits.push([req.method,req.url,req.headers['x-fixture']]);
@@ -52,7 +54,7 @@ const server=createServer((req,res)=>{
     }}));
   } else if(decodeURIComponent(req.url)===archivePath) res.end(tarball);
   else if(req.url.toLowerCase().includes('miniperf-sdk')) res.writeHead(404).end();
-  else res.writeHead(302,{location:'https://registry.npmjs.org'+req.url}).end();
+  else res.writeHead(302,{location:upstream+req.url}).end();
 });
 try{
   if(publicTag) registry='https://registry.npmjs.org';

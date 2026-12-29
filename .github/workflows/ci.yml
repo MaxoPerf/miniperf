@@ -53,6 +53,13 @@ jobs:
           path: test-results/durations.json
           key: durations-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: durations-
+      - name: Restore what passed in the earlier rounds of this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: test-results/passed.json
+          key: passed-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: passed-${{ github.event.pull_request.number }}-
       - name: Find the commit to compare with
         run: node scripts/test-affected.mjs resolve
         env:
@@ -250,9 +257,15 @@ jobs:
         run: |
           echo "plan: $PLAN, test: $TEST"
           test "$PLAN $TEST" = "success success"
+          echo '{}' > test-results/passed.json # The next push is a new change, not another round.
         env:
           PLAN: ${{ needs.plan.result }}
           TEST: ${{ needs.test.result }}
+      - uses: actions/cache/save@v4
+        if: always() && github.event_name == 'pull_request' && hashFiles('test-results/passed.json') != ''
+        with:
+          path: test-results/passed.json
+          key: passed-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Must stay the last step. The next push of a pull request compares with the commit that this name records.
       - name: affected-tests [ci-result] @${{ github.sha }}
         run: echo "Passed. The next push starts from this commit."

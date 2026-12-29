@@ -12,13 +12,17 @@ const read = path => JSON.parse(readFileSync(path, 'utf8'));
 const seconds = (durations, file) => durations[file] || 10;
 
 /** `config` is test-plan.json. Longest file first, each into the shard with the least work. */
-export function plan({selection, config, durations}) {
+export function plan({selection, config, durations, passed = {files: [], legs: []}}) {
   const {shardSeconds, groups, environments, serial, commandOnly} = config;
   const twice = groups.find((group, i) => groups.findIndex(other => other.name === group.name) < i);
   if (twice) throw new Error(`test-plan.json has two groups named ${twice.name}`);
   const listed = [...groups.filter(group => group.files !== '*'), ...environments].flatMap(entry => entry.files ?? []);
   for (const file of [...listed, ...serial, ...commandOnly])
     if (!selection.all.includes(file)) throw new Error(`test-plan.json names an unknown test file: ${file}`);
+
+  // After a red round, a pull request runs only what has not passed yet.
+  const tests = selection.tests.filter(file => !passed.files.includes(file)), again = passed.files.length + passed.legs.length > 0;
+  const due = ({name, files}) => !passed.legs.includes(name) || Boolean(files?.some(file => tests.includes(file)));
 
   // A run of a file: once with its own environment, and once more for each extra one.
   const runsOf = file => {
@@ -37,7 +41,7 @@ export function plan({selection, config, durations}) {
     }
     if (group.command) return !group.files || group.files.some(file => selection.tests.includes(file)) ? [group] : [];
     const {files, maxShards, ...machine} = group;
-    const items = selection.tests.filter(file => files === '*' ? !commandOnly.includes(file) : files.includes(file))
+    const items = tests.filter(file => files === '*' ? !commandOnly.includes(file) : files.includes(file))
       .flatMap(runsOf).sort((a, b) => b.seconds - a.seconds || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
     const total = items.reduce((sum, item) => sum + item.seconds, 0);
     const shards = Array.from({length: Math.min(maxShards, Math.ceil(total / shardSeconds))}, () => ({seconds: 0, items: []}));
@@ -56,7 +60,9 @@ export function plan({selection, config, durations}) {
       return {...machine, name: `${group.name}-${String(i + 1).padStart(2, '0')}`, runs: [...runs.values()].sort((a, b) => a.serial - b.serial)};
     });
   });
-  return {full: selection.full, reason: selection.full ? selection.reason : `changes since ${selection.base}`, selected: selection.tests, legs};
+  const left = legs.filter(leg => leg.runs || due(leg));
+  return {full: selection.full && !again, reason: (selection.full ? selection.reason : `changes since ${selection.base}`) + (again ? ', without the tests that passed in an earlier round' : ''),
+    selected: tests, passed, legs: left.length ? left : legs.slice(0, 1)}; // GitHub needs at least one machine.
 }
 
 function summary({full, reason, selected, legs}, {all, why}, durations) {
@@ -70,11 +76,25 @@ function summary({full, reason, selected, legs}, {all, why}, durations) {
     ...table(['Test file', 'Why'], full ? [] : selected.map(file => [file, why.get(file)])), ''].join('\n');
 }
 
+/** What passed in the red rounds before this one. A test file that changed since then runs again. */
+function earlier() {
+  const path = 'test-results/passed.json';
+  if (!existsSync(path)) return undefined;
+  const {commit, files, legs} = read(path);
+  if (!commit) return undefined; // The last round was green, so this is a new change.
+  const git = (...args) => spawnSync('git', args, {encoding: 'utf8'});
+  if (git('cat-file', '-e', `${commit}^{commit}`).status !== 0) git('fetch', '--no-tags', 'origin', commit);
+  const {status, stdout} = git('diff', '--name-only', '--no-renames', '-z', commit);
+  if (status !== 0) return undefined;
+  const changed = stdout.split('\0');
+  return {files: files.filter(file => !changed.includes(file)), legs};
+}
+
 function writePlan(env) {
   const path = 'test-results/durations.json';
   const durations = existsSync(path) ? read(path) : {};
   const selection = affected();
-  const result = plan({selection, config: read(new URL('test-plan.json', import.meta.url)), durations});
+  const result = plan({selection, config: read(new URL('test-plan.json', import.meta.url)), durations, passed: earlier()});
   writeFileSync('plan.json', JSON.stringify(result));
   const text = summary(result, selection, durations);
   console.log(text);
@@ -101,13 +121,14 @@ function run(name) {
     if (error) console.error(error.message);
     if (status !== 0) process.exitCode = 1;
   };
-  if (leg.command) return start(leg.command.split(' '));
-  for (const {files, env} of leg.runs) {
+  if (leg.command) start(leg.command.split(' '));
+  for (const {files, env} of leg.runs ?? []) {
     console.log(`Running ${files.length} test file(s) with ${JSON.stringify(env)}`);
     // Tests with a visible browser exist only when there is a display. The timeout also limits a whole file.
     start([...(leg.toolbox ? ['xvfb-run', '-a'] : []), process.execPath, '--test', '--test-concurrency=2', '--test-timeout=1200000',
       '--test-reporter=./scripts/ci/require-all-tests.mjs', ...files], env);
   }
+  appendFileSync(report, JSON.stringify({leg: name, ok: !process.exitCode}) + '\n');
 }
 
 if (process.argv[1] && realpathSync(resolve(process.argv[1])) === fileURLToPath(import.meta.url)) {

@@ -250,3 +250,13 @@ test('two real runs are joined', t => {
   assert.equal(node(['scripts/ci/collect-results.mjs', 'reports', 'plan.json']).stderr,
     `exception expired: ${A} > works (2020-01-01)\nMCP tool without a successful client call: run_plan\n`);
 });
+
+test('the next round leaves out what passed, and nothing of a machine that broke', async () => {
+  const legs = [{name: 'one', runner: 'x64', runs: [{files: [A, B]}]}, {name: 'two', runner: 'x64', runs: [{files: ['test/c.test.mjs']}]}, {name: 'tool', runner: 'x64'}, {name: 'broken', runner: 'x64'}];
+  const {passed} = await run({
+    one: [ran(A), record(A, 'works'), ran(B), record(B, 'works', 'fail'), {leg: 'one', ok: false}],
+    two: [ran('test/c.test.mjs'), record('test/c.test.mjs', 'works'), {leg: 'two', ok: false}], // red for another reason
+    tool: [{leg: 'tool', ok: true}], broken: [{leg: 'broken', ok: true}, {leg: 'broken', ok: false}],
+  }, {plan: {full: false, selected: [A, B, 'test/c.test.mjs'], legs, passed: {files: ['test/d.test.mjs'], legs: ['old']}}});
+  assert.deepEqual(passed, {files: ['test/d.test.mjs', A], legs: ['old', 'tool']});
+});

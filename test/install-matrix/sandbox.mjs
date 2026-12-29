@@ -1,7 +1,8 @@
 // A machine that has only Node.js: a PATH of a few system tools, an environment rebuilt from a short list,
 // an empty cache, and the packed package installed from its tarball.
 import {execFile} from 'node:child_process';
-import {access, chmod, constants, mkdir, readdir, stat, symlink, writeFile} from 'node:fs/promises';
+import {access, chmod, constants, cp, mkdir, readdir, stat, symlink, writeFile} from 'node:fs/promises';
+import {homedir} from 'node:os';
 import {delimiter, dirname, join} from 'node:path';
 import {promisify} from 'node:util';
 
@@ -53,11 +54,15 @@ export async function machine(root, extra = {}) {
       'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'COMPUTERNAME']
     : ['LANG', 'LC_ALL', 'TERM'];
   // Network settings are not tools. The CI machines of GitHub also set JAVA_HOME, CHROMEWEBDRIVER and the like: none of that is kept.
-  const network = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'];
+  const network = ['HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'http_proxy', 'https_proxy', 'no_proxy', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS',
+    'NODE_OPTIONS', 'PIP_INDEX_URL']; // our CI's download cache
   const env = {};
   for (const key of [...keep, ...network]) if (process.env[key] !== undefined) env[key] = process.env[key];
   Object.assign(env, {PATH: path, HOME: home, USERPROFILE: home, XDG_CACHE_HOME: cache, TMPDIR: tmp, TEMP: tmp, TMP: tmp, DEBIAN_FRONTEND: 'noninteractive',
     ...(windows ? {APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local')} : {}), ...extra});
+  // Maven and NuGet read the address of our CI's download cache from the home folder.
+  if (process.env.CI_CACHE_LOCAL) for (const file of [join('.m2', 'settings.xml'), windows ? join('AppData', 'Roaming', 'NuGet', 'NuGet.Config') : join('.nuget', 'NuGet', 'NuGet.Config')])
+    await cp(join(homedir(), file), join(home, file));
   return {env, home, cache, tmp, path};
 }
 
