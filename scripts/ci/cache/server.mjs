@@ -60,9 +60,18 @@ function send(target, options, body) {
 // Several requests fail at once when a burst of machines starts. Only a cache that answers nothing for a while is down.
 let failures = 0, pausedUntil = 0, answered = 0;
 const failed = () => { if (++failures >= 3 && Date.now() - answered > 15_000) pausedUntil = Date.now() + 60_000; };
+// A file that the cache did not send, or did not finish, comes from its source when the program asks again.
+const broken = new Set();
+let brokeOff = 0;
+function broke(file) {
+  if (broken.has(file)) return;
+  broken.add(file);
+  if (++brokeOff % 3 === 0) pausedUntil = Date.now() + 600_000;
+}
 /** The answer of our cache, or the reason why the source has to answer. */
 async function fromCache(host, path, headers, limit) {
   if (!password) return 'no password';
+  if (broken.has(path)) return 'the cache broke it off';
   if (Date.now() < pausedUntil) return 'cache unreachable';
   const own = {authorization: 'Basic ' + Buffer.from('ci:' + password).toString('base64')};
   for (const name of ['accept', 'range']) if (headers[name]) own[name] = headers[name];
@@ -76,6 +85,7 @@ async function fromCache(host, path, headers, limit) {
     return `cache answered ${response.statusCode}`;
   } catch (error) {
     failed();
+    broken.add(path);
     return `cache failed: ${error.code ?? error.message}`;
   }
 }
@@ -90,7 +100,7 @@ async function fromSource(target, request, body) {
     if (body || hop === 5 || ![301, 302, 303, 307, 308].includes(response.statusCode) || !response.headers.location) return response;
     response.resume();
     const next = new URL(response.headers.location, target);
-    if (next.host !== target.host) { delete headers.authorization; delete headers.cookie; }
+    if (next.origin !== target.origin) { delete headers.authorization; delete headers.cookie; }
     target = next;
     headers.host = next.host;
   }
@@ -100,8 +110,8 @@ const server = http.createServer(async (request, reply) => {
   const started = Date.now();
   let host, path = request.url, scheme = 'https:', mirror = false;
   if (path === '/_ready') return reply.end('ready');
-  if (/^http:\/\//i.test(path)) { const full = new URL(path); host = full.host; path = full.pathname + full.search; scheme = 'http:'; }
-  else if (request.headers.host !== `127.0.0.1:${port}`) host = request.headers.host.replace(/:443$/, '');
+  if (/^http:\/\//i.test(path) && URL.canParse(path)) { const full = new URL(path); host = full.host; path = full.pathname + full.search; scheme = 'http:'; }
+  else if (request.headers.host !== `127.0.0.1:${port}`) host = request.headers.host?.replace(/:443$/, '');
   else if (path.startsWith('/v2/')) host = 'docker';
   else { mirror = true; [, host, path] = /^\/([^/]+)(\/.*)$/.exec(path) ?? []; }
   // GitHub's machines name the nearest mirror of Ubuntu. They all hold the same files.
@@ -111,10 +121,11 @@ const server = http.createServer(async (request, reply) => {
   const read = request.method === 'GET' || request.method === 'HEAD';
   // The setup actions send the token of the job for files that everybody can read. The cache never gets that token.
   const own = (request.headers.authorization || request.headers.cookie) && !/^(github|raw\.githubusercontent)\.com\/actions\//.test(host + path);
+  const file = host === 'docker' ? path : `/${host}${path}`;
   let response, why = !read ? request.method : own ? 'own login' : host !== 'docker' && !listed.test(host + path) ? 'not listed' : undefined, via = 'source';
   if (why === undefined) {
     // A cache that has to fetch a large file first sends its headers late.
-    const answer = await fromCache(host, host === 'docker' ? path : `/${host}${path}`, request.headers, 45_000);
+    const answer = await fromCache(host, file, request.headers, 45_000);
     if (typeof answer === 'string') why = answer; else { response = answer; via = 'cache'; }
   }
   const line = {host, path: path.split('?')[0], via, why};
@@ -140,13 +151,18 @@ const server = http.createServer(async (request, reply) => {
   delete headers['keep-alive'];
   let bytes = 0, latest = Date.now();
   response.on('data', chunk => { bytes += chunk.length; latest = Date.now(); });
-  // Ends an answer that stalls. Every tool then asks again, and after three stalls it gets the source.
+  // When the program itself goes away, its side is closed first.
+  response.once('error', () => { if (via === 'cache' && !reply.destroyed) broke(file); });
+  // Ends an answer that stalls. Every tool then asks again.
   const watch = setInterval(() => {
     if (Date.now() - latest < 30_000) return;
-    if (via === 'cache') failed();
     response.destroy(new Error('stalled'));
   }, 5000);
-  response.once('close', () => clearInterval(watch));
+  response.once('close', () => {
+    clearInterval(watch);
+    // Pip gives up after 15 seconds, before the timer above.
+    if (via === 'cache' && !response.complete && Date.now() - latest > 5000) broke(file);
+  });
   const end = error => write({status: response.statusCode, bytes, hit: response.headers['x-cache'], error: error && (error.code ?? error.message)});
   // An index of PyPI or NuGet names its files with full addresses. They have to lead back here.
   if (mirror && request.method === 'GET' && /^(pypi\.org\/simple\/|api\.nuget\.org\/v3\/|api\.nuget\.org\/v3-registration)/.test(host + path) && /json|html/.test(headers['content-type'])) {

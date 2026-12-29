@@ -1,4 +1,5 @@
 import { createWriteStream, existsSync } from 'node:fs';
+import {fetch} from '../fetch.js';
 import { link, lstat, mkdir, mkdtemp, readdir, realpath, rm, rmdir, stat, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';

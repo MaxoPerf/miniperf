@@ -303,7 +303,7 @@ Use `scriptEval` for a JavaScript function body, `storeEval` for an expression r
     expression: vars.title === document.title
 ```
 
-`vars.read` allows reads, `vars.write` allows assignment and deletion, and `vars.reset` allows restoring named values to their iteration defaults. Use arrays of variable names. Variable changes commit only on success. A failed assertion cannot undo page changes. Without `vars`, ordinary replay interpolates script strings. Keep credentials and untrusted input out of scripts.
+`vars.read` allows reads, `vars.write` allows assignment and deletion, and `vars.reset` allows restoring named values to their iteration defaults. Use arrays of variable names. Variable changes commit only on success. A failed assertion cannot undo page changes. When `scriptEval`, or any script with `vars`, throws, the failure says `The page script threw:` and the thrown message, cut and with known secrets replaced. Other browser errors stay general, because their texts can hold typed values. Without `vars`, ordinary replay interpolates script strings. Keep credentials and untrusted input out of scripts.
 
 ```yaml
 # Project options. File output requires --trust-tools and a private output directory.

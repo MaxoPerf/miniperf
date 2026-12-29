@@ -1,4 +1,5 @@
 import {describeOwners} from './owner-review.js';
+import {fetch} from '../fetch.js';
 import {runtimeRequestGrant} from './api-request-intent.js';
 import {isDefaultPart,journeyParts} from './builtin-parts.js';
 import {readFileSync} from 'node:fs';

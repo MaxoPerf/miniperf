@@ -156,3 +156,21 @@ test('mixed-label runner partitions keep each label distribution, sum and errors
   assert.equal(a.snapshot({ label: 'search' }).p95Ms, 20);
   assert.equal(a.snapshot().count, 40);
 });
+
+test('the users of a second are its highest reading; later seconds still replace it', () => {
+  const a = new ResultAggregator();
+  const reading = (timestampMs, concurrency) => sample(1, 'passed', {timestampMs, concurrency, partitionId:'p'});
+  for (const users of [50, 30, 2]) a.add(reading(1000 + 50 - users, users));
+  assert.equal(a.snapshot().concurrency, 50);
+  a.add(reading(2000, 2));
+  assert.equal(a.snapshot().concurrency, 2);
+  assert.equal(a.snapshot({toMs:2000}).concurrency, 50);
+});
+
+test('average latency is the mean over the requests that have one', () => {
+  const a = new ResultAggregator();
+  a.add(sample(1, 'passed', {latencyMs:100}));
+  a.add(sample(1, 'passed', {latencyMs:300}));
+  a.add(sample(1, 'failed_error_code'));
+  assert.equal(a.snapshot().avgLatencySeconds, 0.2);
+});

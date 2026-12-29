@@ -318,3 +318,15 @@ test('tool arguments, raw AI evidence and secrets in a results directory never l
   const everything=JSON.stringify([f.calls.map(c=>c.body),f.batches.map(b=>b.raw)]);
   assert.doesNotMatch(everything,/RAW-AI|TOOL-ARGUMENT|HEADER-ONLY|REQUEST-ONLY|hunter2/);
 });
+test('live results leave the mean latency off a row whose requests did not all answer: the receiver takes no weight for it',async t=>{
+  const f=await platform(t),run=await liveRun(t,f);
+  const at=Math.floor(Date.now()/1000)*1000-3000;
+  const sample={timestampMs:at,scenarioId:'checkout',scenarioRef:'checkout',executor:'k6',label:'checkout',sampleKind:'transaction'};
+  await run.writer.add({...sample,elapsedMs:500,latencyMs:500,outcome:'passed'});
+  await run.writer.add({...sample,elapsedMs:2,outcome:'failed_error_code',error:{code:'503',message:'refused'}});
+  await run.writer.flushBefore(at+1000);
+  await run.until(()=>f.batches.length>=1);
+  await run.finish();
+  const rows=f.batches.flatMap(b=>b.body.items).filter(row=>row.label==='checkout');
+  assert.deepEqual(rows.map(row=>[row.outcome,row.avg_lt]),[['all',undefined],['passed',0.5],['failed_error_code',undefined]]);
+});

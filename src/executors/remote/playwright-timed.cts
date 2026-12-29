@@ -22,7 +22,8 @@ async function run() {
   const suites: unknown[] = [];
   let size = 0,
     completed = 0,
-    failed = false;
+    failed = false,
+    fullPass = false;
   do {
     const remaining = deadline - performance.now();
     if (cancelled || remaining <= 0) break;
@@ -90,9 +91,13 @@ async function run() {
     size += Buffer.byteLength(JSON.stringify(data.suites));
     if (size > limit) throw Error('Remote Playwright report exceeds limit');
     suites.push(...data.suites);
+    fullPass ||= !stopped;
     if (stopped || mode === 'bounded') break;
   } while (!cancelled);
   if (!completed) {
+    // Where Playwright ran to its end and nothing counts, the tests were skipped: more time would not help.
+    if (!cancelled) console.error(fullPass ? 'No test ran: every selected test was skipped. Check the test selection.'
+      : 'No test finished within the time of the run. Check the test selection or make the run longer.');
     process.exitCode = 124;
     return;
   }

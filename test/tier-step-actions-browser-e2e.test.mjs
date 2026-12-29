@@ -69,7 +69,7 @@ const actions={
   waitFor:[`<p>Table</p><script>${late}</script>`,[{waitFor:{css:'p:not(.ready)',condition:'notpresent'}},
     report('waitFor',"document.querySelector('p').className")],['ready'],{waitFor:{css:'p',condition:'notvisible',timeout:'100ms'}},/timed out/],
   pauseFor:['',[{scriptEval:{code:'since=performance.now()'}},{pauseFor:'300ms'},report('pauseFor','performance.now()-since>290')],['true']],
-  scriptEval:['',[report('scriptEval','6*7')],['42'],{scriptEval:{code:"throw Error('no')"}},/^step failed$/],
+  scriptEval:['',[report('scriptEval','6*7')],['42'],{scriptEval:{code:"throw Error('no')"}},/^the page script threw: no$/],
   echoString:['',saved('echoString',{echoString:'Ready'}),['Ready']],
   storeString:['',saved('storeString',{storeString:{value:'Steady'}}),['Steady']],
   storeText:['<p>Two  books</p>',saved('storeText',{storeText:'p'}),['Two books']],

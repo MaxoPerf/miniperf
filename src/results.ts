@@ -1,7 +1,7 @@
 import {reportSecond} from './executors/jtl-consolidation.js';
 import { ReplayConcurrency, replayGauge, type ReplayGauge } from './replay-concurrency.js';
 import {gaugeReadings, newerGauge, type GaugeReading, type GaugeState} from './kpi-gauges.js';
-import {combineNativeMetrics} from './kpi-native-metrics.js';
+import {combineNativeMetrics, latencySamples} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
 import type { UntimedKpiRow } from './untimed.js';
 import { transactionHistogramBin } from './hdr.js';
@@ -53,6 +53,7 @@ export interface ResultSummary extends GaugeState {
   responseCodes: Record<string, number> | null; bytes: number | null;
   /** The codes that are known when some samples have none. A lower bound for each code, never serialized. */
   [partialCodes]?: Record<string, number>;
+  [latencySamples]?: number;
   avgLatencySeconds: number | null; avgConnectSeconds: number | null; concurrency: number | null;
   errors: { code: string; message: string; count: number }[];
   runFailures: string[];
@@ -131,7 +132,10 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
   const hist = new Map<number, number>();
   const groupedErrors = new Map<string, { code: string; message: string; count: number }>();
   const totals: Record<SampleOutcome, number> = { passed: 0, failed_error_code: 0, failed_assertion: 0 };
+  // A sample without a latency that did not fail: the mean of the others would not be the mean.
+  let unmeasured = false;
   for (const b of buckets) {
+    unmeasured ||= b.latencyCount < b.count && (b.outcome === 'passed' || b.outcome === 'unclassified' && b.unclassifiedFailures < b.count);
     count += b.count; measured += b.measured; sum += b.sum; sumsq += b.sumsq;
     min = Math.min(min, b.min); max = Math.max(max, b.max);
     if (b.outcome === 'unclassified') { unclassified+=b.count; unclassifiedFailures+=b.unclassifiedFailures; }
@@ -158,7 +162,9 @@ function summarize(buckets: readonly Bucket[], failures: readonly string[]): Res
     responseCodes: count > 0 && codesCount === count ? Object.fromEntries([...codes].sort()) : null,
     ...(codesCount < count && {[partialCodes]:Object.fromEntries([...codes].sort())}),
     bytes: count > 0 && bytesCount === count ? bytesSum : null,
-    avgLatencySeconds: count > 0 && latencyCount === count ? latencySum / count / 1000 : null,
+    // A failed request without an answer has no latency, and the mean is over the others.
+    avgLatencySeconds: latencyCount && !unmeasured ? latencySum / latencyCount / 1000 : null,
+    ...(latencyCount < count && !unmeasured && {[latencySamples]:latencyCount}),
     avgConnectSeconds: count > 0 && connectCount === count ? connectSum / count / 1000 : null,
     ...(count > 0 && concurrencyCount === count && {[gaugeReadings]:[...gauges.values()]}),
     concurrency: count > 0 && concurrencyCount === count ? [...gauges.values()].reduce((sum, gauge) => sum + gauge.value, 0) : null,
@@ -538,7 +544,8 @@ export class ResultAggregator {
       (!requested || (requested === 'failed_assertion' && e.errorType === 'assertion') ||
        (requested === 'failed_error_code' && e.errorType === 'error')));
     const errors=[...fresh.errors];for(const e of selectedErrors){const found=errors.find(v=>v.code===e.responseCode&&v.message===e.responseMessage);if(found)found.count+=e.sample_count;else errors.push({code:e.responseCode,message:e.responseMessage,count:e.sample_count});}
-    return {...fresh,selectionUnavailable:false, count, outcomes:totals, knownFailures:fresh.knownFailures+historical.knownFailures,
+    const {[latencySamples]:_partial, ...measuredFresh}=fresh;
+    return {...measuredFresh,selectionUnavailable:false, count, outcomes:totals, knownFailures:fresh.knownFailures+historical.knownFailures,
       unclassified:count-totals.passed-totals.failed_error_code-totals.failed_assertion, unknownVerdicts:fresh.unknownVerdicts+historical.unknownVerdicts,
       sumRtMs:sum,sumsqRtMs:sumsq,minRtMs:min,maxRtMs:max,avgRtSeconds:sum!==null&&count?sum/count/1000:null,stddevRtMs:sum!==null&&sumsq!==null&&count?Math.sqrt(Math.max(0,sumsq/count-(sum/count)**2)):null,
       timingAvailable:sum!==null&&sumsq!==null,rtHist:hist,p95Ms:pct(.95),p99Ms:pct(.99),...combineNativeMetrics([fresh,historical]),errors};

@@ -1,4 +1,5 @@
 import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {fetch} from '../fetch.js';
 import {readFileSync} from 'node:fs';
 import {tmpdir,platform,arch} from 'node:os';
 import {join} from 'node:path';

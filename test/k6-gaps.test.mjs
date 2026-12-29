@@ -175,7 +175,9 @@ test('the pinned wrapper runs the inspected scenarios and limits setup and teard
 test('a script schedule above the declared load, or without an end, is refused before launch', async t => {
   await assert.rejects(pin(t, schedule(), { peak: 1 }), /declares 2 VUs/);
   await assert.rejects(pin(t, schedule({}, { totalDuration: '40.001s' })), /declares a 40\.001s schedule/);
-  await assert.rejects(pin(t, schedule({ executor: 'externally-controlled' }, { totalDuration: '0s' })), /externally-controlled/);
+  // The total of the other scenarios hides a scenario without an end.
+  for (const [duration, totalDuration] of [[undefined, '0s'], ['0s', '0s'], ['0s', '1s'], [null, '1s']])
+    await assert.rejects(pin(t, schedule({ executor: 'externally-controlled', duration }, { totalDuration })), /externally-controlled/);
   for (const totalDuration of ['0s', '', 'soon', '1d'])
     await assert.rejects(pin(t, schedule({}, { totalDuration })), /no usable schedule duration/);
   await assert.rejects(pin(t, { maxVUs: 1 }), /no execution requirements/);
@@ -279,6 +281,21 @@ test('native: managed script load refuses a schedule above its declared peak or 
   }
 });
 
+// Bug: a script-owned run with this executor was refused, although its schedule ends.
+test('native: a managed script keeps its externally-controlled schedule that ends', { skip: noK6, timeout: 100000 }, async t => {
+  const script = `import http from 'k6/http';
+    import { sleep } from 'k6';
+    export const options={scenarios:{x:{executor:'externally-controlled',vus:2,maxVUs:4,duration:'3s'}}};
+    export default function(){ http.get('TARGET'); sleep(0.5); }`;
+  const got = await run(t, script, { 'load-source': 'script', concurrency: 4, 'hold-for': '10s' }, managedEnv);
+  assert.equal(got.code, 0, got.output);
+  assert.ok(got.requests >= 6 && got.requests <= 14, `${got.requests} requests`);
+  const high = await run(t, script, { 'load-source': 'script', concurrency: 2, 'hold-for': '10s' }, managedEnv);
+  assert.notEqual(high.code, 0, high.output);
+  assert.match(high.output, /declares 4 VUs/);
+  assert.equal(high.requests, 0);
+});
+
 test('native: a shortcut schedule runs as the pinned scenario', { skip: noK6, timeout: 100000 }, async t => {
   const got = await run(t, `import http from 'k6/http';
     export const options={vus:2,iterations:2};
@@ -333,7 +350,7 @@ test('native: a script that sends nothing still fails when it had work', { skip:
   assert.match(got.output, /without request observations/);
 });
 
-test('native: setup() cannot outlast holdFor, and externally-controlled is refused', { skip: noK6, timeout: 100000 }, async t => {
+test('native: setup() cannot outlast holdFor, and externally-controlled is refused without a duration', { skip: noK6, timeout: 100000 }, async t => {
   const row = { 'load-source': 'script', concurrency: 1, 'hold-for': '2s' };
   const slow = await run(t, `import http from 'k6/http'; import {sleep} from 'k6';
     export const options={setupTimeout:'10m',scenarios:{a:{executor:'per-vu-iterations',vus:1,iterations:1,maxDuration:'2s',gracefulStop:'0s'}}};

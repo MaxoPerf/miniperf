@@ -11,6 +11,7 @@ import * as tar from 'tar';
 import * as yauzl from 'yauzl';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fetch as undiciFetch, ProxyAgent } from 'undici';
+import { connections } from './connections.js';
 
 function downloadsDisabled(): boolean {
   return Boolean(process.env.MINIPERF_DISABLE_DOWNLOADS);
@@ -195,13 +196,15 @@ export function downloadRetryDelay(error: unknown, attempt: number): number | un
   } else {
     // Fetch and response stream failures can wrap the transport error as their cause.
     const causes = [error, error instanceof Error ? error.cause : undefined];
-    if (!causes.some(cause => transientNetworkCodes.has((cause as NodeJS.ErrnoException | undefined)?.code ?? ''))) return;
+    // `terminated` is a body that broke off. Its cause has a code only for some of the ways.
+    const cut = error instanceof TypeError && error.message === 'terminated';
+    if (!cut && !causes.some(cause => transientNetworkCodes.has((cause as NodeJS.ErrnoException | undefined)?.code ?? ''))) return;
   }
   return backoff(attempt);
 }
 
 async function downloadOnce(url: string, target: string, opts: DownloadOptions, proxy?: ProxyAgent): Promise<void> {
-  const response = await undiciFetch(url, { signal: opts.signal, dispatcher: proxy });
+  const response = await undiciFetch(url, { signal: opts.signal, dispatcher: proxy ?? connections() });
   try {
     if (!response.ok) throw new DownloadHttpError(response.status, response.headers.get('retry-after'));
     if (!response.body) throw new Error('Empty download response');

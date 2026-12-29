@@ -1841,7 +1841,7 @@ Changes:
 
 ## `scenario-kpi`
 
-Version 1.5.0, owner miniperf. Extra fields are allowed.
+Version 1.6.0, owner miniperf. Extra fields are allowed.
 
 | Field | Type | Required | Default | Notes |
 | --- | --- | --- | --- | --- |
@@ -1871,8 +1871,9 @@ Version 1.5.0, owner miniperf. Extra fields are allowed.
 | `concurrency` | number or null | no | none | minimum 0 |
 | `allThreads` | number or null | no | none | minimum 0 |
 | `grpThreads` | number or null | no | none | minimum 0 |
-| `concurrency_partitions` | array of object | no | none | Present only with complete sample coverage. Sum each runner and producer’s latest reading by event time, then sequence. The two thread facets alias the total. |
+| `concurrency_partitions` | array of object | no | none | Present only with complete sample coverage. Sum each runner and producer’s highest reading of its newest second. The two thread facets alias the total. |
 | `response_code_counts` | object | no | none | Native response code frequencies covering every observation in this population. Keys are opaque native strings. |
+| `latency_count` | integer | no | none | Number of samples behind avg_lt, present when some samples have no latency. Weigh avg_lt by it, and by count when absent.; minimum 1 |
 
 Changes:
 
@@ -1882,6 +1883,7 @@ Changes:
 - 1.3.0: Document optional measured avg_ct and avg_lt in seconds and total received bytes on complete populations. Migrating from 1.2.0: no declared field was removed, newly required or retyped.
 - 1.4.0: Add optional measured millisecond and thread facets and concurrency partitions for lossless rollups. Migrating from 1.3.0: no declared field was removed, newly required or retyped.
 - 1.5.0: Add optional complete native response-code frequencies to measured populations and outcomes. Migrating from 1.4.0: no declared field was removed, newly required or retyped.
+- 1.6.0: Add the optional number of samples behind avg_lt. A concurrency partition carries the highest reading of its second. Migrating from 1.5.0: no declared field was removed, newly required or retyped.
 
 ## `scenario-kpi-untimed`
 

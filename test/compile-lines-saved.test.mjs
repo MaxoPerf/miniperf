@@ -4,10 +4,16 @@ import test from 'node:test';
 import {createServer} from 'node:http';
 import {mkdtemp,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {inspect} from 'node:util';
 import {join} from 'node:path';
 import {chromium} from 'playwright-core';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {compileLines} from '../dist/compiler/server.js';
+import {collectFailures,masker,rowMessage,thrownMasker} from '../dist/journey/failures.js';
+import {scriptThrew} from '../dist/journey/script-vars.js';
+import {secretForms} from '../dist/journey/http-evidence.js';
+import {redactEvidenceText} from '../dist/evidence.js';
+import {holdsSecret} from '../dist/journey/page-look.js';
 import {playwrightPageSession} from '../dist/journey/page-session.js';
 
 // A shop on a local port. Its pages hold what the saved steps below act on.
@@ -353,4 +359,112 @@ test('a masked config or virtual service value is never written to a file, and t
   }
   assert.ok(found.length>0);
   for(const value of ['config-hidden-4711','vs-hidden-4712'])assert.ok(!found.some(text=>text.includes(value)),'no file holds '+value);
+});
+
+test('a later call knows what the lines before it stored, when the host hands `stored` back, and a masked value is not serialized',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const base=[{lineId:'a',steps:[{go:w.base+'/'},{storeTitle:true,save:'title'},{storeText:{css:'#note'},save:'copy'}]},
+    {lineId:'b',steps:[{click:{css:'#gone',timeout:'1s'}}],keep:true}];
+  // The page shows a text that is a secret of the caller, and a step stores it.
+  const secrets=[{name:'password',value:'Order q7 is ready'}];
+  const first=await compile(w,[line('a','Open the shop'),line('b','Press the button')],{base,secrets,onRun:true,origins:[w.base]});
+  assert.deepEqual(shown(first),['a:reused','b:failed']);
+  assert.deepEqual(first.stored.map(row=>[row.kind,row.name,row.masked,row.value]),
+    [['variable','title',false,'Shop'],['variable','copy',true,'Order q7 is ready']]);
+  assert.ok(!JSON.stringify(first).includes('Order q7'),'a result that is saved holds no masked value');
+  assert.ok(!inspect(first,{depth:9}).includes('Order q7'),'nor does one that is logged');
+  const next=await compile(w,[line('a','Open the shop'),line('c','Type both into the field')],{secrets,applied:['a'],references:first.stored,origins:[w.base],
+    base:[base[0],{lineId:'c',steps:[{type:{css:'#user',value:'${title}|${copy}'}}]}]});
+  assert.deepEqual(errors(next),[]);
+  assert.equal(await w.page.inputValue('#user'),'Shop|Order q7 is ready');
+  assert.ok(!JSON.stringify([next.lines,next.events]).includes('Order q7'));
+});
+
+// Bug: an address, a header or a token that the general redaction already hides did not count as masked.
+test('a stored value counts as masked when it holds a secret in any form',()=>{
+  const token='eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2lnbmF0dXJl';
+  for(const value of ['hunter2pass','https://x.test/reset?token=hunter2pass','password=hunter2pass','https://u:hunter2pass@x.test/','Bearer hunter2pass','{"access_token":"hunter2pass"}','a '+Buffer.from('hunter2pass').toString('base64'),token])
+    assert.equal(holdsSecret(value,secretForms(['hunter2pass',token])),true,value);
+  for(const value of ['','Shop','Order 17 is ready','  two  spaces\n','https://x.test/orders/17?page=2'])
+    assert.equal(holdsSecret(value,secretForms(['hunter2pass',token])),false,value);
+  // Bug: a secret with a character that nobody sees was not found in itself.
+  for(const secret of ['ab\u200dcdEF12','\u0001abcdef','Aa1!\u200bzz'])assert.equal(holdsSecret(secret,secretForms([secret])),true,JSON.stringify(secret));
+});
+
+test('what a page script threw is hidden and read in the same way in the message and in the failure list',()=>{
+  const texts=(thrown,secret='hunter2pass')=>{
+    const failures=collectFailures(),error=scriptThrew(thrown);
+    failures.add({scenario:'main',step:{scriptEval:{code:'x()'}},label:'b',elapsedMs:1,secrets:()=>[secret],error});
+    return [failures.list(()=>({path:'steps[0]'}))[0].failure.reason,rowMessage(error,masker([secret]),undefined,thrownMasker([secret]))];
+  };
+  // A general pattern must not take a part of a known secret and leave the rest of it.
+  for(const secret of ['Zq9!x sam@shop.test #TAILPART','Kp!token=abc TAILPART','eyJab.cd!TAILPART','https://a:b@h TAILPART','Bearer abc TAILPART','<token>a</token> TAILPART'])
+    for(const text of [...texts('refused '+secret+' here',secret),...texts('refused '+secret.toUpperCase()+' here',secret)])
+      assert.match(text,/^the page script threw: refused \[redacted\] here$/i);
+  // The page cuts a long text, and joined spaces bring the end where it cut into view.
+  for(const end of ['hunter2pass','jane.doe@corp.test','https://bob:Pa55word@shop.test/','Bearer A1b2C3d4E5'])for(const left of [4,8,end.length-1])
+    for(const text of texts('x'+' '.repeat(9_999-left)+end.slice(0,left)))assert.match(text,/^the page script threw: …$/i);
+  // Bug: the failure list, which is saved, kept the values of an address.
+  for(const text of texts('bad redirect https://shop.test/cb?code=SplxlOBeZQQYbYS6&sid=abc123def'))
+    assert.match(text,/^the page script threw: bad redirect https:\/\/shop\.test\/cb\?code=\*+&sid=\*+$/i);
+  // Bug: the page decides how long the text is, and one of the patterns took half a minute for this one.
+  const started=performance.now();
+  for(const text of texts('token.'.repeat(1666)))assert.match(text,/^the page script threw: token\./i);
+  assert.ok(performance.now()-started<5000,'took '+Math.round(performance.now()-started)+' ms');
+  // The text is hidden before it is cut: a token that is longer than the message has its end behind the cut.
+  const long='A1b2C3d4'.repeat(1500);
+  for(const thrown of ['rejected eyJhbGci.'+long.slice(0,1200)+'.sig','rejected eyJhbGci.'+long,'login failed: {"access_token":"'+long.slice(0,1200)+'","x":1}',
+    'login failed: {"access_token":"'+long,'z'.repeat(150)+' '+'hunter2pass '.repeat(60)+'end'])
+    for(const text of texts(thrown.slice(0,10_000)))assert.doesNotMatch(text,/A1b2|hunt/,text);
+});
+
+// Bug: a long word without a sign took seconds in three of the patterns.
+test('the general patterns hide what they name and stay fast on one long word',()=>{
+  for(const [text,shown] of [['at -jane.doe@corp.test now','at [REDACTED] now'],['1http://bob:pw@shop.test/a','1http://[REDACTED]@shop.test/a'],['.x-eyJab.cd.ef end','.x-[REDACTED] end'],['a@b eyJab http://shop.test/a@b','a@b eyJab http://shop.test/a@b']])
+    assert.equal(redactEvidenceText(text),shown);
+  const started=performance.now();
+  for(const part of ['a.','a+','eyJ-','eyJ-a.','a@b.','token.'])redactEvidenceText(part.repeat(20_000));
+  assert.ok(performance.now()-started<5000,'took '+Math.round(performance.now()-started)+' ms');
+});
+
+test('a page script that throws says what it threw, masked and cut, and other browser errors stay general',{timeout:120_000},async t=>{
+  const w=await shop(t);
+  const secrets=[{name:'password',value:'pw-7311'}];
+  const thrown="throw new Error('no basket for pw-7311 '+'x'.repeat(900))";
+  const out0=await compile(w,[line('a','Open the shop'),line('b','Fill the basket')],{secrets,origins:[w.base],
+    base:[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{scriptEval:{vars:{},code:thrown}}]}]});
+  const [error]=errors(out0);
+  assert.match(error,/^The page script threw: no basket for \S+ x+…$/);
+  assert.ok(error.length<=500&&!error.includes('pw-7311'),error);
+  // Bug: the text was cut before the spaces of a page text were joined, which brought the first half of a secret into view.
+  const wide=await compile(w,[line('a','Open the shop'),line('b','Fill the basket')],{secrets,origins:[w.base],
+    base:[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{scriptEval:{vars:{},code:"throw new Error('x'+' '.repeat(993)+'PW-7311')"}}]}]});
+  assert.doesNotMatch(errors(wide)[0],/PW-/i);
+  // A script without `vars` is executed in another way.
+  await assert.rejects(w.execute({scriptEval:{code:thrown}}),failed=>{
+    assert.equal(failed.message,'Browser scriptEval: failed, check the page and selector','the thrown text is not part of the message, which the AI reads');
+    assert.match(rowMessage(failed,masker(['pw-7311'])),/^The page script threw: no basket for \[redacted\] x+…$/);
+    const failures=collectFailures();
+    failures.add({scenario:'main',step:{scriptEval:{code:'x()'}},label:'b',elapsedMs:1,secrets:()=>['pw-7311'],error:failed});
+    const [row]=failures.list(()=>({path:'steps[0]'}));
+    assert.match(row.failure.reason,/^the page script threw: no basket for \[redacted\] x+…$/);
+    return true;
+  });
+  // Bug: only the plain spelling was hidden, and a JSON error quotes the start of the text that it could not read.
+  const hidden=['p@ss w0rd','sk9Qz7LmT4-secret-part-of-a-token'];
+  for(const code of ["throw new Error('bad address https://x.test/u/p%40ss%20w0rd')","JSON.parse('sk9Qz7LmT4-secret-part-of-a-token')","throw new Error('log in '+btoa('p@ss w0rd'))"])
+    await assert.rejects(w.execute({scriptEval:{code}}),failed=>{
+      const failures=collectFailures();
+      failures.add({scenario:'main',step:{scriptEval:{code:'x()'}},label:'b',elapsedMs:1,secrets:()=>hidden,error:failed});
+      const texts=[failures.list(()=>({path:'steps[0]'}))[0].failure.reason,rowMessage(failed,masker(hidden),undefined,thrownMasker(hidden))];
+      for(const text of texts){
+        assert.match(text,/page script threw: (bad address|Unexpected|log in)/i);
+        assert.doesNotMatch(text,/p%40ss|sk9Qz|cEBzcyB3MHJk/,text);
+      }
+      return true;
+    });
+  assert.equal(await w.execute({scriptEval:{code:'return 7'}}),7);
+  const out=await compile(w,[line('a','Open the shop'),line('b','Read the script')],{origins:[w.base],
+    base:[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{scriptEval:{vars:{},code:'return ('}}]}]});
+  assert.match(errors(out)[0],/failed, check the page and selector/);
 });

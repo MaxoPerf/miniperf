@@ -32,7 +32,7 @@ Open `retry-results/maxoperf-kpis.ldjson` and find a row with `sample_kind` set 
 
 Step and transaction response times leave out the start of the browser, AI inference and AI tool time. When a step spends that time, the artifact directory also holds `wall-times.ldjson`. Each line pairs `elapsedMs` with `wallMs` for one step or transaction.
 
-If a connection fails before the final headers arrive, the sample has no latency. A failed assertion after a response keeps its measured latency. The writer omits the mean when any sample in that row lacks a measurement. Check response codes and errors before comparing runs.
+If a connection fails before the final headers arrive, the sample has no latency. A failed assertion after a response keeps its measured latency. The mean covers the requests that have a latency, and `latency_count` says how many those are when some failed without one. The writer omits the mean when a passed request lacks a measurement. Check response codes and errors before comparing runs.
 
 To estimate transfer time, subtract the header latency from `elapsedMs` for the same sample. The remainder covers reading the final body, retry delays, hooks, assertions and extraction, so use a request with no retries or hooks when you want body transfer alone. MiniPerf records no separate transfer-duration field, which keeps the KPI row and public schema unchanged.
 

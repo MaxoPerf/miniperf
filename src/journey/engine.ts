@@ -43,7 +43,7 @@ import {appendFile,mkdir,writeFile} from 'node:fs/promises';
 import {LdjsonWriter} from '../ldjson.js';
 import type {SampleObservation} from '../results.js';
 import {condition} from './conditions.js';
-import {masker,noteFailure,rowMessage} from './failures.js';
+import {masker,noteFailure,rowMessage,thrownMasker} from './failures.js';
 import {isObject} from '../plan.js';
 import {browserActions,sharedFields,type SharedAction} from './declarations.js';
 import {createRequestParts,pluginSteps,protocolRequest,type ProtocolKind} from './protocols.js';
@@ -704,10 +704,12 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     // What this user received and how long its connections took to open, so a step or transaction reports its own share.
     let received=0,connecting=0;
     const cut:{error?:unknown;off:boolean}={off:false};
-    const mask=(text:string)=>masker([...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]])(vars.redact(text));
+    const known=()=>[...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]];
+    const mask=(text:string)=>masker(known())(vars.redact(text));
+    const maskThrown=(text:string)=>thrownMasker(known())(text);
     // A platform run keeps whole exchanges: each secret is hidden in its plain, URL, JSON and base64 spelling.
     const shownExchange=(wire:WireExchange)=>{
-      const secrets=secretForms([...vars.sensitive,...sensitive.filter(value=>value.length>=4),...masks??[]]),hide=masker(secrets);
+      const secrets=secretForms(known()),hide=masker(secrets);
       return maskExchange(wire,text=>hide(vars.redact(text)),Math.max(0,...secrets.map(secret=>secret.length)));
     };
     function record(sampleKind:JourneyOutcome['sampleKind'],position:string,outcome:JourneyOutcome['outcome']='skipped',timestampMs=Date.now()){
@@ -747,7 +749,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         // A request reports what it received. A step or a transaction reports what its requests received.
         if(kind==='request'){received+=timing.bytes??0;connecting+=timing.connectMs??0;}
         const bytes=kind==='request'?timing.bytes??0:received-receivedBefore,connectMs=kind==='request'?timing.connectMs??0:connecting-connectingBefore;
-        const message=error===undefined?undefined:rowMessage(error,mask,authoredStep);
+        const message=error===undefined?undefined:rowMessage(error,mask,authoredStep,maskThrown);
         const labelTemplate=labels.written(label),stepTemplate=stepLabel===undefined?undefined:labels.written(stepLabel);
         const sample:SampleObservation={
           scenarioId:plan.scenarioId??name,scenarioRef:name,executor:assignment||options.planExecutor?plan.executor:'journey',label,stepLabel,sampleKind:kind,

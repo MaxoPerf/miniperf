@@ -9,9 +9,7 @@ node --test examples/extensions/reader-plugin/verify.test.mjs
 
 Expect three labels from [good.csv](fixtures/good.csv). If malformed input is accepted, check the CSV parser before using this reader. Remove the disposable checkout after saving any results.
 
-[Watch the supported results formats](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-formats.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/import-formats.png)
-
-The clip runs:
+See every results format that MiniPerf reads without a plugin:
 
 ```sh
 miniperf inspect --formats --plain

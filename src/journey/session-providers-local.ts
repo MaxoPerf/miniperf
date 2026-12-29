@@ -1,6 +1,7 @@
 /** Local session providers. Installed, downloaded and attached browsers hand out an endpoint that a journey
  * connects to with `browser.wsEndpoint` or `browser.cdp`. Fleet and third-party providers implement the same interface. */
 import {execFile,spawn} from 'node:child_process';
+import {fetch} from '../fetch.js';
 import {randomUUID} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {createRequire} from 'node:module';

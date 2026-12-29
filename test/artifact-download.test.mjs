@@ -110,3 +110,14 @@ test('without Retry-After HTTP 429/503 back off 2 s doubling to a 30 s cap; Retr
   assert.equal(downloadRetryDelay(new DownloadHttpError(404,null),0),undefined);
   assert.equal(downloadRetryDelay(new Error('plain'),0),undefined);
 });
+
+test('a download that is cut off is repeated, whether or not the server named its length',async t=>{
+  for(const [name,head] of [['length',{'Content-Length':String(bytes.length),Connection:'close'}],['chunks',{Connection:'close'}]]){
+    const {file,base,calls}=await fixture(t,(_req,res,n)=>{
+      if(n>1){res.end(bytes);return;}
+      res.writeHead(200,head);res.write(bytes.subarray(0,4),()=>res.socket.end());
+    });
+    assert.equal(await cachedPackageFile(file,{sha256,urls:[base+'/file']}),file,name);
+    assert.deepEqual(await readFile(file),bytes);assert.equal(calls.length,2,name);
+  }
+});

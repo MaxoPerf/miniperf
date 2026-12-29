@@ -1,4 +1,5 @@
 import { appendFile, open } from 'node:fs/promises';
+import {fetch} from '../fetch.js';
 import { join } from 'node:path';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';
 import { durationMs, isObject } from '../plan.js';

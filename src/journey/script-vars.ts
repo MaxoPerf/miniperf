@@ -26,6 +26,8 @@ export function scriptAccess(step:Fields):Access|undefined {
   }catch{throw Error('Script variables require read, write and reset lists of distinct ordinary names');}
 }
 
+/** The thrown text travels beside the message, never in it: only `rowMessage` and the failure list show it, masked. */
+export const scriptThrew=(thrown:unknown)=>noteFailure(Error('the page script threw'),{thrown:String(thrown)});
 export class UnknownScriptVariable extends Error {}
 /** Names come from the script as it is written, never from the page. */
 function unknownVariable(code:string,access:Access,scope:Fields){
@@ -87,11 +89,20 @@ export async function pageScript(frame:Frame,action:string,code:string,access:Ac
         deleteProperty:(_,key)=>set(key,undefined),
         defineProperty:()=>false,setPrototypeOf:()=>false,
       });
-      const value=await (run as (vars:unknown)=>unknown)(vars);
+      let value:unknown;
+      try{value=await (run as (vars:unknown)=>unknown)(vars);}
+      catch(error){
+        // Only the script runs inside this block, so this text is never one of Playwright's.
+        let thrown='';
+        try{thrown=String((error as Error|undefined)?.message??error).slice(0,10_000);}catch{/* a value with no text */}
+        if(thrown.includes('Unknown script variable'))throw error;
+        return {thrown};
+      }
       return {ok:!!value,value:encode(value)??null,changes:[...changes]};
     },payload).catch(error=>{
       throw error instanceof Error&&error.message.includes('Unknown script variable')?unknownVariable(code,access,scope):error;
     });
+    if('thrown' in result)throw scriptThrew(result.thrown);
     // Treat everything returned by the page as untrusted, even Proxy effects.
     if(typeof result.ok!=='boolean'||(result.value!==null&&typeof result.value!=='string')||
       !Array.isArray(result.changes)||result.changes.some(change=>{

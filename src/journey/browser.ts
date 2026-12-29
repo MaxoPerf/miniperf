@@ -1,6 +1,6 @@
 import '../installers/playwright-platform.js';
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
-import {leftPage,pageScript,runsScript,scriptAccess,UnknownScriptVariable} from './script-vars.js';
+import {leftPage,pageScript,runsScript,scriptAccess,scriptThrew,UnknownScriptVariable} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
 import {rememberTexts,shownTexts} from './page-look.js';
 import {saysMessage} from './check-lines.js';
@@ -1058,7 +1058,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       case 'echoString': return string(spec.text ?? value);
       case 'storeString': return string(spec.value ?? value);
       case 'storeEval': return evaluate(spec.expression ?? value);
-      case 'scriptEval': return evaluate('(() => {' + string(spec.code ?? value) + '\n})()');
+      case 'scriptEval': {
+        // The page catches what the script throws, which no error of Playwright passes through.
+        const result=await evaluate('(async()=>{try{return {value:await (() => {' + string(spec.code ?? value) +
+          '\n})()};}catch(error){try{return {thrown:String(error?.message??error).slice(0,10000)};}catch{return {thrown:""};}}})()') as {value?:unknown;thrown?:string};
+        if(result.thrown!==undefined)throw scriptThrew(result.thrown);
+        return result.value;
+      }
       case 'assertEval': {
         // With a time of its own the check repeats until it holds, as the checks of the page do.
         if (spec.timeout !== undefined) return checkUntil(async () => !!await evaluate(spec.expression ?? value),limit,signal,()=>({reason:'script assertion failed',field:'browser'}));

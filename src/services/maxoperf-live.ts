@@ -32,6 +32,8 @@ function item(row:Row):Row|undefined {
     const value=row[key];
     if(typeof value==='number'&&Number.isFinite(value)&&value>=0) out[key]=value;
   }
+  // A mean over the answered requests only. The endpoint takes no latency_count and would weigh it by all of them.
+  if(row.latency_count!==undefined) delete out.avg_lt;
   if(rt_hist&&typeof rt_hist==='object') {
     const bins=Object.keys(rt_hist);
     if(bins.length<=2000&&bins.every(bin=>/^\d{1,7}$/.test(bin))) out.rt_hist=rt_hist;

@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {fetch} from '../../fetch.js';
 import {STATUS_CODES} from 'node:http';
 
 type Operation = 'publish'|'un-publish';
