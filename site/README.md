@@ -8,7 +8,7 @@ Use [the MiniPerf wave](assets/miniperf.svg) for the header, footer, favicon and
 
 The homepage headline types API, browser and load in turn. Keep the full sentence in the HTML beside it. Screen readers, search engines and visitors who prefer reduced motion get that one. When you add a kind of test, change both.
 
-Include [the tag loader](assets/tag-manager.js) once in every MiniPerf page template, including the standalone playground and generated docs. It loads `GTM-WLGCCJ62` on `miniperf.io` and `www.miniperf.io`. Local builds and review copies stay off. The embedded playground shares the homepage visit. The browser check intercepts the container request and verifies initialization without sending analytics. After publication, check the container in Tag Assistant on the homepage and a library page.
+Include [the tag loader](assets/tag-manager.js) once in every MiniPerf page template, including the standalone playground and generated docs. It loads `GTM-WLGCCJ62` on `miniperf.io` and `www.miniperf.io`. Local builds and review copies stay off. The embedded playground shares the homepage visit. On the two public hosts the loader also sends `miniperf_command_copy` when a reader copies an npm or npx command that names `@maxoperf/miniperf`, with the Copy button or by hand. Google Ads counts it as a conversion, so keep that name. It carries `command_type` (`npm` or `npx`) and `copy_method` (`button` or `manual`), never the copied text. A selection longer than 500 characters and **Copy for agent** do not count. The browser check intercepts the container request and verifies initialization and these events without sending analytics. After publication, check the container in Tag Assistant on the homepage and a library page.
 
 ## Build and serve locally
 

@@ -542,6 +542,118 @@ async function filters(page,visit){
   assert.equal(new URL(page.url()).search,'');
 }
 
+// A copied npm or npx command for MiniPerf is one event. Every copy below uses the real clipboard.
+async function copyEvents(page){
+  page.setDefaultTimeout(5000);
+  for(const origin of ['https://miniperf.io','https://review.invalid'])
+    await page.context().grantPermissions(['clipboard-read','clipboard-write'],{origin});
+  const errors=[];
+  page.on('pageerror',error=>errors.push(error.message));
+  const open=async url=>{
+    await page.goto(url);
+    await page.evaluate(()=>navigator.clipboard.writeText('unchanged'));
+  };
+  const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
+  // Everything after the entry that the loader adds.
+  const events=()=>page.evaluate(()=>window.dataLayer.slice(1).map(entry=>Array.from(entry)));
+  const event=(command_type,copy_method)=>['event','miniperf_command_copy',{command_type,copy_method}];
+  const sent=async expected=>{
+    await page.waitForFunction(()=>window.dataLayer.length>1);
+    assert.deepEqual(await events(),[expected]);
+  };
+  // The button reports from a timer, so give it one turn before looking.
+  const silent=async()=>{
+    await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve)));
+    assert.deepEqual(await events(),[]);
+  };
+  const copied=()=>page.getByText('Copied to clipboard',{exact:true}).waitFor();
+  const install=page.locator('button.install');
+  const block=page.locator('.code code').first(),button=page.locator('.code button').first();
+
+  await open('https://miniperf.io/');
+  await install.click();
+  await copied();
+  assert.equal(await clipboard(),await install.getAttribute('data-copy'));
+  await sent(event('npx','button'));
+
+  await open('https://miniperf.io/library/guide-start.html');
+  await button.click();
+  await copied();
+  assert.match(await clipboard(),/^npm install -g @maxoperf\/miniperf\n/);
+  await sent(event('npm','button'));
+
+  await open('https://miniperf.io/library/guide-start.html');
+  await block.click({clickCount:3,position:{x:5,y:5}});
+  await page.keyboard.press('Control+C');
+  assert.equal((await clipboard()).trim(),'npm install -g @maxoperf/miniperf');
+  await sent(event('npm','manual'));
+
+  await open('https://miniperf.io/docs.html');
+  const other=await block.textContent();
+  await button.click();
+  await copied();
+  assert.equal(await clipboard(),other);
+  await silent();
+  await page.evaluate(()=>navigator.clipboard.writeText('unchanged'));
+  await block.selectText();
+  await page.keyboard.press('Control+C');
+  assert.equal((await clipboard()).trim(),other.trim());
+  await silent();
+
+  for(const [text,type] of [
+    ['npx @maxoperf/miniperf run shop.yaml','npx'],
+    ['npm install -g @maxoperf/miniperf@0.1.76','npm'],
+    ['npm ci && npx @maxoperf/miniperf ci','npx'],
+    ['npx miniperf --version'],
+    ['npm install @maxoperf/miniperf-sdk'],
+    ['npm install -g @maxoperf/cli'],
+    ['miniperf run shop.yaml'],
+    ['For a local npm installation you can point the comment directly at ./node_modules/@maxoperf/miniperf/schemas/'],
+    ['miniperf --version\nnpx --yes @maxoperf/miniperf ci','npx'],
+  ]){
+    await open('https://miniperf.io/library/guide-start.html');
+    await page.evaluate(text=>window.trackCopy(text,'button'),text);
+    assert.deepEqual(await events(),type?[event(type,'button')]:[],text);
+  }
+
+  await open('https://miniperf.io/library/guide-installation.html');
+  await page.keyboard.press('Control+A');
+  await page.keyboard.press('Control+C');
+  const all=await clipboard();
+  assert.ok(all.length>500&&all.includes('npx @maxoperf/miniperf'));
+  await silent();
+  await page.locator('[data-md]').click();
+  await page.getByRole('status').filter({hasText:/^Copied$/}).waitFor();
+  assert.match(await clipboard(),/npx @maxoperf\/miniperf/);
+  await silent();
+
+  await open('https://miniperf.io/library/guide-start.html');
+  await page.evaluate(()=>Object.defineProperty(navigator.clipboard,'writeText',{configurable:true,value:()=>Promise.reject(Error())}));
+  const prompt=page.waitForEvent('dialog');
+  await Promise.all([prompt.then(dialog=>dialog.dismiss()),button.click()]);
+  await silent();
+
+  await open('https://miniperf.io/library/guide-start.html');
+  let dialogs=0;
+  const dismiss=dialog=>{dialogs++;return dialog.dismiss()};
+  page.on('dialog',dismiss);
+  await page.evaluate(()=>{window.trackCopy=()=>{throw Error('tracking failed')}});
+  await button.click();
+  await copied();
+  await silent();
+  assert.equal(dialogs,0);
+  page.off('dialog',dismiss);
+  assert.deepEqual(errors.splice(0),['tracking failed']);
+
+  await open('https://review.invalid/');
+  await install.click();
+  await copied();
+  await page.evaluate(()=>new Promise(resolve=>setTimeout(resolve)));
+  assert.equal(await clipboard(),await install.getAttribute('data-copy'));
+  assert.equal(await page.evaluate(()=>window.dataLayer),undefined);
+  assert.deepEqual(errors,[]);
+}
+
 // Exercise production URLs with the local build and a stub container. No real analytics traffic.
 async function tagManager(browser){
   const page=await browser.newPage({reducedMotion:'reduce'});
@@ -551,7 +663,9 @@ async function tagManager(browser){
   // Read only the documents and the real loader before navigating. Routing
   // unrelated images or video via page.request races page teardown.
   const fixtures=new Map();
-  for(const path of [...paths,'/assets/tag-manager.js']){
+  const copyFiles=['/assets/common.js','/assets/docs.js','/library/guide-start.html',
+    '/library/guide-installation.html','/library/guide-installation.md'];
+  for(const path of [...paths,'/assets/tag-manager.js',...copyFiles]){
     const response=await fetch(new URL(path,base));
     assert.equal(response.status,200,path);
     fixtures.set(path,{contentType:response.headers.get('content-type'),body:await response.text()});
@@ -580,6 +694,7 @@ async function tagManager(browser){
   await page.goto('https://review.invalid/docs.html');
   assert.deepEqual(tags,[]);
   assert.equal(await page.evaluate(()=>window.dataLayer),undefined);
+  await copyEvents(page);
   await page.unrouteAll({behavior:'wait'});
   await page.close();
 }

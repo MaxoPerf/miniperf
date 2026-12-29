@@ -2,7 +2,7 @@
 
 ## Can I use my own AI for compilation and runtime evaluation?
 
-Yes. Use `codex`, `claude`, `cursor`, `agy`, a local model server or your own plugin, one per phase. Run `miniperf ai use codex` once (named AI profiles are listed in [inference providers](inference-providers.md)), or set nothing and MiniPerf uses the first agent it finds on your `PATH` when a step needs AI.
+Yes. Use `codex`, `claude`, `cursor`, `agy`, a local model server or your own plugin, one per phase. Run `miniperf ai use codex` once (named AI profiles are listed in [inference providers](inference-providers.md), and the command of that agent must be installed), or set nothing and MiniPerf uses the first agent it finds on your `PATH` when a step needs AI.
 
 ## Why did my run fail?
 

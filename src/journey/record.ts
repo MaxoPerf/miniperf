@@ -11,6 +11,7 @@ import type {Frame,Page} from 'playwright-core';
 import {stringify} from 'yaml';
 import {z} from 'zod';
 import {launchBrowser,downloadName,journeyWindows} from './browser.js';
+import {miniperf} from '../command.js';
 
 const help = `miniperf record --from session FILE --output FILE
   Import saved recorded events ({url, events[]}, optional intent per event) as the steps a live recording saves.
@@ -626,7 +627,7 @@ export async function recordCommand(args:string[]):Promise<number> {
     await completion;
     const {steps,secrets}=await recording.save(output);
     console.error('Saved '+steps+(steps===1?' step':' steps')+' to '+output);
-    if (secrets.length) console.error('Store secrets for replay: '+secrets.map(name=>'miniperf secret set '+name).join(' && '));
+    if (secrets.length) console.error('Store secrets for replay: '+secrets.map(name=>miniperf+' secret set '+name).join(' && '));
     return 0;
   } finally {
     session?.page.off('close',stop);

@@ -5,6 +5,7 @@ import {isMap,isSeq,parseDocument,type YAMLMap,type YAMLSeq} from 'yaml';
 import {stepEntry,type StepField} from '../steps/index.js';
 import {checkFiles} from './lock-for.js';
 import {blocking,validateProject} from './validate.js';
+import {miniperf} from '../command.js';
 
 type Row=Record<string,unknown>;
 export type WordsKind='requests'|'load'|'criteria';
@@ -332,7 +333,7 @@ function read(kind:WordsKind,reply:unknown,found:Found[],kept:Map<string,Kept>):
 export async function fromWords({kind,words,current,ask,file}:WordsInput):Promise<WordsResult>{
   if(!words.trim())return {question:'What should the test do?'};
   if(secretValues.some(pattern=>pattern.test(words)))
-    throw Error('The words hold a secret value. Store it with "miniperf secret set NAME" and write ${secret.NAME} instead.');
+    throw Error('The words hold a secret value. Store it with "'+miniperf+' secret set NAME" and write ${secret.NAME} instead.');
   const schema=JSON.parse(readFileSync(new URL('../../schemas/journey-v1.schema.json',import.meta.url),'utf8')) as Row;
   // Without a current file, the piece is checked in the smallest file that can hold it.
   const base=current??(kind==='requests'?'version: 1\nbaseURL: https://example.com\nscenarios:\n  main:\n    steps: []\n':

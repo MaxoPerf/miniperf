@@ -5,6 +5,7 @@ import { resultFilter } from './result-filter.js';
 import type { ResultFilter } from '../results.js';
 import { AssistantService } from './service.js';
 import { assistantAdapters, providerKey, previewProviderRequest, sendProviderRequest, type ProviderOptions } from './provider.js';
+import {miniperf} from '../command.js';
 
 const selections = {
   '--scenario-id':'scenarioId', '--scenario-ref':'scenarioRef', '--executor':'executor', '--label':'label',
@@ -59,7 +60,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       return 0;
     }
     if (!['author','diagnose','explain','freeze'].includes(operation)) throw new Error('Unknown assistant operation');
-    if (operation === 'freeze') err('assistant: freeze is deprecated; use miniperf project freeze\n');
+    if (operation === 'freeze') err('assistant: freeze is deprecated; use '+miniperf+' project freeze\n');
     const flags = new Set(['--send','--apply','--confirm','--include-result-summary','--include-result-comparison','--exclude-failed-transactions']);
     const allowed = operation==='freeze'
       ? new Set(['--file','--output','--revision','--apply','--confirm'])
@@ -159,7 +160,7 @@ export async function runAssistantCommand(argv:string[], workspace:string, io:IO
       const options:ProviderOptions={adapter,mode,endpoint,model:values['--model'] ?? '',prompt:values['--prompt'],context:[values['--context'],summaryContext].filter(Boolean).join('\n') || undefined};
       if (!adapter && (values['--plugin'] || values['--provider'])) {
         if (!values['--plugin'] || !values['--provider']) throw new Error('Use --provider '+assistantAdapters.join(', ')+', or --plugin PACKAGE with --provider namespace:id');
-        if (mode === 'hosted') throw new Error('See miniperf assistant hosted --help for hosted operations');
+        if (mode === 'hosted') throw new Error('See '+miniperf+' assistant hosted --help for hosted operations');
         const preview=await previewInference(workspace,values['--plugin'],values['--provider'],
           {mode,endpoint:options.endpoint,model:options.model,prompt:options.prompt,context:options.context ?? '',operation:operation as 'author'|'diagnose'|'explain'},apiKey,name);
         out(JSON.stringify({operation,provider:values['--provider'],preview})+'\n');

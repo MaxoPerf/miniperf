@@ -13,7 +13,7 @@ export function classicPin(tool: ClassicTool, os = process.platform as string, a
   const version = classicVersions[tool], key = `${tool}-${os}-${arch}`, sha256 = builds[key];
   if (!sha256) {
     throw new PrerequisiteError(`${tool} has no MiniPerf build for ${os}/${arch}. Run the test in a Linux container instead: `
-      + `docker run --rm -it -v "$PWD":/work -w /work node:24 bash, then miniperf --install-tools ${tool} --tools-dir /tools. `
+      + `docker run --rm -it -v "$PWD":/work -w /work node:24 bash, then npx @maxoperf/miniperf --install-tools ${tool} --tools-dir /tools. `
       + `Or install ${tool} yourself and set MINIPERF_${tool.toUpperCase()}_PATH.`);
   }
   const file = `${tool}-${version}-${os}-${arch}.tar.gz`;

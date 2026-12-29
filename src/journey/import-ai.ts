@@ -14,6 +14,7 @@ import { condition } from './conditions.js';
 import { assertSafePrompt, literalCredential, unsafeInput } from './compile.js';
 import { readUse } from './flows.js';
 import { publish } from './starter.js';
+import {miniperf} from '../command.js';
 
 type Step = Record<string, unknown>;
 type Frame = { body: Step[]; line: number };
@@ -362,7 +363,7 @@ export async function importAICommand(args: string[]) {
   console.log(
     values.json
       ? JSON.stringify({ lines })
-      : 'Created a draft. Review the YAML and run miniperf plan before compiling.',
+      : 'Created a draft. Review the YAML and run '+miniperf+' plan before compiling.',
   );
   return 0;
 }

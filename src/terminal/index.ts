@@ -8,6 +8,7 @@ import type { ErrorBodyItem } from '../schemas/index.js';
 import type { InspectionVerdict } from '../schemas/run-verdict.js';
 import type { RunSummary } from '../journey/failures.js';
 import { Canvas, detectLook, fit, safe, wrap, type Look } from './chart.js';
+import {miniperf} from '../command.js';
 import { ended, exchangeScope, renderScreen, terminalFilters, windowScope,
   type RunMeta, type TerminalFilter, type TerminalState, type TerminalStatus, type TerminalWindow } from './views.js';
 
@@ -78,12 +79,12 @@ function handoffSheet(from: NonNullable<TerminalOptions['handoff']>, columns: nu
     'DEST is --origin URL --account ID --project ID --name NAME',
     '  --token-env VARIABLE (the variable that holds your MaxoPerf token)',
     '',
-    `miniperf cloud push ${from.project ? shellWord(from.project) : 'PROJECT.yaml'} DEST`,
-    `miniperf cloud upload-results ${from.results ? shellWord(from.results) : 'RESULTS_DIRECTORY'} DEST`,
+    `${miniperf} cloud push ${from.project ? shellWord(from.project) : 'PROJECT.yaml'} DEST`,
+    `${miniperf} cloud upload-results ${from.results ? shellWord(from.results) : 'RESULTS_DIRECTORY'} DEST`,
     '',
     'Load: cloud register shows regions and workers.',
     'Only cloud run with --authorize-load starts a billable run and links it.',
-    'All options: miniperf cloud --help',
+    'All options: '+miniperf+' cloud --help',
   ], 'Esc or m returns to the results', columns, rows, look);
 }
 

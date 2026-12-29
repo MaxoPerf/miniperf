@@ -1,5 +1,7 @@
 import {readFileSync,statSync} from 'node:fs';
 import {parseAllDocuments,parseDocument} from 'yaml';
+import {builtinAliases} from '../cli-aliases.js';
+import {longOption} from '../cli-options.js';
 
 type Row = Record<string,unknown>;
 const mapping=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -62,14 +64,26 @@ const journeyOptions:Record<string,string|undefined>={users:'execution.concurren
     'runtime-api-key-header','runtime-stream','judge-provider','judge-model','judge-endpoint','judge-api-key-env',
     'no-share-page','share-page'].map(name=>[name,undefined]))};
 
+/** The options without a value, of the journey command and of the native command line. */
+const optionFlags=new Set(['accept-ambiguous','repair','portable','explain','check-free','show-guidance','suggest-pages','ask','help',
+  'json','plain','progress','live','evaluate-runtime','share-page','no-share-page','preview','changed','frozen','strict-replay','stream',
+  'compile-stream','runtime-stream','allow-generated','trust-tools','deterministic','update-baseline','platform-run',
+  'quiet','verbose','no-system-configs','version','exclude-failed-transactions','q','v','n','h',...Object.keys(builtinAliases)]);
+/** True when the argument after this option cannot be its value. An unknown option may take one. */
+export function takesNoValue(arg:string){
+  const option=longOption(arg);
+  return option==='--'||option.includes('=')||optionFlags.has(option.replace(/^--?/,''));
+}
+
 /** Refused before anything starts: the workload reader would take such an option for a configuration alias. */
 export function refuseJourneyOptions(args:readonly string[],file:string){
   for(const arg of args){
     if(arg==='--')return;
-    const name=/^--([a-z-]+)(?:=|$)/.exec(arg)?.[1];
+    const name=/^--([a-z-]+)(?:=|$)/.exec(longOption(arg))?.[1];
     if(name===undefined||!Object.hasOwn(journeyOptions,name))continue;
     const key=journeyOptions[name];
-    throw Error('--'+name+' works only with journeys. '+file+' is a workload file: '+
-      (key?'set '+key+' in it.':'remove --'+name+'.'));
+    const script=/\.(?:jmx|js)$/i.test(file);
+    throw Error('--'+name+' works only with journeys. '+(key&&script?'Name '+file+' in a YAML file and set '+key+' there.':
+      file+' is a workload file: '+(key?'set '+key+' in it.':'remove --'+name+'.')));
   }
 }

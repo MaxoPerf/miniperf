@@ -3,6 +3,7 @@ import {withErrorLink} from '../error-docs.js';
 import {measuredTier, percentileOf, type ResultAggregator, type ResultSummary, type SampleOutcome} from '../results.js';
 import {Canvas, clock, fitColumns, hbar, num, percent, safe, spark, tableRow, width, pad, wrapWords, type Column, type Look} from './chart.js';
 import {distribution} from './views.js';
+import {miniperf} from '../command.js';
 
 type Population = SampleOutcome | 'all';
 export interface ReportOutcome {label?: string; notice?: string; failed?: boolean}
@@ -183,7 +184,7 @@ export function runSummary(aggregate: ResultAggregator, options: ReportOptions, 
 }
 
 const saved = (c: ReportOptions, directory: string | undefined) => directory === undefined ? '' :
-  '\n' + paragraph(c, `Saved to ${directory} · read it again with miniperf inspect ${/[^\w./-]/.test(directory) ? `'${directory.replace(/'/g, `'\\''`)}'` : directory} --plain`);
+  '\n' + paragraph(c, `Saved to ${directory} · read it again with ${miniperf} inspect ${/[^\w./-]/.test(directory) ? `'${directory.replace(/'/g, `'\\''`)}'` : directory} --plain`);
 
 const controlAdvice=new Map([
   ['RUNTIME_AI_DECISION_INVALID','Check that the provider returns a boolean or an exact allowed label.'],

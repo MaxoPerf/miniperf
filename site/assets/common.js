@@ -81,6 +81,8 @@ document.addEventListener('click',async event=>{
     if(signal.aborted)return;
     writing=navigator.clipboard.writeText(text);
     await writing;
+    // The timer keeps an error in tracking away from the copy.
+    if(!article)setTimeout(()=>window.trackCopy?.(text,'button'));
     if(signal.aborted)return;
     if(article)message.textContent='Copied';
     else{

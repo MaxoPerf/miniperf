@@ -64,6 +64,7 @@ import type {Awaitable,Scheduler,SchedulerFactory} from '@maxoperf/miniperf-sdk'
 import {pluginRefs,whereIs,type EngineParts} from './engine-parts.js';
 import {journeyOutputs} from './journey-outputs.js';
 import {bounded,defaultPartLimitMs} from './part-limits.js';
+import {miniperf} from '../command.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
 function healFromStep(value:unknown){
@@ -489,7 +490,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
   // A plugin with only hooks has no reference, so the list counts by itself.
   const refs=pluginRefs(bundle);
   if(((project.plugins as unknown[]|undefined)?.length||refs.length)&&!options.parts)
-    throw Error('This entry point cannot run engine plugins. Use miniperf run.');
+    throw Error('This entry point cannot run engine plugins. Use '+miniperf+' run.');
   if(verifiedFiles&&(assignment||plans.length!==1||!plans[0].controls?.length||!(plans[0].driver||plans[0].browserDriver)))
     throw Error('A verified export requires one local native control plan');
   // Every built-in part comes from the registry here, before the run. Requests look nothing up.

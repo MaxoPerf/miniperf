@@ -4,7 +4,7 @@ Schedules, CSV input and measured values for k6 scripts and generated k6 request
 
 ## Choose the k6 schedule
 
-For a native k6 project, decide where to define the workload. Use `load-source: script` to keep scenarios, arrival rates and stages in JavaScript. This works even if the script imports its options. Save this project as `load.yaml` beside `work.js` and run `miniperf load.yaml` with k6 on your path.
+For a native k6 project, decide where to define the workload. Use `load-source: script` to keep scenarios, arrival rates and stages in JavaScript. This works even if the script imports its options. Save this project as `load.yaml` beside `work.js` and run `miniperf load.yaml` with k6 on your path. To run a script without YAML, use `miniperf run work.js`: the script's `options` apply.
 
 ```yaml
 execution:
