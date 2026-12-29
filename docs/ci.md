@@ -132,7 +132,7 @@ For a test that signs in, name its secrets in `secrets` and give their values in
     PASSWORD: ${{ secrets.PASSWORD }}
 ```
 
-The action runs the pinned CLI, uploads `sarif.json` with `github/codeql-action/upload-sarif@v3` (give the job `security-events: write`), prints one `::error` or `::warning` workflow command per entry of `annotations.json` (none are dropped), then exits with the CLI's code. It needs only the default `GITHUB_TOKEN`.
+The action runs the latest MiniPerf release. To pin one, set `version` (a version or an npm tag), for example `with: {version: '0.1.76'}`. It uploads `sarif.json` with `github/codeql-action/upload-sarif@v3` (give the job `security-events: write`), prints one `::error` or `::warning` workflow command per entry of `annotations.json` (none are dropped), then exits with the CLI's code. It needs only the default `GITHUB_TOKEN`.
 
 ## GitLab CI
 
@@ -141,7 +141,7 @@ include:
   - remote: https://raw.githubusercontent.com/MaxoPerf/miniperf/main/ci/gitlab-miniperf.yml
 ```
 
-The `miniperf-ci` job publishes `ci.junit.xml` as a JUnit report. To keep the pages too, add this to your `.gitlab-ci.yml`:
+The job runs the latest MiniPerf release. To pin one, set the variable `MINIPERF_VERSION` in your `.gitlab-ci.yml` job `miniperf-ci`. It publishes `ci.junit.xml` as a JUnit report. To keep the pages too, add this to your `.gitlab-ci.yml`:
 
 ```yaml
 miniperf-ci:
