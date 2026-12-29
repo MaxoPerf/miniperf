@@ -153,16 +153,17 @@ test('real pinned distributions run loopback workloads and work from offline cac
  assert.equal((await resolveNativeTool('k6',{...opts,downloadsDisabled:true})).path,k6.path); assert.equal((await resolveNativeTool('jmeter',{...opts,downloadsDisabled:true})).path,jmeter.path);
 });
 
-test('JMeter tries the configured mirror, Apache release and archive once, with custom distributions isolated',()=>{
+test('JMeter tries the configured mirror, Apache release, archive and its copy once, with custom distributions isolated',()=>{
   const file='apache-jmeter-5.6.3.tgz';
   const upstream='https://downloads.apache.org/jmeter/binaries/'+file;
   const dlcdn='https://dlcdn.apache.org/jmeter/binaries/'+file;
   const archive='https://archive.apache.org/dist/jmeter/binaries/'+file;
+  const copy='https://repo.huaweicloud.com/apache/jmeter/binaries/'+file;
   for(const [key,manifest] of Object.entries(nativeToolManifests)){
     if(key.startsWith('jmeter:')){
       assert.deepEqual(nativeDownloadUrls(manifest,'https://mirror.example/tools'),[
-        'https://mirror.example/tools/'+file,upstream,dlcdn,archive]);
-      assert.deepEqual(nativeDownloadUrls(manifest,'https://downloads.apache.org/jmeter/binaries/'),[upstream,dlcdn,archive]);
+        'https://mirror.example/tools/'+file,upstream,dlcdn,archive,copy]);
+      assert.deepEqual(nativeDownloadUrls(manifest,'https://downloads.apache.org/jmeter/binaries/'),[upstream,dlcdn,archive,copy]);
       assert.deepEqual(nativeDownloadUrls({...manifest,url:'https://private.example/'+file}),['https://private.example/'+file]);
     } else assert.deepEqual(nativeDownloadUrls(manifest),[manifest.url]);
   }
