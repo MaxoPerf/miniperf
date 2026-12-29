@@ -261,6 +261,16 @@ const codedKpi = {...gaugeKpi,$id:'urn:miniperf:scenario-kpi:1.5.0',properties:{
 entries.push({...partitionedKpi,version:'1.5.0',schema:codedKpi,
   digest:`sha256:${createHash('sha256').update(JSON.stringify(codedKpi)).digest('hex')}`,
   changes:'Add optional complete native response-code frequencies to measured populations and outcomes.'});
+const answeredCount = {type:'integer',minimum:1,'x-since':'1.6.0',
+  description:'Number of samples behind avg_lt, present when some samples have no latency. Weigh avg_lt by it, and by count when absent.'};
+const codedSegments = codedKpi.properties.outcome_segments;
+const peakReadings = {...codedKpi.properties.concurrency_partitions as Schema,
+  description:'Present only with complete sample coverage. Sum each runner and producer’s highest reading of its newest second. The two thread facets alias the total.'};
+const answeredKpi = {...codedKpi,$id:'urn:miniperf:scenario-kpi:1.6.0',properties:{...codedKpi.properties,latency_count:answeredCount,concurrency_partitions:peakReadings,
+  outcome_segments:{...codedSegments,items:{...codedSegments.items,properties:{...codedSegments.items.properties,latency_count:answeredCount}}}}};
+entries.push({...partitionedKpi,version:'1.6.0',schema:answeredKpi,
+  digest:`sha256:${createHash('sha256').update(JSON.stringify(answeredKpi)).digest('hex')}`,
+  changes:'Add the optional number of samples behind avg_lt. A concurrency partition carries the highest reading of its second.'});
 // The original configuration grammar permits arbitrary user and plugin namespaces.
 const configSchema = { $schema: 'https://json-schema.org/draft/2020-12/schema', $id: 'urn:miniperf:config:1.0.0', title: 'Legacy configuration mapping', type: 'object', additionalProperties: true };
 entries.push({ id: 'config', version: '1.0.0', owner: 'miniperf', producers: ['configuration authors'], consumers: ['configuration loader'], schema: configSchema, digest: `sha256:${createHash('sha256').update(JSON.stringify(configSchema)).digest('hex')}`, changes: 'Initial legacy configuration grammar' });
@@ -886,6 +896,8 @@ export function minimumVersion(id: string, value: unknown): Version {
     return entryFor(id, value.schemaVersion).version;
   }
   if (id === 'scenario-kpi' && value && typeof value === 'object' && 'schema_version' in value && value.schema_version === 1) {
+    const answered = (r:unknown) => !!r && typeof r === 'object' && 'latency_count' in r;
+    if (answered(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(answered))) return '1.6.0';
     const hasCodes = (r:unknown) => !!r && typeof r === 'object' && 'response_code_counts' in r;
     if (hasCodes(value) || ('outcome_segments' in value && Array.isArray(value.outcome_segments) && value.outcome_segments.some(hasCodes))) return '1.5.0';
     const hasFacets = (r:unknown) => !!r && typeof r === 'object' &&

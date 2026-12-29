@@ -25,11 +25,13 @@ const replacements: [RegExp, string][] = [
   [new RegExp(`("[^"\\\\]*${KEY}[^"\\\\]*"\\s*:\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?|true|false|null)`, 'gi'), '$1"[REDACTED]"'],
   [new RegExp(`<((?:[\\w-]+:)?[\\w-]*${KEY}[\\w-]*)(\\s[^<>]*)?>(?:<!\\[CDATA\\[(?:(?!<!\\[CDATA\\[|\\]\\]>)[\\s\\S])*\\]\\]>|[^<]*)<\\/\\1>`, 'gi'), '<$1$2>[REDACTED]</$1>'],
   [new RegExp(`(Content-Disposition:[^\\r\\n]*?\\bname="[^"\\r\\n]*${KEY}[^"\\r\\n]*"[^\\r\\n]*\\r?\\n(?:[^\\r\\n]+\\r?\\n){0,8}\\r?\\n)[\\s\\S]*?(?=\\r?\\n--|$)`, 'gi'), '$1[REDACTED]'],
-  [new RegExp(`(\\b[\\w.-]*${KEY}[\\w.-]*)=[^&\\s"'<>#]*`, 'gi'), '$1=[REDACTED]'],
-  [/(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/?#"'<>]+@/gi, '$1[REDACTED]@'],
+  // This and the ones below look once at each word, from its start: a long word without the sign took minutes otherwise.
+  [new RegExp(`(?<![\\w.-])(?=[\\w.-]*${KEY})([\\w.-]+)=[^&\\s"'<>#]*`, 'gi'), '$1=[REDACTED]'],
+  [/(?<![a-z0-9+.-])([a-z0-9+.-]*:\/\/)[^\s/?#"'<>]+@/gi, '$1[REDACTED]@'],
   [/\b(Bearer|Basic) [\w.~+/-]+=*/gi, '$1 [REDACTED]'],
-  [/\beyJ[\w-]*\.[\w-]*\.[\w-]*/g, '[REDACTED]'],
-  [/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]'],
+  // A token that was cut has no second dot.
+  [/(?<![\w-])(?=[\w-]*\.)([\w-]*?)\beyJ[\w-]*\.[\w-]*(?:\.[\w-]*)?/g, '$1[REDACTED]'],
+  [/(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, '[REDACTED]'],
 ];
 // Source-side bounds can end inside a secret value, before the closing quote or XML tag.
 const partialJsonSecret = new RegExp(String.raw`("[^"\\]*${KEY}[^"\\]*"\s*:\s*)"(?:[^"\\]|\\[\s\S])*\\?$`, 'i');
@@ -76,6 +78,8 @@ function redactJsonFields(text: string): string {
   }
   return output + text.slice(kept);
 }
+/** For a text that was cut: hides a secret field whose end is missing. */
+export const redactCutText = (text: string) => text.replace(partialJsonSecret,'$1"[REDACTED]"').replace(partialXmlSecret,'<$1$2>[REDACTED]');
 function redact(text: string): string { for (const [pattern, replacement] of replacements) text = text.replace(pattern, replacement); return text; }
 export { redact as redactEvidenceText };
 /** redact() plus the secrets named in MINIPERF_REDACT_ENV. */
@@ -111,7 +115,7 @@ export function boundedEvidenceSide(input: EvidenceSide): BodySide {
       text = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(prefix,{stream:length > prefix.length});
     } catch { binary = true; }
     if (text !== undefined) {
-      if (length > prefix.length) text = text.replace(partialJsonSecret,'$1"[REDACTED]"').replace(partialXmlSecret,'<$1$2>[REDACTED]');
+      if (length > prefix.length) text = redactCutText(text);
       payload = Buffer.from(redact(redactJsonFields(text)));
     }
   }
@@ -127,7 +131,7 @@ export function redactStoredItem(item: ErrorBodyItem): ErrorBodyItem {
   const side = <T extends BodySide>(value: T): T => {
     let text = value.body_text;
     if (text !== null && value.body_encoding === 'utf-8') {
-      if (value.body_truncated) text = text.replace(partialJsonSecret,'$1"[REDACTED]"').replace(partialXmlSecret,'<$1$2>[REDACTED]');
+      if (value.body_truncated) text = redactCutText(text);
       text = redact(redactJsonFields(text));
     }
     return {...value, headers: headers(value.headers), body_text: text};

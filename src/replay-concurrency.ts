@@ -1,5 +1,5 @@
 /** A CSV replay reader owns one allThreads gauge in the external-results consolidator.
- * Keep its identity off the saved latest-gauge interchange and SDK JSON. */
+ * Keep its identity off the saved gauges and SDK JSON. */
 export const replayGauge = Symbol('JTL reader concurrency');
 export interface ReplayGauge {
   source: string;

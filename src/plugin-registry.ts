@@ -1,4 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
+import {fetch} from './fetch.js';
 import { createInterface } from 'node:readline/promises';
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';

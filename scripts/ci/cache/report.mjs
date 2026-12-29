@@ -14,8 +14,8 @@ const allowed = host => direct.some(entry => entry.host.test(host)) || hub && /^
 const megabytes = list => Math.round(list.reduce((sum, {bytes = 0}) => sum + bytes, 0) / 1e6);
 
 const downloads = lines('downloads.ndjson');
-// Docker asks Docker Hub by itself when our mirror gives no answer: the cache is off, or a fork has no password.
-const hub = downloads.some(({host, status, why}) => host === 'docker' && status === 502 && why !== 'cache answered 404');
+// Docker asks Docker Hub by itself when our mirror gives no answer: the cache is off or broke off, or a fork has no password.
+const hub = downloads.some(({host, status, why, error}) => host === 'docker' && (error || status === 502 && why !== 'cache answered 404'));
 // Docker's mirror does not say whether it had the layers.
 const docker = downloads.filter(({via, host}) => via === 'cache' && host === 'docker');
 const cache = downloads.filter(({via, host}) => via === 'cache' && host !== 'docker'), stored = cache.filter(({hit}) => hit && hit !== 'MISS' && hit !== 'EXPIRED');

@@ -9,9 +9,7 @@ node --test test/inference-example.test.mjs
 
 Expect a text stream and completion. If the response lacks message content, the adapter rejects it. Only a passed qualification certifies a live check. Remove the disposable checkout after saving any results.
 
-[Watch a provider probe](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-ai-probe.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/cmd-ai-probe.png)
-
-The clip runs:
+Check that the adapter reads images too. The command makes at most two requests to the model:
 
 ```sh
 miniperf ai probe --provider local --model tiles --endpoint "$ENDPOINT" --check vision --send

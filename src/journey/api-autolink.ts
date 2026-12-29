@@ -1,4 +1,5 @@
 import {lookup} from 'node:dns/promises';
+import {fetch} from '../fetch.js';
 import {isIP} from 'node:net';
 import {parse,stringify} from 'yaml';
 import {redactEvidenceText} from '../evidence.js';

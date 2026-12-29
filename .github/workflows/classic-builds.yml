@@ -121,6 +121,9 @@ jobs:
         run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs tsung "$RUNNER_TEMP/out"
         env:
           NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - name: Every download went through the cache
+        if: always()
+        run: node scripts/ci/cache/report.mjs tsung-windows
       - uses: actions/upload-artifact@v4
         with:
           name: tsung-windows-2025

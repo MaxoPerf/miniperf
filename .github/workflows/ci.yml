@@ -68,6 +68,8 @@ jobs:
       - id: plan
         run: node scripts/ci/plan-tests.mjs plan
       - run: tar -czf dist.tgz dist packages/sdk/dist
+      - name: Every download went through the cache
+        run: node scripts/ci/cache/report.mjs plan
       - uses: actions/upload-artifact@v4
         with:
           name: plan
@@ -293,6 +295,8 @@ jobs:
         with:
           path: test-results/durations.json
           key: durations-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Every download went through the cache
+        run: node scripts/ci/cache/report.mjs ci-result
       - name: The plan and every leg succeeded
         run: |
           echo "plan: $PLAN, test: $TEST"

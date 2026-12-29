@@ -542,7 +542,7 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 
 ### Output of compileLines
 
-`compileLines` returns `{lines, usage, engineVersion}`. Each line has `status` (`compiled`, `reused`, `runtime`, `question`, `failed` or `skipped`) and `steps`, which are rows of a MiniPerf file. `onEvent` reports `started`, `activity` and `finished` for each line, with its result.
+`compileLines` returns `{lines, usage, engineVersion}`, and `stored` when the lines stored values. Each line has `status` (`compiled`, `reused`, `runtime`, `question`, `failed` or `skipped`) and `steps`, which are rows of a MiniPerf file. `onEvent` reports `started`, `activity` and `finished` for each line, with its result.
 
 - **Why a line failed**: a failed line has `error` for people and `reason` for programs, one of the words below. A failed line without a `reason` failed for another cause; read its `error`.
 
@@ -570,11 +570,21 @@ The output is `[["a","compiled",[{"go":"https://example.com/"}]],["b","compiled"
 - **A page script** that the provider writes (a block such as `Add every product to the cart:` with its steps indented under it) comes back as `compiled` with `needsReview: true` and is never run during the call. Lines after it are not compiled, because they would see a page without its effect. To approve, review the steps and send the line back in `base`, without `applied`: a line in `base` runs on the page, and the lines after it follow. Until then a later line sees the page as it was before the script.
 - **A page map** in `pages`: when a click of a line uses an element of a map (same selector, or the same role and name), the line has `pageElements: ["shop.signin"]`. Bind the element in your project to keep it up to date.
 - **Frames**: a line may use an element in a frame, a frame inside a frame, and a frame on another origin that is in `origins`. The steps enter the frames one by one (`switchFrame` with a selector inside the frame around it) and leave with `switchFrame: default`.
-- **Windows and tabs**: the compile stays on the page you give it. A click that opens a tab compiles, the tab stays open in the context of the caller, and a line that follows still sees the first page. To continue on the new tab, give that tab as `page` in the next call, with `applied` for the lines that ran. A provider cannot switch or open windows during a compile. Frames, the open tab and variables of earlier lines are state of the call: after a restart only `applied` and the page are left.
+- **Windows and tabs**: the compile stays on the page you give it. A click that opens a tab compiles, the tab stays open in the context of the caller, and a line that follows still sees the first page. To continue on the new tab, give that tab as `page` in the next call, with `applied` for the lines that ran. A provider cannot switch or open windows during a compile. Frames and the open tab are state of the call: after a restart only `applied` and the page are left, and the variables that you kept from `stored`.
 - **A branch that does not run** (the other side of an `If` whose condition is false, a repeat with zero rounds): its lines keep their saved steps, or are compiled against the page as it is and not run, and carry `notRun: true`. A line there that cannot be compiled is `skipped` with an `error` that starts with `not verified`, and the compile goes on. A provider that must act on the page to look is not asked for these lines.
 - **An `If` or `While` that the AI decides** (`If Does the page contain Order 7?:`) is decided in the call on the page as the lines before it left it. The provider turns the question into a rule with `compilePredicate` or, when that answers `needs-runtime` or is missing, decides it on the page with `decideControl(question, evidence)`, which answers `{schemaVersion: 3, kind: 'decision', observationId: evidence.observationId, value: true}`.
 - **A page without JavaScript** (a context created with `javaScriptEnabled: false`) compiles go, click, type, select and checks on a static page. The compile does not wait for page timers there.
 - **Cookies and storage** (`Clear the cookies`, `Set cookie N to V`, `Remember the cookie N as @v`, `Remember localStorage K as @v`) compile without the provider.
+
+### Values that lines stored
+
+A line in `applied` is not run again, so a later call does not know what it stored. `stored` holds those values: `{kind: "variable", name, value, masked}`, one entry per name. To go on in a later call, for example after a saved line with `keep: true` failed or after a question:
+
+1. Keep the `stored` array in memory. Pass its entries in `references` of the next call as they are, together with your own references. Replace your own `variable` of the same name.
+2. Do not copy an entry or send it through JSON. The `value` of a masked entry is not enumerable: `JSON.stringify`, `console.log`, spreading and `structuredClone` leave it out, so a saved or logged result never holds it. Read it as `entry.value` only if you must, and never save it.
+3. When `stored` is lost, for example after a restart, run the lines that store the values again.
+
+A value is masked when it is, or holds, a secret, a data value or another masked value, such as one that a step read from a cookie or from storage.
 
 ### Sentences that mean a saved flow
 

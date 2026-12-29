@@ -36,9 +36,9 @@ export async function pinK6Schedule(input:{binary:string; script:string; args:st
   if(!isObject(scenarios)||typeof maxVUs!=='number'||typeof totalDuration!=='string')
     throw Error('k6 inspect returned no execution requirements');
   if(maxVUs>input.peak) throw Error(`The k6 script declares ${maxVUs} VUs, above the declared concurrency ${input.peak}`);
-  // This executor has no end of its own, and inspect reports it as 0s.
-  if(Object.values(scenarios).some(s=>isObject(s)&&s.executor==='externally-controlled'))
-    throw Error('Remove the externally-controlled executor. A managed k6 script needs a schedule that ends.');
+  // Without a duration this executor never ends, and the total covers only the other scenarios.
+  if(Object.values(scenarios).some(s=>isObject(s)&&s.executor==='externally-controlled'&&!(k6DurationMs(s.duration)>0)))
+    throw Error('Set a duration above 0 in the externally-controlled scenario. A managed k6 script needs a schedule that ends.');
   const total=k6DurationMs(totalDuration);
   if(!(total>0)) throw Error('k6 inspect reported no usable schedule duration: '+totalDuration);
   if(total>input.holdMs+gracefulStopMs)

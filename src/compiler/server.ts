@@ -18,8 +18,9 @@ import {condition} from '../journey/conditions.js';
 import {importAIEditorLines,type AIEditorLine} from '../journey/import-ai.js';
 import {checkedSession,type PageSession} from '../journey/page-session.js';
 import type {CompileQuestion,QuestionHandler} from '../journey/questions.js';
-import {redactor} from '../journey/page-look.js';
-import {failureOf,rowMessage} from '../journey/failures.js';
+import {secretForms} from '../journey/http-evidence.js';
+import {holdsSecret,redactor} from '../journey/page-look.js';
+import {failureOf,rowMessage,thrownMasker} from '../journey/failures.js';
 import {interruption} from '../journey/outcomes.js';
 import type {Predicate} from '../journey/predicate.js';
 import {lockRows} from '../journey/compile.js';
@@ -165,7 +166,9 @@ export interface CompileLinesInput{
   beforeStep?():Promise<void>;
   signal:AbortSignal;
 }
-export interface CompileLinesOutput{lines:LineResult[];usage:{calls:number;tokens?:number};engineVersion:string}
+export interface CompileLinesOutput{lines:LineResult[];usage:{calls:number;tokens?:number};engineVersion:string;
+  /** What the lines stored, as references for the next call. The `value` of a masked entry is not enumerable, so it is never serialized or logged. */
+  stored?:CompileLinesInput['references']}
 
 const version=(JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8')) as {version:string}).version;
 const NAME=/^[A-Za-z_][\w-]*$/;
@@ -455,7 +458,12 @@ const hasControl=(steps:unknown[]):boolean=>steps.some(row=>{
 export async function compileLines(input:CompileLinesInput):Promise<CompileLinesOutput>{
   const stored:Record<string,{value:string;masked:boolean}>={};
   const first=await compileOnce(input,stored);
-  if(!input.onRun)return first;
+  const withStored=(out:CompileLinesOutput):CompileLinesOutput=>{
+    const list=Object.entries(stored).map(([name,{value,masked}])=>
+      Object.defineProperty({kind:'variable' as const,name,masked} as CompileLinesInput['references'][number],'value',{value,enumerable:!masked}));
+    return list.length?{...out,stored:list}:out;
+  };
+  if(!input.onRun)return withStored(first);
   // Compile on run: a saved step that failed on the page is tried once more from its sentence. The lines before it are not run again.
   let result=first,base=input.base??[];
   const tried=new Set<string>();
@@ -463,7 +471,7 @@ export async function compileLines(input:CompileLinesInput):Promise<CompileLines
     const at=result.lines.findIndex(line=>line.status==='failed'&&!['budget','refused','provider','runtime-page'].includes(line.reason??'')&&!line.question&&!tried.has(line.lineId)&&
       base.some(row=>row.lineId===line.lineId&&row.steps.length&&!row.keep)&&!input.applied?.includes(line.lineId)&&
       input.lines.find(item=>item.lineId===line.lineId)?.mode!=='runtime');
-    if(at<0)return result;
+    if(at<0)return withStored(result);
     const failed=result.lines[at];
     tried.add(failed.lineId);
     const before=result.lines.slice(0,at),done=new Set(before.map(line=>line.lineId));
@@ -990,7 +998,9 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       const at=error instanceof Asked?error.lineId:path===undefined?undefined:ownerOf(lineAt(path));
       // A check that MiniPerf read on its own ran on the page and was not true there.
       const checked=raw==='browser assertion did not match'&&at!==undefined?parts.get(at)?.steps.at(-1):undefined;
-      const message=checked?rowMessage(error,clean,checked):wording(raw);
+      const text=wording(raw);
+      // What a page script threw is not part of the message of the error: it is shown here, where it is masked.
+      const message=checked||failureOf(error)?.thrown!==undefined?rowMessage(error,clean,checked,thrownMasker(mask)):text;
       flush(at);
       const lineId=at??order.find(id=>!results.has(id));
       if(lineId===undefined)throw error;
@@ -1000,16 +1010,17 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
         emit({lineId,status:'question',steps:[],question:{id:question.id,text:wording(question.prompt),
           choices:question.options.filter(option=>option.id!=='text').map(option=>({id:option.id,label:wording(option.label)}))}});
       }else{
-        const reason=spent?'budget':checked?'assertion':reasonOf(error,message,providerFailed===undefined?undefined:clean(providerFailed));
+        const reason=spent?'budget':checked?'assertion':reasonOf(error,checked?message:text,providerFailed===undefined?undefined:clean(providerFailed));
         emit({lineId,status:'failed',steps:[],...(reason?{reason}:{}),error:message});
       }
     }
     return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
   }finally{
     // What the lines stored stays known for a second pass, which does not run them again.
-    if(stored&&scopeOf)for(const line of input.lines)for(const name of writes(line,input.base?.filter(row=>row.lineId===line.lineId).flatMap(row=>row.steps as Row[]))){
+    if(stored&&scopeOf)for(const line of input.lines)for(const name of writes(line,[...base.get(line.lineId)??[],...results.get(line.lineId)?.steps??[]] as Row[])){
       const value=scopeOf[name];
-      if(typeof value==='string')stored[name]={value,masked:mask.includes(value)};
+      // Masked also when the value only holds a secret or a masked value.
+      if(typeof value==='string')stored[name]={value,masked:holdsSecret(value,secretForms(mask))};
     }
     await rm(dir,{recursive:true,force:true});
   }

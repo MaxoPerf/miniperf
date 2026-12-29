@@ -32,9 +32,7 @@ miniperf -n replay.yml
 
 Inspect checkout.xml for the recorded failure. If a row cannot be parsed, restore the original LDJSON. Remove the replay-output directory and generated XML when done.
 
-[Watch the functional replay](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-functional-replay-replay-yml.gif) · [Full-size still](https://raw.githubusercontent.com/MaxoPerf/miniperf/main/site/assets/tours/example-functional-replay-replay-yml.png)
-
-The clip runs, from the folder that holds `examples`:
+Read only the verdict, from the folder that holds `examples`:
 
 ```sh
 cd examples/performance/functional-replay && miniperf -n replay.yml 2>&1 | tail -2 && jq .verdict replay-output/miniperf-verdict.json

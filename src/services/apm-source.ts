@@ -1,4 +1,5 @@
 import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,monitorSeries,reduceSeries,type MonitorSeries} from './monitor-response.js';
+import {fetch} from '../fetch.js';
 import { setTimeout as pause } from 'node:timers/promises';
 import { durationMs, isObject } from '../plan.js';
 import { apmPreset } from './apm-presets.js';

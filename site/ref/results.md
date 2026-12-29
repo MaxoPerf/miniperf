@@ -149,7 +149,7 @@ In the terminal use `t` for tier, `f` for outcome, `w` for whole run, latest sec
 | --- | --- |
 | `timestamp`, `count`, `succ`, `fail` | Epoch second and population counts. Group by event time because parallel writers can append out of order. |
 | `sum_rt_ms`, `sumsq_rt_ms`, `min_rt_ms`, `max_rt_ms`, `rt_hist` | Millisecond moments, bounds and frequency bins. The squared sum uses ms². `avg_rt` and `stdev_rt` use seconds. |
-| `Latency`, `avg_lt` | For [built-in HTTP requests](../../site/guides/protocols.md#retry-a-busy-http-endpoint), mean time waiting for headers in milliseconds and seconds respectively. Each request sums all hops and attempts, excluding retry delays and body reads. A row with any missing measurement omits the mean. |
+| `Latency`, `avg_lt` | For [built-in HTTP requests](../../site/guides/protocols.md#retry-a-busy-http-endpoint), mean time waiting for headers in milliseconds and seconds respectively. Each request sums all hops and attempts, excluding retry delays and body reads. A failed request that got no answer has no latency and is left out of the mean, and `latency_count` is the number of requests behind it. A row where a passed request has no latency omits the mean. |
 | `response_code_counts` | Optional complete distribution of native code strings. An absent code in a complete map has count zero. A missing map leaves code criteria unavailable. |
 | `summary.count`, `knownFailures`, `unknownVerdicts`, `unclassified` | Inspect the total, established failures, unknown verdicts and incomplete outcome classification separately. |
 | `selectionUnavailable`, `timingAvailable` | Distinguish an unavailable subset from a measured empty subset. A count can survive without a usable distribution. Missing percentiles are null. |

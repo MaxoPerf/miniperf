@@ -4,7 +4,7 @@
 import {createHash,randomUUID} from 'node:crypto';
 import {mkdir,readFile,rename,rm,writeFile} from 'node:fs/promises';
 import {isAbsolute,join,relative} from 'node:path';
-import {redactEvidenceText} from '../evidence.js';
+import {redactCutText,redactEvidenceText} from '../evidence.js';
 import {redactResultText} from '../ldjson.js';
 import {published} from '../schemas/index.js';
 import {num,pad,safe,width} from '../terminal/chart.js';
@@ -13,6 +13,8 @@ import {privateField} from './api-native-payload.js';
 import {interruption,networkCode} from './outcomes.js';
 import {browserActions} from './declarations.js';
 import {MissingVariable} from './variables.js';
+import {secretForms} from './http-evidence.js';
+import {redactor} from './page-look.js';
 import {miniperf} from '../command.js';
 
 export interface StepFailure {
@@ -46,6 +48,8 @@ export interface Detail {
   /** Resolved values: they can hold text from a server. */
   expected?:unknown; actual?:unknown; method?:string; url?:string;
   sensitive?:boolean; secrets?:string[];
+  /** What a page script threw. Unmasked. */
+  thrown?:string;
 }
 // Not enumerable: inspecting, spreading or serializing the error never shows it.
 export function failureOf(error:unknown):Detail|undefined {
@@ -164,6 +168,17 @@ export function masker(secrets:readonly string[]){
   return (value:string)=>redactEvidenceText(ordered.reduce((out,secret)=>out.replaceAll(secret,'[redacted]'),value))
     .replaceAll('[REDACTED]','[redacted]');
 }
+// A browser quotes a piece of the text that it could not parse. The mask does not know a piece of a secret.
+const quoted=/(?:\.\.\.)?"[^]*"(?:\.\.\.)? (?=is not valid JSON)|(?<=Unexpected (?:identifier|token|string|number|private name) )["'][^]*["']/g;
+/** Hides every spelling of the secrets in what a page script threw. Give it the text as the page gave it. */
+export function thrownMasker(secrets:readonly string[]){
+  const forms=secretForms(secrets),mask=redactor(forms),longest=Math.max(5000,...forms.map(form=>form.length));
+  return (thrown:string)=>{
+    // The page cuts at 10,000 characters. The mask does not know a secret that the cut split, so the end where one can be is dropped.
+    const text=mask(thrown.replace(quoted,'… ')),shown=thrown.length<10_000?text:redactCutText(text).slice(0,-longest)+'…';
+    return shown.replaceAll('[REDACTED]','[redacted]');
+  };
+}
 /** Order: mask, remove terminal control, cut. */
 const clean=(value:string,mask:(value:string)=>string)=>cut(safe(mask(value)));
 function shown(value:unknown,mask:(value:string)=>string){
@@ -187,8 +202,9 @@ const opening=/^(?:ECONNREFUSED|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|ETI
 /**
  * The text of a failed sample, for the run page and the result files. It names the cause in fixed words and the
  * values the author wrote. It never holds a response body, a typed value or a secret: `mask` hides every known one.
+ * The one text from elsewhere is what a page script of the author threw: `hide` masks it in every spelling, such as in an address.
  */
-export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Fields):string {
+export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Fields,hide=mask):string {
   const interrupted=interruption(error);
   const detail=failureOf(error);
   let message:string;
@@ -197,6 +213,7 @@ export function rowMessage(error:unknown,mask:(value:string)=>string,step?:Field
   // A page check may compare with a value that a step read from the page, so its text is the one in the file.
   const wantedText=detail?.field==='browser'?step&&authored(step,detail).expected:detail?.expected;
   if(interrupted==='uncertain')message='Result unknown. Check for side effects before you run it again.';
+  else if(detail?.thrown!==undefined)message='The page script threw: '+hide(detail.thrown);
   else if(detail?.reason==='element not found'){
     const subject=step&&authored(step,detail).subject;
     message='Element not found'+(subject&&!credentialName(subject)?': '+maskQuery(subject):'');
@@ -293,7 +310,8 @@ export function collectFailures(){
         const address=(value:string)=>maskQuery(mask(value));
         const failure:StepFailure={step:clean(label,address),...at,scenario,action:clean(sentence??parts.action,address),
           ...(status!==undefined&&{status}),elapsedMs,
-          ...(parts.subject!==undefined&&{subject:clean(parts.subject,address)}),reason,
+          ...(parts.subject!==undefined&&{subject:clean(parts.subject,address)}),
+          reason:detail?.thrown===undefined?reason:clean(detail.thrown,value=>'the page script threw: '+maskQuery(thrownMasker([...secrets(),...detail.secrets??[]])(value))),
           ...(parts.expected!==undefined&&!sensitive&&{expected:typeof parts.expected==='string'?clean(parts.expected,address):shown(parts.expected,mask)}),count};
         const hide=(value:unknown)=>sensitive?'[redacted]':shown(value,mask);
         const expected=detail?.expected??parts.expected;

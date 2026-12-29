@@ -5,6 +5,7 @@ import {constants,type BigIntStats} from 'node:fs';
 import {lstat,open,opendir,realpath} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
+import {latencyCount} from '../kpi-rows.js';
 import {z} from 'zod';
 import {transactionHistogramBin,transactionHistogramMedian} from '../hdr.js';
 import {gaugeReadings,mergeGauges,readGauges} from '../kpi-gauges.js';
@@ -88,6 +89,7 @@ const shared={
 const number=z.number().nonnegative();
 const replayFields={
   bytes:z.int().nonnegative().optional(),avg_lt:number.optional(),Latency:number.optional(),
+  latency_count:z.int().positive().optional(),
   avg_ct:number.optional(),Connect:number.optional(),concurrency:z.int().nonnegative().optional(),
   allThreads:z.int().nonnegative().optional(),grpThreads:z.int().nonnegative().optional(),
   concurrency_partitions:z.array(z.strictObject({
@@ -154,6 +156,7 @@ function nativeMetrics(row:Row) {
   check((row.avg_lt===undefined?row.Latency===undefined:row.Latency===row.avg_lt*1000)&&
     (row.avg_ct===undefined?row.Connect===undefined:row.Connect===row.avg_ct*1000),
     'inconsistent native timing units');
+  check(row.latency_count===undefined||row.avg_lt!==undefined&&row.latency_count<row.count,'inconsistent latency count');
   check(row.concurrency===row.allThreads && row.concurrency===row.grpThreads &&
     (row.concurrency===undefined)===(row.concurrency_partitions===undefined),'inconsistent concurrency');
   return {...readGauges(row),count:row.count};
@@ -184,7 +187,9 @@ function validate(row:Row) {
       'inconsistent journey dimensions');
     nativeMetrics(row);
     if(row.sample_kind==='request')
-      check(row.Latency===undefined||row.Latency<=row.elapsed||same(row.Latency,row.elapsed),'invalid journey latency');
+      // The latencies are part of the elapsed time of all requests. With latency_count the mean is over fewer of them than elapsed.
+      check(row.Latency===undefined||row.Latency*(row.latency_count??row.count)<=row.elapsed*row.count||
+        same(row.Latency*(row.latency_count??row.count),row.elapsed*row.count),'invalid journey latency');
   }else nativeMetrics(row);
   check(!transaction || row.step_label==='','inconsistent dimensions');
   // Engine transaction timings keep fractions: their bins truncate and their extrema round, within 1 ms.
@@ -286,7 +291,14 @@ function reconcile(whole:Row,parts:Row[]) {
   if(request)check(same(whole.sumsq_rt_ms,parts.reduce((s,p)=>s+p.sumsq_rt_ms,0))&&
       whole.min_rt_ms===Math.min(...parts.map(p=>p.min_rt_ms))&&whole.max_rt_ms===Math.max(...parts.map(p=>p.max_rt_ms)),
     'inconsistent request timing rollup');
-  for(const field of ['avg_lt','avg_ct','bytes'] as const){
+  // Latency weighs the samples that have one.
+  const answered=parts.map(latencyCount);
+  const latencies=answered.every(n=>n!==undefined)?answered.reduce<number>((s,n)=>s+n!,0):0;
+  // Earlier versions left the whole without it as soon as one part had none.
+  if(whole.avg_lt===undefined)check(!latencies||parts.some(p=>p.avg_lt===undefined),'inconsistent native metric coverage');
+  else check(!!latencies&&latencyCount(whole)===latencies&&
+    same(whole.avg_lt*latencies,parts.reduce((s,p,at)=>s+(p.avg_lt??0)*answered[at]!,0)),'inconsistent native metric rollup');
+  for(const field of ['avg_ct','bytes'] as const){
     const metric=whole[field];
     const available=parts.every(p=>p[field]!==undefined);
     check(available===(metric!==undefined),'inconsistent native metric coverage');
@@ -294,9 +306,14 @@ function reconcile(whole:Row,parts:Row[]) {
     const expected=parts.reduce((s,p)=>s+p[field]!*(field==='bytes'?1:p.count),0);
     check(field==='bytes'?metric===expected:same(metric*total,expected),'inconsistent native metric rollup');
   }
-  const gauges=mergeGauges(parts.map(nativeMetrics));
-  check(isDeepStrictEqual(gauges[gaugeReadings],mergeGauges([nativeMetrics(whole)])[gaugeReadings]),
-    'inconsistent concurrency rollup');
+  const gauges=parts.map(nativeMetrics);
+  const highest=mergeGauges(gauges)[gaugeReadings];
+  // Earlier versions kept the latest reading of a second in the whole, not the highest.
+  const readings=gauges.flatMap(g=>g[gaugeReadings]??[]);
+  const latest=highest?.map(h=>readings.filter(r=>r.partition_id===h.partition_id&&r.runner_id===h.runner_id)
+    .reduce((a,b)=>(b.timestamp_ms-a.timestamp_ms||b.sequence-a.sequence)>0?b:a));
+  const stored=mergeGauges([nativeMetrics(whole)])[gaugeReadings];
+  check(isDeepStrictEqual(highest,stored)||isDeepStrictEqual(latest,stored),'inconsistent concurrency rollup');
   check(whole.count===total && (whole.executor==='journey'?whole.sum_rt_ms===sum:same(whole.sum_rt_ms,sum)) && isDeepStrictEqual(whole.rt_hist,hist) &&
     isDeepStrictEqual(whole.response_code_counts??null,combineResponseCodes(parts.map(r=>r.response_code_counts))),
     'inconsistent outcome or COMBINED rollup');

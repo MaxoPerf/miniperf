@@ -40,7 +40,7 @@ SUBJECT [of LABEL] OP LIMIT
 | --- | --- |
 | `p0` to `p100`, such as `p95` or `p99.9` | Response time percentile. |
 | `avg-rt` | Average response time. |
-| `avg-lt` | Average latency, the time to the first byte. A request step measures it; a transaction does not. |
+| `avg-lt` | Average latency, the time to the first byte. A request step measures it; a transaction does not. A request that got no answer has none, and the average is over the others. When a passed request has no latency, the average is unavailable. |
 | `avg-ct` | Average time to open the connection. |
 | `stdev-rt` | Standard deviation of the response time. |
 | `bytes` | Bytes received, with a unit such as `1kb` or `2mb`. |

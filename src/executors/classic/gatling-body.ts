@@ -1,4 +1,5 @@
 import { constants } from 'node:fs';
+import {fetch} from '../../fetch.js';
 import { open } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isAbsolute, resolve } from 'node:path';

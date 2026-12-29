@@ -1,4 +1,5 @@
 import { constants, createWriteStream } from 'node:fs';
+import {fetch} from '../../fetch.js';
 import { mkdir, mkdtemp, open, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';

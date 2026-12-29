@@ -12,6 +12,8 @@ const imageBytes=2*1024*1024,imageHeight=4096;
 const squash=(text:string)=>text.replace(/\s+/g,' ').trim();
 const cut=(text:string,length:number)=>text.length>length?text.slice(0,length).replace(/[\uD800-\uDBFF]$/,'')+'…':text;
 
+// Stands for a known secret until the patterns ran. A word, so an address or a token that holds the secret is still recognized.
+const hidden='XHIDDENX';
 /** Removes one literal in any letter case. The regex engine cannot compile a very long one, so it is matched in pieces. */
 function remover(secret:string){
   const [head,...rest]=secret.match(/[\s\S]{1,1000}/g)!.map((piece,at)=>new RegExp(piece.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),at?'iy':'gi'));
@@ -21,7 +23,7 @@ function remover(secret:string){
     for(let hit=head!.exec(text);hit;hit=head!.exec(text)){
       let end=head!.lastIndex;
       if(rest.every(piece=>{piece.lastIndex=end;const found=piece.test(text);end=piece.lastIndex;return found;})){
-        out+=text.slice(copied,hit.index)+'[redacted]';
+        out+=text.slice(copied,hit.index)+hidden;
         copied=head!.lastIndex=end;
       }else head!.lastIndex=hit.index+1;
     }
@@ -31,11 +33,17 @@ function remover(secret:string){
 
 /** Redacts whole strings, before any truncation, so no part of a secret is left behind. */
 export function redactor(secrets:readonly string[]){
-  const found=secrets.flatMap(secret=>[secret,encodeURIComponent(secret)]).map(squash).filter(Boolean)
+  // Characters that nobody sees are taken out of the text, so also out of the secrets.
+  const visible=(text:string)=>squash(text).replace(/[\p{Cc}\p{Cf}]/gu,'');
+  const found=secrets.flatMap(secret=>[secret,encodeURIComponent(secret)]).map(visible).filter(Boolean)
     .sort((a,b)=>b.length-a.length).map(remover);
-  return (text:string)=>found.reduce((out,remove)=>remove(out),
-    redactEvidenceText(squash(text).replace(/[\p{Cc}\p{Cf}]/gu,'')));
+  // The known secrets go first: a pattern that hides a part of one would leave the rest of it.
+  return (text:string)=>redactEvidenceText(found.reduce((out,remove)=>remove(out),visible(text))).replaceAll(hidden,'[redacted]');
 }
+
+/** Whether a text is, or holds, something that the redaction hides. */
+export const holdsSecret=(text:string,secrets:readonly string[])=>
+  redactor(secrets)(text)!==squash(text).replace(/[\p{Cc}\p{Cf}]/gu,'');
 
 export function secretSegment(segment:string,secrets:readonly string[]){
   let text=segment;

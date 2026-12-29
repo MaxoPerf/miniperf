@@ -4,6 +4,11 @@ import assert from 'node:assert/strict';
 import { summarizeKpiRows } from '../dist/kpi-rows.js';
 import { ResultAggregator } from '../dist/results.js';
 import { combineOutput } from '../dist/mixed-output.js';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRunOutput } from '../dist/run-output.js';
+import { inferVersion, validate } from '../dist/schemas/index.js';
 
 const row = {
   schema_version: 1,
@@ -89,4 +94,73 @@ test('overlapping managed partitions merge each native field only when independe
   assert.equal('avg_lt' in all, false);
   assert.equal(all.bytes, 121);
   check(summarizeKpiRows(merged.kpis));
+});
+
+test('a request without an answer keeps the latency of the others, and rows carry the count behind it', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'kpi-latency-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const output = await createRunOutput(dir, {}, undefined, 'west', true);
+  const sample = (timestampMs, latencyMs) => ({
+    kind: 'observation', timestampMs, timestamp: timestampMs, scenarioId: 's', scenarioRef: 's', executor: 'jmeter',
+    label: 'cart', sampleKind: 'transaction', elapsedMs: 5, connectMs: 0, bytes: 0,
+    ...(latencyMs === undefined
+      ? { outcome: 'failed_error_code', error: { code: '', message: 'refused' } }
+      : { outcome: 'passed', latencyMs }),
+  });
+  // Second 1: one answer and one refusal. Second 2: refusals only. Second 3: two answers.
+  for (const [ms, latency] of [[1000, 100], [1001], [2000], [2001], [3000, 400], [3001, 400]])
+    await output.accept(sample(ms, latency));
+  await output.finish();
+  const rows = (await readFile(output.writer.kpiPath, 'utf8')).trim().split('\n').map(JSON.parse);
+  const all = rows.find((r) => r.label === 'cart' && r.outcome === 'all' && r.timestamp === 1);
+  assert.equal(all.avg_lt, 0.1);
+  assert.equal(all.latency_count, 1);
+  assert.equal(inferVersion('scenario-kpi', all), '1.6.0');
+  for (const row of rows) assert.deepEqual(validate('scenario-kpi', inferVersion('scenario-kpi', row), row), []);
+  for (const summary of [output.aggregate.snapshot(), summarizeKpiRows(rows), summarizeKpiRows(rows, { label: 'cart' })])
+    assert.ok(Math.abs(summary.avgLatencySeconds - 0.3) < 1e-12, String(summary.avgLatencySeconds));
+  const history = new ResultAggregator();
+  history.addHistoricalRows(rows);
+  history.add(sample(4000, 700));
+  assert.ok(Math.abs(history.snapshot().avgLatencySeconds - 0.4) < 1e-12);
+  const merged = combineOutput(
+    { kpis: rows.map((r) => ({ ...r, runner_id: 'a' })), errors: [], untimed: [] },
+    { kpis: rows.map((r) => ({ ...r, runner_id: 'b' })), errors: [], untimed: [] },
+    'west', true,
+  ).kpis.find((r) => r.label === 'cart' && r.outcome === 'all' && r.timestamp === 1);
+  assert.equal(merged.count, 4);
+  assert.equal(merged.avg_lt, 0.1);
+  assert.equal(merged.latency_count, 2);
+});
+
+test('a passed sample without a latency keeps the mean unavailable, live and from the saved rows', async (t) => {
+  const passed = (timestampMs, latencyMs) => ({
+    kind: 'observation', timestampMs, timestamp: timestampMs, scenarioId: 's', scenarioRef: 's', executor: 'jmeter',
+    label: 'cart', sampleKind: 'transaction', elapsedMs: 5, connectMs: 0, bytes: 0, outcome: 'passed',
+    ...(latencyMs !== undefined && { latencyMs }),
+  });
+  const refused = { ...passed(1000), outcome: 'failed_error_code', error: { code: '', message: 'refused' } };
+  const cases = {
+    'one of ten in one second': Array.from({ length: 10 }, (_, i) => passed(1000, i ? undefined : 500)),
+    'a second of its own': [passed(1000, 100), passed(2000)],
+    'beside a refusal': [passed(1000, 100), passed(1001), refused],
+  };
+  for (const [name, samples] of Object.entries(cases)) {
+    const dir = await mkdtemp(join(tmpdir(), 'kpi-latency-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const output = await createRunOutput(dir, {}, undefined, 'west', true);
+    for (const sample of samples) await output.accept(sample);
+    await output.finish();
+    const rows = (await readFile(output.writer.kpiPath, 'utf8')).trim().split('\n').map(JSON.parse);
+    assert.equal(output.aggregate.snapshot().avgLatencySeconds, null, name + ' live');
+    assert.equal(summarizeKpiRows(rows).avgLatencySeconds, null, name + ' saved');
+  }
+});
+
+test('the public pages say when the mean latency is left out', async () => {
+  for (const page of ['../site/ref/results.md', '../docs/phantom-phout.md', '../docs/failure-criteria.md']) {
+    const text = await readFile(new URL(page, import.meta.url), 'utf8');
+    assert.match(text, /passed (request|sample) (has|with) no(ne| latency)/i, page);
+  }
+  assert.match(await readFile(new URL('../site/ref/results.md', import.meta.url), 'utf8'), /latency_count/);
 });

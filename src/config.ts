@@ -1,4 +1,5 @@
 import {instantiateMonitor,monitorInclude} from './monitor-template.js';
+import {fetch} from './fetch.js';
 import {bareKey,builtinClass,canonicalNames} from './builtin-modules.js';
 import {hasPortableSteps} from './portable-executors.js';
 import {workloadKeys,workloadOverride} from './workload-keys.js';

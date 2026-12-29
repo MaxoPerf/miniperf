@@ -1,5 +1,5 @@
-/** A complete bucket retains the most recent gauge observation from each producer.
- * Sample order resolves equal event timestamps, including observations in different labels. */
+/** A complete bucket retains one gauge observation from each producer: the highest reading of its newest second.
+ * Event time, then sample order, resolves equal values, including observations in different labels. */
 export interface GaugeReading {
   partition_id: string;
   runner_id?: string;
@@ -10,7 +10,8 @@ export interface GaugeReading {
 export const gaugeReadings = Symbol('concurrency partitions');
 export interface GaugeState { [gaugeReadings]?: GaugeReading[] }
 export const newerGauge = (next: GaugeReading, prior: GaugeReading) =>
-  next.timestamp_ms > prior.timestamp_ms || (next.timestamp_ms === prior.timestamp_ms && next.sequence > prior.sequence);
+  (Math.floor(next.timestamp_ms / 1000) - Math.floor(prior.timestamp_ms / 1000) || next.value - prior.value ||
+    next.timestamp_ms - prior.timestamp_ms || next.sequence - prior.sequence) > 0;
 const key = (reading: GaugeReading) => JSON.stringify([reading.runner_id ?? null, reading.partition_id]);
 
 export function mergeGauges(parts: readonly (GaugeState & {count:number|null})[]) {
@@ -20,9 +21,9 @@ export function mergeGauges(parts: readonly (GaugeState & {count:number|null})[]
   const latest = new Map<string,GaugeReading>();
   for (const part of sources) for (const reading of part[gaugeReadings]!) {
     const id = key(reading), prior = latest.get(id);
-    if (!prior || newerGauge(reading, prior)) latest.set(id, reading);
-    else if (reading.timestamp_ms === prior.timestamp_ms && reading.sequence === prior.sequence && reading.value !== prior.value)
+    if (prior && reading.timestamp_ms === prior.timestamp_ms && reading.sequence === prior.sequence && reading.value !== prior.value)
       throw Error('Conflicting concurrency readings from the same producer');
+    if (!prior || newerGauge(reading, prior)) latest.set(id, reading);
   }
   const readings = [...latest].sort(([a],[b]) => a < b ? -1 : a > b ? 1 : 0).map(([,reading]) => reading);
   return {concurrency:readings.reduce((sum,reading) => sum + reading.value,0), [gaugeReadings]:readings};

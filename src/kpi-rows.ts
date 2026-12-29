@@ -1,6 +1,6 @@
 import {combineResponseCodes, remainingResponseCodes, validateResponseCodes, type ResponseCodes} from './kpi-response-codes.js';
 import {readGauges, type GaugeRow, type GaugeState} from './kpi-gauges.js';
-import {combineNativeMetrics} from './kpi-native-metrics.js';
+import {combineNativeMetrics, latencySamples} from './kpi-native-metrics.js';
 import { expandOutcomeRows } from './outcome-segments.js';
 import type { SampleKind, SampleOutcome } from './results.js';
 
@@ -12,6 +12,8 @@ export interface HistoricalKpiRow extends GaugeRow {
   Latency?:number|null; Connect?:number|null;
   source_kind: 'kpi'; timestamp: number; scenario_id: string; scenario_ref?: string; executor: string;
   avg_lt?: number|null; avg_ct?: number|null; bytes?: number|null;
+  /** Samples behind avg_lt, when fewer than count. */
+  latency_count?: number;
   runner_id?: string; label: string; sample_kind?: SampleKind; step_label?: string;
   outcome?: SampleOutcome | 'all' | null; count: number; succ?: number; fail?: number;
   sum_rt_ms?: number; sumsq_rt_ms?: number; min_rt_ms?: number; max_rt_ms?: number;
@@ -33,6 +35,12 @@ export interface HistoricalSummary extends GaugeState {
   rtHist: Record<string, number> | null; p95Ms: number | null; p99Ms: number | null;
 }
 const allowed = ['passed', 'failed_error_code', 'failed_assertion'] as const;
+/** How many samples stand behind a row's latency. A row without one is unknown, unless all its samples failed: they had no answer. */
+export function latencyCount(row: {avg_lt?:number|null; Latency?:number|null; latency_count?:number; count:number; outcome?:string|null; succ?:number; fail?:number}): number|undefined {
+  if (row.avg_lt != null || row.Latency != null) return row.latency_count ?? row.count;
+  const failed = row.outcome && row.outcome !== 'all' ? row.outcome !== 'passed' : row.succ === 0 && row.fail === row.count;
+  return failed ? 0 : undefined;
+}
 const normalized = (row: HistoricalKpiRow) => row.outcome || 'all';
 const groupKey = (row: HistoricalKpiRow, includeLabel = true) => JSON.stringify([
   row.runner_id ?? null, row.timestamp, row.scenario_id, row.scenario_ref ?? null, row.executor,
@@ -50,6 +58,8 @@ function validate(row: HistoricalKpiRow): void {
   readGauges(row);
   validateResponseCodes(row);
   for (const n of [row.Latency,row.Connect,row.avg_lt,row.avg_ct,row.bytes]) if (n != null && (!Number.isFinite(n) || n < 0)) throw new TypeError('Invalid historical native KPI metric');
+  if (row.latency_count !== undefined && (!Number.isSafeInteger(row.latency_count) || row.latency_count <= 0 || row.latency_count > row.count))
+    throw new TypeError('Invalid historical latency count');
   if (row.rt_hist) for (const [ms,n] of Object.entries(row.rt_hist)) if (!/^(0|[1-9]\d*)$/.test(ms) || !Number.isSafeInteger(n) || n <= 0) throw new TypeError('invalid historical histogram');
 }
 const same = (a: number, b: number) => Math.abs(a-b) <= 1e-9 * Math.max(1,Math.abs(a),Math.abs(b));
@@ -169,6 +179,7 @@ export function summarizeKpiRows(input: readonly HistoricalKpiRow[], filter: His
     return null;
   };
   const metrics = combineNativeMetrics((unavailableSelection ? [] : selected).map(row => ({...readGauges(row),count:row.count, responseCodes:row.response_code_counts ?? null,
+    ...(latencyCount(row) !== undefined && {[latencySamples]:latencyCount(row)}),
     bytes:row.bytes ?? null, avgLatencySeconds:row.avg_lt ?? (row.Latency == null ? null : row.Latency/1000), avgConnectSeconds:row.avg_ct ?? (row.Connect == null ? null : row.Connect/1000)})));
   return {...metrics, count, knownOutcomes:totals, knownFailures, unknownVerdicts, outcomes: segmentation ? totals : null, segmentation: segmentation ? 'available' : 'unavailable',
     sumRtMs: sum, sumsqRtMs: sumsq,

@@ -22,7 +22,7 @@ async function capture(t,id,samples) {
   return {aggregate:output.aggregate,kpis:(await readFile(output.writer.kpiPath,'utf8')).trim().split('\n').map(JSON.parse),errors:[],untimed:[]};
 }
 
-test('last per producer survives identical millisecond events, labels, seconds and managed runner coalescing',async t=>{
+test('the highest reading of each second per producer survives identical millisecond events, labels, seconds and managed runner coalescing',async t=>{
   const a=await capture(t,'west',[sample(1005,'cart',7,10),sample(1005,'pay',2,20),sample(2002,'cart',0,30)]);
   const b=await capture(t,'east',[sample(1001,'cart',3,50)]);
   for (const row of [...a.kpis,...b.kpis]) {
@@ -36,18 +36,18 @@ test('last per producer survives identical millisecond events, labels, seconds a
   }
   for(const rows of [a.kpis,[...a.kpis].reverse()]) {
     assert.equal(summarizeKpiRows(rows).concurrency,0);
-    assert.equal(summarizeKpiRows(rows,{toMs:2000}).concurrency,2);
-    assert.equal(summarizeKpiRows(rows,{label:'COMBINED',toMs:2000}).concurrency,2);
+    assert.equal(summarizeKpiRows(rows,{toMs:2000}).concurrency,7);
+    assert.equal(summarizeKpiRows(rows,{label:'COMBINED',toMs:2000}).concurrency,7);
     assert.equal(summarizeKpiRows(rows,{label:'cart',toMs:2000}).concurrency,7);
     assert.equal(summarizeKpiRows(rows,{outcome:'passed'}).concurrency,0);
   }
   a.aggregate.merge(b.aggregate);
-  assert.equal(a.aggregate.snapshot({toMs:2000}).concurrency,5);
+  assert.equal(a.aggregate.snapshot({toMs:2000}).concurrency,10);
   assert.equal(a.aggregate.snapshot().concurrency,3);
   const merged=combineOutput(a,{...b,kpis:b.kpis.map(r=>({...r,runner_id:'east'}))},'west',true);
   const both=merged.kpis.find(r=>r.outcome==='all' && r.label==='COMBINED' && r.timestamp===1);
   assert.equal(both.count,3);
-  assert.equal(both.concurrency,5);
+  assert.equal(both.concurrency,10);
   assert.equal(both.concurrency_partitions.length,2);
   assert.ok(Math.abs(both.Latency-80/3)<1e-10);
   assert.equal(summarizeKpiRows(merged.kpis).concurrency,3);
@@ -57,7 +57,8 @@ test('missing gauge coverage stays unknown and scalar-only history cannot double
   const mixed=await capture(t,'west',[sample(1000,'cart',0,0),sample(1010,'cart',undefined,undefined)]);
   const row=mixed.kpis.find(r=>r.label==='cart' && r.outcome==='all');
   assert.equal(mixed.aggregate.snapshot().concurrency,null);
-  for(const key of ['concurrency','concurrency_partitions','Latency']) assert.equal(key in row,false);
+  // A passed sample without a latency leaves the mean unavailable.
+  for(const key of ['concurrency','concurrency_partitions','Latency','latency_count']) assert.equal(key in row,false);
   assert.equal(row.Connect,0);
   const legacy={...row,concurrency:1,allThreads:1,grpThreads:1,Latency:12};
   assert.equal(summarizeKpiRows([legacy]).concurrency,null);

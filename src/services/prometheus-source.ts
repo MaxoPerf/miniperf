@@ -1,4 +1,5 @@
 import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
+import {fetch} from '../fetch.js';
 import { monitorSeries, type MonitorSeries } from './monitor-response.js';
 import { durationMs, isObject } from '../plan.js';
 

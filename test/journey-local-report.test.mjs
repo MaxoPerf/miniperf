@@ -459,3 +459,42 @@ test('a run that mixes a transaction engine with a request engine uploads unpare
   const report=await externalReport(directory);
   assert.equal((await collectEvidence(directory,report)).length,1);
 });
+
+test('a request without an answer does not stop a report from being built',async t=>{
+  const directory=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const writer=await LdjsonWriter.create({directory,flushIntervalMs:0});
+  try {
+    const base={scenarioId:'svc',scenarioRef:'svc',executor:'journey',label:'home',timestampMs:1000,elapsedMs:10,bytes:0,connectMs:0};
+    const refused={outcome:'failed_error_code',error:{code:'STEP_FAILED',message:'refused'}};
+    for(const [result,latency] of [[{outcome:'passed'},{latencyMs:4}],[refused,{}]]) {
+      await writer.add({...base,...result,sampleKind:'transaction'});
+      await writer.add({...base,...result,sampleKind:'step',stepLabel:'open'});
+      await writer.add({...base,...result,...latency,sampleKind:'request',stepLabel:'open'});
+    }
+  } finally {await writer.finalize();}
+  assert.equal((await externalReport(directory)).request.count,2);
+});
+
+test('a slow answer beside fast refusals of the same second does not stop a report from being built',async t=>{
+  const directory=await mkdtemp(join(process.cwd(),'.local-report-'));
+  t.after(()=>rm(directory,{recursive:true,force:true}));
+  const writer=await LdjsonWriter.create({directory,flushIntervalMs:0});
+  try {
+    const base={scenarioId:'svc',scenarioRef:'svc',executor:'journey',label:'home',timestampMs:1000,bytes:0,connectMs:0};
+    const ok={outcome:'passed',elapsedMs:200}, refused={outcome:'failed_error_code',elapsedMs:2,error:{code:'STEP_FAILED',message:'refused'}};
+    for(const [result,latency] of [[ok,{latencyMs:199}],[refused,{}],[refused,{}],[refused,{}]]) {
+      await writer.add({...base,...result,sampleKind:'transaction'});
+      await writer.add({...base,...result,sampleKind:'step',stepLabel:'open'});
+      await writer.add({...base,...result,...latency,sampleKind:'request',stepLabel:'open'});
+    }
+  } finally {await writer.finalize();}
+  assert.equal((await externalReport(directory)).request.count,4);
+});
+
+// Written by the version before rows carried latency_count and before a second kept its highest users reading.
+for(const [name,second] of [['unanswered','one request got no answer'],['users','the users fell']])
+  test('a report saved by an earlier version still opens when '+second,async()=>{
+    const directory=fileURLToPath(new URL('fixtures/report-before-latency-count/'+name,import.meta.url));
+    assert.equal((await externalReport(directory)).request.count,2);
+  });
