@@ -16,8 +16,8 @@ import {ResultAggregator} from '../dist/results.js';
 import {minimumVersion,validate} from '../dist/schemas/index.js';
 
 // A target that answers each request after `delayMs`.
-async function target(t,delayMs=400){
-  const server=createServer((req,res)=>{setTimeout(()=>res.end('ok'),delayMs);});
+async function target(t,delayMs=400,onRequest=()=>{}){
+  const server=createServer((req,res)=>{onRequest();setTimeout(()=>res.end('ok'),delayMs);});
   server.listen(0,'127.0.0.1');
   await once(server,'listening');
   t.after(()=>{server.closeAllConnections();server.close();});
@@ -26,15 +26,17 @@ async function target(t,delayMs=400){
 async function run(t,{steps,criteria,execution,executor='http',cores,delayMs,extra={},settings={}}){
   const dir=await mkdtemp(join(tmpdir(),'criteria-stop-'));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const base=await target(t,delayMs);
+  // The clock starts with the first request: how long the workers take to start says nothing about the rule.
+  let first;
+  const base=await target(t,delayMs,()=>{first??=Date.now();});
   const file=join(dir,'shop.yaml');
   await writeFile(file,stringify({version:1,baseURL:base,...extra,scenarios:{shop:{steps}},
     execution:[{scenario:'shop',executor,...execution}],reporting:[{module:'passfail',criteria}]}));
-  const samples=[],began=Date.now(),out={samples};
+  const samples=[],out={samples};
   try{out.report=await runJourney(file,{directory:join(dir,'out'),signal:t.signal,frozen:true,cores,
     sample:s=>samples.push(s),onSummary:s=>{out.summary=s;},...settings});out.code=0;}
   catch(error){out.error=error;out.code=error.exitCode??1;}
-  out.seconds=(Date.now()-began)/1000;
+  out.seconds=(Date.now()-first)/1000;
   return out;
 }
 const slow=[{transaction:'Browse',steps:[{request:'/'}]}];
