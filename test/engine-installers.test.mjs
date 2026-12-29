@@ -147,9 +147,9 @@ const all = process.env.MINIPERF_TEST_ENGINE_INSTALLS === 'all';
 const installAndRunOffline = async (t, engines, check) => {
   const toolsDir = await scratch(t);
   const args = ['--install-tools', '-o', `modules.install-checker.include=${engines}`, '-o', `modules.install-checker.tools-dir=${toolsDir}`];
-  // A failure without the output of the installer says nothing.
-  await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), timeout: 130_000})
-    .catch(e => assert.fail(`${e.killed ? 'stopped after 130 s' : 'exit ' + e.code}\n${(e.stdout + e.stderr).slice(-3000)}`));
+  // Older JMeter releases are on Apache's archive only, which can take minutes. A failure without the output of the installer says nothing.
+  await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), timeout: 300_000})
+    .catch(e => assert.fail(`${e.killed ? 'stopped after 300 s' : 'exit ' + e.code}\n${(e.stdout + e.stderr).slice(-3000)}`));
   const before = await readFile(join(toolsDir, 'tools.json'), 'utf8');
   const offline = {...process.env, MINIPERF_DISABLE_DOWNLOADS: '1'};
   await exec(process.execPath, [cli, ...args], {cwd: await scratch(t), env: offline, timeout: 130_000});
