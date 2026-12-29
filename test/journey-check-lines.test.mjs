@@ -113,7 +113,7 @@ test('a check proves every word of its claim, and every claim of the sentence',(
     [says('#n','items'),'The cart holds 3 items','0 items'],[says('#total','10'),'The status is paid and the total is 10','10'],
   ])assert.equal(provesClaims([{action,name}],sentence),false,sentence);
   for(const [action,sentence,name] of [
-    [off('#delete'),'The Delete button is disabled',''],[says('#status','Payment failed'),'The status is Payment failed','Payment failed'],
+    [says('#m','Opened K7'),'Verify "Opened K7" is shown','Opened K7'],[off('#delete'),'The Delete button is disabled',''],[says('#status','Payment failed'),'The status is Payment failed','Payment failed'],
     [says('#cart-items','3'),'The cart shows 3 items','3'],[says('#b','3'),'I have "3" unread on the bell','3'],[says('#budget','500'),'The budget is 500 euros by default','500'],[says('#m','is open and is cheap'),'The page says "is open and is cheap"','is open and is cheap'],
   ])assert.equal(provesClaims([{action,name}],sentence),true,sentence);
   assert.equal(provesClaims([{action:says('#s','paid'),name:'paid'},{action:says('#t','10'),name:'10'}],'The status is paid and the total is 10'),true);

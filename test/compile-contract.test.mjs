@@ -153,6 +153,31 @@ test('a flow of done steps gives its output to the next line',{timeout:60_000},a
   assert.equal(await w.page.inputValue('#email'),'Welcome');
 });
 
+test('a choice between buttons without a name is made only with a picture',{timeout:60_000},async t=>{
+  const w=await shop(t);
+  const buttons=names=>w.page.setContent(names.map((name,i)=>'<button id="b'+i+'">'+name+'</button>').join(''));
+  const compile=async(names,more)=>{
+    await buttons(names);
+    const seen=[];
+    const out=await run(w,transport(async({user,images})=>{
+      seen.push([images?.length??0,JSON.parse(user).note,JSON.parse(user).look]);
+      return answer({steps:[{click:{ref:images?.length?2:1}},{done:true,left:[]}]});
+    },more),[{lineId:'s1',text:'Open the red one'}]);
+    return [out.lines[0].steps,seen];
+  };
+  const [picked,asked]=await compile(['<i></i>','<i></i>']);
+  assert.deepEqual(picked,[{click:{css:'#b1'}}]);
+  assert.deepEqual(asked.map(([images])=>images),[0,1]);
+  assert.match(asked[1][1],/without a name/);
+  assert.equal(asked[1][2],undefined);
+  // One of its kind is no choice, a name is one, and without vision there is nothing to show.
+  for(const [names,more] of [[['<i></i>','Buy']],[['Red','Blue']],[['<i></i>','<i></i>'],{vision:false}]]){
+    const [steps,seen]=await compile(names,more);
+    assert.equal(steps.length,1);
+    assert.equal(seen.length,1);
+  }
+});
+
 test('a project sends the same requests over HTTP and over a transport, and no picture with vision false',{timeout:60_000},async t=>{
   const w=await shop(t);
   const sent={http:[],transport:[]};

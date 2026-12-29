@@ -2521,6 +2521,13 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(!reply.some(raw=>isMap(raw)&&['storeText','storeValue','storeAttribute','storeTitle','storeString','storeUrl','storeStorage','storeCookie','storeCount','echo'].some(kind=>kind in raw)))checking=true;
                 }
                 if(await refuse(reply))continue;
+                // Elements of one kind without a name differ only in the picture. A choice among them without one is a guess, so the AI gets the picture first.
+                const nameless=new Map((view as {elements:string[]}).elements.flatMap(item=>{const found=/^\[(\d+)\] (\S+) ""/.exec(item);return found?[[Number(found[1]),found[2]] as const]:[];}));
+                const blind=pinRef===undefined&&!noImages&&!used.some(item=>item.startsWith('screenshot'))&&reply.some(raw=>isMap(raw)&&Object.values(raw).some(body=>{
+                  const role=isMap(body)&&typeof body.ref==='number'?nameless.get(body.ref):undefined;
+                  return role!==undefined&&[...nameless.values()].filter(other=>other===role).length>1;
+                }));
+                if(blind)reply=[{look:'screenshot'}];
                 const only=single(reply);
                 if(only&&'look' in only){
                   const {look:kind,css,part,full}=only;
@@ -2530,8 +2537,10 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                   if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
                   show(kind==='screenshot'?'Taking a screenshot':'Looking at the page');
                   try{
-                    if(kind==='screenshot')image=await looking.looks.image(full===true);
-                    else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
+                    if(kind==='screenshot'){
+                      image=await looking.looks.image(full===true);
+                      if(blind)note='You chose an element without a name, and the page has more of its kind. Nothing was done. Choose again by the picture';
+                    }else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
                   }catch(error){
                     signal.throwIfAborted();
                     note='The look failed: '+clean((error as Error).message);
