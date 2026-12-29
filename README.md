@@ -136,6 +136,10 @@ npm install -g @maxoperf/miniperf
 miniperf --version
 ```
 
+In a clone or the unzipped repository, write `npx @maxoperf/miniperf@latest`. Without `@latest`, npm takes the folder for the package and finds no command.
+
+MiniPerf also runs your JMeter, k6, Gatling and Locust tests. See [load executors](docs/executors.md).
+
 ## Check the first book
 
 **Terminal A** · Start in an empty folder. [Download the repository ZIP](https://github.com/MaxoPerf/miniperf/archive/refs/heads/main.zip), unzip it and open the extracted folder containing `examples/`. If you already have a checkout, use its root.

@@ -77,7 +77,7 @@ The Books server listens only on loopback. For a remote run, replace the origin 
 
 ## Run a native plan
 
-[jmeter-script.yaml](../../examples/engines/load-lab/jmeter-script.yaml) points to [books.jmx](../../examples/engines/load-lab/books.jmx). Keep the CSV beside the JMX. The plan defines the thread group, two loops, CSV Data Set and HTTP sampler. When adapting an existing JMX, configure concurrency, ramp time and duration inside the plan.
+[jmeter-script.yaml](../../examples/engines/load-lab/jmeter-script.yaml) points to [books.jmx](../../examples/engines/load-lab/books.jmx). Keep the CSV beside the JMX. The plan defines the thread group, two loops, CSV Data Set and HTTP sampler. When adapting an existing JMX, configure concurrency, ramp time and duration inside the plan. To run a plan without a YAML file, use `miniperf run plan.jmx`.
 
 The file [`jmeter-script.yaml`](../../examples/engines/load-lab/jmeter-script.yaml):
 

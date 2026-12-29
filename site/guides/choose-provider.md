@@ -9,6 +9,8 @@ Estimate runtime usage offline before granting provider access. Each live decisi
 
 ### First run and changing it later
 
+`ai use` saves `codex`, `claude`, `cursor` or `agy` only when its command (`codex`, `claude`, `cursor-agent` or `agy`) is installed. Otherwise it saves nothing and exits 1.
+
 On a terminal, one command finds what works and saves it for `compile` and `run`:
 
 ```sh
