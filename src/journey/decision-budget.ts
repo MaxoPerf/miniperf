@@ -1,6 +1,7 @@
 import {csvWindow} from './data-loop.js';
 import type {Project} from './project.js';
 import {childSlots,controlNode,preparedControl,projectedControl,type ControlNode} from './control.js';
+import {miniperf} from '../command.js';
 
 /** One observation can lead to another after a wait or scroll. */
 export const decisionsPerStep=3;
@@ -204,7 +205,7 @@ export function runtimeAiMessage(users:number,steps:number,unknown=false,env:Nod
   const one=steps===1&&!unknown;
   return 'Warning: '+(unknown?'runtime AI steps (some in loops of unknown size) run':steps+' runtime AI step'+(one?' runs':'s run'))+
     ' for each of '+users+' users and will slow the test and add provider load. Move '+(one?'it':'them')+
-    ' to a compiled step: write the check as a normal sentence (ai: "...") or an explicit assert/request, run miniperf compile, then replay with --frozen.';
+    ' to a compiled step: write the check as a normal sentence (ai: "...") or an explicit assert/request, run '+miniperf+' compile, then replay with --frozen.';
 }
 
 export function runtimeAiWarning(plans:Parameters<typeof estimateRuntime>[0][]){

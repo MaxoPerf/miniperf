@@ -9,6 +9,7 @@ import {toolFile} from './tool-external.js';
 import {toolCatalog} from './tool-catalog.js';
 import {cliTunnels} from './tunnels.js';
 import {normalizeProjectKeys} from './yaml-keys.js';
+import {miniperf} from '../command.js';
 
 export const workbenchUsage='miniperf project tools try NAMESPACE.METHOD [project.yaml] --trust-tools [--args JSON] [--tunnel NAME=ENV] [--json]\n'+
   'miniperf project tools add NAMESPACE [project.yaml] (--module FILE | --package NAME | --python FILE | --command CMD [--arg=VALUE] | --http URL) --function NAME[:PARAMETER,...] [--write] [--json]';
@@ -31,7 +32,7 @@ async function tryTool(argv:string[]){
   const namespace=name.split('.')[0];
   const declared=toolCatalog(text).tools.find(tool=>tool.namespace===namespace);
   if(!declared)throw Error('Unknown tool namespace '+namespace);
-  if(declared.page)throw Error(namespace+' needs a live page. Exercise it with miniperf run --break.');
+  if(declared.page)throw Error(namespace+' needs a live page. Exercise it with '+miniperf+' run --break.');
   const project=normalizeProjectKeys(parseDocument(text).toJS({maxAliasCount:50})) as Record<string,any>;
   const config=project.tools[namespace],tool=toolSchema.parse(typeof config==='string'?{module:config}:config);
   const server=tool.mcp?project.mcp?.servers?.[tool.mcp]:undefined;
@@ -61,7 +62,7 @@ async function addTool(argv:string[]){
     command:str,arg:many,http:str,function:many,write:flag,json:flag}});
   const [namespace,path='miniperf.yaml',...extra]=positionals;
   if(!namespace||extra.length||!word.test(namespace)||reserved.includes(namespace))usage();
-  if(!v.function?.length)throw Error('Name each method to expose with --function. MCP servers use miniperf project import-mcp.');
+  if(!v.function?.length)throw Error('Name each method to expose with --function. MCP servers use '+miniperf+' project import-mcp.');
   const functions:Record<string,{parameters?:string[]}>={};
   for(const item of v.function){
     const [name,list,...more]=item.split(':');
@@ -81,7 +82,7 @@ async function addTool(argv:string[]){
   const file=resolve(path),text=readFileSync(file,'utf8');
   for(const source of [v.module,v.python])if(source!==undefined)toolFile(dirname(file),source);
   const doc=parseDocument(text);
-  if(doc.errors.length)throw Error('Fix the project YAML first. See miniperf check.');
+  if(doc.errors.length)throw Error('Fix the project YAML first. See '+miniperf+' check.');
   if(doc.hasIn(['tools',namespace]))throw Error('Tool '+namespace+' already exists');
   doc.setIn(['tools',namespace],doc.createNode(declaration));
   const project=doc.toString({lineWidth:0});

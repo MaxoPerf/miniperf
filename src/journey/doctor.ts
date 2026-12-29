@@ -13,6 +13,7 @@ import {billableControl,estimateRequests,runtimeDemand} from './decision-budget.
 import {parseCost,requestCost} from './probe.js';
 import {createVariables,DatasetExhausted,PluginDatasetUnavailable,prepareDatasets} from './variables.js';
 import {lookupSecret} from './secret-defaults.js';
+import {miniperf} from '../command.js';
 
 const agents = [
   ['codex','codex'], ['claude','claude'],
@@ -46,8 +47,8 @@ function providerHelp(items:Awaited<ReturnType<typeof providers>>) {
     const support=requiresAcp(p.name)?'compile and conditional visual runtime':'compile and visual runtime';
     console.log('  --provider '+p.name+' ('+support+')  '+p.detail);
   }
-  console.log('Save one for every compile and run: miniperf ai use NAME. Check it with: miniperf ai use --show');
-  console.log('Or let MiniPerf check which answer and choose, with one small request each: miniperf ai use');
+  console.log('Save one for every compile and run: '+miniperf+' ai use NAME. Check it with: '+miniperf+' ai use --show');
+  console.log('Or let MiniPerf check which answer and choose, with one small request each: '+miniperf+' ai use');
 }
 
 export async function discoverCommand(args:string[]):Promise<number> {
@@ -148,7 +149,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
       if (kind==='secret'&&!Object.hasOwn(inputs.secret,key)){
         const {value,error}=lookupSecret(file,key);
         if (error) check(kind,'error',error);
-        else if (value===undefined) check(kind,'error','Run: miniperf secret set '+key+' --for '+file);
+        else if (value===undefined) check(kind,'error','Run: '+miniperf+' secret set '+key+' --for '+file);
         else inputs.secret[key]=value;
       } else if (kind==='env'&&!Object.hasOwn(inputs.env,key)) check(kind,'error','Set '+key+' and pass --env '+key+'.');
     }
@@ -250,7 +251,7 @@ export async function doctorCommand(args:string[]):Promise<number> {
         apiKeyHeader:v['api-key-header'],signal:new AbortController().signal});
     } catch {check('provider','error','Set --model and a loopback HTTP or HTTPS --endpoint.');}
   } else if (!selected) {
-    if (v.provider!==undefined||needsRuntime||key||v.model||v.endpoint) check('provider','error','Select --provider NAME from miniperf ai discover.');
+    if (v.provider!==undefined||needsRuntime||key||v.model||v.endpoint) check('provider','error','Select --provider NAME from '+miniperf+' ai discover.');
   } else {
     if (selected.installed===false) check('provider','error',selected.detail);
     else if (needsVisual&&requiresAcp(selected.name)) check('provider','warning',acpRequirement);
@@ -265,8 +266,8 @@ export async function doctorCommand(args:string[]):Promise<number> {
   else {
     for (const c of checks) console.log('['+c.status+'] '+c.name+'  '+c.detail);
     console.log('Installed browser defaults: '+(browsers.filter(b=>b.installed).map(b=>b.name).join(', ')||'none detected'));
-    console.log(downloadsDisabled(process.env)?'Engines: downloads are off, so MiniPerf uses only what is installed or cached. Check with: miniperf --install-tools CONFIG':
-      'Engines: MiniPerf installs what a test needs at its first run. Install before that with: miniperf --install-tools CONFIG');
+    console.log(downloadsDisabled(process.env)?'Engines: downloads are off, so MiniPerf uses only what is installed or cached. Check with: '+miniperf+' --install-tools CONFIG':
+      'Engines: MiniPerf installs what a test needs at its first run. Install before that with: '+miniperf+' --install-tools CONFIG');
     providerHelp(items);
   }
   return ok?0:1;

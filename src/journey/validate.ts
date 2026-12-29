@@ -11,6 +11,7 @@ import {judgeBlock} from './judge-types.js';
 import {InvalidJourney,parseProject,sharedAction,type ActionKind,type Fields,type Journey} from './project.js';
 import {checkComments} from './source-actions.js';
 import {aliasFor} from './yaml-keys.js';
+import {miniperf} from '../command.js';
 
 export interface Problem {
   line:number; column:number; message:string; severity:'error'|'warning'; code:string;
@@ -26,7 +27,7 @@ export const describeProblem=(problem:Problem,file:string)=>
 
 /** A managed run must not print authored text, only where to look. */
 export const problemPosition=({code,line,column,file}:Problem)=>
-  'Project warning '+code+' at line '+line+', column '+column+(file?' of a flow':'')+'. Run miniperf check on this project.';
+  'Project warning '+code+' at line '+line+', column '+column+(file?' of a flow':'')+'. Run '+miniperf+' check on this project.';
 
 /** Position of a key or list item. A path that cannot be followed stops at the last part found. */
 export function locate(doc:Document,lines:LineCounter,path:readonly (string|number)[]){

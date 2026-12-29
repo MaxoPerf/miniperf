@@ -48,6 +48,7 @@ import {applyAiDefaults,chooseProvider,expandProfile,onTerminal,resolveAi,withCh
 import {gateMessage,NeedsPage,ProviderRequired,type GateRow,type OpenLine} from './gate.js';
 import {deterministic} from './deterministic.js';
 import {isAddress,missingProject,loadFlags,quickNotice,saveQuickFile} from './quick.js';
+import {miniperf} from '../command.js';
 
 // Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
 function sameProject(a:string,b:string){
@@ -279,7 +280,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   const publicEnv=takePublicEnv(platformRun);
   const str={type:'string'} as const, flag={type:'boolean'} as const;
   if(args.slice(0,args.indexOf('--')>>>0).some(arg=>arg==='-o'||/^-o[\w-]+\./.test(arg)))
-    throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in miniperf run --help.");
+    throw Error("Unknown option '-o'. Native projects do not take configuration overrides. Edit the project file, or use the options in "+miniperf+" run --help.");
   // A bare --correlate on compile means: produce the recordings yourself.
   const {values:v,positionals}=parseArgs({args:args.map((a,i)=>a==='--correlate'&&command==='compile'&&(i===args.length-1||args[i+1].startsWith('-'))?'--correlate=':a),allowPositionals:true,options:{
     'save-recordings':str,correlate:str,'approve-correlation':str,'accept-correlation':{...str,multiple:true},'accept-ambiguous':flag,repair:flag,'runtime-budget':str,'runtime-concurrency':str,'runtime-queue-limit':str,executor:str,portable:flag,explain:flag,'check-free':flag,'show-guidance':flag,directive:{...str,multiple:true},
@@ -757,7 +758,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       // A saved or installed agent is not called for a run nobody watches unless its actions were allowed.
       if(compiles&&command==='run'&&!terminal&&!v['allow-generated']){
         const from=(path:string)=>shellQuote(relative(process.cwd(),path));
-        throw Error(gateMessage(openLines,'Compile first: miniperf compile '+from(file)+', then commit '+from(compiledLock(file))));
+        throw Error(gateMessage(openLines,'Compile first: '+miniperf+' compile '+from(file)+', then commit '+from(compiledLock(file))));
       }
       if(terminal&&compiles&&!resolveAi({role:'compile',needed:true,managed:false,flags:{}})){
         try{await chooseProvider();}
@@ -1069,7 +1070,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     // What a local run explains about itself. A managed run's output is a saved log and stays as it was.
     let outcome:import('./api.js').JourneyRunSummary|undefined,pointer:{previous:boolean}|undefined;
     const explains=!assignment&&!v.json;
-    const inspect=()=>pointer&&v.output===undefined?'miniperf inspect':'miniperf inspect '+shellQuote(directory);
+    const inspect=()=>pointer&&v.output===undefined?miniperf+' inspect':miniperf+' inspect '+shellQuote(directory);
     const details=()=>{
       if(!explains||!outcome?.samples)return '';
       return failureBlocks(outcome.failures,{values:!process.env.CI,inspect:inspect(),unicode:detectLook(process.stdout).unicode})+

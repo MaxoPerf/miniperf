@@ -35,6 +35,7 @@ import { inferVersion, validate, type ErrorBodyItem } from '../schemas/index.js'
 import { bodyAvailability } from '../evidence.js';
 import { redactProviderText } from './provider.js';
 import {clip} from '../clip.js';
+import {miniperf} from '../command.js';
 
 const MAX_BYTES = 1_048_576;
 const digest = (text: string) => `sha256:${createHash('sha256').update(text).digest('hex')}`;
@@ -465,7 +466,7 @@ export class AssistantService {
       if(error instanceof ProviderRequired){
         const {openJourneyLines}=await import('../journey/api.js');
         throw Error(gateMessage(await openJourneyLines(file.path,{signal:AbortSignal.timeout(30000),scenario}),
-          'Compile it in a terminal first: miniperf compile '+shellQuote(path)));
+          'Compile it in a terminal first: '+miniperf+' compile '+shellQuote(path)));
       }
       if(message.endsWith('Recompile the project first.')) throw Error('Missing or stale compilation lock.');
       throw Error('Cannot compile journey. Check the project and its dependencies locally.');

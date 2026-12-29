@@ -6,6 +6,7 @@ import {stringify} from 'yaml';
 import {shellQuote} from './failures.js';
 import {parsePacing} from './pacing.js';
 import {publish} from './starter.js';
+import {miniperf} from '../command.js';
 
 export interface QuickLoad {users?:number;durationMs?:number;
   /** The duration as typed, with a unit. */
@@ -33,9 +34,9 @@ export function isAddress(value:string) {
 /** The next step when no file was named and miniperf.yaml is absent, or a host was typed without a scheme. */
 export function missingProject(given:string|undefined) {
   if(existsSync(given??'miniperf.yaml'))return;
-  if(given===undefined)return Error('No miniperf.yaml here. Run: miniperf init, or miniperf run URL');
+  if(given===undefined)return Error('No miniperf.yaml here. Run: '+miniperf+' init, or '+miniperf+' run URL');
   if(/^[\w-]+(\.[\w-]+)+([/?#]|$)/.test(given)&&!/\.(ya?ml|json)$/i.test(given))
-    return Error('No file '+given.split(/[?#]/)[0]+'. For an address add https://: miniperf run '+shellQuote('https://'+given.split(/[?#]/)[0]));
+    return Error('No file '+given.split(/[?#]/)[0]+'. For an address add https://: '+miniperf+' run '+shellQuote('https://'+given.split(/[?#]/)[0]));
 }
 
 function addresses(values:readonly string[]) {
@@ -97,5 +98,5 @@ export function quickNotice(urls:readonly string[],load:QuickLoad,file:string) {
   const first=load.users===undefined&&load.duration===undefined
     ?(parsed.length>1?parsed.length+' requests':'One request')+' → '+to+' (add --users 10 --duration 30s for a load test)'
     :'Load test: '+users+' user'+(users===1?'':'s')+' for '+(load.duration??'30s')+' → '+to;
-  return first+'\nSaved as '+file+'. Edit it and run: miniperf run '+shellQuote(file);
+  return first+'\nSaved as '+file+'. Edit it and run: '+miniperf+' run '+shellQuote(file);
 }

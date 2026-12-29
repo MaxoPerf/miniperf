@@ -4,6 +4,7 @@ import {basename,dirname,join,resolve} from 'node:path';
 import {parseArgs} from '../cli-options.js';
 import {stringify} from 'yaml';
 import {shellQuote} from './failures.js';
+import {miniperf} from '../command.js';
 
 export function startURL(value:string) {
   let url:URL;
@@ -42,7 +43,7 @@ export async function publish(output:string,content:string) {
 
 const help='miniperf init [--type api|browser|login|load] [--url URL] [--output FILE] [--json]';
 const localURL='http://localhost:3000/';
-const signIn='Sign-in steps are in English. MiniPerf finds your AI provider on the first run. Change it: miniperf ai use';
+const signIn='Sign-in steps are in English. MiniPerf finds your AI provider on the first run. Change it: '+miniperf+' ai use';
 
 /** Each template is a journey against the URL: its origin is baseURL, the rest is the first address. */
 function template(type:string,value:string) {
@@ -91,12 +92,12 @@ export async function initCommand(args:string[]) {
   const file=resolve(output);
   await publish(file,source);
   if(values.json) console.log(JSON.stringify((await import('../schemas/index.js')).published('init-result',{file,type})));
-  else if(type!=='login') console.log('Created '+output+'. Next: miniperf run '+shellQuote(output));
+  else if(type!=='login') console.log('Created '+output+'. Next: '+miniperf+' run '+shellQuote(output));
   else {
     const name=shellQuote(output),forFile=file===resolve('miniperf.yaml')?'':' --for '+name;
-    console.log(['Created '+output+'. Next:','miniperf secret set USER'+forFile,'miniperf secret set PASS'+forFile,'miniperf run '+name,
-      'Without a terminal, compile first: miniperf compile '+name+' --allow-generated',
-      'Then run it with: miniperf run '+name+' --frozen',signIn].join('\n'));
+    console.log(['Created '+output+'. Next:',miniperf+' secret set USER'+forFile,miniperf+' secret set PASS'+forFile,miniperf+' run '+name,
+      'Without a terminal, compile first: '+miniperf+' compile '+name+' --allow-generated',
+      'Then run it with: '+miniperf+' run '+name+' --frozen',signIn].join('\n'));
   }
   return 0;
 }

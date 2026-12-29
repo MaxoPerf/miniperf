@@ -24,6 +24,7 @@ import type { LifecycleContext, LifecycleInstance, LifecycleModule, SampleEvent 
 import { mapping, durationMs } from '../plan.js';
 import { inferVersion, validate } from '../schemas/index.js';
 import {clip} from '../clip.js';
+import {miniperf} from '../command.js';
 
 type Obj = Record<string,unknown>;
 export type ReplayEvent = SampleEvent & { evidenceAvailability: 'available'|'unavailable'; [key:string]: unknown };
@@ -96,7 +97,7 @@ export function createReplayReader(config: Obj, externalReplayCriteria = false, 
   if(mode && selectedFormat!==undefined && selectedFormat!=='gatling-text')throw Error('gatling-groups requires a Gatling report');
   const functional=selectedFormat==='functional-ldjson';
   if(selectedFormat!==undefined&&replayReader(selectedFormat)!=='stream')
-    throw Error('Unsupported data-format. See miniperf inspect --formats for supported names.');
+    throw Error('Unsupported data-format. See '+miniperf+' inspect --formats for supported names.');
   const expected=typeof selectedFormat==='string'&&!functional
     ? detectedReaders[selectedFormat as keyof typeof detectedReaders]:undefined;
   const explicitK6=selectedFormat==='k6-json';
