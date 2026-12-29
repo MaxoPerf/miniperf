@@ -52,7 +52,7 @@ const binary = process.env.MINIPERF_NATIVE_K6_BINARY;
 const chrome = process.env.MINIPERF_TEST_CHROME;
 const noK6 = !binary && 'Set MINIPERF_NATIVE_K6_BINARY to a real k6 executable';
 
-async function run(t, script, execution = {}, env = {}) {
+async function run(t, script, execution = {}, env = {}, cmdline = undefined) {
   const cwd = await mkdtemp(join(tmpdir(), 'k6-executors-'));
   t.after(() => rm(cwd, { recursive: true, force: true }));
   let requests = 0;
@@ -62,7 +62,7 @@ async function run(t, script, execution = {}, env = {}) {
   t.after(() => server.close());
   await writeFile(join(cwd, 'entry.js'), script.replaceAll('TARGET', `http://127.0.0.1:${server.address().port}/`));
   await writeFile(join(cwd, 'input.json'), JSON.stringify({
-    settings: { artifactsDir: join(cwd, 'artifacts') }, modules: { k6: { path: binary } },
+    settings: { artifactsDir: join(cwd, 'artifacts') }, modules: { k6: { path: binary, ...(cmdline && { cmdline }) } },
     execution: [{ executor: 'k6', scenario: 'main', ...execution }], scenarios: { main: { script: 'entry.js' } },
   }));
   const result = await new Promise(done => execFile(process.execPath, [resolve('dist/cli.js'), '-n', '-q', 'input.json'], {
@@ -82,6 +82,50 @@ test('native: managed externally-controlled script runs the billed load only', {
     export default function(){ http.get('TARGET'); }`, { concurrency: 1, iterations: 2 }, managedEnv);
   assert.equal(got.code, 0, got.output);
   assert.equal(got.requests, 2);
+});
+
+test('native: a managed live-control script starts with the billed users and accepts more of them', { skip: noK6, timeout: 100000 }, async t => {
+  const probe = createServer().listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address();
+  await new Promise(done => probe.close(done));
+  const status = async attributes => {
+    const response = await fetch(`http://127.0.0.1:${port}/v1/status`, attributes && { method: 'PATCH',
+      headers: { 'content-type': 'application/json' }, body: JSON.stringify({ data: { type: 'status', id: 'default', attributes } }) });
+    assert.equal(response.status, 200, await response.clone().text());
+    return (await response.json()).data.attributes;
+  };
+  const running = run(t, `import http from 'k6/http';
+    import { sleep } from 'k6';
+    const word=open('./input.json').length ? 'live' : '';
+    export const options={scenarios:{x:{executor:'externally-controlled',vus:20,maxVUs:50,duration:'90s',exec:'visit',env:{WORD:'live'}}}};
+    export function visit(){ if (__ENV.WORD === word) http.get('TARGET'); sleep(0.2); }`,
+  { concurrency: 2, 'hold-for': '8s' }, managedEnv, `--quiet --address=127.0.0.1:${port}`);
+  let first;
+  for (let i = 0; i < 200 && !first?.running; i++) {
+    first = await status().catch(() => undefined);
+    if (!first?.running) await new Promise(done => setTimeout(done, 100));
+  }
+  assert.equal(first?.vus, 2, JSON.stringify(first));
+  await status({ vus: 5, 'vus-max': 5 });
+  await new Promise(done => setTimeout(done, 1500));
+  assert.equal((await status()).vus, 5);
+  await status({ paused: true });
+  assert.equal((await status()).paused, true);
+  await status({ paused: false });
+  const got = await running;
+  assert.equal(got.code, 0, got.output);
+  assert.ok(got.requests > 40, `${got.requests} requests`);
+});
+
+test('native: a managed script that only mentions live control keeps the plain billed load', { skip: noK6, timeout: 100000 }, async t => {
+  const got = await run(t, `import http from 'k6/http';
+    import { sleep } from 'k6';
+    // Not externally-controlled.
+    export const options={thresholds:{http_reqs:['count>0']},stages:[{duration:'60s',target:30}]};
+    export default function(){ http.get('TARGET'); sleep(1); }`, { concurrency: 2, 'hold-for': '3s' }, managedEnv);
+  assert.equal(got.code, 0, got.output);
+  assert.ok(got.requests >= 4 && got.requests <= 8, `${got.requests} requests`);
 });
 
 test('native: managed portable look-alike header cannot choose its VUs', { skip: noK6, timeout: 100000 }, async t => {

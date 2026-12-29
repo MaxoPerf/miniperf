@@ -154,6 +154,19 @@ export function k6NativeShortcuts(script: string, execution: Record<string, unkn
   return args;
 }
 
+/** The entry of a managed script that may ask for live control. The options of the script decide, not a mention in a comment. */
+export function k6LiveEntry(script:string, vus:number, duration:string) {
+  return `import * as own from ${JSON.stringify(script)};
+export * from ${JSON.stringify(script)};
+export default own.default;
+const live = Object.values((own.options || {}).scenarios || {}).find(scenario => scenario && scenario.executor === 'externally-controlled');
+const {exec, env, tags} = live || {};
+const load = live ? {executor: 'externally-controlled', maxVUs: ${vus}, ...(exec && {exec}), ...(env && {env}), ...(tags && {tags})} : {executor: 'constant-vus'};
+export const options = {...own.options, vus: undefined, iterations: undefined, duration: undefined, stages: undefined,
+  scenarios: {default: {...load, vus: ${vus}, duration: '${duration}'}}};
+`;
+}
+
 /** After local k6 execution the effective load is keyed by provisioning name.
  * Keep the original file merge and the executor's numeric arguments intact. */
 export function k6Snapshot(config:Record<string,unknown>,plan:import('../../plan.js').RunPlan) {
