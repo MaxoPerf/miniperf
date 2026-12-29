@@ -244,7 +244,7 @@ Use the reviewed project and configured provider from your application. For offl
 
 Receipt durations don't overlap. `aiMs` is inference. Browser steps also report `toolMs` for tool calls, `driverMs` for screenshots, checks and scrolling, `actionMs` for the click, typing or read, and `appMs` for requested waits and the page settling after an action. HTTP assertions report `aiMs`, and their request latency stays in the samples.
 
-Step and transaction response times leave out `aiMs`, `toolMs` and `driverMs`, so percentiles and pass/fail rules measure the application and the action. The receipts keep each of those durations. SDK `sample` callbacks also receive `wallMs`, the full elapsed time, for samples that had AI time removed. Saved KPI rows don't store `wallMs`. Direct `call` steps and hooks, including `beforeInference` and `afterInference`, still count toward response times.
+Step and transaction response times leave out `aiMs`, `toolMs` and `driverMs`, so percentiles and pass/fail rules measure the application and the action. The receipts keep each of those durations. SDK `sample` callbacks also receive `wallMs`, the full elapsed time, for samples that had AI time or the start of the browser removed. Saved KPI rows don't store `wallMs`. Direct `call` steps and hooks, including `beforeInference` and `afterInference`, still count toward response times.
 
 Inference hooks don't count toward `aiMs` or the 20-second decision limit. A failing Inference hook ends the step with its own tool error, and the receipt reports `RUNTIME_AI_HOOK_FAILED` instead of a provider failure.
 
