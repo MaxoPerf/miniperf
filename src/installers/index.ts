@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
-import { access, constants, cp, mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { access, constants, cp, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
@@ -8,7 +8,7 @@ import { devNull } from 'node:os';
 import { downloadsDisabled } from '../native-tools.js';
 import { systemProgram } from './system-program.js';
 import { runtimePin, runtimeProgram, runtimeVersions } from './pins-runtimes.js';
-import { cachedPackageFile, extractArchive, lock, PrerequisiteError } from '../tools.js';
+import { cachedPackageFile, extractArchive, lock, PrerequisiteError, renameWhenUnlocked } from '../tools.js';
 import { npmInvocation } from '../prerequisites/npm.js';
 import { enginePins, pythonRows, type ArchivePin, type EnginePin, type NpmPin, type PythonPin } from './table.js';
 
@@ -71,7 +71,7 @@ async function installArchive(name: string, pin: ArchivePin, opts: InstallOption
     if (!await exists(join(root, pin.check))) throw new PrerequisiteError(`${name} ${pin.version} archive lacks ${pin.check}`);
     await writeFile(join(root, '.miniperf-pin'), marker);
     await rm(target, {recursive: true, force: true});
-    await rename(root, target);
+    await renameWhenUnlocked(root, target, opts.signal);
   } finally { await rm(stage, {recursive: true, force: true}); }
   return entry;
 }
@@ -104,7 +104,7 @@ async function installNpm(name: string, pin: NpmPin, opts: InstallOptions): Prom
     await writeFile(join(stage, '.miniperf-pin'), marker);
     await rm(target, {recursive: true, force: true});
     await mkdir(dirname(target), {recursive: true});
-    await rename(stage, target);
+    await renameWhenUnlocked(stage, target, opts.signal);
   } finally { await rm(stage, {recursive: true, force: true}); }
   return entry;
 }
@@ -151,7 +151,7 @@ async function installPython(name: string, pin: PythonPin, opts: InstallOptions)
     await group(false); await group(true);
     await writeFile(join(stage, 'site', '.miniperf-pin'), marker);
     await rm(target, {recursive: true, force: true});
-    await rename(join(stage, 'site'), target);
+    await renameWhenUnlocked(join(stage, 'site'), target, opts.signal);
   } finally { await rm(stage, {recursive: true, force: true}); }
   return entries;
 }

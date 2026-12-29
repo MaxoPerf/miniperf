@@ -1,3 +1,4 @@
+import {fetch} from '../../fetch.js';
 import type { NativeControlRegistration } from '@maxoperf/miniperf-sdk';
 
 /**

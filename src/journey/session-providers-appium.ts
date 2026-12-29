@@ -1,4 +1,5 @@
 /** Appium server as a WebDriver-only BrowserSessionProvider, scoped to mobile web and webview. */
+import {fetch} from '../fetch.js';
 import {SessionError,type BrowserSessionProvider} from './session-provider.js';
 import {mapVendorFailure} from './session-providers-cloud.js';
 

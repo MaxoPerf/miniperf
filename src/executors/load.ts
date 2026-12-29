@@ -50,7 +50,7 @@ import { K6Results, portableK6Header, perUserK6Header } from './load/k6-results.
 import { K6Metrics } from './load/k6-metrics.js';
 import { pinK6Schedule } from './load/k6-preflight.js';
 import { k6BrowserEnvironment } from './load/k6-browser-chrome.js';
-import { checkManagedK6Flags, k6GeneratedIterations, k6Imports, k6NativeShortcuts } from './load/k6-shortcuts.js';
+import { checkManagedK6Flags, k6GeneratedIterations, k6Imports, k6LiveEntry, k6NativeShortcuts } from './load/k6-shortcuts.js';
 import { createK6Control } from './load/k6-control.js';
 import { CohortK6 } from './load/cohort-k6.js';
 import { createJmeterFileControl, StaleJmeterObservation } from './load/jmeter-control.js';
@@ -449,7 +449,15 @@ class NativeLoad implements LifecycleInstance {
               this.config['load-source'] === 'yaml' && typeof vus === 'number' && Number.isSafeInteger(vus) && vus > 0)
             this.k6Args.push('--env', reserved + '=' + vus);
         }
-        const schedule=k6NativeShortcuts(scriptText,this.config,message=>warnings.push(message),this.executionEnv);
+        let schedule=k6NativeShortcuts(scriptText,this.config,message=>warnings.push(message),this.executionEnv);
+        // Load flags would replace the one k6 executor that accepts live changes. Give it the billed users and time instead.
+        if (process.env.MAXOPERF_RUN_ID && this.config['load-source']===undefined && /\.[cm]?[jt]s$/.test(this.script) && scriptText.includes('externally-controlled') &&
+            schedule.length===4 && schedule[0]==='--vus' && schedule[2]==='--duration') {
+          const entry=join(this.dir,'managed-live.js');
+          await writeFile(entry,k6LiveEntry(this.script,Number(schedule[1]),schedule[3]!),{mode:0o600});
+          this.script=entry;
+          schedule=[];
+        }
         this.k6Args.unshift(...schedule);
         this.pinSchedule=process.env.MAXOPERF_RUN_ID!==undefined && this.config['load-source']==='script';
         this.k6Results.metrics=new K6Metrics();

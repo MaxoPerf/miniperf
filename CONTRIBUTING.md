@@ -217,9 +217,18 @@ Update user guides, internals, command help and runnable examples alongside beha
 
 One workflow, [`ci.yml`](.github/workflows/ci.yml), tests pull requests, pushes to `main`, release tags and a nightly run. A pull request can merge when `ci-result` and `evidence`, the check of its description, are green.
 
-1. `plan` picks the affected test files and splits them over several machines, so that each has about the same work. A pull request compares with its last commit where `ci-result` passed, or with its base branch. All other runs are full.
-2. `test` runs on all these machines at the same time. Every Linux x64 test machine has the same tools, so any test file can run on any of them. [test-plan.json](scripts/ci/test-plan.json) also lists the machines for ARM, macOS, Windows, the packed CLI and other special checks.
-3. `ci-result` joins the reports. It fails when a test failed, and when a test passed on no machine.
+1. `plan` picks the affected test files and splits them over several machines, so that each has about the same work. A pull request compares with its last commit where `ci-result` passed, or with its base branch. After a red run, the next push repeats only what has not passed yet, and test files that changed since. All other runs are full.
+2. `toolbox` installs the tools once for each kind of Linux machine after their versions changed, and stores the downloads. Without a change it ends at once.
+3. `test` runs on all these machines at the same time. Every Linux x64 test machine has the same tools, so any test file can run on any of them. [test-plan.json](scripts/ci/test-plan.json) also lists the machines for ARM, macOS, Windows, the packed CLI and other special checks.
+4. `ci-result` joins the reports. It fails when a test failed, and when a test passed on no machine.
+
+Small fixes go into the open pull request, or wait for the next planned one. Do not open a pull request for each.
+
+**Every download goes through our cache.** [`download-cache`](.github/actions/download-cache/action.yml) runs right after the checkout. It starts a small process on the machine that asks our cache first and the source second, and it closes the names of the sources, so a download past it fails. Pull requests from forks have no password for the cache and get everything from the sources. Checksums and lock files are checked as before.
+
+- A script that uses curl asks for the address with `cached` from [cached.sh](scripts/ci/cache/cached.sh). A step that starts Node.js sets `NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}`. pip, Maven, NuGet, apt and Docker need nothing.
+- `Every download went through the cache` is red when a job used a host or a file that the cache does not know. Add it to [sources.json](scripts/ci/cache/sources.json) and ask a maintainer to add it to the cache. When it is not a download, add the host with the reason to [direct.json](scripts/ci/cache/direct.json).
+- Jobs that sign, publish or verify a release do not use the cache.
 
 CI finds a new `test/NAME.test.mjs` by itself. Always define your test, and skip it with a reason when its tool is missing, for example `{skip:!process.env.MINIPERF_K6_PATH&&'Set MINIPERF_K6_PATH'}`. A test that is not defined cannot be reported.
 

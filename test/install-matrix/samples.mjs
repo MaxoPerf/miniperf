@@ -103,7 +103,7 @@ test('page loads', async ({page}) => {
     'run.yml': json(plan({executor: 'playwright', scenario: 's', concurrency: 1}, {script: 'page.spec.cjs'}))}}),
   wdio: ({origin, browser, root}) => ({run: 'run.yml', path: ['node_modules/.bin'], npm: ['@wdio/cli', '@wdio/local-runner', '@wdio/mocha-framework', '@wdio/junit-reporter'].map(name => name + '@10.2.0'), files: {
     'case.cjs': `describe('page', () => { it('loads', async () => { await browser.url('${origin}/page'); await expect($('#status')).toHaveText('Loaded'); }); });\n`,
-    'wdio.conf.mjs': `export const config = {runner: 'local', specs: ['./case.cjs'], maxInstances: 1, framework: 'mocha', logLevel: 'error',
+    'wdio.conf.mjs': `export const config = {runner: 'local', specs: ['./case.cjs'], maxInstances: 1, framework: 'mocha', mochaOpts: {timeout: 60000}, logLevel: 'error',
   reporters: [['junit', {outputDir: process.env.MINIPERF_REPORT_DIR, outputFileFormat: () => 'cases.xml'}]],
   capabilities: [{browserName: '${wdioName[browser]}', ${JSON.stringify(wdioOptions(browser, root)).slice(1, -1)}}]};\n`,
     'run.yml': json(plan({executor: 'wdio', scenario: 's', concurrency: 1}, {script: 'wdio.conf.mjs'}))}}),

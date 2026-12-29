@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {createHash} from 'node:crypto';
 import {defaultPercentiles,histogramPercentiles,percentileKey} from '../consolidator-percentiles.js';
 import type {Reporter} from '@maxoperf/miniperf-sdk';

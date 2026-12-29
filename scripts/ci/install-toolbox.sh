@@ -3,6 +3,7 @@
 # .github/actions/toolbox sources this file after npm ci and the build. Apache Bench, Siege and
 # Tsung are not here: their pinned packages exist only for Ubuntu 26.04 (install-classic.sh).
 set -euo pipefail
+source scripts/ci/cache/cached.sh
 : "${RUNNER_TEMP:?}" "${GITHUB_WORKSPACE:?}" "${GITHUB_ENV:?}" "${GITHUB_PATH:?}"
 : "${JAVA_HOME:?}" "${JAVA_8_HOME:?}" "${JAVA_25_HOME:?}" "${PYTHON_311:?}" "${PYTHON_312:?}"
 
@@ -11,6 +12,7 @@ arch=$(uname -m)
 case "$arch" in
   x86_64)
     k6_arch=amd64 k6_sha=c7f03434854f837b6790ee81572e4b0f955241974c79a43cbb9f8d0fef069589
+    dotnet_arch=x64 dotnet_sha=452c6e473408c85cfad683798e2ba744e002ca4f99423c6c1285b4f93dae0626
     jdk_arch=x64 jdk_sha=810d3773df7e0d6c4394e4e244b264c8b30e0b05a0acf542d065fd78a6b65c2f
     chrome=131.0.6778.204 chrome_arch=linux64
     chrome_sha=fba7d5e87cdcf0dc974c9ac8a0a9dbcf5686c935455d5e6beed337c6ada88bc2
@@ -18,6 +20,7 @@ case "$arch" in
     ;;
   aarch64)
     k6_arch=arm64 k6_sha=6be08e8578af0ca79ce7d5f8f6e1adb4cae080d6752a342295260fe246655b1f
+    dotnet_arch=arm64 dotnet_sha=11bc60565c8cfe309e8af679b1ca8b6ec2cd7bb026aa608f21decceae00fe3c1
     jdk_arch=aarch64 jdk_sha=edf0da4debe7cf475dbe320d174d6eed81479eb363f41e38a2efb740428c603a
     chrome=159.0.8154.112 chrome_arch=linux-arm64 # Chrome 131 has no build for ARM.
     chrome_sha=e843c235a8544e90d5db31d8113d49b3cffc40e57e3701280791a455c2994b5d
@@ -36,9 +39,10 @@ python="$RUNNER_TEMP/functional-venv/bin"
 load="$RUNNER_TEMP/load-venv/bin"
 archives="$RUNNER_TEMP/load-archives"
 jdk21="$RUNNER_TEMP/jdk21"
+dotnet="$RUNNER_TEMP/dotnet"
 tmp="$RUNNER_TEMP/native-tmp"
 logs="$RUNNER_TEMP/toolbox-logs"
-mkdir -p "$downloads" "$jdk21" "$tmp" "$logs" "$HOME/.nuget/packages"
+mkdir -p "$downloads" "$jdk21" "$dotnet" "$tmp" "$logs" "$HOME/.nuget/packages"
 export npm_config_cache="$tools/npm" npm_config_prefer_offline=true PIP_CACHE_DIR="$tools/pip"
 
 # fetch <file> <sha256> <url>...: keeps the archive for the cache and verifies it on every use. The next attempt
@@ -50,7 +54,7 @@ fetch() {
     [ ! -s "$file" ] || break
     code=0
     curl --fail --location --continue-at - --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 600 \
-      --speed-limit 50000 --speed-time 30 "$url" -o "$file.part" || code=$?
+      --speed-limit 50000 --speed-time 30 "$(cached "$url")" -o "$file.part" || code=$?
     case $code in 0) mv "$file.part" "$file" ;; 33) rm -f "$file.part" ;; esac
   done
   printf '%s  %s\n' "$sha" "$file" | sha256sum --check || { rm -f "$file"; return 1; }
@@ -59,6 +63,11 @@ fetch() {
 k6() {
   fetch k6.tar.gz "$k6_sha" "https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-$k6_arch.tar.gz"
   tar -xzf "$downloads/k6.tar.gz" -C "$tools"
+}
+
+dotnet_sdk() {
+  fetch dotnet.tar.gz "$dotnet_sha" "https://builds.dotnet.microsoft.com/dotnet/Sdk/8.0.406/dotnet-sdk-8.0.406-linux-$dotnet_arch.tar.gz"
+  tar -xzf "$downloads/dotnet.tar.gz" -C "$dotnet"
 }
 
 jmeter() {
@@ -151,7 +160,7 @@ JS
 }
 
 source scripts/ci/limited.sh
-names=(k6 jmeter vegeta testng_firefox gatling_grinder functional_python locust_molotov playwright_mocha_newman appium docker_images ubuntu_mqtt_jmeter_plugins chrome webdriverio)
+names=(k6 dotnet_sdk jmeter vegeta testng_firefox gatling_grinder functional_python locust_molotov playwright_mocha_newman appium docker_images ubuntu_mqtt_jmeter_plugins chrome webdriverio)
 pids=()
 for name in "${names[@]}"; do
   limited "$name" > "$logs/$name.log" 2>&1 &
@@ -175,7 +184,7 @@ fi
 # Tests that build .NET projects run in the workspace or in TMPDIR. Without the pin they use the runner's newer SDK.
 printf '%s\n' '{"sdk":{"version":"8.0.406","rollForward":"disable"}}' | tee global.json > "$tmp/global.json"
 
-printf '%s\n' "$python" "$k6" >> "$GITHUB_PATH"
+printf '%s\n' "$python" "$k6" "$dotnet" >> "$GITHUB_PATH"
 cat >> "$GITHUB_ENV" <<E2
 TMPDIR=$tmp
 NODE_PATH=$js
@@ -208,7 +217,8 @@ MINIPERF_TEST_SELENIUM_PYTHON=$python/python
 MINIPERF_REAL_BRIDGE_PYTHON=$python/python
 MINIPERF_TEST_ROBOT=$python/robot
 MINIPERF_TEST_ROBOT_PYTHON=$python/python
-MINIPERF_TEST_DOTNET=$(command -v dotnet)
+MINIPERF_TEST_DOTNET=$dotnet/dotnet
+DOTNET_ROOT=$dotnet
 MINIPERF_TEST_NUGET_PACKAGES=$HOME/.nuget/packages
 MINIPERF_TEST_PLAYWRIGHT=$js/.bin/playwright
 MINIPERF_TEST_MOCHA=$js/.bin/mocha

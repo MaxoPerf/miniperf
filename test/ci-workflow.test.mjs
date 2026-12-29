@@ -13,13 +13,13 @@ const scriptsOf = text => legs.filter(path => text.includes(path)).flatMap(path 
 const started = group => scriptsOf(`${group.command} ${group.prepare}`);
 
 test('one workflow has one test job between the plan and the result', () => {
-  assert.deepEqual(Object.keys(jobs), ['plan', 'test', 'ci-result']);
-  assert.deepEqual([jobs.test.needs, jobs['ci-result'].needs], ['plan', ['plan', 'test']]);
+  assert.deepEqual(Object.keys(jobs), ['plan', 'toolbox', 'test', 'ci-result']);
+  assert.deepEqual([jobs.test.needs, jobs['ci-result'].needs], [['plan', 'toolbox'], ['plan', 'test']]);
   assert.deepEqual([jobs.test.strategy['fail-fast'], jobs.test.strategy.matrix], [false, '${{ fromJSON(needs.plan.outputs.matrix) }}']);
 });
 
 test('the result is never skipped and records its commit only after every check', () => {
-  const result = jobs['ci-result'], receipt = result.steps.at(-1), checked = result.steps.at(-2);
+  const result = jobs['ci-result'], receipt = result.steps.at(-1), checked = result.steps.find(step => step.env?.PLAN);
   assert.equal(result.if, 'always()');
   assert.deepEqual(checked.env, {PLAN: '${{ needs.plan.result }}', TEST: '${{ needs.test.result }}'});
   assert.match(checked.run, /test "\$PLAN \$TEST" = "success success"/);
@@ -27,13 +27,14 @@ test('the result is never skipped and records its commit only after every check'
   // Without a condition of their own, both run only when all steps before them passed.
   assert.deepEqual([checked.if, receipt.if], [undefined, undefined]);
   assert.equal(receipt.name, 'affected-tests [ci-result] @${{ github.sha }}');
-  // Only a step that the next step repeats may fail: the repeat has the same inputs, runs after a failure and must pass.
+  // Only the checkout may fail: the next step then checks out the same commit without the action, and must pass.
   for (const {steps, ...job} of Object.values(jobs)) {
     assert.ok(!job['continue-on-error']);
     steps.forEach((step, i) => {
       if (!step['continue-on-error']) return;
-      const {uses, with: inputs, if: condition, 'continue-on-error': hidden} = steps[i + 1];
-      assert.deepEqual([uses, inputs, condition, hidden], [step.uses, step.with, `steps.${step.id}.outcome == 'failure'`, undefined]);
+      const {run, if: condition, 'continue-on-error': hidden} = steps[i + 1];
+      assert.deepEqual([step.uses, condition, hidden], ['actions/checkout@v4', `steps.${step.id}.outcome == 'failure'`, undefined]);
+      assert.match(run, /git checkout -q --force "\$GITHUB_SHA"/);
     });
   }
 });
@@ -79,12 +80,14 @@ test('each machine gets the runtimes of its leg and the commit before the change
   assert.equal(jobs.test.env.BEFORE, '${{ github.event.pull_request.base.sha || github.event.before }}');
 });
 
-test('pull request code gets no write access, secret or stored token, and no expression is part of a script', () => {
+test('pull request code gets no write access or stored token, no secret but the one that reads our download cache, and no expression is part of a script', () => {
   assert.deepEqual(workflow.permissions, {actions: 'read', contents: 'read'});
-  assert.ok(!('pull_request_target' in workflow.on) && !/\bsecrets\b/.test(source));
+  assert.ok(!('pull_request_target' in workflow.on));
+  assert.equal(source.match(/\bsecrets\b/g).length, source.match(/^ {10}password: \$\{\{ secrets\.CI_CACHE_PASSWORD \}\}$/gm).length);
   for (const job of Object.values(jobs)) {
     assert.equal(job.permissions, undefined);
     for (const step of job.steps) {
+      if (step.with?.password) assert.equal(step.uses, './.github/actions/download-cache');
       if (step.uses?.startsWith('actions/checkout@')) assert.equal(step.with['persist-credentials'], false);
       assert.ok(!step.run?.includes('${{'), step.run);
     }

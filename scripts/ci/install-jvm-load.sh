@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/cache/cached.sh"
 
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/miniperf-jvm-load"
 mkdir -p "$cache"
@@ -10,8 +11,8 @@ acquire() {
   local archive="$cache/$name" partial="$cache/$name.part"
   if [[ ! -f $archive ]]; then
     for base in https://repo.maven.apache.org/maven2 https://maven-central.storage-download.googleapis.com/maven2; do
-      if curl --fail --location --proto '=https' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 \
-          "$base/$path" --output "$partial"; then
+      if curl --fail --location --proto '=https,http' --proto-redir '=https' --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 \
+          "$(cached "$base/$path")" --output "$partial"; then
         printf '%s  %s\n' "$sha" "$partial" | sha256sum --check
         mv "$partial" "$archive"
         break

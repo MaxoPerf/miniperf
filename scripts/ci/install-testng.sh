@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/cache/cached.sh"
 
 root="${GITHUB_WORKSPACE:?}/.native-tools/testng"
 mkdir -p "$root/archives"
@@ -28,8 +29,8 @@ fetch() {
     for remote in "$url" "$mirror"; do
       [[ -n $remote ]] || continue
       echo "Fetching $remote" >&2
-      if curl --fail --location --proto '=https' --proto-redir '=https' --silent --show-error \
-          --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 "$remote" --output "$archive.part"; then
+      if curl --fail --location --proto '=https,http' --proto-redir '=https' --silent --show-error \
+          --retry 5 --retry-all-errors --connect-timeout 15 --max-time 180 "$(cached "$remote")" --output "$archive.part"; then
         printf '%s  %s\n' "$sha" "$archive.part" | sha256sum --check
         mv "$archive.part" "$archive"
         break

@@ -38,11 +38,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
       - name: Fetch the pinned sources
         run: node scripts/build-classic/fetch.mjs ${{ matrix.tool }} "$RUNNER_TEMP/src"
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - name: Build in Ubuntu 22.04 (Linux) or on the runner (macOS)
         if: runner.os != 'Windows'
         run: |
@@ -53,15 +60,28 @@ jobs:
           fi
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           msystem: MSYS
-          install: base-devel gcc perl libexpat-devel
+      - name: Install the build tools through the cache
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          echo "Server = $CI_CACHE_LOCAL/repo.msys2.org/msys/\$arch/" > /etc/pacman.d/mirrorlist.msys
+          sed -i '/^\[\(ucrt64\|mingw\|clang\)/,/^$/d' /etc/pacman.conf # this build uses only [msys]
+          pacman -Sy --noconfirm --needed base-devel gcc perl libexpat-devel
       - name: Build under MSYS2 (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: sh scripts/build-classic/${{ matrix.tool }}.sh "$(cygpath -u "$RUNNER_TEMP")/src" "$(cygpath -u "$RUNNER_TEMP")/out"
       - name: Build MiniPerf and run a load test with the archive
         run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs ${{ matrix.tool }} "$RUNNER_TEMP/out"
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - name: Every download went through the cache
+        if: always()
+        run: node scripts/ci/cache/report.mjs "classic-builds"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.tool }}-${{ matrix.os }}
@@ -78,7 +98,12 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
       - uses: actions/download-artifact@v4
@@ -86,12 +111,16 @@ jobs:
           name: tsung-ubuntu-24.04
           path: ${{ runner.temp }}/linux
       - name: Put Tsung and Erlang for Windows together
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         run: |
           temp=$(cygpath -u "$RUNNER_TEMP")
           node scripts/build-classic/fetch.mjs tsung-windows "$RUNNER_TEMP/src"
           sh scripts/build-classic/tsung-windows.sh "$temp/src" "$temp/out" "$temp/linux/tsung-1.8.0-linux-x64.tar.gz"
       - name: Build MiniPerf and run a load test with the archive
         run: npm ci --no-audit --no-fund && npm run build && node scripts/build-classic/smoke.mjs tsung "$RUNNER_TEMP/out"
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/upload-artifact@v4
         with:
           name: tsung-windows-2025

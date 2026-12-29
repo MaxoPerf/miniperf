@@ -34,11 +34,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run build
       - name: Restore the test durations of the newest full run
         uses: actions/cache/restore@v4
@@ -46,6 +53,13 @@ jobs:
           path: test-results/durations.json
           key: durations-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: durations-
+      - name: Restore what passed in the earlier rounds of this pull request
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v4
+        with:
+          path: test-results/passed.json
+          key: passed-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: passed-${{ github.event.pull_request.number }}-
       - name: Find the commit to compare with
         run: node scripts/test-affected.mjs resolve
         env:
@@ -66,8 +80,46 @@ jobs:
           path: dist.tgz
           if-no-files-found: error
           overwrite: true
+  # One machine of each kind downloads the tools after a change of their versions. All others get them from GitHub's store,
+  # or forty machines would load the same three gigabytes from our cache at the same time.
+  toolbox:
+    name: toolbox (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolbox
+        id: tools
+        with:
+          check: true
+      - uses: ./.github/actions/download-cache
+        if: steps.tools.outputs.stored != 'true'
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
+      - uses: actions/setup-node@v4
+        if: steps.tools.outputs.stored != 'true'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci && npm run build
+        if: steps.tools.outputs.stored != 'true'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - uses: ./.github/actions/toolbox
+        if: steps.tools.outputs.stored != 'true'
+      - name: Every download went through the cache
+        if: always() && steps.tools.outputs.stored != 'true'
+        run: node scripts/ci/cache/report.mjs toolbox
   test:
-    needs: plan
+    needs: [plan, toolbox]
     name: test (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
@@ -97,7 +149,8 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git
         env:
           DEBIAN_FRONTEND: noninteractive
-      # A checkout takes under 30 seconds. Now and then git hangs until the job ends, so give up early and try once more.
+      # A checkout takes under 30 seconds. Now and then the action hangs while it sets up a login, also when it is started again.
+      # Git alone needs no login for a public repository, so the second try is without the action.
       - uses: actions/checkout@v4
         id: checkout
         timeout-minutes: 3
@@ -105,26 +158,52 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - name: Check out with git alone
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 10
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          rm -rf .git
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          for attempt in 1 2 3; do
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' "$GITHUB_SHA" && break
+          done
+          git checkout -q --force "$GITHUB_SHA"
+          git clean -ffdxq
+      - uses: ./.github/actions/download-cache
+        if: ${{ !matrix.container }}
         with:
-          fetch-depth: 0
-          persist-credentials: false
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: ${{ matrix.node }}
           cache: ${{ !matrix.container && 'npm' || '' }}
+      # The container has no Node.js before this point.
+      - uses: ./.github/actions/download-cache
+        if: matrix.container
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-java@v4
         if: matrix.java
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           distribution: zulu
+          overwrite-settings: false
           java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         if: matrix.python
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           python-version: ${{ matrix.python }}
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan
@@ -132,13 +211,6 @@ jobs:
         with:
           name: dist
       - run: tar -xzf dist.tgz && rm dist.tgz
-      # Every script that uses this folder checks the digest of what it finds there.
-      - uses: actions/cache@v4
-        if: ${{ !matrix.toolbox && !matrix.container }}
-        with:
-          path: ${{ env.MINIPERF_CI_CACHE }}
-          key: ci-${{ matrix.name }}-${{ hashFiles('scripts/ci/**') }}
-          restore-keys: ci-${{ matrix.name }}-
       - uses: ./.github/actions/toolbox
         if: matrix.toolbox
       - name: Prepare this machine
@@ -149,9 +221,16 @@ jobs:
           limited prepare
         env:
           PREPARE: ${{ matrix.prepare }}
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
           DEBIAN_FRONTEND: noninteractive
       - name: Run the tests
         run: node scripts/ci/plan-tests.mjs run "$LEG"
+        env:
+          LEG: ${{ matrix.name }}
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - name: Every download went through the cache
+        if: always()
+        run: node scripts/ci/cache/report.mjs "$LEG"
         env:
           LEG: ${{ matrix.name }}
       - uses: actions/upload-artifact@v4
@@ -170,11 +249,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan
@@ -211,9 +297,15 @@ jobs:
         run: |
           echo "plan: $PLAN, test: $TEST"
           test "$PLAN $TEST" = "success success"
+          echo '{}' > test-results/passed.json # The next push is a new change, not another round.
         env:
           PLAN: ${{ needs.plan.result }}
           TEST: ${{ needs.test.result }}
+      - uses: actions/cache/save@v4
+        if: always() && github.event_name == 'pull_request' && hashFiles('test-results/passed.json') != ''
+        with:
+          path: test-results/passed.json
+          key: passed-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
       # Must stay the last step. The next push of a pull request compares with the commit that this name records.
       - name: affected-tests [ci-result] @${{ github.sha }}
         run: echo "Passed. The next push starts from this commit."

@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { LifecycleInstance } from '@maxoperf/miniperf-sdk';

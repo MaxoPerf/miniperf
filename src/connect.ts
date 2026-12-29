@@ -1,3 +1,4 @@
+import {fetch} from './fetch.js';
 import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {createServer,request as httpRequest,type IncomingMessage,type Server,type ServerResponse,type OutgoingHttpHeaders} from 'node:http';
@@ -208,7 +209,7 @@ async function mcpUpstream(label:string,capability:z.infer<typeof mcpSchema>,cwd
   try{
     await client.connect('command' in spec?
       new StdioClientTransport({command:spec.command,args:spec.args,env,cwd,stderr:'ignore'}):
-      new StreamableHTTPClientTransport(new URL(spec.url),{requestInit:{redirect:'error'}}),{signal,timeout:15000});
+      new StreamableHTTPClientTransport(new URL(spec.url),{fetch,requestInit:{redirect:'error'}}),{signal,timeout:15000});
     const found=new Set<string>();
     if(capability.tools.length){
       let cursor:string|undefined;

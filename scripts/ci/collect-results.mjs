@@ -20,7 +20,7 @@ const group = (map, key, value) => (map.get(key) ?? map.set(key, []).get(key)).p
  */
 export async function collect({reports, plan, exceptions, today, files, mcpFiles, mcpTools}) {
   const problems = new Set(), warnings = new Set();
-  const ran = new Map(), called = new Set(), legs = new Map(), seconds = new Map();
+  const ran = new Map(), called = new Set(), legs = new Map(), seconds = new Map(), ok = new Map(), failed = new Map(), nowhereFiles = new Set();
   // Two tests with the same parents and name in one file count as one.
   const tests = new Map(), runners = new Map(plan.legs.map(leg => [leg.name, leg.runner]));
   for (const [leg, text] of Object.entries(reports)) {
@@ -32,12 +32,13 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
       try { record = JSON.parse(line); } catch { /* reported below */ }
       if (record?.mcpTool) called.add(record.mcpTool);
       else if (record?.ran) group(ran, record.ran, leg);
+      else if (typeof record?.leg === 'string') ok.set(leg, record.ok);
       else if (!record?.file || !STATUSES.includes(record.status)) problems.add(`unreadable report line: ${leg}:${index + 1}`);
       else if (own(record.file)) {
         const {file, name, nesting, status, ms} = record, id = `${file} > ${name}`;
         counts[status]++;
         group(tests, id, {...record, runner: runners.get(leg)});
-        if (status === 'fail') problems.add(`failed: ${id} (${leg})`);
+        if (status === 'fail') { problems.add(`failed: ${id} (${leg})`); group(failed, leg, file); }
         // The time of a parent contains its children.
         if (status === 'pass' && nesting === 0) times.set(file, (times.get(file) ?? 0) + ms / 1000);
       }
@@ -74,7 +75,10 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
     for (const runner of new Set(results.map(r => r.runner))) {
       const here = results.filter(r => r.runner === runner);
       if (here.every(skips) && !allowed.has(`${id} on ${runner}`) && !allowed.has(`${file} > * on ${runner}`))
+      {
         problems.add(`ran nowhere${nowhere ? '' : ` on ${runner}`}: ${id}: ${here[0].reason || here[0].status}`);
+        nowhereFiles.add(file);
+      }
     }
   }
   for (const file of selected) {
@@ -87,6 +91,15 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
   if (mcpFiles.every(file => selected.has(file)))
     for (const name of await mcpTools()) if (!called.has(name)) problems.add(`MCP tool without a successful client call: ${name}`);
 
+  // The next round of a red pull request leaves these out. A machine that is red without a failed test proves nothing.
+  const holds = file => leg => ok.get(leg.name) || (failed.has(leg.name) && ran.get(file)?.includes(leg.name));
+  const red = new Set([...failed.values()].flat());
+  const passed = {
+    files: [...new Set([...plan.passed?.files ?? [], ...plan.selected.filter(file => !red.has(file) && !nowhereFiles.has(file)
+      && plan.legs.filter(leg => (leg.files ?? leg.runs?.flatMap(run => run.files) ?? []).includes(file)).every(holds(file)))])],
+    legs: [...new Set([...plan.passed?.legs ?? [], ...plan.legs.filter(leg => !leg.runs && ok.get(leg.name)).map(leg => leg.name)])],
+  };
+
   const slowest = [...seconds].sort((a, b) => b[1] - a[1]).slice(0, 20);
   const section = (title, items) => items.length ? ['', `## ${title}`, '', ...items.map(item => `- ${oneLine(item)}`)] : [];
   const summary = ['# Test results', '', '| Leg | Passed | Failed | Skipped | Todo |', '| --- | --- | --- | --- | --- |',
@@ -94,7 +107,7 @@ export async function collect({reports, plan, exceptions, today, files, mcpFiles
     ...section('Problems', [...problems]), ...section('Warnings', [...warnings]), ...section('Exceptions', listed),
     '', '## Slowest files', '', '| File | Seconds |', '| --- | --- |',
     ...slowest.map(([file, time]) => `| ${file} | ${time.toFixed(1)} |`), ''].join('\n');
-  return {problems: [...problems], warnings: [...warnings], summary,
+  return {passed, problems: [...problems], warnings: [...warnings], summary,
     durations: Object.fromEntries([...seconds].map(([file, time]) => [file, Math.round(time * 1000) / 1000]))};
 }
 
@@ -109,7 +122,7 @@ async function main([reportsDir, planFile]) {
     const path = found.find(file => basename(file) === `${name}.ndjson`);
     if (path) reports[name] = read(join(reportsDir, path));
   }
-  const {problems, warnings, summary, durations} = await collect({
+  const {passed, problems, warnings, summary, durations} = await collect({
     reports, plan, exceptions: json(join(ROOT, 'test/unrun-tests.json')), today: new Date().toISOString().slice(0, 10),
     files: execFileSync('git', ['ls-files', '-z'], {cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28}).split('\0'),
     mcpFiles: [...read(join(ROOT, 'test/qualify-mcp.mjs')).matchAll(/^import '\.\/(.+\.test\.mjs)';$/gm)].map(m => `test/${m[1]}`),
@@ -119,6 +132,7 @@ async function main([reportsDir, planFile]) {
   // A canceled run knows only some durations. The next plan then uses those of an earlier run.
   if (!problems.some(problem => problem.startsWith('no report')))
     writeFileSync(join(ROOT, 'test-results/durations.json'), JSON.stringify(durations, null, 2) + '\n');
+  writeFileSync(join(ROOT, 'test-results/passed.json'), JSON.stringify({commit: process.env.GITHUB_SHA, ...passed}));
   writeFileSync(join(ROOT, 'test-results/summary.md'), summary);
   for (const warning of warnings) console.log(`::warning title=Test results::${oneLine(warning)}`);
   for (const problem of problems) console.error(oneLine(problem));

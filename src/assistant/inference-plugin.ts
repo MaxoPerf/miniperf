@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createExtensionWorker} from '../extension-worker.js';

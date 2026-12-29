@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {childSlots} from './control.js';
 import {execFile} from 'node:child_process';
 import {createHash,randomUUID} from 'node:crypto';

@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {allowanceAvailable,allowanceCode,allowanceFreeRemaining,allowanceResetAt} from '../schemas/mcp-free-allowance.js';

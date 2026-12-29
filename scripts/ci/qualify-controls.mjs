@@ -79,7 +79,7 @@ export async function qualifyControls(live=false) {
     const digest=createHash('sha256').update(await readFile(archive)).digest('hex');
     await run('npm',['install','--prefix',dir,'--no-save','--no-package-lock','--no-audit',
       '--no-fund','--ignore-scripts','--prefer-offline',archive],{
-        cwd:dir,env:{PATH:env.PATH,HOME:dir,TMPDIR:dir,TEMP:dir,TMP:dir,npm_config_cache:cache,
+        cwd:dir,env:{PATH:env.PATH,NODE_OPTIONS:env.NODE_OPTIONS,HOME:dir,TMPDIR:dir,TEMP:dir,TMP:dir,npm_config_cache:cache,
           npm_config_userconfig:join(dir,'empty.npmrc'),npm_config_globalconfig:join(dir,'empty-global.npmrc')},
       },180000);
     const cli=join(dir,'node_modules/@maxoperf/miniperf/dist/cli.js');

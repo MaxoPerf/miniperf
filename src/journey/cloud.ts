@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {parseStrictJson} from './strict-json.js';
 import {parseArgs} from '../cli-options.js';
 import {readFileSync} from 'node:fs';

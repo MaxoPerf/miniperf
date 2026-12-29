@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {z} from 'zod';
 import {SessionError} from './session-provider.js';
 import {parseStrictJson} from './strict-json.js';

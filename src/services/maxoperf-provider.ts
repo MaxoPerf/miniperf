@@ -1,4 +1,5 @@
 /** `maxoperf` reporting and `cloud` provisioning on the public MaxoPerf API. */
+import {fetch} from '../fetch.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {realpath} from 'node:fs/promises';
 import {basename,extname} from 'node:path';

@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {randomUUID} from 'node:crypto';
 import {realpathSync} from 'node:fs';
 import {isAbsolute, join} from 'node:path';

@@ -1,3 +1,4 @@
+import {fetch} from './fetch.js';
 import {createFinalStats,xml} from './services/final-stats.js';
 import type {CloudFinalReport} from './services/maxoperf-provider.js';
 import { createProxyRecorder, type RecorderScope } from './services/proxy-recorder.js';

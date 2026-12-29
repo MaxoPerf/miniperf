@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Qualify historical Linux Phantom output without installing packages into the host.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/cache/cached.sh"
 if [[ $(uname -s) != Linux || $(dpkg --print-architecture) != amd64 ]]; then
   echo 'Pinned Phantom qualification requires Linux amd64.' >&2
   exit 1
@@ -17,7 +18,7 @@ version='0.14.0~pre65load5nmu'
 acquire() {
   local url="$1" name="$2" sha="$3"
   if [[ ! -f "$cache/$name" ]]; then
-    curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 120 "$url" -o "$scratch/$name"
+    curl --fail --location --retry 5 --retry-all-errors --connect-timeout 15 --max-time 120 "$(cached "$url")" -o "$scratch/$name"
     (cd "$scratch" && printf '%s  %s\n' "$sha" "$name" | sha256sum --check)
     mv "$scratch/$name" "$cache/$name"
   fi

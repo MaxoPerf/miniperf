@@ -142,7 +142,9 @@ if (wanted || changed) {
       await exec(await find('npm', m.env.PATH), ['install', '--no-fund', '--no-audit', ...sample.npm], {cwd: work, env: m.env, timeout: 600_000, shell: process.platform === 'win32'});
     }
     // The programs of the project's own packages are on PATH, as when the user starts the test with npm.
-    const runEnv = {...m.env, ...sample.env, PATH: [...(sample.path ?? []).map(path => join(work, path)), m.env.PATH].join(delimiter)};
+    // Selenium's own program downloads the driver for an Edge that is newer than ours, and it knows only this setting.
+    const mirror = row.variant === 'edge' && process.env.CI_CACHE_LOCAL && {SE_DRIVER_MIRROR_URL: `${process.env.CI_CACHE_LOCAL}/msedgedriver.microsoft.com`};
+    const runEnv = {...m.env, ...mirror, ...sample.env, PATH: [...(sample.path ?? []).map(path => join(work, path)), m.env.PATH].join(delimiter)};
     if (sample.dotnet) {
       const dotnet = join(tools, 'runtimes');
       const got = await run(m.env, work, ['--install-tools', 'dotnet', '--tools-dir', dotnet]);
@@ -220,7 +222,7 @@ if (wanted || changed) {
     assert.deepEqual((await tree(m.cache)).filter(file => !before.includes(file) && !/(^|\/)(Cache|GPUCache|Crashpad|ShaderCache|mesa_shader_cache)\b/.test(file)).slice(0, 20), [], `${row.name}: the offline run wrote into the cache`);
     // The installers write to the cache only. A browser and .NET keep their own settings in the user's folder, npm does so for the project of the row.
     const own = ['Library', 'AppData', ...(row.variant ? ['.config', '.local', '.pki', '.mozilla', '.cache', 'Downloads'] : []),
-      ...(['nunit', 'xunit'].includes(row.executor) ? ['.dotnet', '.nuget', '.local', '.miniperf-rc'] : []), ...(sample.npm ? ['.npm'] : [])];
+      ...(['nunit', 'xunit'].includes(row.executor) ? ['.dotnet', '.nuget', '.local', '.miniperf-rc'] : []), ...(sample.npm ? ['.npm'] : []), ...(process.env.CI_CACHE_LOCAL ? ['.m2', '.nuget'] : [])]; // the settings that machine() copies
     assert.deepEqual((await readdir(m.home)).filter(name => !own.includes(name)), [], `${row.name}: something was written outside the cache`);
   }); });
 

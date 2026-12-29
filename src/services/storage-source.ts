@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {withRetryAfter,cancelMonitorBody,monitorChunks,monitorIssue,monitorJson,reduceSeries} from './monitor-response.js';
 import {z} from 'zod';
 import {parseCsvRows} from '../csv.js';

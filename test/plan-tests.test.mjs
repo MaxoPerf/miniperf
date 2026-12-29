@@ -161,14 +161,14 @@ test('a leg runs everything after a failure, reports it and fails', t => {
   assert.match(unknown.stderr, /Unknown leg: two/);
 });
 
-test('a command leg gets the report variable and an empty report, and passes on its result', t => {
+test('a command leg gets the report variable, and its result reaches the report', t => {
   const {run, report} = leg(t, {command: 'node test/command.mjs 3'}, {
     'test/command.mjs': "assert.match(process.env.MINIPERF_TEST_REPORT, /one[.]ndjson$/); process.exitCode = Number(process.argv[2]); console.log('started');",
   });
   const result = run('one');
   assert.match(result.stdout, /started/);
   assert.equal(result.status, 1);
-  assert.deepEqual(report(), []);
+  assert.deepEqual(report(), [{leg: 'one', ok: false}]);
 });
 
 test('CI starts a stalled or failed installer again, with everything it started ended', t => {
@@ -201,7 +201,7 @@ test('the toolbox recovers from a broken partial download', {timeout: 60_000}, a
   for (const path of ['ranges', 'whole']) {
     writeFileSync(join(dir, path + '.part'), 'broken');
     const url = `http://127.0.0.1:${server.address().port}/${path}`;
-    const shell = spawn('bash', ['-c', `downloads='${dir}'\n${fetch.replace('--retry 3', '--retry 0')}\nfetch ${path} ${sha} ${url} || fetch ${path} ${sha} ${url}`]);
+    const shell = spawn('bash', ['-c', `source scripts/ci/cache/cached.sh\ndownloads='${dir}'\n${fetch.replace('--retry 3', '--retry 0')}\nfetch ${path} ${sha} ${url} || fetch ${path} ${sha} ${url}`]);
     assert.equal((await once(shell, 'exit'))[0], 0, path);
     assert.equal(readFileSync(join(dir, path), 'utf8'), bytes);
   }
@@ -211,4 +211,19 @@ test('a leg with the toolbox has a display', {skip: spawnSync('xvfb-run', ['--he
   const {run} = leg(t, {toolbox: true, runs: [{files: [a], env: {}, serial: false}]}, {[a]: "test('display', () => assert.ok(process.env.DISPLAY));"});
   const result = run('one');
   assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
+test('after a red round only the tests and legs that did not pass run again', () => {
+  const groups = [{name: 'alone', command: 'x'}, {name: 'with-files', command: 'x', files: [a, b]}, shards];
+  const after = (passed, tests = [a, b, c]) => plan({selection: picked(tests), config: config({groups}), durations: {}, passed});
+  const first = after(undefined);
+  assert.deepEqual(first.legs.map(leg => leg.name), ['alone', 'with-files', 'x64-01']);
+  const second = after({files: [a, c], legs: ['alone']});
+  assert.deepEqual(second.legs.map(leg => leg.name), ['with-files', 'x64-01']);
+  assert.deepEqual([filesOf(second.legs.slice(1)), second.selected], [[b], [b]]);
+  // A leg that was red without a red test runs again, and one that passed runs again for a test file that changed.
+  assert.deepEqual(after({files: [a, b, c], legs: ['alone']}).legs.map(leg => leg.name), ['with-files']);
+  assert.deepEqual(after({files: [b, c], legs: ['alone', 'with-files']}).legs.map(leg => leg.name), ['with-files', 'x64-01']);
+  // The rest of a full run is not a full run.
+  assert.equal(plan({selection: {...picked(names), full: true, reason: 'shared'}, config: config({groups}), durations: {}, passed: {files: [a], legs: []}}).full, false);
 });
