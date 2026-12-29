@@ -1,8 +1,8 @@
 import {builtinAliases} from './cli-aliases.js';
 import {longOption} from './cli-options.js';
 import {miniperf} from './command.js';
-import {scriptEngine} from './journey/dispatch.js';
-import { readdirSync, statSync, writeFileSync } from 'node:fs';
+import {k6References} from './executors/load/k6-modules.js';
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import {bundledDefaultsFilename, installedPackageDefaults} from './package-defaults.js';
@@ -269,6 +269,20 @@ export function urlRampAction() {
 const started = Number(props.get('startTime'));
 if (!started) props.put('startTime', String(now));
 else if (now - started < 60) props.put('throughput', String(Math.max((now - started) * 10, 10)));` }] };
+}
+
+/** The engine of a file that runs without YAML. Undefined for any other file and for a missing one. A .js file that
+ * does not import or require k6 is refused. */
+export function scriptEngine(path:string):'jmeter'|'k6'|undefined{
+  if(!/\.(?:jmx|js)$/i.test(path)||!statSync(path,{throwIfNoEntry:false})?.isFile())return;
+  if(/\.jmx$/i.test(path))return 'jmeter';
+  const text=readFileSync(path,'utf8');
+  let k6:boolean;
+  // A script that does not parse is k6's to report.
+  try{k6=k6References(text,true).imports.some(name=>name==='k6'||name.startsWith('k6/'));}
+  catch{k6=/['"`]k6(?:\/[^'"`]*)?['"`]/.test(text);}
+  if(!k6)throw Error(path+' is not a k6 script. Name it and its executor in a YAML file: https://miniperf.io/library/ref-executors.html');
+  return 'k6';
 }
 
 /** Return ordinary inputs and generated configurations in their merge order. */

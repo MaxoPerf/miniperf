@@ -63,8 +63,7 @@ test('journey options are refused for a script, whichever side of the file they 
   }
   const users=await run('run','plan.jmx','--users','5');
   assert.notEqual(users.code,0);
-  assert.match(users.text,/--users works only with journeys\. Set the load in plan\.jmx, or name the file in a YAML file\./);
-  assert.doesNotMatch(users.text,/execution\.concurrency/);
+  assert.match(users.text,/--users works only with journeys\. Name plan\.jmx in a YAML file and set execution\.concurrency there\./);
 });
 
 test('a missing file, a named journey and an option value keep today\'s behaviour',{timeout:120000},async t=>{

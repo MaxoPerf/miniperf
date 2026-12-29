@@ -1,10 +1,9 @@
 #!/usr/bin/env node
 import './installers/playwright-platform.js';
 import {existsSync, readFileSync, statSync} from 'node:fs';
-import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
+import {CliArgumentError, helpText, parseArguments, scriptEngine, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
-import {scriptEngine,takesValue} from './journey/dispatch.js';
 import {enginePluginsRan} from './journey/part-limits.js';
 import {miniperf} from './command.js';
 import {nodeWarning} from './node-version.js';
@@ -88,13 +87,13 @@ async function main(argv: string[]): Promise<number> {
   // A bare word that is no file is a mistyped command, not a project to run.
   if (first && /^[a-z]{3,}$/.test(first) && !existsSync(first) && !commands.includes(first)) {
     const close = commands.map(name => [distance(first, name), name] as const).sort((a, b) => a[0] - b[0])[0]!;
-    throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run miniperf --help --all for the list.');
+    throw new CliArgumentError('Unknown command "'+first+'".'+(close[0] <= 2 ? ' Did you mean "'+close[1]+'"?' : '')+' Run '+miniperf+' --help --all for the list.');
   }
   if (argv[0] === 'ci') return (await import('./journey/ci.js')).ciCommand(argv.slice(1));
   if (['plan','compile','run'].includes(argv[0]) && !argv.some(arg=>['--help','-help','-h'].includes(arg))) {
     // A workload file has no journey. `run` does with it what `miniperf FILE` does.
     const {projectKind,refuseJourneyOptions}=await import('./journey/dispatch.js');
-    const args=argv.slice(1), bare=bareArguments(args), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
+    const args=argv.slice(1), bare=await bareArguments(args), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
     const files=named.length?named:bare.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
     const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
     // A named journey wins. Otherwise a JMeter plan or a k6 script is the workload.
@@ -148,7 +147,7 @@ async function main(argv: string[]): Promise<number> {
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
-  scriptFiles(bareArguments(argv));
+  scriptFiles(await bareArguments(argv));
   return nativeCommand(argv,positional);
 }
 /** `miniperf [options] [configs]`: workloads, URLs for JMeter, scripts and result files. */
@@ -166,7 +165,8 @@ async function nativeCommand(argv: string[], positional?: boolean|''): Promise<n
   return runCli(options,pkg.version);
 }
 /** The arguments that are not the value of an option. */
-function bareArguments(args:string[]):string[]{
+async function bareArguments(args:string[]):Promise<string[]>{
+  const {takesValue}=await import('./journey/dispatch.js');
   return args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)&&!takesValue(args[at-1]));
 }
 /** The existing JMeter plans and k6 scripts among them. A .js file that is no k6 script is an error. */

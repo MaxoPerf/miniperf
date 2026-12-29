@@ -14,16 +14,14 @@ const command = new RegExp(String.raw`(?<![/\w-])miniperf (?:--|(?:${names.join(
 
 // Texts that name the program or its syntax, not a next step to type.
 const exceptions = [
-  ['src/bench-cli.ts', 'miniperf bench', 'Names the command that cannot run here'],
+  ['src/bench-cli.ts', 'miniperf bench requires', 'Names the command that cannot run here'],
   ['src/journey/exchange.ts', 'miniperf project schema', 'Syntax text, not a next step'],
   ['src/journey/exchange.ts', 'miniperf project unpack', 'Syntax text, and Usage: in the middle of a line'],
   ['src/journey/doctor.ts', 'miniperf ai discover [--json]', 'Syntax text, not a next step'],
   ['src/journey/doctor.ts', 'miniperf doctor [project.yaml]', 'Syntax text, not a next step'],
-    ['src/journey/ci.ts', 'miniperf ci', 'Names the program in a sentence'],
+  ['src/journey/ci.ts', 'miniperf ci takes no project argument', 'Names the program in a sentence'],
   ['src/mcp.ts', 'Read one saved results file', 'Names the program in a sentence'],
 ];
-// Files of the sibling changes that still print a hand-written command here.
-const pending = ['src/arguments.ts', 'src/cli.ts', 'src/run-cli.ts', 'src/journey/provider-defaults.ts', 'src/journey/dispatch.ts'];
 
 const files = dir => readdirSync(dir, {withFileTypes: true}).flatMap(entry =>
   entry.isDirectory() ? files(join(dir, entry.name)) : entry.name.endsWith('.ts') ? [join(dir, entry.name)] : []);
@@ -52,7 +50,6 @@ function findings(path, text) {
 test('no next-step text in src/ starts with a hand-written miniperf command', () => {
   const bad = files(src).flatMap(full => {
     const path = relative(root, full).replaceAll('\\', '/');
-    if (pending.includes(path)) return [];
     return findings(path, readFileSync(full, 'utf8'))
       .filter(({text}) => !exceptions.some(([file, start]) => file === path && text.includes(start)))
       .map(({line, text}) => `${path}:${line} ${text}`);

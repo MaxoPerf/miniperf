@@ -1,6 +1,5 @@
 import {readFileSync,statSync} from 'node:fs';
 import {parseAllDocuments,parseDocument} from 'yaml';
-import {k6References} from '../executors/load/k6-modules.js';
 
 type Row = Record<string,unknown>;
 const mapping=(v:unknown):v is Row=>!!v&&typeof v==='object'&&!Array.isArray(v);
@@ -63,20 +62,6 @@ const journeyOptions:Record<string,string|undefined>={users:'execution.concurren
     'runtime-api-key-header','runtime-stream','judge-provider','judge-model','judge-endpoint','judge-api-key-env',
     'no-share-page','share-page'].map(name=>[name,undefined]))};
 
-/** The engine of a file that runs without YAML. Undefined for any other file and for a missing one. A .js file that
- * does not import or require k6 is refused. */
-export function scriptEngine(path:string):'jmeter'|'k6'|undefined{
-  if(!/\.(?:jmx|js)$/i.test(path)||!statSync(path,{throwIfNoEntry:false})?.isFile())return;
-  if(/\.jmx$/i.test(path))return 'jmeter';
-  const text=readFileSync(path,'utf8');
-  let k6:boolean;
-  // A script that does not parse is k6's to report.
-  try{k6=k6References(text,true).imports.some(name=>name==='k6'||name.startsWith('k6/'));}
-  catch{k6=/['"`]k6(?:\/[^'"`]*)?['"`]/.test(text);}
-  if(!k6)throw Error(path+' is not a k6 script. Name it and its executor in a YAML file: https://miniperf.io/library/ref-executors.html');
-  return 'k6';
-}
-
 const optionFlags=new Set(['frozen','sample','json','plain','progress','allow-generated','trust-tools','strict-replay','deterministic',
   'update-baseline','stream','compile-stream','runtime-stream','no-share-page','share-page']);
 /** True for `--name` without `=`: a journey option that takes the next argument as its value. */
@@ -93,7 +78,7 @@ export function refuseJourneyOptions(args:readonly string[],file:string){
     if(name===undefined||!Object.hasOwn(journeyOptions,name))continue;
     const key=journeyOptions[name];
     const script=/\.(?:jmx|js)$/i.test(file);
-    throw Error('--'+name+' works only with journeys. '+(key&&script?'Set the load in '+file+', or name the file in a YAML file.':
+    throw Error('--'+name+' works only with journeys. '+(key&&script?'Name '+file+' in a YAML file and set '+key+' there.':
       file+' is a workload file: '+(key?'set '+key+' in it.':'remove --'+name+'.')));
   }
 }
