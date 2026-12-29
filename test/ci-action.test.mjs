@@ -77,12 +77,30 @@ test('ci fills a secret that is named and says which one is missing',async t=>{
 
 test('action, gitlab template and docs wire the real CLI and cover every flag and exit code',()=>{
   const action=read('.github/actions/miniperf-ci/action.yml'),gl=read('ci/gitlab-miniperf.yml'),docs=read('docs/ci.md');
-  const pin=/@maxoperf\/miniperf@\d+\.\d+\.\d+ ci/;
-  assert.match(action,pin);assert.match(gl,pin);
+  assert.doesNotMatch(action+gl,/miniperf@\d/);
+  assert.match(action,/version:\s*\n\s*description:[^\n]*\n\s*default: latest/);
+  assert.match(action,/MP_VERSION: \$\{\{ inputs\.version \}\}/);
+  assert.match(action,/npx --yes "@maxoperf\/miniperf@\$MP_VERSION" ci/);
+  assert.match(gl,/MINIPERF_VERSION: latest/);assert.match(gl,/npx --yes "@maxoperf\/miniperf@\$MINIPERF_VERSION" ci/);
+  assert.match(docs,/MINIPERF_VERSION/);assert.match(docs,/`version`/);
   assert.match(action,/upload-sarif@v3/);assert.match(action,/annotate\.mjs/);
   assert.match(gl,/\$CI_PROJECT_DIR\/miniperf-ci/);assert.match(gl,/reports:\s*\n\s*junit:/);
   assert.doesNotMatch(action+gl,/maxoperf\.com|MAXOPERF_API/i);
   for(const flag of ['--tests','--since','--frozen','--env','--secret','--format','--output','--baseline','--quarantine','--no-quarantine','--unquarantine','--evidence'])
     assert.ok(docs.includes('`'+flag),'docs missing '+flag);
   for(const code of ['0','1','2','3','4']) assert.match(docs,new RegExp('\\| '+code+' \\|'));
+});
+
+test('action script passes the version as one argument and runs nothing from it',async t=>{
+  const dir=mkdtempSync(join(process.env.TMPDIR||tmpdir(),'ci-script-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const script=read('.github/actions/miniperf-ci/action.yml').match(/run: \|\n((?: {8}.*\n)+)/)[1].replace(/^ {8}/gm,'');
+  writeFileSync(join(dir,'npx'),'#!/bin/bash\nfor a in "$@"; do echo "$a"; done > "$ARGS_OUT"\n',{mode:0o755});
+  const run=async v=>{
+    const out=join(dir,'args');
+    await exec('bash',['-c',script],{cwd:dir,env:{PATH:dir+':/usr/bin:/bin',ARGS_OUT:out,MP_TESTS:'a.yml',MP_VERSION:v,MP_OUT:join(dir,'o'),GITHUB_ENV:join(dir,'env')}});
+    return readFileSync(out,'utf8').split('\n');
+  };
+  assert.deepEqual((await run('0.1.76')).slice(0,3),['--yes','@maxoperf/miniperf@0.1.76','ci']);
+  assert.equal((await run('1; touch x'))[1],'@maxoperf/miniperf@1; touch x');
+  assert.equal(existsSync(join(dir,'x')),false);
 });

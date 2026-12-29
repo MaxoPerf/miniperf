@@ -1,6 +1,9 @@
 name: MiniPerf CI
 description: Run miniperf ci on the projects a change could affect and annotate failures on the pull request. No MaxoPerf account needed.
 inputs:
+  version:
+    description: MiniPerf version or npm tag
+    default: latest
   tests:
     description: Glob of MiniPerf project files
     default: '**/*.{yml,yaml}'
@@ -21,6 +24,7 @@ runs:
   steps:
     - shell: bash
       env:
+        MP_VERSION: ${{ inputs.version }}
         MP_TESTS: ${{ inputs.tests }}
         MP_SINCE: ${{ inputs.since }}
         MP_FROZEN: ${{ inputs.frozen }}
@@ -34,7 +38,7 @@ runs:
         for n in $MP_ENV; do args+=(--env "$n"); done
         for n in $MP_SECRETS; do args+=(--secret "$n"); done
         code=0
-        npx --yes @maxoperf/miniperf@0.1.31 ci "${args[@]}" || code=$?
+        npx --yes "@maxoperf/miniperf@$MP_VERSION" ci "${args[@]}" || code=$?
         echo "MP_EXIT=$code" >> "$GITHUB_ENV"
     - if: always() && hashFiles(format('{0}/miniperf-ci/sarif.json', runner.temp)) != ''
       uses: github/codeql-action/upload-sarif@v3
