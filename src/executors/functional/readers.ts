@@ -10,7 +10,8 @@ import type { SampleEvent } from '@maxoperf/miniperf-sdk';
 import {redactResultText} from '../../ldjson.js';
 import {platformResults,redact,redactValues} from '../../result-profile.js';
 import { networkAttachment, normalizeNavigation, type NavigationMetrics } from './playwright-metrics.js';
-export type FunctionalCase = NavigationMetrics & { timestampSource?: 'case'|'suite'; verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number|null; failed:boolean} | RobotKeyword)[]; rows?: FunctionalRow[] };
+/** `timestampAtEnd`: the time is when the case ended. Without it, the time is a start. */
+export type FunctionalCase = NavigationMetrics & { timestampAtEnd?: true; timestampSource?: 'case'|'suite'; verdictCode?: '200'|'500'; label: string; status: 'passed' | 'failed' | 'skipped' | 'broken' | 'unknown'; timestampMs: number; elapsedMs: number | null; message?: string; caseName?:string; stacktrace?:string; failureKind?: 'assertion' | 'error-code' | 'unknown'; steps?: ({label:string; elapsedMs:number|null; failed:boolean} | RobotKeyword)[]; rows?: FunctionalRow[] };
 export type FunctionalRow = { timeStamp: number; elapsed: number; Latency: number; label: string; bytes: number; responseCode: string; responseMessage: string; allThreads: number; success: 'true' | 'false' };
 export type FunctionalIdentity = { scenarioId: string; scenarioRef?: string; executor: string };
 const array = (x: any): any[] => x === undefined ? [] : Array.isArray(x) ? x : [x];
@@ -202,7 +203,7 @@ export function readNewmanCase(item:any, runStarted:number):FunctionalCase {
   const bytes = item.response?.responseSize;
   const message = runtime?.message ?? failures[0]?.error?.message;
   const stacktrace = runtime?.stack ?? failures[0]?.error?.stack;
-  return {label,status,timestampMs,
+  return {label,status,timestampMs,...(matched && {timestampAtEnd:true as const}),
     elapsedMs:item.response?.responseTime ?? null,responseCode:item.response?.code === undefined ? undefined : String(item.response.code),
     ...(matched && Number.isSafeInteger(bytes) && bytes >= 0 && {bytes}),
     ...(status !== 'passed' && {failureKind:!runtime && failures.every((entry:any) => entry.error?.name === 'AssertionError') ? 'assertion' : 'unknown'}),
@@ -260,7 +261,7 @@ export function caseEvents(cases: FunctionalCase[], identity: FunctionalIdentity
     const common = { ...base, label:item.label };
     const tx = { ...base, label:plain };
     const trace=typeof item.stacktrace==='string' ? redactResultText(item.stacktrace) : '';
-    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {}),
+    const sample: SampleEvent = {kind:'functional-case',...common,status:item.status,elapsedMs:item.elapsedMs,...(item.timestampAtEnd && {timestampAtEnd:true}),...(identity.executor === 'robot' && item.steps && {steps:item.steps}),...(item.message ? {message:item.message} : {}),
       ...(item.caseName && {caseName:item.caseName}), ...(trace && {stacktrace:trace.length>16384 ? trace.slice(0,16384)+'\n[stacktrace truncated]' : trace})};
     const events: SampleEvent[] = [sample];
     if (item.status !== 'skipped' && item.rows) events.push(...rowEvents({...item, rows:item.rows}, tx, values));
