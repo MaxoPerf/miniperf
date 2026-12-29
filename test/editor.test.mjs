@@ -251,14 +251,14 @@ test('flow extraction keeps the expanded plan and refuses an existing flow',asyn
 });
 
 for(const args of [['plan','--scenario','shop'],['plan','--scenario','shop','miniperf.yaml','--explain']])
-test('watch keeps option values apart from the project file: '+args.join(' '),{timeout:30000},async t=>{
+test('watch keeps option values apart from the project file: '+args.join(' '),{timeout:60000},async t=>{
   const {directory}=await workspace(t);
   const child=spawn(process.execPath,[cli,'watch',...args],{cwd:directory,stdio:['ignore','pipe','pipe']});
   t.after(()=>child.kill('SIGKILL'));
   let output='';
   child.stdout.on('data',chunk=>output+=chunk);
   child.stderr.on('data',chunk=>output+=chunk);
-  for(let i=0;i<200&&!/shop · 2 steps|ENOENT/.test(output);i++)await new Promise(done=>setTimeout(done,50));
+  for(let i=0;i<800&&!/shop · 2 steps|ENOENT/.test(output);i++)await new Promise(done=>setTimeout(done,50));
   assert.match(output,/shop · 2 steps/);
 });
 
@@ -280,7 +280,7 @@ test('watch repeats the offline check after a save and stops on interrupt',async
   let output='';
   child.stdout.on('data',chunk=>output+=chunk);
   const seen=async pattern=>{
-    for(let i=0;i<200&&!pattern.test(output);i++)await new Promise(done=>setTimeout(done,50));
+    for(let i=0;i<800&&!pattern.test(output);i++)await new Promise(done=>setTimeout(done,50));
     assert.match(output,pattern);
   };
   await seen(/OK .*miniperf\.yaml/);

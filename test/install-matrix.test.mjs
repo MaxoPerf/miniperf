@@ -142,7 +142,9 @@ if (wanted || changed) {
       await exec(await find('npm', m.env.PATH), ['install', '--no-fund', '--no-audit', ...sample.npm], {cwd: work, env: m.env, timeout: 600_000, shell: process.platform === 'win32'});
     }
     // The programs of the project's own packages are on PATH, as when the user starts the test with npm.
-    const runEnv = {...m.env, ...sample.env, PATH: [...(sample.path ?? []).map(path => join(work, path)), m.env.PATH].join(delimiter)};
+    // Selenium's own program downloads the driver for an Edge that is newer than ours, and it knows only this setting.
+    const mirror = row.variant === 'edge' && process.env.CI_CACHE_LOCAL && {SE_DRIVER_MIRROR_URL: `${process.env.CI_CACHE_LOCAL}/msedgedriver.microsoft.com`};
+    const runEnv = {...m.env, ...mirror, ...sample.env, PATH: [...(sample.path ?? []).map(path => join(work, path)), m.env.PATH].join(delimiter)};
     if (sample.dotnet) {
       const dotnet = join(tools, 'runtimes');
       const got = await run(m.env, work, ['--install-tools', 'dotnet', '--tools-dir', dotnet]);

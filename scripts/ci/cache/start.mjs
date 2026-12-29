@@ -43,10 +43,13 @@ appendFileSync(env, [`CI_CACHE_LOCAL=${url}`, `CI_CACHE_NODE_OPTIONS=--require $
 // Maven writes the id next to every file, and offline it accepts only files of an id that it knows.
 own(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>
 <url>${url}/repo.maven.apache.org/maven2</url></mirror></mirrors></settings>\n`);
-own(process.platform === 'win32' ? join(process.env.APPDATA, 'NuGet', 'NuGet.Config') : join(homedir(), '.nuget', 'NuGet', 'NuGet.Config'),
+const nuget = process.platform === 'win32' ? join(process.env.APPDATA, 'NuGet', 'NuGet.Config') : join(homedir(), '.nuget', 'NuGet', 'NuGet.Config');
+own(nuget,
   `<configuration><packageSources><clear/>
 <add key="nuget.org" value="${url}/api.nuget.org/v3/index.json" protocolVersion="3" allowInsecureConnections="true"/>
 </packageSources></configuration>\n`);
+// Many tests run a build with an empty home folder. This variable names the settings for those.
+appendFileSync(env, `RestoreConfigFile=${nuget}\n`);
 if (existsSync('/etc/apt')) system('/etc/apt/apt.conf.d/79download-cache', `Acquire::http::Proxy "${url}";\nAcquire::https::Proxy "DIRECT";\n`);
 if (process.platform === 'linux' && existsSync('/run/systemd/system') && spawnSync('docker', ['--version']).status === 0) {
   const file = '/etc/docker/daemon.json';
