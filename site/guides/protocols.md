@@ -30,7 +30,7 @@ The request hooks and `elapsedMs` cover the whole operation, including waits. Mi
 
 Open `retry-results/maxoperf-kpis.ldjson` and find a row with `sample_kind` set to `request`. Each logical request adds up the time from dispatch to response headers across redirects and retries. The SDK exposes that sum as `latencyMs`. The saved row reports its mean in milliseconds as `Latency` and in seconds as `avg_lt`. Retry delays, reading the final body, cookie transfer, assertions and AI evaluation are outside this measurement.
 
-Step and transaction response times leave out AI inference and AI tool time. When a step spends that time, the artifact directory also holds `wall-times.ldjson`. Each line pairs `elapsedMs` with `wallMs` for one step or transaction.
+Step and transaction response times leave out the start of the browser, AI inference and AI tool time. When a step spends that time, the artifact directory also holds `wall-times.ldjson`. Each line pairs `elapsedMs` with `wallMs` for one step or transaction.
 
 If a connection fails before the final headers arrive, the sample has no latency. A failed assertion after a response keeps its measured latency. The writer omits the mean when any sample in that row lacks a measurement. Check response codes and errors before comparing runs.
 

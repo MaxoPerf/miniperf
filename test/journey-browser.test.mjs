@@ -3,10 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium, errors } from 'playwright-core';
 import { isBrowserStep, launchBrowser } from '../dist/journey/browser.js';
+import { executeProject } from '../dist/journey/engine.js';
+import { parseProject } from '../dist/journey/project.js';
 
 const executablePath = process.env.MINIPERF_TEST_CHROME;
 const native = {skip: !executablePath && 'Set MINIPERF_TEST_CHROME to a Chrome executable', timeout: 30000};
@@ -159,6 +161,27 @@ test('a short debug action timeout does not prevent Chrome starting', native, as
     new AbortController().signal, undefined, async () => {});
   t.after(() => session.close());
   await assert.rejects(session.page.locator('#missing').waitFor(), /Timeout 50ms exceeded/);
+});
+
+test('the first page does not take the blame for a slow browser start',
+  {skip:native.skip||process.platform==='win32'&&'Uses a shell script as the browser',timeout:60000}, async t => {
+  const dir=await mkdtemp(join(process.cwd(),'.browser-'));
+  const server=createServer((_,res)=>res.setHeader('content-type','text/html').end('<h1>Shop</h1>')).listen(0,'127.0.0.1');
+  await once(server,'listening');
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  const slow=join(dir,'slow-chrome');
+  await writeFile(slow,'#!/bin/sh\nsleep 2\nexec "'+executablePath+'" "$@"\n',{mode:0o755});
+  const samples=[];
+  const bundle=parseProject(JSON.stringify({version:1,browser:{executablePath:slow,timeout:'30s'},
+    execution:[{executor:'browser',scenario:'shop',iterations:2}],
+    scenarios:{shop:{steps:[{transaction:'Home',steps:[{go:'http://127.0.0.1:'+server.address().port+'/'}]}]}}}),join(dir,'shop.yaml'));
+  await executeProject(bundle,{directory:join(dir,'results'),signal:t.signal,trustTools:true,sample:s=>samples.push(s)});
+  assert.deepEqual(samples.map(s=>s.outcome),Array(4).fill('passed'));
+  for(const kind of ['step','transaction']){
+    const [first,second]=samples.filter(s=>s.sampleKind===kind);
+    assert.ok(first.wallMs-first.elapsedMs>=2000,kind+' '+JSON.stringify(first));
+    assert.equal(second.wallMs,undefined,'the second round starts no browser');
+  }
 });
 
 test('browser startup timeouts identify the phase without disclosing launch or endpoint data',async t=>{

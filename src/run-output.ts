@@ -66,7 +66,7 @@ export async function createRunOutput(directory: string, settings: Record<string
         normalized.timestampMs = await writer.add(normalized);
         aggregate.add(normalized);
         criteria?.add(normalized, countsUnmeasuredReplayConnect(event));
-        // Response times exclude AI inference and AI tool time. Keep the wall time beside them.
+        // Response times exclude browser start, AI inference and AI tool time. Keep the wall time beside them.
         if (normalized.wallMs !== undefined) {
           const {timestampMs,scenarioRef,label,stepLabel,sampleKind,elapsedMs,wallMs} = normalized;
           await appendFile(join(directory,'wall-times.ldjson'),redactResultText(JSON.stringify(
