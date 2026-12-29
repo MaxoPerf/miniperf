@@ -293,6 +293,14 @@ Create a one-file plugin with `miniperf sdk scaffold FILE.ts --kind KIND` and te
 miniperf run journey.yaml --cores 4
 ```
 
+## Usage data
+
+When a command ends, MiniPerf sends one anonymous message with the command, the engines, a range of users and the result. It never contains file names, addresses, prompts or error text. `MINIPERF_TELEMETRY=0`, `DO_NOT_TRACK=1` or `telemetry: false` in `~/.miniperf-rc` turns it off, and `MINIPERF_TELEMETRY=debug` shows the message without sending it. `--help`, `--version`, a source checkout and `MINIPERF_DISABLE_DOWNLOADS` send nothing. Where another page calls a command offline, it means that the command sends no test traffic. Read [Usage data](../../docs/telemetry.md) for every field and every case.
+
+```sh
+MINIPERF_TELEMETRY=debug miniperf doctor
+```
+
 ## Logging
 
 The CLI writes `miniperf.log` in the run's artifact directory. Use `-l PATH` to choose where early messages go. Once configuration succeeds, a newly created early file moves into the run directory and logging continues there. An existing explicit file stays in place and the run gets a redacted copy. With an occupied destination, the run uses `miniperf-1.log`, then the next available number. An explicit path that is already the final file opens for append when its contents need no redaction. If configuration fails before handoff, the CLI reports the surviving log path at INFO level. Use `--log ''` for console-only output.

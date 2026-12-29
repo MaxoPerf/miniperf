@@ -4,6 +4,10 @@ on:
     types: [opened, reopened, synchronize, edited, ready_for_review]
 permissions:
   contents: read
+env:
+  # Our own runs are not usage.
+  MINIPERF_TELEMETRY: '0'
+
 jobs:
   evidence:
     if: github.event.pull_request.draft == false

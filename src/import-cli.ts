@@ -38,7 +38,7 @@ export async function runImport(args:string[]):Promise<number> {
         ...(options.version!==undefined&&{'data-format-version':Number(options.version)}),scenario:'import'}],
     }),{flag:'wx',mode:0o600});
     const code:number=await new Promise((done,fail)=>{
-      const child=spawn(process.execPath,[process.argv[1]!,'-n',config,'--quiet'],{stdio:['ignore','ignore','inherit']});
+      const child=spawn(process.execPath,[process.argv[1]!,'-n',config,'--quiet'],{stdio:['ignore','ignore','inherit'],env:{...process.env,MINIPERF_TELEMETRY:'0'}});
       child.on('error',fail);child.on('close',status=>done(status??1));
     });
     if(code!==0){process.stderr.write('Import failed with exit code '+code+'. Read '+join(output,'miniperf.log')+'\n');return code;}

@@ -2376,6 +2376,10 @@
      "doc": "site/ref/modules.md",
      "test": "test/tier-modules-and-plugins-modules-unit.test.mjs"
     },
+    "telemetry": {
+     "doc": "site/ref/workload.md",
+     "test": "test/usage.test.mjs"
+    },
     "test-case": {
      "doc": "site/ref/workload.md",
      "test": "test/tier-workload-keys-scenario-unit.test.mjs"

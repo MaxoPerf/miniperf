@@ -47,6 +47,10 @@ def moved(path):
 # Compare with a separately built previous release when supplied. Only public
 # fragments are stable, DOM IDs of controls may change.
 pages={f:Page(f) for f in site.rglob('*.html')}
+# Every page with a footer links the usage data page.
+for f,page in pages.items():
+    if not page.moved and '<footer>' in f.read_text():
+        assert any(l.endswith('docs-telemetry.html') for l in page.links),f'{f} lacks the Usage data link'
 if len(sys.argv)>2:
     baseline=Path(sys.argv[2]).resolve()
     assert baseline!=site and (baseline/'library/index.html').is_file(),baseline

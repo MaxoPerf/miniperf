@@ -7,6 +7,7 @@ import {withErrorLink} from './error-docs.js';
 import {enginePluginsRan} from './journey/part-limits.js';
 import {miniperf} from './command.js';
 import {nodeWarning} from './node-version.js';
+import {noteError,sendUsage,startUsage} from './usage.js';
 
 const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','judge','lsp','mcp','monitor','plan','plugin','project','record','run','runtime','sdk','secret','tool','watch'];
 
@@ -178,6 +179,7 @@ function distance(a: string, b: string): number {
   return row[b.length]!;
 }
 const argv = process.argv.slice(2);
+startUsage(argv, commands);
 const oldNode = nodeWarning(process.versions.node);
 if (oldNode) process.stderr.write('Warning: ' + oldNode + '\n');
 // On a terminal, help and checklists wrap between words. Piped output is left alone.
@@ -190,6 +192,7 @@ try {
   process.exitCode = await main(argv);
 } catch (error) {
   const message = error instanceof Error ? error.message : String(error);
+  noteError(message);
   process.stderr.write(wrapped(process.stderr, withErrorLink(`miniperf: ${message}`)) + '\n');
   // A --json caller reads stdout: give it the failure there too.
   if ((argv[0] === 'run' || argv[0] === 'runtime') && (argv.includes('--json') || argv.includes('-json'))) {
@@ -200,5 +203,7 @@ try {
   const usageError = error instanceof CliArgumentError || String((error as {code?:unknown})?.code).startsWith('ERR_PARSE_ARGS');
   process.exitCode = usageError ? 2 : (error as {exitCode?:unknown})?.exitCode === 3 ? 3 : 1;
 }
+// The command is over: one anonymous usage event, which waits one second at most.
+await sendUsage(Number(process.exitCode ?? 0));
 // Only now, after every file of the command ran. It fires only if something still keeps the process open.
 if (enginePluginsRan) setTimeout(() => { process.stderr.write('A plugin left work running. Closing.\n'); process.exit(); }, 5000).unref();

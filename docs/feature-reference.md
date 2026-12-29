@@ -673,6 +673,7 @@ Failure recovery: `docs/errors.md`.
 | `store-cache` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `store-cookie` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | <key> reaches the JMeter plan |
 | `summary-labels` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
+| `telemetry` | `site/ref/workload.md` | `test/usage.test.mjs` | M4 telemetry: false in the personal file, in JSON and in YAML; a damaged file is silent |
 | `test-case` | `site/ref/workload.md` | `test/tier-workload-keys-scenario-unit.test.mjs` | test-case must match exactly one case of a SoapUI project |
 | `test-duration` | `site/ref/modules.md` | `test/tier-modules-and-plugins-modules-unit.test.mjs` | final-stats prints the sections that its options leave on |
 | `test-id` | `site/ref/modules.md` | `test/tier-workload-keys-services-unit.test.mjs` | a cloud run follows  |

@@ -381,7 +381,7 @@
       "Workload YAML": "ref.workload ref.modules docs-services docs-services-pip-install docs-services-unpacker docs-connect-manifest",
       "All modules": "ref.executors ref.schedulers ref.provisioners ref.services ref.monitors ref.reporters ref.aggregators ref.readers ref.steps ref.transports ref.data-sources ref.extractors ref.checks ref.sessions ref.providers ref.mcp-tools",
       "Engine options": "docs-executors docs-jmeter-options docs-jmeter-protocols docs-jmeter-grpc docs-k6-options docs-locust-options docs-selenium-options docs-playwright-options docs-gatling-generated docs-apiritif-expressions docs-live-control docs-native-tools docs-native-api-parity docs-remote docs-cloud-providers",
-      "Results and errors": "ref.results docs-errors docs-import-formats docs-native-reports docs-replay-jmeter-evidence docs-faq docs-compatibility",
+      "Results and errors": "ref.results docs-errors docs-import-formats docs-native-reports docs-replay-jmeter-evidence docs-faq docs-compatibility docs-telemetry",
       "Schemas and agent tools": "docs-schemas docs-schema-fields agent-skill-references-tools agent-skill-SKILL"
     },
     "Extend": {

@@ -157,7 +157,7 @@ On Linux, macOS and Windows, a YAML execution that selects `mocha`, `newman`, `p
 | pytest | 8.3.4 | miniperf verifies the SHA-256 of pytest and its pinned dependency wheels from PyPI. Python imports the wheels directly. |
 | Robot Framework | 7.2.2 | miniperf verifies the Robot wheel and the PyYAML 6.0.3 source archive from PyPI. It loads PyYAML's portable implementation for YAML variable files. |
 
-To prevent MiniPerf from fetching missing tools and packages across an entire run, set `MINIPERF_DISABLE_DOWNLOADS=1`. Every nonempty value, including `0`, disables downloads. Unset the variable to allow downloads again. This setting controls dependency acquisition. Tests can still contact their targets.
+To prevent MiniPerf from fetching missing tools and packages across an entire run, set `MINIPERF_DISABLE_DOWNLOADS=1`. Every nonempty value, including `0`, disables downloads. Unset the variable to allow downloads again. This setting controls dependency acquisition and also keeps MiniPerf from sending [usage data](telemetry.md). Tests can still contact their targets.
 
 To warm the default cache, run the suite once with downloads enabled. To use the cache offline, add the following module settings for the executor in your YAML. `cache-dir` can also point to a cache restored from an offline bundle. Project-specific test libraries remain project prerequisites.
 
@@ -196,7 +196,7 @@ modules:
     downloads-disabled: true
 ```
 
-With a warm cache this example runs offline. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. CI tests the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15. The macOS and Windows files are checked with `pip download --platform` for each system against their hashes; they have not run on those systems yet.
+With a warm cache this example downloads nothing. Set `MINIPERF_DISABLE_DOWNLOADS=1` or `MINIPERF_TELEMETRY=0` too, so that MiniPerf does not try to send [usage data](telemetry.md) at the end. A missing or corrupt cached file stops the run before the workload starts. An `install-checker` include for either runner uses the same discovery and verification. CI tests the managed installations on both Linux architectures. The local loopback qualification ran on Linux x64 with CPython 3.11.15. The macOS and Windows files are checked with `pip download --platform` for each system against their hashes; they have not run on those systems yet.
 
 ## Workload settings for k6 scripts
 
