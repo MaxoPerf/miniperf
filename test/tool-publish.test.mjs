@@ -1,6 +1,7 @@
 // tier: unit
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { renameWhenUnlocked } from '../dist/tools.js';
 
 function moveFailing(times, code) {
@@ -20,4 +21,11 @@ test('publishing a tool retries while Windows holds the new executable locked, a
     await assert.rejects(renameWhenUnlocked('from', 'to', undefined, platform, move), {code});
     assert.equal(move.calls, 1);
   }
+});
+
+// Bug: a virus scan held the unpacked Chrome for a moment, and its installation on Windows failed with EPERM.
+test('every installer moves a finished folder with the retry for Windows', async () => {
+  const source = await readFile('src/installers/index.ts', 'utf8');
+  assert.doesNotMatch(source, /\brename\(/);
+  assert.equal(source.match(/await renameWhenUnlocked\(/g).length, 3);
 });
