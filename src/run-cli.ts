@@ -246,7 +246,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       terminal=!dashboard ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter,described) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls,handoff:{project:projectFile}, evidence:()=>output!.evidence.items(),
         meta, evidenceEnabled:captureEnabled(settings), onStop:()=>{noteStopped();controller.abort(new KeyboardInterrupt());},
         // A second Ctrl+C while the run is still stopping closes the dashboard but lets teardown hooks, child servers and the saved verdict finish; only a bounded wait ends the process.
-        onExit:()=>{noteStopped();terminal?.dispose();forced=true;setTimeout(()=>process.exit(130),FORCE_EXIT_MS).unref();}});
+        onExit:()=>{terminal?.dispose();forced=true;setTimeout(()=>process.exit(130),FORCE_EXIT_MS).unref();}});
       if (terminal.interactive) {
         held = [];
         // The same report a piped run prints, left in the scrollback after the dashboard closes.

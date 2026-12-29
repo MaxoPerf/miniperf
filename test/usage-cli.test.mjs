@@ -28,7 +28,9 @@ async function rig(t,mode='ok'){
     let body='';req.on('data',d=>body+=d);
     req.on('end',()=>{
       raw.push({url:req.url,headers:req.headers,body});
+      collector.during?.();
       if(collector.mode==='hang')return collector.hold.push(res);
+      if(collector.mode==='half'){res.writeHead(200);res.write('a');return collector.hold.push(res);}
       if(collector.mode==='500'){res.statusCode=500;return res.end();}
       if(collector.mode==='redirect'){res.statusCode=307;res.setHeader('location','http://127.0.0.1:1/elsewhere');return res.end();}
       res.statusCode=204;res.end();
@@ -252,6 +254,29 @@ print(json.dumps({'stdout':p.stdout.decode(),'stderr':buf.decode(),'status':p.re
 const terminal2=(x,py,args,env={})=>new Promise((done,fail)=>{
   const child=spawn('python3',['-I','-c',py,process.execPath,cli,...args],{cwd:x.dir,env:{...x.env,TERM:'xterm-256color',...env}});
   let out='';child.stdout.on('data',d=>out+=d);child.on('error',fail);child.on('close',()=>done(JSON.parse(out)));
+});
+
+test('a command that saves while another one sends does not lose what that one stored',async t=>{
+  const r=await rig(t);
+  r.collector.mode='500';
+  // Another command stores the shown notice while this request is open.
+  r.collector.during=()=>{mkdirSync(join(r.state,'..'),{recursive:true});writeFileSync(r.state,'{"notice":true}');};
+  await r.run(['check',r.project]);
+  const saved=JSON.parse(readFileSync(r.state,'utf8'));
+  assert.equal(saved.notice,true);assert.ok(saved.failedAt>0);
+});
+
+test('an answer that stalls does not hold the command, also when memory is cleaned up meanwhile',async t=>{
+  const r=await rig(t);
+  for(const mode of ['hang','half']){
+    r.collector.mode=mode;rmSync(r.state,{force:true});r.raw.length=0;
+    const gc='data:text/javascript,setInterval(()=>globalThis.gc(),50).unref()';
+    const child=spawn(process.execPath,['--expose-gc','--import',gc,cli,'check',r.project],{cwd:r.dir,env:r.env,stdio:'ignore'});
+    const guard=setTimeout(()=>child.kill('SIGKILL'),30_000);
+    const [status]=await once(child,'close');clearTimeout(guard);
+    assert.equal(status,0,mode);assert.equal(r.raw.length,1,mode);
+    for(const res of r.collector.hold)res.destroy();
+  }
 });
 
 test('M10 a child that the assistant starts reports as the assistant with the state of its parent, and is silent when the parent is',async t=>{

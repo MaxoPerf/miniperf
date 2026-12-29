@@ -68,7 +68,7 @@ One of these is enough. Nothing is sent and no state file is written.
 
 Only `~/.miniperf-rc` counts for the key. The same key in a project file does nothing. A file that exists and cannot be read keeps MiniPerf silent.
 
-The two variables and the setting read differently. The setting in `~/.miniperf-rc` follows the words of `MINIPERF_TELEMETRY`. The three variables are:
+The setting in `~/.miniperf-rc` follows the words of `MINIPERF_TELEMETRY`. The three variables read differently:
 
 | Variable | Sends nothing when | Anything else |
 | --- | --- | --- |
