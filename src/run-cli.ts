@@ -1,3 +1,4 @@
+import {miniperf} from './command.js';
 import {K6Exit,reportK6Exit} from './executors/load/k6-exit.js';
 import {k6Snapshot} from './executors/load/k6-shortcuts.js';
 import {isJourneyDocument} from './journey/dispatch.js';
@@ -162,7 +163,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       generated:input.generated.map(item => item.config), aliases:options.aliases, overrides:options.overrides,
     });
     if(isJourneyDocument(compiled.config))
-      throw Error('Supply only one native project. Use miniperf run with the journey file directly.');
+      throw Error('Supply only one native project. Use '+miniperf+' run with the journey file directly.');
     const settings = mapping(compiled.config.settings, 'settings');
     const directory = settings['artifacts-dir'];
     if (directory !== undefined && typeof directory !== 'string') throw new Error('settings.artifacts-dir must be a path');
@@ -298,7 +299,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       // `miniperf URL` needs Java and `miniperf run URL` does not. Not logged: the log hides paths, so the command would not run.
       const address = message.startsWith('Java 8 or newer is required') ? options.configFiles.find(value => /^https?:/i.test(value)) : undefined;
       const parsed = address ? URL.parse(address) : null;
-      if (parsed && !parsed.username && !parsed.password) process.stderr.write('To test a URL without Java: miniperf run ' + shellQuote(address!) + '\n');
+      if (parsed && !parsed.username && !parsed.password) process.stderr.write('To test a URL without Java: '+miniperf+' run ' + shellQuote(address!) + '\n');
     }
     return exitCode;
   } finally {
@@ -332,7 +333,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
           const directory=artifacts.directory;
           if(terminal && (samples || verdict.status==='interrupted'))
             after=closingLines({directory, samples, startedAt:local.startedAt.toISOString(), compare:!!pointer?.previous,
-              inspect:pointer ? 'miniperf inspect' : 'miniperf inspect '+shellQuote(directory),
+              inspect:pointer ? miniperf+' inspect' : miniperf+' inspect '+shellQuote(directory),
               end:verdict.status==='interrupted' ? 'stopped' : exitCode ? 'failed' : 'passed'});
         }
         // Results are saved: the final figures can now stay on screen.
