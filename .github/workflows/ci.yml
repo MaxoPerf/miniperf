@@ -149,7 +149,8 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git
         env:
           DEBIAN_FRONTEND: noninteractive
-      # A checkout takes under 30 seconds. Now and then git hangs until the job ends, so give up early and try once more.
+      # A checkout takes under 30 seconds. Now and then the action hangs while it sets up a login, also when it is started again.
+      # Git alone needs no login for a public repository, so the second try is without the action.
       - uses: actions/checkout@v4
         id: checkout
         timeout-minutes: 3
@@ -157,12 +158,20 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/checkout@v4
+      - name: Check out with git alone
         if: steps.checkout.outcome == 'failure'
-        timeout-minutes: 10
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          git config --global --add safe.directory '*'
+          rm -rf .git
+          git init -q
+          git remote add origin "https://github.com/$GITHUB_REPOSITORY"
+          for attempt in 1 2 3; do
+            git fetch -q --tags origin '+refs/heads/*:refs/remotes/origin/*' "$GITHUB_SHA" && break
+          done
+          git checkout -q --force "$GITHUB_SHA"
+          git clean -ffdxq
       - uses: ./.github/actions/download-cache
         if: ${{ !matrix.container }}
         with:

@@ -27,13 +27,14 @@ test('the result is never skipped and records its commit only after every check'
   // Without a condition of their own, both run only when all steps before them passed.
   assert.deepEqual([checked.if, receipt.if], [undefined, undefined]);
   assert.equal(receipt.name, 'affected-tests [ci-result] @${{ github.sha }}');
-  // Only a step that the next step repeats may fail: the repeat has the same inputs, runs after a failure and must pass.
+  // Only the checkout may fail: the next step then checks out the same commit without the action, and must pass.
   for (const {steps, ...job} of Object.values(jobs)) {
     assert.ok(!job['continue-on-error']);
     steps.forEach((step, i) => {
       if (!step['continue-on-error']) return;
-      const {uses, with: inputs, if: condition, 'continue-on-error': hidden} = steps[i + 1];
-      assert.deepEqual([uses, inputs, condition, hidden], [step.uses, step.with, `steps.${step.id}.outcome == 'failure'`, undefined]);
+      const {run, if: condition, 'continue-on-error': hidden} = steps[i + 1];
+      assert.deepEqual([step.uses, condition, hidden], ['actions/checkout@v4', `steps.${step.id}.outcome == 'failure'`, undefined]);
+      assert.match(run, /git checkout -q --force "\$GITHUB_SHA"/);
     });
   }
 });
