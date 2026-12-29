@@ -647,7 +647,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
     let iterationNumber=1;
     let opening=false;
     let authoredStep:Fields|undefined;
-    // AI inference, tool and driver time so far. Response times leave it out.
+    // Browser start, AI inference, tool and driver time so far. Response times leave it out.
     let overheadMs=0;
     async function brokerTime<T>(work:()=>Promise<T>){
       const start=performance.now();
@@ -670,9 +670,9 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
         inSession=true;
         await plugins?.emit('beforeSession',currentSignal(),{run});
         return await hooks.phase('Browser',async()=>{
-          browser=await openPage(()=>launchBrowser(browserName,
+          browser=await openPage(()=>brokerTime(()=>launchBrowser(browserName,
             {...browserConfiguration(project,scenario).options,...options.browserEndpoint},currentSignal(),
-            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic));
+            options.trustTools?join(options.directory,'user-'+id):undefined,options.debug?.fixture,options.debug?.scripts,trace,options.deterministic)));
           if(JSON.stringify(plan.steps).includes('"wait":{"message":'))await browser.rememberMessages();
           options.debug?.opened?.(browser.page);
           if(exchanges&&(options.platformRun||assignment?.platformRun))pagesRead=watchFailedPages(browser.page.context(),failure=>captureDue('page '+currentStep+' '+failure),({method,status,message,wire})=>{

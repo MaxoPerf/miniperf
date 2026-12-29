@@ -8,9 +8,10 @@ const host={
   }),
   // Windows keeps ParentProcessId after the parent exits. A live process with that id means it was reused.
   // ponytail: direct orphans and their trees only; a worker behind an exited intermediate needs a job object.
+  // PowerShell alone can need more than ten seconds on a busy machine. Giving up leaves the worker behind.
   orphans:(pid:number)=>new Promise<number[]>((resolve,reject)=>{
     const query=`if(-not(Get-Process -Id ${pid} -ErrorAction SilentlyContinue)){Get-CimInstance Win32_Process -Filter 'ParentProcessId=${pid}'|ForEach-Object ProcessId}`;
-    execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',query],{windowsHide:true,timeout:10000},
+    execFile('powershell.exe',['-NoProfile','-NonInteractive','-Command',query],{windowsHide:true,timeout:30000},
       (error,stdout)=>error?reject(error):resolve(stdout.split(/\s+/).filter(Boolean).map(Number)));
   }),
 };
