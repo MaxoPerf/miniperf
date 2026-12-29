@@ -73,7 +73,7 @@ function summary({full, reason, selected, legs}, {all, why}, durations) {
       return [leg.name, leg.runner, files?.length ?? leg.command, files ? Math.round(files.reduce((sum, file) => sum + seconds(durations, file), 0)) : ''];
     })),
     ...table(['File over 480 s', 'Seconds'], Object.entries(durations).filter(([, time]) => time > 480).map(([file, time]) => [file, Math.round(time)])),
-    ...table(['Test file', 'Why'], full ? [] : selected.map(file => [file, why.get(file)])), ''].join('\n');
+    ...table(['Test file', 'Why'], full ? [] : selected.map(file => [file, why?.get(file) ?? 'full run'])), ''].join('\n');
 }
 
 /** What passed in the red rounds before this one. A test file that changed since then runs again. */
