@@ -114,15 +114,26 @@ test('pluginUrls lists the user mirror, the official URL and the Maven Central m
   assert.deepEqual(plugins.pluginUrls(other),[other.url]);
 });
 
+const drip=(_req,res)=>{
+  res.writeHead(200,{'Content-Length':bytes.length});
+  let sent=0;const timer=setInterval(()=>{res.write(bytes.subarray(sent,sent+4));sent+=4;if(sent>=bytes.length){clearInterval(timer);res.end();}},250);
+  res.on('close',()=>clearInterval(timer));
+};
 test('a slow host that keeps delivering bytes is not abandoned by the stall budget',{timeout:20_000},async t=>{
-  const h=await hosts(t,(_req,res)=>{
-    res.writeHead(200,{'Content-Length':bytes.length});
-    let sent=0;const timer=setInterval(()=>{res.write(bytes.subarray(sent,sent+4));sent+=4;if(sent>=bytes.length){clearInterval(timer);res.end();}},250);
-    res.on('close',()=>clearInterval(timer));
-  },(_req,res)=>res.end('wrong bytes'));
-  await cachedPackageFile(h.file,{sha256,urls:h.urls,hostBudgetMs:600});
+  const h=await hosts(t,drip,(_req,res)=>res.end('wrong bytes'));
+  await cachedPackageFile(h.file,{sha256,urls:h.urls,hostBudgetMs:600,minRate:1});
   assert.deepEqual(await readFile(h.file),bytes);
   assert.equal(h.calls[1],0);
+});
+
+// Bug: Apache's archive sent 11 KB per second, so JMeter 5.5 took two hours although another host had it.
+test('a host that crawls is left for the next one, but the last host may take its time',{timeout:20_000},async t=>{
+  const h=await hosts(t,drip,good);
+  await cachedPackageFile(h.file,{sha256,urls:h.urls,hostBudgetMs:600});
+  assert.deepEqual(h.calls,[1,1]);
+  const only=await hosts(t,drip);
+  await cachedPackageFile(only.file,{sha256,urls:only.urls,hostBudgetMs:600});
+  assert.deepEqual(await readFile(only.file),bytes);
 });
 
 test('a host that delivers some bytes and then freezes is abandoned after its stall budget',{timeout:20_000},async t=>{
