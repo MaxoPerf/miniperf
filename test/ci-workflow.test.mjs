@@ -13,8 +13,8 @@ const scriptsOf = text => legs.filter(path => text.includes(path)).flatMap(path 
 const started = group => scriptsOf(`${group.command} ${group.prepare}`);
 
 test('one workflow has one test job between the plan and the result', () => {
-  assert.deepEqual(Object.keys(jobs), ['plan', 'test', 'ci-result']);
-  assert.deepEqual([jobs.test.needs, jobs['ci-result'].needs], ['plan', ['plan', 'test']]);
+  assert.deepEqual(Object.keys(jobs), ['plan', 'toolbox', 'test', 'ci-result']);
+  assert.deepEqual([jobs.test.needs, jobs['ci-result'].needs], [['plan', 'toolbox'], ['plan', 'test']]);
   assert.deepEqual([jobs.test.strategy['fail-fast'], jobs.test.strategy.matrix], [false, '${{ fromJSON(needs.plan.outputs.matrix) }}']);
 });
 

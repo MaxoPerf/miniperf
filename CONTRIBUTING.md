@@ -218,8 +218,9 @@ Update user guides, internals, command help and runnable examples alongside beha
 One workflow, [`ci.yml`](.github/workflows/ci.yml), tests pull requests, pushes to `main`, release tags and a nightly run. A pull request can merge when `ci-result` and `evidence`, the check of its description, are green.
 
 1. `plan` picks the affected test files and splits them over several machines, so that each has about the same work. A pull request compares with its last commit where `ci-result` passed, or with its base branch. After a red run, the next push repeats only what has not passed yet, and test files that changed since. All other runs are full.
-2. `test` runs on all these machines at the same time. Every Linux x64 test machine has the same tools, so any test file can run on any of them. [test-plan.json](scripts/ci/test-plan.json) also lists the machines for ARM, macOS, Windows, the packed CLI and other special checks.
-3. `ci-result` joins the reports. It fails when a test failed, and when a test passed on no machine.
+2. `toolbox` installs the tools once for each kind of Linux machine after their versions changed, and stores the downloads. Without a change it ends at once.
+3. `test` runs on all these machines at the same time. Every Linux x64 test machine has the same tools, so any test file can run on any of them. [test-plan.json](scripts/ci/test-plan.json) also lists the machines for ARM, macOS, Windows, the packed CLI and other special checks.
+4. `ci-result` joins the reports. It fails when a test failed, and when a test passed on no machine.
 
 Small fixes go into the open pull request, or wait for the next planned one. Do not open a pull request for each.
 

@@ -60,9 +60,17 @@ jobs:
           fi
       - uses: msys2/setup-msys2@v2
         if: runner.os == 'Windows'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           msystem: MSYS
-          install: base-devel gcc perl libexpat-devel
+      - name: Install the build tools through the cache
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: |
+          echo "Server = $CI_CACHE_LOCAL/repo.msys2.org/msys/\$arch/" > /etc/pacman.d/mirrorlist.msys
+          sed -i '/^\[\(ucrt64\|mingw\|clang\)/,/^$/d' /etc/pacman.conf # this build uses only [msys]
+          pacman -Sy --noconfirm --needed base-devel gcc perl libexpat-devel
       - name: Build under MSYS2 (Windows)
         if: runner.os == 'Windows'
         shell: msys2 {0}

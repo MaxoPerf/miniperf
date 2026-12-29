@@ -80,8 +80,46 @@ jobs:
           path: dist.tgz
           if-no-files-found: error
           overwrite: true
+  # One machine of each kind downloads the tools after a change of their versions. All others get them from GitHub's store,
+  # or forty machines would load the same three gigabytes from our cache at the same time.
+  toolbox:
+    name: toolbox (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/toolbox
+        id: tools
+        with:
+          check: true
+      - uses: ./.github/actions/download-cache
+        if: steps.tools.outputs.stored != 'true'
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
+      - uses: actions/setup-node@v4
+        if: steps.tools.outputs.stored != 'true'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+        with:
+          node-version: 22.16.0
+          cache: npm
+      - run: npm ci && npm run build
+        if: steps.tools.outputs.stored != 'true'
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - uses: ./.github/actions/toolbox
+        if: steps.tools.outputs.stored != 'true'
+      - name: Every download went through the cache
+        if: always() && steps.tools.outputs.stored != 'true'
+        run: node scripts/ci/cache/report.mjs toolbox
   test:
-    needs: plan
+    needs: [plan, toolbox]
     name: test (${{ matrix.name }})
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.container }}
@@ -164,13 +202,6 @@ jobs:
         with:
           name: dist
       - run: tar -xzf dist.tgz && rm dist.tgz
-      # Every script that uses this folder checks the digest of what it finds there.
-      - uses: actions/cache@v4
-        if: ${{ !matrix.toolbox && !matrix.container }}
-        with:
-          path: ${{ env.MINIPERF_CI_CACHE }}
-          key: ci-${{ matrix.name }}-${{ hashFiles('scripts/ci/**') }}
-          restore-keys: ci-${{ matrix.name }}-
       - uses: ./.github/actions/toolbox
         if: matrix.toolbox
       - name: Prepare this machine

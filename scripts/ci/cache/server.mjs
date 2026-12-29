@@ -36,19 +36,26 @@ const lookup = (host, options, done) => resolver.resolve4(host, (error, all = []
   else done(null, all[0], 4);
 });
 const agents = {'http:': new http.Agent({keepAlive: true, lookup}), 'https:': new https.Agent({keepAlive: true, lookup})};
-const cacheAgent = new secure.Agent({keepAlive: true, maxSockets: 64});
+const cacheAgent = new secure.Agent({keepAlive: true, maxSockets: 16});
 
 /** Sends one request and resolves with the answer once its headers are here. */
 function send(target, options, body) {
   return new Promise((done, fail) => {
     const request = (target.protocol === 'https:' ? https : http).request(target, options, done);
     const timer = setTimeout(() => request.destroy(new Error('no answer in time')), options.limit);
+    // A machine that is down does not refuse a connection, it just never answers.
+    request.on('socket', socket => {
+      if (!socket.connecting) return;
+      const connect = setTimeout(() => request.destroy(new Error('no connection in time')), 3000);
+      socket.once('connect', () => clearTimeout(connect)).once('close', () => clearTimeout(connect));
+    });
     request.on('response', () => clearTimeout(timer)).on('error', error => { clearTimeout(timer); fail(error); });
     if (body) body.pipe(request); else request.end();
   });
 }
 
 let failures = 0, pausedUntil = 0;
+const failed = () => { if (++failures >= 3) { pausedUntil = Date.now() + 60_000; failures = 0; } };
 /** The answer of our cache, or the reason why the source has to answer. */
 async function fromCache(path, headers, limit) {
   if (!password) return 'no password';
@@ -56,15 +63,14 @@ async function fromCache(path, headers, limit) {
   const own = {authorization: 'Basic ' + Buffer.from('ci:' + password).toString('base64')};
   for (const name of ['accept', 'range']) if (headers[name]) own[name] = headers[name];
   try {
-    // Without a connection within three seconds the source answers, so a cache that is down costs next to nothing.
-    const response = await send(new URL(path, cache), {headers: own, agent: cacheAgent, limit, timeout: 60_000});
+    const response = await send(new URL(path, cache), {headers: own, agent: cacheAgent, limit});
     failures = 0;
     if ([200, 206, 416].includes(response.statusCode)) return response;
     response.resume();
     if (response.statusCode === 401) pausedUntil = Infinity;
     return `cache answered ${response.statusCode}`;
   } catch (error) {
-    if (++failures >= 3) { pausedUntil = Date.now() + 60_000; failures = 0; }
+    failed();
     return `cache failed: ${error.code ?? error.message}`;
   }
 }
@@ -75,7 +81,7 @@ async function fromSource(target, request, body) {
   delete headers.connection;
   delete headers['proxy-connection'];
   for (let hop = 0;; hop++) {
-    const response = await send(target, {method: request.method, headers, agent: agents[target.protocol], limit: 60_000, timeout: 60_000}, hop ? undefined : body);
+    const response = await send(target, {method: request.method, headers, agent: agents[target.protocol], limit: 60_000}, hop ? undefined : body);
     if (body || hop === 5 || ![301, 302, 303, 307, 308].includes(response.statusCode) || !response.headers.location) return response;
     response.resume();
     const next = new URL(response.headers.location, target);
@@ -123,9 +129,16 @@ const server = http.createServer(async (request, reply) => {
   const headers = {...response.headers};
   delete headers.connection;
   delete headers['keep-alive'];
-  let bytes = 0;
-  response.on('data', chunk => { bytes += chunk.length; });
-  const end = error => write({status: response.statusCode, bytes, hit: response.headers['x-cache'], error: error?.code});
+  let bytes = 0, latest = Date.now();
+  response.on('data', chunk => { bytes += chunk.length; latest = Date.now(); });
+  // Ends an answer that stalls. Every tool then asks again, and after three stalls it gets the source.
+  const watch = setInterval(() => {
+    if (Date.now() - latest < 30_000) return;
+    if (via === 'cache') failed();
+    response.destroy(new Error('stalled'));
+  }, 5000);
+  response.once('close', () => clearInterval(watch));
+  const end = error => write({status: response.statusCode, bytes, hit: response.headers['x-cache'], error: error && (error.code ?? error.message)});
   // An index of PyPI or NuGet names its files with full addresses. They have to lead back here.
   if (mirror && request.method === 'GET' && /^(pypi\.org\/simple\/|api\.nuget\.org\/v3\/|api\.nuget\.org\/v3-registration)/.test(host + path) && /json|html/.test(headers['content-type'])) {
     try {
