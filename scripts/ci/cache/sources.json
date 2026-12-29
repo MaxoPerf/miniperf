@@ -67,7 +67,7 @@
     "(dlcdn|downloads|archive)\\.apache\\.org/(dist/)?(jmeter|maven|httpd|apr)/.*\\.(tgz|zip|tar\\.gz|sha512|asc)$",
     "www\\.apache\\.org/dyn/closer\\.lua\\?action=download&filename=(jmeter|maven)/",
     "cdn\\.azul\\.com/",
-    "api\\.azul\\.com/metadata/v1/zulu/packages/?\\?",
+    "api\\.azul\\.com/(metadata/v1/zulu/packages|zulu/download/community/v1\\.0/bundles)/?\\?",
     "repo\\.msys2\\.org/msys/x86_64/[^/]+\\.pkg\\.tar\\.(zst|xz)(\\.sig)?$",
     "repo\\.msys2\\.org/msys/x86_64/",
     "builds\\.dotnet\\.microsoft\\.com/dotnet/(Sdk|Runtime|aspnetcore)/[0-9.]+/",

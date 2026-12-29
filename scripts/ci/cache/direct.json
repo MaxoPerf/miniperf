@@ -2,7 +2,7 @@
   {"host": "ci-cache\\.maxoperf\\.com", "why": "The download cache itself."},
   {"host": "github\\.com|(api|codeload|actions-proxy|glb-[0-9a-f]+)\\.github\\.com|(.+\\.)?actions\\.githubusercontent\\.com|.+\\.blob\\.core\\.windows\\.net", "why": "GitHub: checkout, the code of the actions, artifacts and caches between jobs. Release files are not among them: their host is closed."},
   {"host": ".+\\.githubapp\\.com|.+\\.internal|api\\.snapcraft\\.io|(_https\\._tcp\\.)?(motd|esm)\\.ubuntu\\.com", "why": "The machine itself: GitHub's agent and the timers of Ubuntu."},
-  {"host": "(www|accounts|clients\\d|content-autofill|optimizationguide-pa|safebrowsinghttpgateway|update)\\.(google|googleapis)\\.com|www\\.gstatic\\.com|edgedl\\.me\\.gvt1\\.com", "why": "Chrome asks these by itself while a test runs. Nothing depends on the answer."},
+  {"host": "((www|accounts|clients\\d|content-autofill|optimizationguide-pa|safebrowsinghttpgateway|update|clientservices)\\.(google|googleapis)|clients\\d\\.googleusercontent|www\\.gstatic|(.+\\.)?gvt1)\\.com", "why": "Chrome asks these by itself while a test runs. Nothing depends on the answer."},
   {"host": "ab\\.chatgpt\\.com", "why": "The Codex program asks this by itself when it starts."},
   {"host": "search\\.maven\\.org", "why": "Gatling asks for its newest version by itself when it starts. Nothing depends on the answer."},
   {"host": "(.+\\.)?invalid(\\..+\\.internal\\.cloudapp\\.net)?|.+\\.(test|example|localhost)|(.+\\.)?example\\.(com|org|net)", "why": "Made-up names in our tests."},
