@@ -224,11 +224,12 @@ One workflow, [`ci.yml`](.github/workflows/ci.yml), tests pull requests, pushes 
 
 Small fixes go into the open pull request, or wait for the next planned one. Do not open a pull request for each.
 
-**Every download goes through our cache.** [`download-cache`](.github/actions/download-cache/action.yml) runs right after the checkout. It starts a small process on the machine that asks our cache first and the source second, and it closes the names of the sources, so a download past it fails. Pull requests from forks have no password for the cache and get everything from the sources. Checksums and lock files are checked as before.
+**Every download goes through our proxy.** [`download-cache`](.github/actions/download-cache/action.yml) runs right after the checkout. It redirects the web connections of the machine to our proxy, which opens them, stores each file and serves it again, also while its source is down. A new tool or a new host needs no setting and no list. When the proxy does not answer, and in pull requests from forks, which have no password for it, the same downloads come from their sources. Checksums and lock files are checked as before.
 
-- A script that uses curl asks for the address with `cached` from [cached.sh](scripts/ci/cache/cached.sh). A step that starts Node.js sets `NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}`. pip, Maven, NuGet, apt and Docker need nothing.
-- `Every download went through the cache` is red when a job used a host or a file that the cache does not know. Add it to [sources.json](scripts/ci/cache/sources.json) and ask a maintainer to add it to the cache. When it is not a download, add the host with the reason to [direct.json](scripts/ci/cache/direct.json).
-- Jobs that sign, publish or verify a release do not use the cache.
+- The machine trusts the certificate of the proxy, [ca.crt](scripts/ci/cache/ca.crt). A program with a list of its own reads it from `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` or a similar variable, so pass these on when a test starts a program that downloads with an environment of its own. Java reads none of them: Maven asks the proxy through `~/.m2/settings.xml`.
+- Windows and the jobs in a container cannot redirect every connection. They send only the hosts of [config.json](scripts/ci/cache/config.json) through the proxy. Add a new host there. Its list `direct` names what is passed on unopened, with the reason.
+- `List the downloads` at the end of a job shows each host and the way it took.
+- The jobs that sign and publish a release do not use the proxy.
 
 CI finds a new `test/NAME.test.mjs` by itself. Always define your test, and skip it with a reason when its tool is missing, for example `{skip:!process.env.MINIPERF_K6_PATH&&'Set MINIPERF_K6_PATH'}`. A test that is not defined cannot be reported.
 

@@ -38,8 +38,7 @@ const archivePath='/'+name+'/-/'+name.split('/').at(-1)+'-'+version+'.tgz';
 const example=resolve('examples/api/journey/miniperf.yaml');
 const cwd=mkdtempSync(join(tmpdir(),'mini-npm-'));
 let registry;
-// The consumer below has an environment of its own, so our CI's download cache is named here.
-const upstream=process.env.CI_CACHE_LOCAL?process.env.CI_CACHE_LOCAL+'/registry.npmjs.org':'https://registry.npmjs.org';
+const upstream='https://registry.npmjs.org';
 const hits=[];
 const target=createServer((req,res)=>{
   hits.push([req.method,req.url,req.headers['x-fixture']]);
@@ -77,7 +76,9 @@ try{
   // Consumer installs get no publisher credentials, workspace links or user npm settings.
   const env={PATH:process.env.PATH,HOME:cwd,TMPDIR:cwd,npm_config_userconfig:join(cwd,'empty.npmrc'),
     npm_config_registry:registry,npm_config_globalconfig:join(cwd,'empty-global.npmrc'),npm_config_cache:join(cwd,'cache'),
-    npm_config_audit:'false',npm_config_fund:'false',npm_config_fetch_retries:'1',npm_config_yes:'true'};
+    npm_config_audit:'false',npm_config_fund:'false',npm_config_fetch_retries:'1',npm_config_yes:'true',
+    // Our CI's download proxy.
+    ...process.env.NODE_EXTRA_CA_CERTS && {NODE_EXTRA_CA_CERTS:process.env.NODE_EXTRA_CA_CERTS}};
   const run=async(cmd,...args)=>(await promisify(execFile)(cmd,args,{cwd,env,timeout:120000})).stdout.trim();
   assert.equal(await run('npx',spec,'--version'),'miniperf '+version);
   assert.match(await run('npx',spec,'plan',example,'--json'),/reserve/);

@@ -3,7 +3,6 @@
 # .github/actions/toolbox sources this file after npm ci and the build. Apache Bench, Siege and
 # Tsung are not here: their pinned packages exist only for Ubuntu 26.04 (install-classic.sh).
 set -euo pipefail
-source scripts/ci/cache/cached.sh
 : "${RUNNER_TEMP:?}" "${GITHUB_WORKSPACE:?}" "${GITHUB_ENV:?}" "${GITHUB_PATH:?}"
 : "${JAVA_HOME:?}" "${JAVA_8_HOME:?}" "${JAVA_25_HOME:?}" "${PYTHON_311:?}" "${PYTHON_312:?}"
 
@@ -54,7 +53,7 @@ fetch() {
     [ ! -s "$file" ] || break
     code=0
     curl --fail --location --continue-at - --retry 3 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 600 \
-      --speed-limit 50000 --speed-time 30 "$(cached "$url")" -o "$file.part" || code=$?
+      --speed-limit 50000 --speed-time 30 "$url" -o "$file.part" || code=$?
     case $code in 0) mv "$file.part" "$file" ;; 33) rm -f "$file.part" ;; esac
   done
   printf '%s  %s\n' "$sha" "$file" | sha256sum --check || { rm -f "$file"; return 1; }

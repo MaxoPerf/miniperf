@@ -46,19 +46,13 @@ jobs:
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22
           cache: npm
       - uses: actions/setup-python@v5
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           python-version: '3.12'
       - run: npm ci
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - name: Build the site outside the checkout
         run: |
@@ -75,7 +69,7 @@ jobs:
         run: node scripts/embed-yaml.mjs
       - name: Check generated schema reference
         run: node scripts/check-schemas.mjs
-      - name: Every download went through the cache
+      - name: List the downloads
         if: always()
         run: node scripts/ci/cache/report.mjs "site"
       - uses: actions/upload-pages-artifact@v3
