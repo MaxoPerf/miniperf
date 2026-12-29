@@ -242,7 +242,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           live = liveCases(dir, line => {
             const {timestamp, case:xml} = JSON.parse(line);
             const [item] = readJUnitCases(`<testsuite timestamp="${timestamp}">${xml}</testsuite>`);
-            return {key:item.label, events:caseEvents([item], identity)};
+            return {key:item.label, events:caseEvents([{...item, timestampAtEnd:true}], identity)};
           });
         }
         if (mocha) mochaIterations=await prepareMochaIterations(dir,cwd,script,mocha,{scenarioId,scenarioRef:execution.scenarioName,executor:requestedExecutor});
@@ -430,7 +430,12 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               if (executor !== 'playwright') {
                 const parsed = readJUnitCases(text);
                 cases.push(...new Map(parsed.map(item => [item.label, item])).values());
-                for (const item of cases) if (live?.sent.has(item.label)) alreadySent.add(item);
+                // The report has only the start of its suite. With seconds already written, that would be too early.
+                const late = executor === 'pytest' && (!wholePytest || !!live?.sent.size);
+                for (const item of cases) {
+                  if (live?.sent.has(item.label)) alreadySent.add(item);
+                  else if (late) Object.assign(item, {timestampMs:Date.now(), timestampAtEnd:true});
+                }
               } else {
                 const parsed = readPlaywrightCases(text,playwright);
                 filteredPlaywright = !!playwright?.explicit && parsed.attempts>0;

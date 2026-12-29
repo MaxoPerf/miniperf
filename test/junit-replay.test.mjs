@@ -87,3 +87,17 @@ test('blended history preserves failure counts without inventing success for mis
   assert.match(cases[1].error['#text'],/total errors of this type: 2/);
   assert.equal(cases[2].skipped.message,'Sample verdict unavailable');
 });
+
+// Bug: some cases have the time when they ended, and the report added their duration to it again.
+test('the time of a JUnit suite counts from starts, also for cases with an end time',async t=>{
+  for (const [name,cases] of Object.entries({
+    ends:[{timestamp:1000,elapsedMs:0,timestampAtEnd:true},{timestamp:10000,elapsedMs:9000,timestampAtEnd:true}],
+    starts:[{timestamp:1000,elapsedMs:0},{timestamp:1000,elapsedMs:9000}],
+  })) {
+    const dir = await workspace(t);
+    const reporter = createBuiltinReporter('junit-xml',{filename:'report.xml'},{results:new ResultAggregator(),artifactsDir:dir,projectDir:dir,output:assert.fail});
+    for (const [index,item] of cases.entries()) reporter.onSample({kind:'functional-case',executor:'selenium',label:'case '+index,status:'passed',...item});
+    await reporter.flush({});
+    assert.equal(parser.parse(await readFile(join(dir,'report.xml'),'utf8')).testsuites.testsuite.time,'9',name);
+  }
+});
