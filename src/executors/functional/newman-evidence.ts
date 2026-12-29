@@ -2,7 +2,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { EvidenceSample } from '../../evidence.js';
 import { errorSignature, reasonPhrase, stableLabelCatalogId } from '../../error-identity.js';
-import type { FunctionalCase, FunctionalIdentity } from './readers.js';
+import { liveFile, type LiveCase } from './live-cases.js';
+import { caseEvents, readNewmanCase, type FunctionalCase, type FunctionalIdentity } from './readers.js';
 
 // Keep only the prefix the shared redactor can examine, while retaining the measured length.
 const bodyPrefixBytes = 262144;
@@ -19,6 +20,7 @@ export async function prepareNewmanReporter(dir:string, capture:boolean):Promise
       // Newman clones items for the request event, dropping SDK parent links.
       // Keep just the immediate parent for this iteration's matching item.
       let current;
+      let written = 0, live = true;
       // pm.sendRequest raises 'request' too and Newman then reports the script's exchange as the
       // item's. Only the exchange outside the scripts is the item's own.
       let inScript = false, own;
@@ -31,6 +33,15 @@ export async function prepareNewmanReporter(dir:string, capture:boolean):Promise
         for (let i = rows.length - 1; own && i >= 0 && rows[i].cursor.ref === event.cursor.ref; i--)
           Object.assign(rows[i], {request:own.request, response:own.response,
             miniperfRequest:{...own.receipt, id:rows[i].cursor.httpRequestId}});
+        // The finished item, for results while the run goes on. All rows of an item are alike.
+        try {
+          const row = rows.at(-1);
+          if (!live || !event.cursor.ref || row?.cursor.ref !== event.cursor.ref) return;
+          const line = JSON.stringify({started:newman.summary.run.timings.started, row}) + '\\n';
+          written += Buffer.byteLength(line);
+          live = written <= 16 * 1024 * 1024;
+          if (live) require('fs').appendFileSync(require('path').join(__dirname, '..', '${liveFile}'), line, {mode:0o600});
+        } catch { live = false; }
       });
       newman.on('beforeItem', (_, event) => {
         own = undefined; inScript = false;
@@ -69,6 +80,18 @@ function headerMap(list:unknown):Record<string,string> {
     result[key] = result[key] === undefined ? header.value : result[key] + ', ' + header.value;
   }
   return result;
+}
+
+/** One line of the reporter, with the same events that the complete report gives for its item. */
+export function readNewmanLive(line:string, identity:FunctionalIdentity, capture:boolean):LiveCase {
+  const {started, row} = JSON.parse(line);
+  if (typeof row?.cursor?.ref !== 'string') throw new Error('Invalid Newman case');
+  const sample = readNewmanCase(row, started ?? Date.now());
+  const evidence = capture ? newmanExchange(row, sample, identity) : undefined;
+  return {key:row.cursor.ref, events:[
+    ...(evidence ? [{kind:'failed-exchange' as const, timestamp:evidence.timestamp, evidence}] : []),
+    ...caseEvents([sample], identity),
+  ]};
 }
 
 /** Preserve native Buffer JSON. Entries in forms and file names do not prove wire bytes. */

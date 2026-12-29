@@ -9,6 +9,7 @@ const {GITHUB_SHA: sha, GITHUB_REF: ref, GITHUB_EVENT_NAME: event, GITHUB_RUN_ID
   GITHUB_REPOSITORY, GITHUB_OUTPUT, GH_TOKEN} = process.env;
 class Denied extends Error {}
 class AwaitingChecks extends Denied {}
+class Unreachable extends AwaitingChecks {}
 function requireCheck(ok, message) {
   if (!ok) throw new Denied(message);
 }
@@ -19,7 +20,7 @@ const git = (...args) => execFileSync('git', args, {encoding: 'utf8', stdio: 'pi
 // A request or answer that the network cuts off says nothing about the checks. Bad JSON does: the caller refuses it.
 const unreachable = error => {
   if (error instanceof SyntaxError) throw error;
-  throw new AwaitingChecks('GitHub cannot be reached. Check the connection and retry.');
+  throw new Unreachable('GitHub cannot be reached. Check the connection and retry.');
 };
 
 async function pages(path, key, signal) {
@@ -27,11 +28,12 @@ async function pages(path, key, signal) {
   let total;
   for (let page = 1; page <= 10; page++) {
     const url = new URL('https://api.github.com/repos/' + repository + '/actions/' + path);
-    url.searchParams.set('per_page', '100');
+    // GitHub answers 502 after 10 seconds, and 100 jobs of a repeated run take longer than that.
+    url.searchParams.set('per_page', '30');
     url.searchParams.set('page', page);
     const response = await fetch(url, {headers: {Authorization: 'Bearer ' + GH_TOKEN}, redirect: 'error', signal}).catch(unreachable);
     requireCheck(![401, 403, 404].includes(response.status), 'Metadata access denied. Check actions: read and API limits.');
-    if (response.status >= 500) throw new AwaitingChecks('GitHub answered ' + response.status + '. Check GitHub status and retry.');
+    if (response.status >= 500) throw new Unreachable('GitHub answered ' + response.status + '. Check GitHub status and retry.');
     requireCheck(response.ok, 'Cannot read Actions metadata. Check GitHub status and retry.');
     const data = await response.json().catch(unreachable);
     if (page === 1) total = data.total_count;
@@ -98,10 +100,10 @@ async function release() {
     requireCheck(process.env.GITHUB_WORKFLOW_SHA === sha && (workflow('cli-publish') || (manual && workflow('image-publish'))),
       'Confirm from the main publishing workflow at the event revision.');
   }
-  // Only the automatic prerequisite can wait for reruns. Manual releases and writers fail immediately.
+  // Only the automatic prerequisite can wait for reruns. Manual releases and writers wait only while GitHub gives no answer.
   const wait = auto && mode === 'release';
-  const deadline = Date.now() + 180 * 60000;
-  const timeout = 'Timed out waiting for main CI. Re-run all release jobs after qualification.';
+  const deadline = Date.now() + (wait ? 180 : 5) * 60000;
+  const timeout = 'Timed out waiting for ' + (wait ? 'main CI' : 'GitHub') + '. Re-run all release jobs after qualification.';
   let previous;
   for (;;) {
     const remaining = deadline - Date.now();
@@ -114,8 +116,8 @@ async function release() {
     requireCheck(Date.now() < deadline, timeout);
     const errors = results.filter(r => r.status === 'rejected').map(r => r.reason);
     if (!errors.length) break;
-    const fatal = errors.find(error => !(error instanceof AwaitingChecks));
-    if (fatal || !wait) throw fatal || errors[0];
+    const fatal = errors.find(error => !(error instanceof (wait ? AwaitingChecks : Unreachable)));
+    if (fatal) throw fatal;
     const message = errors.map(error => error.message).join('\n');
     if (message !== previous) console.log(message);
     previous = message;

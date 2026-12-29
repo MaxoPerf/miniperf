@@ -11,7 +11,8 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
-import { newmanExchange, newmanReporter, prepareNewmanReporter } from './functional/newman-evidence.js';
+import { newmanExchange, newmanReporter, prepareNewmanReporter, readNewmanLive } from './functional/newman-evidence.js';
+import { liveCases, livePytestPlugin, loadsPytestLive, preparePytestLive } from './functional/live-cases.js';
 import { dotnetEnvironment, prepareDotnetLoad, standaloneAssembly, usesDotnetLoad } from './functional/dotnet-load.js';
 import {prepareJunit} from './functional/junit-source.js';
 import {prepareTestng,saveTestngReport} from './functional/testng-source.js';
@@ -210,8 +211,16 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
     let stdout=()=>'', stderr=()=>'', processed = false, done = false;
     let launchError: Error | undefined;
     let playwrightFailure=false, filteredPlaywright=false;
+    let live: ReturnType<typeof liveCases> | undefined;
     let completedNewmanFailures = false, completedMochaFailure = false, completedPytestFailures = 0, reportedFailure = false;
     const identity = {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor:requestedExecutor};
+    // Under the platform profile a failed case is a result, and a sample always names its users.
+    const profiled = (outer: LifecycleContext): LifecycleContext => !platform ? outer : Object.assign(Object.create(outer), {emit: async (event: Parameters<LifecycleContext['emit']>[0]) => {
+      if (event.kind === 'functional-case' && (event.status === 'failed' || event.status === 'broken')) reportedFailure = true;
+      if ('sampleKind' in event && event.sampleKind && (event as {concurrency?: number}).concurrency === undefined)
+        return outer.emit({...event, concurrency:Number(load.concurrency ?? 1), partitionId:'users'} as typeof event);
+      return outer.emit(event);
+    }});
     return {
       async prepare(context) {
         dir = await mkdtemp(join(tmpdir(), 'miniperf-functional-'));
@@ -226,6 +235,15 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (executor === 'newman') {
           newmanArgs = await newmanOptions(execution.scenario,load.iterations,cwd,dir);
           await prepareNewmanReporter(dir,execution.captureErrorBodies !== false);
+          live = liveCases(dir, line => readNewmanLive(line, {scenarioId,scenarioRef:execution.scenarioName,executor}, execution.captureErrorBodies !== false));
+        }
+        // Without the plugin, every case of pytest comes at the end.
+        if (wholePytest && await preparePytestLive(dir).then(() => true, () => false)) {
+          live = liveCases(dir, line => {
+            const {timestamp, case:xml} = JSON.parse(line);
+            const [item] = readJUnitCases(`<testsuite timestamp="${timestamp}">${xml}</testsuite>`);
+            return {key:item.label, events:caseEvents([item], identity)};
+          });
         }
         if (mocha) mochaIterations=await prepareMochaIterations(dir,cwd,script,mocha,{scenarioId,scenarioRef:execution.scenarioName,executor:requestedExecutor});
         if (pytestCase) await preparePytestSelection(dir);
@@ -324,8 +342,15 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         const childEnv = generated && executor==='selenium'
           ? seleniumEnvironment(context,base) : recordingEnvironment(context,base);
         const nativeEnv = executor==='nunit' || executor==='xunit' ? dotnetEnvironment(childEnv) : childEnv;
+        if (wholePytest && live) {
+          const plugin = ['-p',livePytestPlugin], env = {...nativeEnv, PYTHONPATH:[dir,nativeEnv.PYTHONPATH].filter(Boolean).join(delimiter)};
+          const probe = functionalCommand(executor, command, ['--help',...plugin], env);
+          if (settings.command === undefined || await loadsPytestLive(probe.file, probe.args, {cwd, env:probe.env, signal:context.signal})) args.push(...plugin);
+          else live = undefined;
+          context.signal.throwIfAborted();
+        }
         const invocation = functionalCommand(executor, command, args, nativeEnv);
-        child = spawn(invocation.file, invocation.args, { cwd, env: { ...invocation.env, ...browserSetup?.env, ...withPathFirst(invocation.env, browserSetup?.dirs ?? []), ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...(apiritifCapture && {PYTHONPATH:[dir,invocation.env.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,invocation.env.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,invocation.env)), ...(executor === 'playwright' && playwrightMetricsEnv(invocation.env.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+        child = spawn(invocation.file, invocation.args, { cwd, env: { ...invocation.env, ...browserSetup?.env, ...withPathFirst(invocation.env, browserSetup?.dirs ?? []), ...(playwright && {MINIPERF_PLAYWRIGHT_STEPS:playwright.explicit?'1':'0'}), ...publishEnvironment, ...robotIterations?.env, ...((apiritifCapture || (wholePytest && live)) && {PYTHONPATH:[dir,invocation.env.PYTHONPATH].filter(Boolean).join(delimiter)}), ...(executor === 'newman' && {NODE_PATH:[dir,invocation.env.NODE_PATH].filter(Boolean).join(delimiter)}), ...(pytestCase && pytestSelectionEnv(dir,executor as PytestFramework,pytestCase.id,invocation.env)), ...(executor === 'playwright' && playwrightMetricsEnv(invocation.env.NODE_OPTIONS)), ...(selectedCase && {MINIPERF_PLAYWRIGHT_CASE_ID:selectedCase.id, MINIPERF_PLAYWRIGHT_DISCOVERY:''}), PLAYWRIGHT_JSON_OUTPUT_NAME: join(dir, 'playwright.json'), MINIPERF_REPORT_DIR: dir }, stdio: apiritifCapture ? ['ignore','pipe','pipe','pipe'] : [dotnet ? 'pipe' : 'ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
         if (apiritifCapture) {
           const stream = child.stdio[3];
           if (!stream || !('read' in stream)) throw new Error('Missing Apiritif capture pipe');
@@ -339,13 +364,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         void close.catch(() => {});
       },
       async check(outer) {
-        // Under the platform profile a failed case is a result, and a sample always names its users.
-        const context: typeof outer = !platform ? outer : Object.assign(Object.create(outer), {emit: async (event: Parameters<typeof outer.emit>[0]) => {
-          if (event.kind === 'functional-case' && (event.status === 'failed' || event.status === 'broken')) reportedFailure = true;
-          if ('sampleKind' in event && event.sampleKind && (event as {concurrency?: number}).concurrency === undefined)
-            return outer.emit({...event, concurrency:Number(load.concurrency ?? 1), partitionId:'users'} as typeof event);
-          return outer.emit(event);
-        }});
+        const context = profiled(outer);
         if (!child || !close) throw new Error('Functional process was not started');
         const finished = done;
         if (platform && !finished && apiritifRun?.performance && execution.onApiritifWatermark) {
@@ -356,6 +375,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         if (dotnet) await dotnet.drain(context);
         if (mochaIterations) await mochaIterations.drain(context,finished);
         if (robotIterations) await robotIterations.drain(context);
+        if (!processed) await live?.drain(context);
         if (!finished) return false;
         const result = await close;
         let failure = formatDiagnostics(stdout(),stderr());
@@ -373,6 +393,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
           }
           const cases: FunctionalCase[] = [];
           const traces: { path: string; label: string }[] = [];
+          const alreadySent = new Set<FunctionalCase>();
           let seleniumResults: SeleniumResult[] = [];
           if (junit) {
             if (result.code !== 0 && result.code !== 1) throw new Error(`JUnit exited ${result.code ?? result.signal}: ${failure.trim()}`);
@@ -409,6 +430,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
               if (executor !== 'playwright') {
                 const parsed = readJUnitCases(text);
                 cases.push(...new Map(parsed.map(item => [item.label, item])).values());
+                for (const item of cases) if (live?.sent.has(item.label)) alreadySent.add(item);
               } else {
                 const parsed = readPlaywrightCases(text,playwright);
                 filteredPlaywright = !!playwright?.explicit && parsed.attempts>0;
@@ -440,7 +462,8 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
                 for (const item of newmanItems(report.run?.executions ?? [])) {
                   const sample = readNewmanCase(item,report.run?.timings?.started ?? Date.now());
                   cases.push(sample);
-                  if (execution.captureErrorBodies !== false) {
+                  if (live?.sent.has((item as {cursor?:{ref:string}}).cursor?.ref ?? '')) alreadySent.add(sample);
+                  else if (execution.captureErrorBodies !== false) {
                     const evidence = newmanExchange(item,sample,{scenarioId,scenarioRef:execution.scenarioName,executor});
                     if (evidence) await context.emit({kind:'failed-exchange',timestamp:evidence.timestamp,evidence});
                   }
@@ -476,7 +499,7 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
             }
           }
           if (junit) cases.splice(0, junit.sent);
-          const events = caseEvents(cases, {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor:requestedExecutor});
+          const events = caseEvents(cases.filter(item => !alreadySent.has(item)), {scenarioId, ...(execution.scenarioName ? {scenarioRef:execution.scenarioName} : {}), executor:requestedExecutor});
           for (const event of events) {
             // The native functional consolidator receives a setup case. Performance criteria read transaction samples.
             if (observedMissingSource && execution.functionalMode && event.kind !== 'functional-case') continue;
@@ -545,7 +568,11 @@ function moduleFor(requestedExecutor: 'pytest' | 'playwright' | 'mocha' | 'newma
         }
       },
       async postProcess(context) {
-        try { await captureDone; await dotnet?.drain(context); await mochaIterations?.drain(context,true); await robotIterations?.drain(context); }
+        try {
+          await captureDone; await dotnet?.drain(context); await mochaIterations?.drain(context,true); await robotIterations?.drain(context);
+          // A run that was stopped has no final check.
+          if (!processed) await live?.drain(profiled(context));
+        }
         finally {
           try { await robotIterations?.releaseEmptyFiles(); }
           finally { try { await providerSession?.release(); } finally { if (dir) await rm(dir, { recursive: true, force: true }); } }

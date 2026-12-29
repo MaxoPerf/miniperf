@@ -1,7 +1,8 @@
-import { mkdtemp, open, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { parseStrictJson } from '../../journey/strict-json.js';
+import {drainLines} from './live-cases.js';
 import { platformResults, pythonMask } from '../../result-profile.js';
 import type { FunctionalCase } from './readers.js';
 import { compileApiritifScenario } from './apiritif-expressions.js';
@@ -208,32 +209,17 @@ const block = 4 * 1024 * 1024;
 
 /** Read the whole lines that the run has added since the last call. A half line waits for the next call. */
 export async function drainApiritif(run: ApiritifRun): Promise<FunctionalCase[]> {
-  let file;
-  try { file = await open(run.report, 'r'); }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []; throw error; }
   const cases: FunctionalCase[] = [];
-  try {
-    const buffer = Buffer.alloc(block);
-    for (;;) {
-      const {bytesRead} = await file.read(buffer, 0, block, run.offset);
-      const end = buffer.subarray(0, bytesRead).lastIndexOf(10);
-      if (end < 0) {
-        if (bytesRead === block) throw new Error('Oversized Apiritif iteration');
-        break;
-      }
-      for (const line of buffer.toString('utf8', 0, end).split('\n')) {
-        if (line.startsWith('{"watermark"')) {
-          const parsed = watermark.safeParse(parseStrictJson(line));
-          if (!parsed.success) throw new Error('Invalid native Apiritif case');
-          run.before = Math.floor(parsed.data.watermark / 1000) * 1000;
-        } else {
-          cases.push(readLoadedApiritifCase(line));
-          run.sent++;
-        }
-        run.offset += Buffer.byteLength(line) + 1;
-      }
+  await drainLines(run, block, 'Oversized Apiritif iteration', line => {
+    if (line.startsWith('{"watermark"')) {
+      const parsed = watermark.safeParse(parseStrictJson(line));
+      if (!parsed.success) throw new Error('Invalid native Apiritif case');
+      run.before = Math.floor(parsed.data.watermark / 1000) * 1000;
+    } else {
+      cases.push(readLoadedApiritifCase(line));
+      run.sent++;
     }
-  } finally { await file.close(); }
+  });
   return cases;
 }
 
