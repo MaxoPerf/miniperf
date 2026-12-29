@@ -1,6 +1,6 @@
 # Usage data
 
-MiniPerf sends one small, anonymous message to MaxoPerf when a command ends. It tells the maintainers which commands, engines and versions people use, so that they fix and test what is used. The message has no id and nothing that identifies you, your machine, your files or your target. You can turn it off in three ways and look at it before anything leaves.
+MiniPerf sends one small, anonymous message to MaxoPerf when a command ends. It tells the maintainers which commands, engines and versions people use, so that they fix and test what is used. The message has no id and nothing that identifies you, your machine, your files or your target. You can turn it off with `MINIPERF_TELEMETRY=0`, with the standard `DO_NOT_TRACK=1` or with a setting for good, and look at it before anything leaves.
 
 The first command that is about to send prints a notice on standard error, once per machine, only on a terminal:
 
@@ -63,11 +63,12 @@ One of these is enough. Nothing is sent and no state file is written.
 | PowerShell | `$env:MINIPERF_TELEMETRY = "0"` |
 | cmd | `set MINIPERF_TELEMETRY=0` |
 | GitHub Actions | `env:` with `MINIPERF_TELEMETRY: "0"` on the job or the workflow |
-| For good, on this machine | `telemetry: false` in `~/.miniperf-rc` (JSON or YAML) |
+| Any shell, standard variable | `DO_NOT_TRACK=1` |
+| For good, on this machine | `telemetry: false` in `~/.miniperf-rc` (JSON or YAML). `off`, `no` and `0` work like `false`. |
 
 Only `~/.miniperf-rc` counts for the key. The same key in a project file does nothing. A file that exists and cannot be read keeps MiniPerf silent.
 
-The three variables read differently:
+The two variables and the setting read differently. The setting in `~/.miniperf-rc` follows the words of `MINIPERF_TELEMETRY`. The three variables are:
 
 | Variable | Sends nothing when | Anything else |
 | --- | --- | --- |
@@ -102,7 +103,7 @@ The line starts with `miniperf usage data: ` and the event exactly as this comma
 
 ## When it stays silent
 
-Besides the opt-outs and the cases in the table above, `--help`, `--version` and a bare `miniperf` send nothing, and neither does a run that you force to quit with a second Ctrl+C.
+Besides the opt-outs and the cases in the table above, `--help`, `--version` and a bare `miniperf` send nothing, and neither does a command that you force to quit with a second Ctrl+C when it does not end within 15 seconds. A command that ends sooner after the second Ctrl+C still sends its message. A cloud start that you stop with Ctrl+C sends nothing, also while it follows the run.
 
 A command costs at most one second at the end. It never prints an error, never changes the exit code and never keeps the process open. After a failed send, which includes a refused connection, a status outside 200 to 299 and a timeout, MiniPerf does not try again on that machine for 24 hours. A firewall therefore costs one second a day.
 

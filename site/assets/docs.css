@@ -102,7 +102,7 @@ article>p:first-child{font-size:17px}
 .actions button:hover{background:var(--ctp-lavender);border-color:var(--ctp-lavender);color:var(--on-accent)}
 figure{margin:24px 0 30px;border:1px solid var(--ctp-surface0);border-radius:var(--r);overflow:hidden;background:var(--code)}
 img,video{max-width:100%;height:auto;display:block}
-figcaption,footer,.filter,.item{justify-content:space-between}
+figcaption,.filter,.item{justify-content:space-between}
 figcaption{padding:9px 15px;border-top:1px solid var(--line);font:500 14px/1.5 var(--sans)}
 .toggle{padding:6px 14px;color:var(--white);min-width:76px}
 figcaption [role=status]:empty{display:none}
@@ -118,6 +118,7 @@ pre{overflow:auto;padding:42px 18px 16px;max-height:600px;border-radius:var(--r)
 .code>pre[data-language]::before{content:attr(data-language);position:absolute;top:11px;left:14px;text-transform:uppercase;letter-spacing:.08em;font:600 10.5px/1 var(--mono);color:var(--ctp-subtext0);background:var(--ctp-surface0);border-radius:5px;padding:4px 7px}
 .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:10px;scrollbar-width:thin;margin:18px 0}
 table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px}
+td code{overflow-wrap:normal}
 td,th{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);min-width:110px;vertical-align:top;line-height:1.5}
 tr:last-child td{border-bottom:0}
 th{background:var(--panel);color:var(--ctp-text);font-weight:600;white-space:nowrap;position:sticky;top:0}
@@ -208,6 +209,7 @@ main{padding-top:22px}
 [id]{scroll-margin-top:20px}
 }
 @media(max-width:550px){
+.code>pre[data-language="text"]{white-space:pre-wrap;overflow-wrap:anywhere}
 .top{flex-wrap:wrap;gap:0 10px;padding-block:6px}
 .sites{width:100%;justify-content:space-between;border-top:1px solid var(--line);margin-top:5px}
 .tiles{grid-template-columns:1fr}

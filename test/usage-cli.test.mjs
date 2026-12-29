@@ -8,6 +8,7 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {pathToFileURL} from 'node:url';
 
 const cli=resolve('dist/cli.js');
 const marker='MARKER_8f3a9c';
@@ -54,6 +55,17 @@ async function rig(t,mode='ok'){
   return {dir,home,project,env,state,run,collector,events,raw,port,tport};
 }
 
+/** A local engine plugin, written as files so that nothing is installed. */
+function enginePlugin(dir,name,check){
+  const plugin=join(dir,'node_modules',name);
+  mkdirSync(plugin,{recursive:true});
+  writeFileSync(join(plugin,'package.json'),JSON.stringify({name,version:'1.0.0',type:'module',exports:'./index.mjs'}));
+  writeFileSync(join(plugin,'index.mjs'),`export default {manifest:{id:'${name}',packageVersion:'1.0.0',sdkVersion:'^0.1.0',configSchema:{type:'object'},
+    hooks:['check'],sampleKinds:['transaction'],controls:[],capabilities:[]},
+    contributions:{executors:{'${name}':{create:()=>({check:${check}})}}}};`);
+  writeFileSync(join(dir,'plugin.yaml'),`settings: {plugins: [${name}]}\nexecution:\n  - executor: '${name}:${name}'\n    scenario: s\nscenarios:\n  s: {requests: []}\n`);
+}
+
 test('M5 one event per command, and none for help, version or a bare miniperf',async t=>{
   const r=await rig(t);
   await r.run(['check',r.project]);
@@ -76,7 +88,7 @@ test('M5 ci with two files is one event with the union; watch and import are one
   assert.ok([0,1].includes(ci.status),ci.stderr);
   const sent=r.events().filter(e=>e.command==='ci');
   assert.equal(r.events().length,1,JSON.stringify(r.events()));
-  assert.equal(sent[0].script,'journey');assert.ok(sent[0].executors.includes('http'));
+  assert.equal(sent[0].script,'journey');assert.deepEqual(sent[0].executors,['http','journey']);
   r.raw.length=0;
   const watch=r.run(['watch','check',r.project],{signal:'SIGTERM',when:/--- miniperf check/});
   const w=await watch;assert.equal(w.status,0,w.stderr);
@@ -128,6 +140,8 @@ test('M7 each opt-out stops the request and the state file; debug prints and sen
     const out=await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY:'debug',...env}});
     assert.match(out.stderr,new RegExp('miniperf usage data: not sent, '+reason.replace(/[.~]/g,'\\$&')),reason);
   });
+  writeFileSync(join(home,'.miniperf-rc'),'telemetry: off');
+  assert.match((await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY:'debug'}})).stderr,/not sent, telemetry is false in ~\/\.miniperf-rc/);
   writeFileSync(join(home,'.miniperf-rc'),'{ nope');
   assert.match((await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY:'debug'}})).stderr,/not sent, ~\/\.miniperf-rc cannot be read/);
   rmSync(join(home,'.miniperf-rc'));
@@ -153,9 +167,16 @@ test('M8 nothing taken from a file, an address, a header, the environment, a plu
   await r.run(['check','--executor',marker,r.project],{env});
   await r.run(['run','http://'+marker+'.invalid/path?q='+marker],{env});
   await r.run(['--'+marker],{env});
-  assert.ok(r.raw.length>=3,'events expected, got '+r.raw.length);
-  for(const request of r.raw)assert.equal(JSON.stringify(request).includes(marker),false,JSON.stringify(request));
-  assert.ok(r.events().some(e=>e.error===null&&e.result!=='passed'||e.result==='error'));
+  // An engine from a plugin, with the marker in the package, plugin and engine names.
+  const name=marker.toLowerCase().replace('_','-');
+  enginePlugin(r.dir,name,'()=>true');
+  const own=await r.run(['run','plugin.yaml'],{env:{...env,MAXOPERF_RUN_ID:undefined,MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1'}});
+  assert.equal(own.status,0,own.stdout+own.stderr);
+  for(const request of r.raw)assert.equal(JSON.stringify(request).toLowerCase().includes(name)||JSON.stringify(request).includes(marker),false,JSON.stringify(request));
+  const events=r.events();
+  assert.equal(events.length,6,JSON.stringify(events));
+  assert.deepEqual([events[1].command,events[1].result,events[1].error],['run','error',null]);
+  assert.deepEqual([events[5].executors,events[5].result],[['custom'],'passed']);
 });
 
 test('M9 the notice: once, on a terminal, after the output, never when it cannot be true',async t=>{
@@ -207,6 +228,14 @@ print(json.dumps({'stdout':p.stdout.decode(),'stderr':buf.decode(),'status':p.re
   // Plain without colour.
   const calm=await fresh(['check','PROJECT'],{NO_COLOR:'1'});
   assert.ok(calm.out.stderr.includes(plain));assert.equal(calm.out.stderr.includes('\x1b['),false);
+  // Machine output is the same with and without telemetry, and the command still counts.
+  const machine=await rig(t);
+  const without=await terminal2(machine,py,['check',machine.project,'--json'],{MINIPERF_TELEMETRY:'0'});
+  assert.equal(machine.raw.length,0);
+  const withIt=await terminal2(machine,py,['check',machine.project,'--json']);
+  assert.deepEqual([withIt.stdout,withIt.stderr,withIt.status],[without.stdout,without.stderr,without.status]);
+  assert.ok(without.stdout.length>0);
+  assert.deepEqual(machine.events().map(e=>e.command),['check']);
   // A pipe on standard error: nothing is shown, and the notice is not spent.
   const piped=await rig(t);
   const quiet=await piped.run(['check',piped.project]);
@@ -220,8 +249,8 @@ print(json.dumps({'stdout':p.stdout.decode(),'stderr':buf.decode(),'status':p.re
   assert.equal(none.stderr.includes('anonymous usage data'),false);
   assert.equal(locked.raw.length,0);
 });
-const terminal2=(x,py,args)=>new Promise((done,fail)=>{
-  const child=spawn('python3',['-I','-c',py,process.execPath,cli,...args],{cwd:x.dir,env:{...x.env,TERM:'xterm-256color'}});
+const terminal2=(x,py,args,env={})=>new Promise((done,fail)=>{
+  const child=spawn('python3',['-I','-c',py,process.execPath,cli,...args],{cwd:x.dir,env:{...x.env,TERM:'xterm-256color',...env}});
   let out='';child.stdout.on('data',d=>out+=d);child.on('error',fail);child.on('close',()=>done(JSON.parse(out)));
 });
 
@@ -245,6 +274,10 @@ test('M10 a child that the assistant starts reports as the assistant with the st
   assert.deepEqual(await probe(ok),{MINIPERF_USAGE_PARENT:r.state,MINIPERF_TELEMETRY_URL:r.env.MINIPERF_TELEMETRY_URL});
   for(const more of [{MINIPERF_TELEMETRY:'0'},{DO_NOT_TRACK:'1'},{MINIPERF_TELEMETRY_URL:'',MINIPERF_DISABLE_DOWNLOADS:'1'},{MINIPERF_TELEMETRY_URL:'',MAXOPERF_RUN_ID:'x'}])
     assert.deepEqual(await probe({...ok,...more}),{MINIPERF_TELEMETRY:'0'},JSON.stringify(more));
+  // Debug and the CI or MaxoPerf fact must reach a child that runs with a clean environment.
+  assert.deepEqual(await probe({...ok,MINIPERF_TELEMETRY:'debug'}),{MINIPERF_USAGE_PARENT:r.state,MINIPERF_TELEMETRY_URL:r.env.MINIPERF_TELEMETRY_URL,MINIPERF_TELEMETRY:'debug'});
+  assert.equal((await probe({...ok,CI:'true'})).MINIPERF_USAGE_QUIET,'ci');
+  assert.equal((await probe({...ok,MAXOPERF_RUN_ID:'x'})).MINIPERF_USAGE_QUIET,'maxoperf');
   writeFileSync(join(r.home,'.miniperf-rc'),'{"telemetry":false}');
   assert.deepEqual(await probe(ok),{MINIPERF_TELEMETRY:'0'});
   rmSync(join(r.home,'.miniperf-rc'));
@@ -265,6 +298,56 @@ test('M11 Ctrl+C and SIGTERM report stopped and end the process as before',async
     assert.deepEqual(r.events().map(e=>[e.command,e.result]),[['run','stopped']],signal);
     await delay(50);
   }
+});
+
+test('M11 Ctrl+C typed in the live dashboard reports stopped',{skip:process.platform==='win32'},async t=>{
+  const r=await rig(t);
+  // A classic project: the journey dashboard has its own stop path, which the signal case above shares.
+  enginePlugin(r.dir,'endless',`()=>new Promise(done=>setTimeout(done,200,false))`);
+  // In raw mode the key reaches the dashboard and no signal is sent.
+  const py=`import os,pty,subprocess,sys,fcntl,termios,struct,select,time
+m,s=pty.openpty();fcntl.ioctl(s,termios.TIOCSWINSZ,struct.pack('HHHH',30,100,0,0))
+p=subprocess.Popen(sys.argv[1:],stdin=s,stdout=s,stderr=s);os.close(s);buf=b'';pressed=False;end=time.time()+30
+while time.time()<end:
+  if select.select([m],[],[],0.1)[0]:
+    try: d=os.read(m,4096)
+    except OSError: break
+    if not d: break
+    buf+=d
+  if not pressed and b'00:0' in buf: time.sleep(0.3);os.write(m,b'\\x03');pressed=True
+if p.poll() is None: time.sleep(1)
+if p.poll() is None: p.kill()
+sys.stdout.write(('pressed ' if pressed else 'never ')+buf.decode(errors='replace')[-2000:]);p.wait()`;
+  const out=await new Promise((done,fail)=>{
+    const child=spawn('python3',['-I','-c',py,process.execPath,cli,'run','plugin.yaml'],{cwd:r.dir,env:{...r.env,TERM:'xterm-256color',MINIPERF_ALLOW_UNSIGNED_PLUGINS:'1'}});
+    let text='';child.stdout.on('data',d=>text+=d);child.on('error',fail);child.on('close',()=>done(text));
+  });
+  assert.ok(out.startsWith('pressed '),out);
+  assert.deepEqual(r.events().map(e=>[e.command,e.result,e.startedBy]),[['run','stopped','terminal']],out);
+});
+
+test('M10 the load run that the assistant starts reports as the assistant, and not at all when the assistant is opted out',{skip:!['linux','darwin'].includes(process.platform)},async t=>{
+  const r=await rig(t);
+  const work=join(r.dir,'work');mkdirSync(work);
+  const origin=`http://127.0.0.1:${r.tport}`;
+  writeFileSync(join(work,'run.json'),JSON.stringify({execution:[{executor:'k6',scenario:'s',concurrency:1,iterations:1,'cohort-control':{'max-vus':1}}],
+    scenarios:{s:{requests:[origin+'/x']}}}));
+  // A stand-in for k6: the event is about the command that the assistant starts, not about its engine.
+  const k6=join(r.dir,'k6');writeFileSync(k6,'#!/bin/sh\nexit 1\n',{mode:0o755});
+  const launcher=`const {LocalRunSessions}=await import(${JSON.stringify(pathToFileURL(resolve('dist/assistant/local-run.js')).href)});
+    const sessions=await LocalRunSessions.create(process.argv[1],process.argv[2]);
+    const {planDigest}=await sessions.review('run.json');
+    const handle=await sessions.start('run.json',planDigest);
+    while(handle.state!=='exited')await new Promise(done=>setTimeout(done,50));
+    await sessions.close();`;
+  const start=more=>new Promise((done,fail)=>{
+    const child=spawn(process.execPath,['--input-type=module','-e',launcher,work,origin],{env:{...r.env,MINIPERF_K6_PATH:k6,...more},stdio:['ignore','ignore','pipe']});
+    let text='';child.stderr.on('data',d=>text+=d);child.on('error',fail);child.on('close',status=>status?fail(Error(text)):done());
+  });
+  await start({MINIPERF_TELEMETRY:'0'});
+  assert.equal(r.raw.length,0);assert.equal(existsSync(r.state),false);
+  await start({});
+  assert.deepEqual(r.events().map(e=>[e.command,e.startedBy,e.executors]),[['run','assistant',['k6']]]);
 });
 
 test('M12 on a managed worker: silent without an address, with one the source is maxoperf and no install facts',async t=>{

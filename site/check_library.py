@@ -51,6 +51,10 @@ pages={f:Page(f) for f in site.rglob('*.html')}
 for f,page in pages.items():
     if not page.moved and '<footer>' in f.read_text():
         assert any(l.endswith('docs-telemetry.html') for l in page.links),f'{f} lacks the Usage data link'
+# The usage data page names every way off and the second Ctrl+C rule exactly.
+tel=(site/'library/docs-telemetry.html').read_text()
+assert 'DO_NOT_TRACK=1</code>' in tel and 'three ways' not in tel,'usage data page: ways to turn it off'
+assert 'within 15 seconds' in tel and 'off</code>, <code>no</code> and <code>0</code>' in tel,'usage data page: Ctrl+C or rc words'
 if len(sys.argv)>2:
     baseline=Path(sys.argv[2]).resolve()
     assert baseline!=site and (baseline/'library/index.html').is_file(),baseline

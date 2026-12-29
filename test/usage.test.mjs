@@ -1,10 +1,10 @@
 // tier: unit
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {chmodSync,mkdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {chmodSync,mkdirSync,readdirSync,mkdtempSync,readFileSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {buildEvent,emptyFacts,noteInto,readState,saveState,silence,stateFile} from '../dist/usage.js';
+import {buildEvent,emptyFacts,noteInto,readEnv,readState,saveState,silence,stateFile} from '../dist/usage.js';
 import {errorCode,knownErrorCodes} from '../dist/error-docs.js';
 import {lintConfig} from '../dist/lint.js';
 
@@ -74,7 +74,10 @@ test('M4 telemetry: false in the personal file, in JSON and in YAML; a damaged f
   assert.equal(reason(t,{},{rc:'telemetry: false\nsettings: {}\n'}),'telemetry is false in ~/.miniperf-rc');
   assert.equal(reason(t,{},{rc:'{}\n'}),undefined);
   assert.equal(reason(t,{},{rc:'telemetry: true'}),undefined);
-  assert.equal(reason(t,{},{rc:'{"telemetry":"false"}'}),undefined);
+  // Like the environment switch: anything that does not clearly mean on turns it off.
+  for(const value of ['"false"','"off"','0','"no"','"disabled"'])
+    assert.equal(reason(t,{},{rc:'{"telemetry":'+value+'}'}),'telemetry is false in ~/.miniperf-rc',value);
+  for(const value of ['"on"','1','"yes"','null'])assert.equal(reason(t,{},{rc:'{"telemetry":'+value+'}'}),undefined,value);
   assert.equal(reason(t,{},{rc:'{"telemetry": '}),'~/.miniperf-rc cannot be read');
   assert.equal(reason(t,{},{rc:'- a\n- b\n'}),'~/.miniperf-rc cannot be read');
 });
@@ -161,4 +164,27 @@ test('the linter knows the telemetry key and still catches a typo of it',()=>{
   const execution=[{executor:'external-results-loader','data-file':'data.jtl'}];
   assert.deepEqual(lintConfig({execution,telemetry:false}).problems,[]);
   assert.match(lintConfig({execution,telemetri:false}).problems[0].message,/Did you mean 'telemetry'\?/);
+});
+
+test('names are read without regard to case on Windows only',()=>{
+  const source={Do_Not_Track:'1',miniperf_telemetry:'0'};
+  assert.equal(readEnv(source,'win32').DO_NOT_TRACK,'1');
+  assert.equal(readEnv(source,'win32').MINIPERF_TELEMETRY,'0');
+  assert.equal(readEnv(source,'linux').DO_NOT_TRACK,undefined);
+});
+
+test('a child told that its parent is in CI or on MaxoPerf is quiet like it',t=>{
+  const m=machine(t);
+  const ci=buildEvent({...m.c,env:{MINIPERF_USAGE_QUIET:'ci'}},end(),{});
+  assert.deepEqual([ci.ci,ci.source,ci.firstRun,ci.firstThisMonth],[true,'local',false,false]);
+  const worker=buildEvent({...m.c,env:{MINIPERF_USAGE_QUIET:'maxoperf'}},end(),{});
+  assert.deepEqual([worker.ci,worker.source,worker.firstRun,worker.firstThisMonth],[false,'maxoperf',false,false]);
+});
+
+test('a failed rename leaves no temporary file behind',t=>{
+  const m=machine(t);
+  const target=join(m.home,'usage.json');
+  mkdirSync(join(target,'keep'),{recursive:true});
+  saveState(target,{notice:true});
+  assert.deepEqual(readdirSync(m.home),['usage.json']);
 });

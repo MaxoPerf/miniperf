@@ -295,7 +295,7 @@ miniperf run journey.yaml --cores 4
 
 ## Usage data
 
-When a command ends, MiniPerf sends one anonymous message with the command, the engines, a range of users and the result. It never contains file names, addresses, prompts or error text. `MINIPERF_TELEMETRY=0`, `DO_NOT_TRACK=1` or `telemetry: false` in `~/.miniperf-rc` turns it off, and `MINIPERF_TELEMETRY=debug` shows the message without sending it. `--help`, `--version`, a source checkout and `MINIPERF_DISABLE_DOWNLOADS` send nothing. Where another page calls a command offline, it means that the command sends no test traffic. Read [Usage data](../../docs/telemetry.md) for every field and every case.
+When a command ends, MiniPerf sends one anonymous message with the command, the engines, a range of users and the result. It never contains file names, addresses, prompts or error text. `MINIPERF_TELEMETRY=0`, `DO_NOT_TRACK=1` or `telemetry: false` (`off`, `no` and `0` work too) in `~/.miniperf-rc` turns it off, and `MINIPERF_TELEMETRY=debug` shows the message without sending it. `--help`, `--version`, a source checkout and `MINIPERF_DISABLE_DOWNLOADS` send nothing. Where another page calls a command offline, it means that the command sends no test traffic. Read [Usage data](../../docs/telemetry.md) for every field and every case.
 
 ```sh
 MINIPERF_TELEMETRY=debug miniperf doctor

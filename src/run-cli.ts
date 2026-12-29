@@ -244,9 +244,9 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       // Without a terminal on both ends there is no dashboard: print the rows and the summary instead.
       const dashboard=terminalSettings.mode !== 'plain' && Boolean(process.stdin.isTTY && process.stdout.isTTY);
       terminal=!dashboard ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter,described) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls,handoff:{project:projectFile}, evidence:()=>output!.evidence.items(),
-        meta, evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new KeyboardInterrupt()),
+        meta, evidenceEnabled:captureEnabled(settings), onStop:()=>{noteStopped();controller.abort(new KeyboardInterrupt());},
         // A second Ctrl+C while the run is still stopping closes the dashboard but lets teardown hooks, child servers and the saved verdict finish; only a bounded wait ends the process.
-        onExit:()=>{terminal?.dispose();forced=true;setTimeout(()=>process.exit(130),FORCE_EXIT_MS).unref();}});
+        onExit:()=>{noteStopped();terminal?.dispose();forced=true;setTimeout(()=>process.exit(130),FORCE_EXIT_MS).unref();}});
       if (terminal.interactive) {
         held = [];
         // The same report a piped run prints, left in the scrollback after the dashboard closes.

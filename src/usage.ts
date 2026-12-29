@@ -1,4 +1,4 @@
-import {accessSync,constants,existsSync,mkdirSync,readFileSync,renameSync,statSync,writeFileSync} from 'node:fs';
+import {accessSync,constants,existsSync,mkdirSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {dirname,isAbsolute,join} from 'node:path';
 import {parse} from 'yaml';
@@ -13,7 +13,10 @@ const pageUrl='https://miniperf.io/library/docs-telemetry.html';
 const day=24*60*60*1000;
 const startedAt=Date.now();
 // Commands delete MAXOPERF_* variables while they run, so the environment is read once, when this file loads.
-const env0:NodeJS.ProcessEnv={...process.env};
+// Windows names are case-insensitive but a copy is not, so the copy keeps upper-case names there.
+export const readEnv=(source:NodeJS.ProcessEnv,platform:string):NodeJS.ProcessEnv=>
+  platform==='win32'?Object.fromEntries(Object.entries(source).map(([name,value])=>[name.toUpperCase(),value])):{...source};
+const env0=readEnv(process.env,process.platform);
 const own=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')) as {version:string};
 
 export interface Context{env:NodeJS.ProcessEnv;home:string;version:string;now:number}
@@ -46,8 +49,9 @@ export function startUsage(argv:string[],commands:readonly string[]){
 export const noteStopped=()=>{stopped=true;};
 export const noteError=(text:string)=>{message??=text;};
 
-const isCi=(env:NodeJS.ProcessEnv)=>Boolean(env.CI&&env.CI.toLowerCase()!=='false'||env.TF_BUILD||env.JENKINS_URL||env.TEAMCITY_VERSION);
-const managed=(env:NodeJS.ProcessEnv)=>Boolean(env.MAXOPERF_RUN_ID);
+// MINIPERF_USAGE_QUIET carries the parent's CI or MaxoPerf fact to a child that runs with a clean environment.
+const isCi=(env:NodeJS.ProcessEnv)=>Boolean(env.CI&&env.CI.toLowerCase()!=='false'||env.TF_BUILD||env.JENKINS_URL||env.TEAMCITY_VERSION)||env.MINIPERF_USAGE_QUIET==='ci';
+const managed=(env:NodeJS.ProcessEnv)=>Boolean(env.MAXOPERF_RUN_ID)||env.MINIPERF_USAGE_QUIET==='maxoperf';
 
 /** The settings folder of the saved AI settings. */
 export function stateFile(c:Pick<Context,'env'|'home'>){
@@ -60,12 +64,12 @@ export function readState(file:string):State{
   catch{return {};}
 }
 export function saveState(file:string,state:State){
+  const temp=file+'.'+process.pid+'.tmp';
   try{
     mkdirSync(dirname(file),{recursive:true,mode:0o700});
-    const temp=file+'.'+process.pid+'.tmp';
     writeFileSync(temp,JSON.stringify(state)+'\n',{mode:0o600});
     renameSync(temp,file);
-  }catch{/* the next command tries again, or stays silent */}
+  }catch{try{rmSync(temp,{force:true});}catch{}/* the next command tries again, or stays silent */}
 }
 function writable(file:string){
   let dir=dirname(file);
@@ -73,17 +77,20 @@ function writable(file:string){
   try{if(!statSync(dir).isDirectory())return false;accessSync(dir,constants.W_OK);if(existsSync(file))accessSync(file,constants.W_OK);return true;}catch{return false;}
 }
 
+// Anything that does not clearly mean on turns telemetry off, in the environment and in the personal file.
+const off=(value:unknown)=>value!==undefined&&value!==null&&!['','1','true','on','yes','debug'].includes(String(value).toLowerCase());
+
 /** The first reason this machine stays silent, in the order of the rules, or undefined. The text is what `debug` prints. */
 export function silence(c:Context):string|undefined{
-  const {env}=c,switchValue=env.MINIPERF_TELEMETRY;
-  if(switchValue!==undefined&&!['','1','true','on','yes','debug'].includes(switchValue.toLowerCase()))return 'MINIPERF_TELEMETRY is off';
+  const {env}=c;
+  if(off(env.MINIPERF_TELEMETRY))return 'MINIPERF_TELEMETRY is off';
   if(env.DO_NOT_TRACK&&env.DO_NOT_TRACK!=='0')return 'DO_NOT_TRACK is set';
   const personal=join(c.home,'.miniperf-rc');
   if(existsSync(personal)){
     try{
       const rc=parse(readFileSync(personal,'utf8'))??{};
       if(typeof rc!=='object'||Array.isArray(rc))throw Error('not a mapping');
-      if((rc as {telemetry?:unknown}).telemetry===false)return 'telemetry is false in ~/.miniperf-rc';
+      if(off((rc as {telemetry?:unknown}).telemetry))return 'telemetry is false in ~/.miniperf-rc';
     }catch{return '~/.miniperf-rc cannot be read';}
   }
   if(!env.MINIPERF_TELEMETRY_URL){
@@ -128,8 +135,9 @@ export function buildEvent(c:Context,end:Ending,state:State){
 /** What a child process must be given so that it neither ignores an opt-out nor counts as a new install. */
 export function childUsageEnv():Record<string,string>{
   const c=here();
+  const quiet=isCi(env0)?'ci':managed(env0)?'maxoperf':undefined;
   return silence(c)!==undefined?{MINIPERF_TELEMETRY:'0'}
-    :{MINIPERF_USAGE_PARENT:stateFile(c),...(env0.MINIPERF_TELEMETRY_URL&&{MINIPERF_TELEMETRY_URL:env0.MINIPERF_TELEMETRY_URL})};
+    :{MINIPERF_USAGE_PARENT:stateFile(c),...(quiet&&{MINIPERF_USAGE_QUIET:quiet}),...(env0.MINIPERF_TELEMETRY?.toLowerCase()==='debug'&&{MINIPERF_TELEMETRY:'debug'}),...(env0.MINIPERF_TELEMETRY_URL&&{MINIPERF_TELEMETRY_URL:env0.MINIPERF_TELEMETRY_URL})};
 }
 
 /** Called once at the end of a command. Never throws, never prints an error, takes at most a second. */
@@ -157,7 +165,8 @@ export async function sendUsage(exitCode:number){
       await response.body?.cancel();
       sent=response.status>=200&&response.status<300;
     }catch{/* the pause below is the answer */}
-    const next:State={...state};
+    // Another command may have saved since the start: merge into what is on disk now.
+    const next:State={...readState(file),...(state.notice&&{notice:true})};
     if(sent){delete next.failedAt;if(!quiet)next.month=new Date(c.now).toISOString().slice(0,7);}
     else next.failedAt=Date.now();
     saveState(file,next);
