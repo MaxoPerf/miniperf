@@ -2,6 +2,7 @@
  * Live results of a local run. Tails the per-second KPI file and sends it to MaxoPerf.
  * It runs beside the load test and only ever warns: nothing here may fail or delay the run.
  */
+import {fetch} from '../fetch.js';
 import {createHash,randomUUID} from 'node:crypto';
 import {open} from 'node:fs/promises';
 import {expandOutcomeRows} from '../outcome-segments.js';

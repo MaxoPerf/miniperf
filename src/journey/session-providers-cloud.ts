@@ -1,4 +1,5 @@
 /** Cloud browser grids (BrowserStack, LambdaTest, Browserbase, Sauce Labs) as BrowserSessionProviders. */
+import {fetch} from '../fetch.js';
 import {randomUUID} from 'node:crypto';
 import {SessionError,type BrowserSessionProvider,type LaunchRequest,type ProviderSession,type SessionProtocols} from './session-provider.js';
 

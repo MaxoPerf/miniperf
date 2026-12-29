@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import { createHash } from 'node:crypto';
 
 export interface HostedOptions {apiOrigin:string; apiKey:string; accountId:string; fetch?:typeof fetch}

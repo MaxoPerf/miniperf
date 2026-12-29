@@ -5,9 +5,13 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
+import {setFlagsFromString} from 'node:v8';
+import {runInNewContext} from 'node:vm';
 import {createJourneyProvider,probeJourneyProvider} from '@maxoperf/miniperf';
 
 const event=(content,finish_reason=null)=>'data: '+JSON.stringify({choices:[{index:0,delta:{content},finish_reason}]})+'\r\n\r\n';
+setFlagsFromString('--expose-gc');
+const cleanMemory=runInNewContext('gc');
 const done='data: [DONE]\n\n';
 const answer=css=>JSON.stringify({steps:[{click:{css}}]});
 const response=text=>event(text.slice(0,5))+event(text.slice(5))+event('','stop')+done;
@@ -146,7 +150,9 @@ test('one deadline covers the entire HTTP stream even with keepalives and valid-
   const closed=Promise.withResolvers();
   const {options,calls}=await fixture(t,(_,res)=>{
     res.write(event(answer('#test'),'stop'));
-    const timer=setInterval(()=>res.write(': pending\n\n'),20);
+    // Bug: on Node 22, fetch with redirect 'error' forgot the deadline when memory was cleaned up during the answer.
+    // Fix: src/fetch.ts refuses redirects by itself.
+    const timer=setInterval(()=>{res.write(': pending\n\n');cleanMemory();},20);
     res.once('close',()=>{clearInterval(timer);closed.resolve();});
   });
   await assert.rejects(createJourneyProvider({...options,stream:true,timeoutMs:1000}).compile('test'),/timeout/);

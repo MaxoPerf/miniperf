@@ -1,3 +1,4 @@
+import {fetch} from '../../fetch.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { badKey, headerSafe } from '../../services/provider.js';
 type Obj = Record<string, unknown>;

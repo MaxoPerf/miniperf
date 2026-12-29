@@ -38,7 +38,7 @@ async function frame(kind,fields,signal=stop.signal){
   }
   const body=JSON.stringify({schemaVersion:3,kind,...fields});
   if(Buffer.byteLength(body)>2*1024*1024)throw Error('Runtime frame too large');
-  const response=await fetch(endpoint,{method:'POST',redirect:'error',body,
+  const response=await fetch(endpoint,{method:'POST',redirect:'manual',body,
     headers:{'content-type':'application/json',authorization:'Bearer '+token},
     signal:limited(signal,20000)});
   if(response.status!==200||!response.body){

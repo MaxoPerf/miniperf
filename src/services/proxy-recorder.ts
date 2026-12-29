@@ -1,4 +1,5 @@
 /** `proxy2jmx`: records the workload through a MaxoPerf proxy recorder and writes JMeter plans. */
+import {fetch} from '../fetch.js';
 import {createHash,X509Certificate} from 'node:crypto';
 import {open,realpath,rename,rm,writeFile} from 'node:fs/promises';
 import {createServer,request as httpRequest,type IncomingMessage} from 'node:http';

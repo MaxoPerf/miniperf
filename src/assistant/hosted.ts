@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { redactProviderText } from './provider.js';

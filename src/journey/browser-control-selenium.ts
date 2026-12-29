@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {chromium,type Browser,type CDPSession} from 'playwright-core';
 import {spawn} from 'node:child_process';
 import {existsSync} from 'node:fs';

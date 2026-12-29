@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import {anyPredicateSchema,choosable,liveTypes,pagePredicateSchema,predicateSchema,ruleHolds,ruleNamed,validatePredicate,validatePredicateRequest,type LiveType,type Predicate,type PredicateRequest} from './predicate.js';
 import {simplest} from './page-condition.js';
 import {evidenceLimits,fitEvidence,fitLooks,trim,type LookReply,type QuestionEvidence,type TapeEntry} from './question-evidence.js';

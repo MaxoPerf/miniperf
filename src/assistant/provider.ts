@@ -1,3 +1,4 @@
+import {fetch} from '../fetch.js';
 import { createHash } from 'node:crypto';
 
 /** Adapters shared with compile and runtime. Without one, the request is OpenAI-compatible chat. */

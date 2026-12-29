@@ -1,4 +1,5 @@
 /** Stored MaxoPerf reports: anonymous upload and claim, public links and redacted evidence. */
+import {fetch} from '../fetch.js';
 import {createHash} from 'node:crypto';
 import {chmod,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {homedir} from 'node:os';
