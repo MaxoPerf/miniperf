@@ -4,7 +4,9 @@ import {existsSync, readFileSync, statSync} from 'node:fs';
 import {CliArgumentError, helpText, parseArguments, shortHelp} from './arguments.js';
 import {wrapWords} from './terminal/chart.js';
 import {withErrorLink} from './error-docs.js';
+import {scriptEngine,takesValue} from './journey/dispatch.js';
 import {enginePluginsRan} from './journey/part-limits.js';
+import {miniperf} from './command.js';
 import {nodeWarning} from './node-version.js';
 
 const commands = ['assistant','bench','browser','check','ci','cloud','compile','connect','doctor','flow','import','init','inspect','judge','lsp','mcp','monitor','plan','plugin','project','record','run','runtime','sdk','secret','tool','watch'];
@@ -92,14 +94,14 @@ async function main(argv: string[]): Promise<number> {
   if (['plan','compile','run'].includes(argv[0]) && !argv.some(arg=>['--help','-help','-h'].includes(arg))) {
     // A workload file has no journey. `run` does with it what `miniperf FILE` does.
     const {projectKind,refuseJourneyOptions}=await import('./journey/dispatch.js');
-    // The value of an option is not a file name.
-    const args=argv.slice(1), bare=args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
+    const args=argv.slice(1), bare=bareArguments(args), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
     const files=named.length?named:bare.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
     const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
-    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')];
+    // A named journey wins. Otherwise a JMeter plan or a k6 script is the workload.
+    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')]??scriptFiles(bare)[0];
     if(workload!==undefined){
       const {shellQuote}=await import('./journey/failures.js');
-      if(argv[0]!=='run')throw new Error(workload+' is a workload file with no steps to plan or compile. Run it with: miniperf run '+shellQuote(workload));
+      if(argv[0]!=='run')throw new Error(workload+' is a workload file with no steps to plan or compile. Run it with: '+miniperf+' run '+shellQuote(workload));
       refuseJourneyOptions(args,workload);
       return nativeCommand(named.length?args:[...files,...args]);
     }
@@ -146,6 +148,7 @@ async function main(argv: string[]): Promise<number> {
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
+  scriptFiles(bareArguments(argv));
   return nativeCommand(argv,positional);
 }
 /** `miniperf [options] [configs]`: workloads, URLs for JMeter, scripts and result files. */
@@ -161,6 +164,14 @@ async function nativeCommand(argv: string[], positional?: boolean|''): Promise<n
     throw new CliArgumentError('Supply only one native project, followed by its run options.');
   const {runCli} = await import('./run-cli.js');
   return runCli(options,pkg.version);
+}
+/** The arguments that are not the value of an option. */
+function bareArguments(args:string[]):string[]{
+  return args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)&&!takesValue(args[at-1]));
+}
+/** The existing JMeter plans and k6 scripts among them. A .js file that is no k6 script is an error. */
+function scriptFiles(bare:string[]):string[]{
+  return bare.filter(arg=>scriptEngine(arg));
 }
 // Edit distance, for "did you mean" on a mistyped command.
 function distance(a: string, b: string): number {

@@ -1,5 +1,7 @@
 import {builtinAliases} from './cli-aliases.js';
 import {longOption} from './cli-options.js';
+import {miniperf} from './command.js';
+import {scriptEngine} from './journey/dispatch.js';
 import { readdirSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -36,10 +38,10 @@ export const shortHelp = `Usage: miniperf COMMAND [options]
   cloud            Run reviewed projects on MaxoPerf
                    miniperf cloud run FILE   Run a file on MaxoPerf after one approval
 
-Example: miniperf run https://demo.maxoperf.com --users 10 --duration 30s
-In CI: miniperf ci
-English steps use AI. MiniPerf finds your provider the first time. Change it: miniperf ai use
-More: miniperf --help --all
+Example: ${miniperf} run https://demo.maxoperf.com --users 10 --duration 30s
+In CI: ${miniperf} ci
+English steps use AI. MiniPerf finds your provider the first time. Change it: ${miniperf} ai use
+More: ${miniperf} --help --all
 `;
 
 export const helpText = `Usage: miniperf [options] [configs] [-aliases]
@@ -258,7 +260,7 @@ export function ensurePersonalConfig(options: Pick<DefaultConfigOptions, 'homeDi
 }
 
 export interface GeneratedConfig {
-  kind: 'url' | 'jmx' | 'jtl';
+  kind: 'url' | 'jmx' | 'jtl' | 'k6';
   config: Record<string, unknown>;
 }
 
@@ -271,11 +273,12 @@ else if (now - started < 60) props.put('throughput', String(Math.max((now - star
 
 /** Return ordinary inputs and generated configurations in their merge order. */
 export function expandShorthands(inputs: readonly string[]): { files: string[]; generated: GeneratedConfig[] } {
-  const files: string[] = [], urls: string[] = [], jmx: string[] = [], jtl: string[] = [];
+  const files: string[] = [], urls: string[] = [], jmx: string[] = [], jtl: string[] = [], k6: string[] = [];
   for (const input of inputs) {
     if (/^https?:/i.test(input)) urls.push(input);
     else if (/\.jmx$/i.test(input)) jmx.push(input);
     else if (/\.jtl$/i.test(input)) jtl.push(input);
+    else if (scriptEngine(input) === 'k6') k6.push(input);
     else files.push(input);
   }
   const generated: GeneratedConfig[] = [];
@@ -287,6 +290,7 @@ export function expandShorthands(inputs: readonly string[]): { files: string[]; 
     modules: { jmeter: { properties: { throughput: 1, concurrencyCap: 500 } } },
   } });
   if (jmx.length) generated.push({ kind: 'jmx', config: { execution: jmx.map(script => ({ executor: 'jmeter', scenario: { script } })) } });
+  if (k6.length) generated.push({ kind: 'k6', config: { execution: k6.map(script => ({ executor: 'k6', 'load-source': 'script', scenario: { script } })) } });
   if (jtl.length) generated.push({ kind: 'jtl', config: { execution: jtl.map(file => ({ executor: 'external-results-loader', 'data-file': file })) } });
   return { files, generated };
 }
