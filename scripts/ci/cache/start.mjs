@@ -40,7 +40,8 @@ const own = (file, text) => { mkdirSync(dirname(file), {recursive: true}); write
 // so the steps set it from the variable here.
 appendFileSync(env, [`CI_CACHE_LOCAL=${url}`, `CI_CACHE_NODE_OPTIONS=--require ${join(here, 'preload.cjs').replaceAll('\\', '/')}`,
   `PIP_INDEX_URL=${url}/pypi.org/simple/`, ''].join('\n'));
-own(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>ci-cache</id><mirrorOf>central</mirrorOf>
+// Maven writes the id next to every file, and offline it accepts only files of an id that it knows.
+own(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>
 <url>${url}/repo.maven.apache.org/maven2</url></mirror></mirrors></settings>\n`);
 own(process.platform === 'win32' ? join(process.env.APPDATA, 'NuGet', 'NuGet.Config') : join(homedir(), '.nuget', 'NuGet', 'NuGet.Config'),
   `<configuration><packageSources><clear/>

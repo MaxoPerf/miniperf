@@ -47,7 +47,7 @@ function send(target, options, body) {
     // A machine that is down does not refuse a connection, it just never answers.
     request.on('socket', socket => {
       if (!socket.connecting) return;
-      const connect = setTimeout(() => request.destroy(new Error('no connection in time')), 3000);
+      const connect = setTimeout(() => request.destroy(new Error('no connection in time')), 6000);
       socket.once('connect', () => clearTimeout(connect)).once('close', () => clearTimeout(connect));
     });
     request.on('response', () => clearTimeout(timer)).on('error', error => { clearTimeout(timer); fail(error); });
@@ -55,8 +55,9 @@ function send(target, options, body) {
   });
 }
 
-let failures = 0, pausedUntil = 0;
-const failed = () => { if (++failures >= 3) { pausedUntil = Date.now() + 60_000; failures = 0; } };
+// Several requests fail at once when a burst of machines starts. Only a cache that answers nothing for a while is down.
+let failures = 0, pausedUntil = 0, answered = 0;
+const failed = () => { if (++failures >= 3 && Date.now() - answered > 15_000) pausedUntil = Date.now() + 60_000; };
 /** The answer of our cache, or the reason why the source has to answer. */
 async function fromCache(path, headers, limit) {
   if (!password) return 'no password';
@@ -66,6 +67,7 @@ async function fromCache(path, headers, limit) {
   try {
     const response = await send(new URL(path, cache), {headers: own, agent: cacheAgent, limit});
     failures = 0;
+    answered = Date.now();
     if ([200, 206, 416].includes(response.statusCode)) return response;
     response.resume();
     if (response.statusCode === 401) pausedUntil = Infinity;
