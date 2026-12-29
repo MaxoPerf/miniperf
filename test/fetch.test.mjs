@@ -1,4 +1,4 @@
-// tier: unit
+// tier: integration
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -28,7 +28,7 @@ test('the fetch of Node never gets the setting that loses the deadline', async t
 
 test('every call that refuses redirects uses our fetch, because the one of Node 22 can lose its deadline', async () => {
   // The plugins are copies from another repository and ask only MiniPerf's own process on the same machine.
-  for (const file of await readdir('src', {recursive: true})) if (file.endsWith('.ts') && file !== 'fetch.ts' && !file.endsWith('-plugin.ts')) {
+  for (const file of await readdir('src', {recursive: true})) if (file.endsWith('.ts') && file !== 'fetch.ts' && !/-(runtime|correlation)-plugin\.ts$/.test(file)) {
     const text = await readFile(join('src', file), 'utf8');
     if (/redirect: ?['"]error['"]/.test(text)) assert.match(text, /^import \{fetch\} from '.*\/fetch\.js';$/m, file);
   }
