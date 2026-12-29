@@ -97,7 +97,7 @@ async function main(argv: string[]): Promise<number> {
     const files=named.length?named:bare.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
     const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
     // A named journey wins. Otherwise a JMeter plan or a k6 script is the workload.
-    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')]??scriptFiles(bare)[0];
+    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')]??bare.find(scriptEngine);
     if(workload!==undefined){
       const {shellQuote}=await import('./journey/failures.js');
       if(argv[0]!=='run')throw new Error(workload+' is a workload file with no steps to plan or compile. Run it with: '+miniperf+' run '+shellQuote(workload));
@@ -147,7 +147,6 @@ async function main(argv: string[]): Promise<number> {
     await runMcpServer(parseMcpOptions(argv.slice(1)));
     return 0;
   }
-  scriptFiles(await bareArguments(argv));
   return nativeCommand(argv,positional);
 }
 /** `miniperf [options] [configs]`: workloads, URLs for JMeter, scripts and result files. */
@@ -161,6 +160,8 @@ async function nativeCommand(argv: string[], positional?: boolean|''): Promise<n
   const rest=positional?options.configFiles.slice(1):options.configFiles;
   if(rest.length&&rest.some((await import('./journey/dispatch.js')).isJourneyFile))
     throw new CliArgumentError('Supply only one native project, followed by its run options.');
+  // Here, because the log of a run hides the path of the address in this error.
+  options.configFiles.forEach(scriptEngine);
   const {runCli} = await import('./run-cli.js');
   return runCli(options,pkg.version);
 }
@@ -168,10 +169,6 @@ async function nativeCommand(argv: string[], positional?: boolean|''): Promise<n
 async function bareArguments(args:string[]):Promise<string[]>{
   const {takesValue}=await import('./journey/dispatch.js');
   return args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)&&!takesValue(args[at-1]));
-}
-/** The existing JMeter plans and k6 scripts among them. A .js file that is no k6 script is an error. */
-function scriptFiles(bare:string[]):string[]{
-  return bare.filter(arg=>scriptEngine(arg));
 }
 // Edit distance, for "did you mean" on a mistyped command.
 function distance(a: string, b: string): number {
