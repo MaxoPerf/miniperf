@@ -62,7 +62,7 @@ test('M13 M14 a script of each kind names its engine, before the engine starts',
   const jmx='<jmeterTestPlan/>';
   const cases=[
     ['plan.jmx','jmx','jmeter',jmx],
-    ['load.js','k6','k6',"import http from 'k6/http';\nexport default function(){http.get('http://127.0.0.1:1/');}\n"],
+    ['load.js','k6','k6',"import http from 'k6/http';\nthrow new Error('stop');\nexport default function(){http.get('http://127.0.0.1:1/');}\n"],
     ['gatling.json','yaml','gatling',row('gatling',{script:'Simulation.scala'})],
     ['locust.json','yaml','locust',row('locust',{script:'locustfile.py'})],
     ['selenium.json','yaml','selenium',row('selenium',{script:'test_page.py'})],
@@ -76,7 +76,7 @@ test('M13 M14 a script of each kind names its engine, before the engine starts',
     writeFileSync(join(r.dir,file),text);
     const {event}=await r.one([file]);
     assert.deepEqual([event.command,event.script,event.executors],['run',script,[executor]],file);
-    assert.equal(event.result,'error',file+' has no engine here, so it ends in an error');
+    assert.equal(event.result,'error',file+' has no engine here or a script that cannot start, so it ends in an error');
     assert.equal(event.error,null);
   };
   for(let at=0;at<cases.length;at+=4)await Promise.all(cases.slice(at,at+4).map(check));
