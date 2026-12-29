@@ -103,7 +103,13 @@ jobs:
       - if: inputs.tag == 'latest' && !inputs.manual_version
         run: node scripts/ci/release-notes.mjs prepare
       - run: test "$(npm --version)" = 10.9.4
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
+          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - name: Verify the release signature
         env:

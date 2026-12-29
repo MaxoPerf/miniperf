@@ -34,11 +34,18 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run build
       - name: Restore the test durations of the newest full run
         uses: actions/cache/restore@v4
@@ -111,20 +118,38 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        if: ${{ !matrix.container }}
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: ${{ matrix.node }}
           cache: ${{ !matrix.container && 'npm' || '' }}
+      # The container has no Node.js before this point.
+      - uses: ./.github/actions/download-cache
+        if: matrix.container
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-java@v4
         if: matrix.java
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           distribution: zulu
+          overwrite-settings: false
           java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         if: matrix.python
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           python-version: ${{ matrix.python }}
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan
@@ -149,9 +174,16 @@ jobs:
           limited prepare
         env:
           PREPARE: ${{ matrix.prepare }}
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
           DEBIAN_FRONTEND: noninteractive
       - name: Run the tests
         run: node scripts/ci/plan-tests.mjs run "$LEG"
+        env:
+          LEG: ${{ matrix.name }}
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
+      - name: Every download went through the cache
+        if: always()
+        run: node scripts/ci/cache/report.mjs "$LEG"
         env:
           LEG: ${{ matrix.name }}
       - uses: actions/upload-artifact@v4
@@ -170,11 +202,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan

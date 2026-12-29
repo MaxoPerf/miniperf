@@ -2,7 +2,9 @@ FROM node:22.22.0-bookworm-slim@sha256:dd9d21971ec4395903fa6143c2b9267d048ae01ca
 WORKDIR /opt/miniperf
 COPY package.json package-lock.json tsconfig.json ./
 COPY packages/sdk/package.json packages/sdk/package.json
-RUN npm ci --ignore-scripts
+# Our CI names a mirror here. The lock file fixes the content of every package.
+ARG NPM_REGISTRY=https://registry.npmjs.org/
+RUN npm ci --ignore-scripts --registry "$NPM_REGISTRY"
 COPY src src
 COPY schemas/catalog.d.ts schemas/catalog.d.ts
 COPY packages/sdk packages/sdk

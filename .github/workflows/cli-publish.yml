@@ -115,7 +115,13 @@ jobs:
       - name: Require the built-in plugin root key
         run: node scripts/ci/check-plugin-root.mjs
       - run: test "$(npm --version)" = 10.9.4
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
+          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - run: npm run check:parity
       - run: node scripts/ci/qualify-npm.mjs
@@ -241,7 +247,13 @@ jobs:
       - run: node scripts/ci/main-version.mjs
       - run: node scripts/ci/release-notes.mjs prepare
       - run: test "$(npm --version)" = 10.9.4
+      - uses: ./.github/actions/download-cache
+        with:
+          password: ${{ secrets.CI_CACHE_PASSWORD }}
+          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
+        env:
+          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - name: Require an identical second build
         env:

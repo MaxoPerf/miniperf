@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Install qualification fixtures in the disposable Ubuntu 26.04 CI container.
 set -euo pipefail
+source "$(dirname "${BASH_SOURCE[0]}")/cache/cached.sh"
 : "${RUNNER_TEMP:?}" "${GITHUB_ENV:?}"
 dir=$(mktemp -d "$RUNNER_TEMP/classic-XXXXXX")
 arch=$(dpkg --print-architecture)
@@ -32,7 +33,7 @@ apt_retry() {
   return 1
 }
 download() {
-  curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 "$1" -o "$2"
+  curl --fail --location --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 20 --max-time 300 "$(cached "$1")" -o "$2"
   printf '%s  %s\n' "$3" "$2" | sha256sum --check
 }
 download "$archive/pool/main/a/apache2/apache2-utils_2.4.66-2ubuntu2_${arch}.deb" ab.deb "$ab_sha"
