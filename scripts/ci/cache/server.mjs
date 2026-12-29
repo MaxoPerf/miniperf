@@ -37,7 +37,9 @@ const lookup = (host, options, done) => resolver.resolve4(host, (error, all = []
   else done(null, all[0], 4);
 });
 const agents = {'http:': new http.Agent({keepAlive: true, lookup}), 'https:': new https.Agent({keepAlive: true, lookup})};
-const cacheAgent = new secure.Agent({keepAlive: true, maxSockets: 16});
+// Every source gets connections of its own. The answers for a source that is down come late, and the others must not wait for them.
+const cacheAgents = {};
+const cacheAgent = host => cacheAgents[host] ??= new secure.Agent({keepAlive: true, maxSockets: 16});
 
 /** Sends one request and resolves with the answer once its headers are here. */
 function send(target, options, body) {
@@ -59,13 +61,13 @@ function send(target, options, body) {
 let failures = 0, pausedUntil = 0, answered = 0;
 const failed = () => { if (++failures >= 3 && Date.now() - answered > 15_000) pausedUntil = Date.now() + 60_000; };
 /** The answer of our cache, or the reason why the source has to answer. */
-async function fromCache(path, headers, limit) {
+async function fromCache(host, path, headers, limit) {
   if (!password) return 'no password';
   if (Date.now() < pausedUntil) return 'cache unreachable';
   const own = {authorization: 'Basic ' + Buffer.from('ci:' + password).toString('base64')};
   for (const name of ['accept', 'range']) if (headers[name]) own[name] = headers[name];
   try {
-    const response = await send(new URL(path, cache), {headers: own, agent: cacheAgent, limit});
+    const response = await send(new URL(path, cache), {headers: own, agent: cacheAgent(host), limit});
     failures = 0;
     answered = Date.now();
     if ([200, 206, 416].includes(response.statusCode)) return response;
@@ -112,7 +114,7 @@ const server = http.createServer(async (request, reply) => {
   let response, why = !read ? request.method : own ? 'own login' : host !== 'docker' && !listed.test(host + path) ? 'not listed' : undefined, via = 'source';
   if (why === undefined) {
     // A cache that has to fetch a large file first sends its headers late.
-    const answer = await fromCache(host === 'docker' ? path : `/${host}${path}`, request.headers, 45_000);
+    const answer = await fromCache(host, host === 'docker' ? path : `/${host}${path}`, request.headers, 45_000);
     if (typeof answer === 'string') why = answer; else { response = answer; via = 'cache'; }
   }
   const line = {host, path: path.split('?')[0], via, why};

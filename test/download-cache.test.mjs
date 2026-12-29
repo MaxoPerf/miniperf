@@ -58,6 +58,19 @@ test('a request with a login of its own, or for a host that is not listed, never
   assert.deepEqual((await lines()).map(({via, why}) => [via, why]), [['source', 'not listed'], ['source', 'own login']]);
 });
 
+test('a source that hangs at the cache does not hold up the other sources', async t => {
+  const waiting = [];
+  const cache = await listen(t, (req, res) => req.url.startsWith('/registry.npmjs.org/') ? waiting.push(res) : res.writeHead(200, {'x-cache': 'HIT'}).end('here'));
+  const {get} = await start(t, cache.port);
+  const slow = Array.from({length: 40}, (_, i) => get(`/registry.npmjs.org/slow${i}`));
+  while (waiting.length < 16) await new Promise(done => setTimeout(done, 20));
+  const answer = await Promise.race([get('/pypi.org/simple/six/'), new Promise(done => setTimeout(done, 5000))]);
+  assert.equal(answer?.body, 'here');
+  const release = setInterval(() => { for (const res of waiting.splice(0)) res.end('late'); }, 10);
+  await Promise.all(slow);
+  clearInterval(release);
+});
+
 test('Docker Hub is a direct download, except when the cache gives no answer', async t => {
   const temp = await mkdtemp(join(tmpdir(), 'download-report-')), dir = join(temp, 'download-cache');
   t.after(() => rm(temp, {recursive: true, force: true}));
