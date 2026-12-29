@@ -90,6 +90,7 @@ test('stepLines gives back the sentences of importAIEditorLines',()=>{
 async function shop(t){
   const server=createServer((request,response)=>{
     response.setHeader('content-type','text/html');
+    if(request.url!=='/')return response.end(request.url==='/framed'?'<a href="#">All red ones</a><iframe src="/icons"></iframe>':'<h2>Icons</h2><button id="a"></button><button id="b"></button>');
     response.end('<title>Shop</title><h1>Welcome</h1><button id="go">Sign in</button><button id="b">Basket</button>'+
       '<label>Email <input id="email" type="text"></label><label>Password <input id="pw" type="password"></label>');
   }).listen(0,'127.0.0.1');
@@ -155,13 +156,14 @@ test('a flow of done steps gives its output to the next line',{timeout:60_000},a
 
 test('a choice between buttons without a name is made only with a picture',{timeout:60_000},async t=>{
   const w=await shop(t);
-  const buttons=names=>w.page.setContent(names.map((name,i)=>'<button id="b'+i+'">'+name+'</button>').join(''));
+  // Row 1 is a link with a word of the line: MiniPerf waits up to 10 seconds for such a control before it asks.
+  const buttons=names=>w.page.setContent('<a href="#">All red ones</a>'+names.map((name,i)=>'<button id="b'+i+'">'+name+'</button>').join(''));
   const compile=async(names,more)=>{
     await buttons(names);
     const seen=[];
     const out=await run(w,transport(async({user,images})=>{
       seen.push([images?.length??0,JSON.parse(user).note,JSON.parse(user).look]);
-      return answer({steps:[{click:{ref:images?.length?2:1}},{done:true,left:[]}]});
+      return answer({steps:[{click:{ref:images?.length?3:2}},{done:true,left:[]}]});
     },more),[{lineId:'s1',text:'Open the red one'}]);
     return [out.lines[0].steps,seen];
   };
@@ -176,6 +178,23 @@ test('a choice between buttons without a name is made only with a picture',{time
     assert.equal(steps.length,1);
     assert.equal(seen.length,1);
   }
+  // A provider that breaks on the picture does not fail the line, and the picture is not forced again.
+  await buttons(['<i></i>','<i></i>']);
+  let calls=0;
+  const out=await run(w,transport(async({images})=>{
+    calls++;
+    if(images?.length)throw Error('HTTP 500');
+    return answer({steps:[{click:{ref:3}},{done:true,left:[]}]});
+  }),[{lineId:'s1',text:'Open the red one'}]);
+  assert.deepEqual([out.lines[0].steps,calls],[[{click:{css:'#b1'}}],3]);
+  // The same in a frame.
+  await w.page.goto(w.base+'/framed');
+  const pictures=[];
+  await run(w,transport(async({user,images})=>{
+    pictures.push(images?.length??0);
+    return answer({steps:[{click:{ref:JSON.parse(user).view.elements.findIndex(row=>row.includes('button'))+1}},{done:true,left:[]}]});
+  }),[{lineId:'s1',text:'Open the red one'}]);
+  assert.deepEqual(pictures.slice(0,2),[0,1]);
 });
 
 test('a project sends the same requests over HTTP and over a transport, and no picture with vision false',{timeout:60_000},async t=>{

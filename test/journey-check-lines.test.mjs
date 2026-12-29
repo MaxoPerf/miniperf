@@ -111,8 +111,11 @@ test('a check proves every word of its claim, and every claim of the sentence',(
   for(const [action,sentence,name] of [
     [off('button:has-text("Save")'),'The Delete button is disabled','Save'],[says('h2','Payment'),'The status is Payment failed','Payment'],
     [says('#n','items'),'The cart holds 3 items','0 items'],[says('#total','10'),'The status is paid and the total is 10','10'],
+    [says('#p','Parcel weight: 5kg'),'Verify the parcel weighs 10kg','Parcel weight: 5kg'],[says('#d','Delivery within 48h'),'Verify delivery within 24h','Delivery within 48h'],
+    [says('#d','Download'),'Check the download of 3GB','Download'],[says('#n','0个商品'),'页面显示3个商品','0个商品'],[says('#a','A5 paper'),'Verify A4 paper','A5 paper'],[says('#m','Opened K8'),'Verify "Opened K7" is shown','Opened K8'],
   ])assert.equal(provesClaims([{action,name}],sentence),false,sentence);
   for(const [action,sentence,name] of [
+    [says('#p','Weight 10 kg'),'Verify the parcel weighs 10kg','Weight 10 kg'],[says('#d','Delivery within 24h'),'Verify delivery within 24h','Delivery within 24h'],[says('#v','Version v2.1'),'Verify version v2.1','Version v2.1'],
     [says('#m','Opened K7'),'Verify "Opened K7" is shown','Opened K7'],[off('#delete'),'The Delete button is disabled',''],[says('#status','Payment failed'),'The status is Payment failed','Payment failed'],
     [says('#cart-items','3'),'The cart shows 3 items','3'],[says('#b','3'),'I have "3" unread on the bell','3'],[says('#budget','500'),'The budget is 500 euros by default','500'],[says('#m','is open and is cheap'),'The page says "is open and is cheap"','is open and is cheap'],
   ])assert.equal(provesClaims([{action,name}],sentence),true,sentence);

@@ -2408,6 +2408,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               looking.looks.hide(local);
               const kinds=ai.action==='type'?['type']:sequence;
               const used:string[]=[];
+              let forced=false;
               let note:string|undefined=dry?'This line belongs to a branch that is not taken now, so nothing of it is carried out. Answer the steps for the moment when it is taken: '+
                 'an element marked "hidden" is shown then, so use its ref and do not say that it is hidden. Give all steps in one answer':undefined,look:unknown,image:string|undefined,noImages=options.vision===false;
               // The word list or the AI can make this a check. Neither can take that back.
@@ -2487,7 +2488,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     ...(used.length&&{looksUsed:used}),...(look!==undefined&&{look}),...(image&&{image}),...(noImages&&{noImages})},false);
                 }catch(error){
                   if((error as Error).message.endsWith('(invalid_response)')&&++malformed<3){note=unreadable;continue;}
-                  if(!image||!(error as Error).message.endsWith('(unsupported_operation)'))throw error;
+                  // A picture that the AI did not ask for never fails the line.
+                  if(!image||signal.aborted||!forced&&!(error as Error).message.endsWith('(unsupported_operation)'))throw error;
                   noImages=true;
                   image=undefined;
                   note='Screenshots are not available.';
@@ -2495,6 +2497,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
                 malformed=0;
                 note=image=look=undefined;
+                forced=false;
                 // Why the target or value changes from run to run. It is a hint for the caller and never makes the line a runtime line.
                 if(isMap(reply[0])&&'varies' in reply[0]){
                   const {instruction:says,why}=isMap(reply[0].varies)?reply[0].varies:{} as Fields;
@@ -2522,17 +2525,17 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 }
                 if(await refuse(reply))continue;
                 // Elements of one kind without a name differ only in the picture. A choice among them without one is a guess, so the AI gets the picture first.
-                const nameless=new Map((view as {elements:string[]}).elements.flatMap(item=>{const found=/^\[(\d+)\] (\S+) ""/.exec(item);return found?[[Number(found[1]),found[2]] as const]:[];}));
+                const nameless=new Map((view as {elements:string[]}).elements.flatMap(item=>{const found=/^\[(\d+)\] (?:\(in a frame\) )?(\S+) ""/.exec(item);return found?[[Number(found[1]),found[2]] as const]:[];}));
                 const blind=pinRef===undefined&&!noImages&&!used.some(item=>item.startsWith('screenshot'))&&reply.some(raw=>isMap(raw)&&Object.values(raw).some(body=>{
                   const role=isMap(body)&&typeof body.ref==='number'?nameless.get(body.ref):undefined;
                   return role!==undefined&&[...nameless.values()].filter(other=>other===role).length>1;
                 }));
-                if(blind)reply=[{look:'screenshot'}];
+                if(blind){reply=[{look:'screenshot'}];forced=true;}
                 const only=single(reply);
                 if(only&&'look' in only){
                   const {look:kind,css,part,full}=only;
                   if(kind!=='dom'&&kind!=='screenshot'){failed(invalid(),undefined,'look is "dom" or "screenshot"');continue;}
-                  if(++looks>8)throw Error(where+': the line needs more than 8 looks');
+                  if(!blind&&++looks>8)throw Error(where+': the line needs more than 8 looks');
                   used.push(kind+(typeof css==='string'?' '+clean(css):'')+(typeof part==='number'?' part '+part:'')+(full===true?' full':''));
                   if(kind==='screenshot'&&noImages){note='Screenshots are not available.';continue;}
                   show(kind==='screenshot'?'Taking a screenshot':'Looking at the page');
@@ -2543,7 +2546,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     }else look=await looking.looks.dom(typeof css==='string'?css:undefined,typeof part==='number'?part:undefined);
                   }catch(error){
                     signal.throwIfAborted();
-                    note='The look failed: '+clean((error as Error).message);
+                    note=(blind?'Your choice was not used, nothing was done. ':'')+'The look failed: '+clean((error as Error).message);
                   }
                   continue;
                 }
