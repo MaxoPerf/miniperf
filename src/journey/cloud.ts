@@ -1,6 +1,7 @@
 import {parseStrictJson} from './strict-json.js';
 import {parseArgs} from '../cli-options.js';
 import {readFileSync} from 'node:fs';
+import {setTimeout as delay} from 'node:timers/promises';
 import {parse as parseYaml} from 'yaml';
 import {z} from 'zod';
 import {checked,journeyBundle,restoreJourney} from './exchange.js';
@@ -136,13 +137,21 @@ function projectRequest(v:Partial<CloudScope> & {at?:string},destination:ReturnT
         post?root+post.action:
         review?root+'tests/'+resource.testId+'/review':
         endpoint+(resource==='reports'?'/reports':!history&&!write&&v.at?'?revision='+v.at:'');
-      const response=await fetch(target,{
+      const send=()=>fetch(target,{
         method:post?'POST':write?'PUT':'GET',redirect:'error',signal:AbortSignal.any([AbortSignal.timeout(timeout),...(signal?[signal]:[])]),
         headers:{Authorization:'Bearer '+token,'X-Account-Id':destination.account,Accept:'application/json',
           ...(post&&'key' in post?{'Idempotency-Key':post.key}:{}),
           ...(write?{'Content-Type':'application/json'}:{})},
         body:write?JSON.stringify(body):undefined
       });
+      let response=await send();
+      // The service checks one project at a time and answers 503 while it is busy. The key makes a repeated registration the same one.
+      for(const wait of post?.action==='tests'?[3000,7000,15000]:[]){
+        if(response.status!==503)break;
+        await response.body?.cancel().catch(()=>{});
+        await delay(wait,undefined,{signal});
+        response=await send();
+      }
       if(!response.ok) {
         const service=write&&response.status<500?await serviceMessage(response,token):undefined;
         await response.body?.cancel().catch(()=>{});

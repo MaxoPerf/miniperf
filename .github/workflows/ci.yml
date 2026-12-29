@@ -20,6 +20,9 @@ env:
   NPM_CONFIG_FETCH_RETRIES: 5
   NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
   NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
+  # git waits forever on a stalled download. When it gives up, actions/checkout fetches again, up to three times.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   plan:
     runs-on: ubuntu-24.04
@@ -94,7 +97,17 @@ jobs:
           apt-get install -y --no-install-recommends ca-certificates curl git
         env:
           DEBIAN_FRONTEND: noninteractive
+      # A checkout takes under 30 seconds. Now and then git hangs until the job ends, so give up early and try once more.
       - uses: actions/checkout@v4
+        id: checkout
+        timeout-minutes: 3
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: steps.checkout.outcome == 'failure'
+        timeout-minutes: 10
         with:
           fetch-depth: 0
           persist-credentials: false

@@ -151,6 +151,6 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
   }catch(error){
     if(signal.aborted)throw new DOMException('Gatling launch cancelled','AbortError');
     if(error instanceof NativeResultsLost)throw error;
-    throw Error('Gatling '+phase+' failed');
+    throw Error('Gatling '+phase+' failed',{cause:error});
   }
 }

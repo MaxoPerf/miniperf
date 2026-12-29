@@ -23,6 +23,9 @@ env:
   NPM_CONFIG_FETCH_RETRIES: 5
   NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
   NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000
+  # git waits forever on a stalled download. When it gives up, actions/checkout fetches again, up to three times.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 60
 jobs:
   changes:
     if: github.repository == 'MaxoPerf/miniperf' && github.ref == 'refs/heads/main'
@@ -343,7 +346,7 @@ jobs:
   verify:
     needs: [qualify, publish]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/setup-node@v4
         with:
@@ -358,13 +361,13 @@ jobs:
           # A later push may already own latest by the time this runner starts.
           spec="@maxoperf/miniperf@$VERSION"
           archive="maxoperf-miniperf-$VERSION.tgz"
-          # npm can acknowledge the write minutes before the public registry serves it.
-          for attempt in {1..61}; do
+          # npm can acknowledge the write 20 minutes before the public registry serves it.
+          for attempt in {1..121}; do
             if file=$(npm pack "$spec" --ignore-scripts --silent --prefer-online --fetch-retries=0 --fetch-timeout=15000); then
               test "$file" = "$archive"
               break
             fi
-            if (( attempt == 61 || SECONDS >= 1200 )); then
+            if (( attempt == 121 || SECONDS >= 2400 )); then
               echo "::error::$spec is still unavailable. Re-run failed jobs to retry verification only." >&2
               exit 1
             fi
@@ -372,10 +375,10 @@ jobs:
             sleep 20
           done
           printf '%s  %s\n' "$SHA" "$archive" | sha256sum --check
-          # The archive's own dependencies come from the registry, which can lag a new publish (404), so npm install -g retries within the same 20 minutes.
-          for attempt in {1..61}; do
+          # The archive's own dependencies come from the registry, which can lag a new publish (404), so npm install -g retries within the same 40 minutes.
+          for attempt in {1..121}; do
             npm install -g --prefix "$RUNNER_TEMP/cli" --no-audit --no-fund --prefer-online --fetch-retries=0 --fetch-timeout=15000 "./$archive" && break
-            if (( attempt == 61 || SECONDS >= 1200 )); then
+            if (( attempt == 121 || SECONDS >= 2400 )); then
               echo "::error::Dependencies of $spec are still unavailable. Re-run failed jobs to retry verification only." >&2
               exit 1
             fi

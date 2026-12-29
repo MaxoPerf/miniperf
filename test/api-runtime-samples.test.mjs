@@ -49,7 +49,11 @@ for(const [engine,{variable,file,format}] of Object.entries(engines))
         rows.push(row);
         if(file)for(const name of readdirSync(work,{recursive:true}))
           if(basename(name)===file)copyFileSync(join(work,name),copy);
-      }});
+      }}).catch(error=>{
+        // The message names only the phase. The place matters when this fails once in many CI runs.
+        t.diagnostic('cause: '+error.cause?.stack);
+        throw error;
+      });
     assert.equal(result.ok,true,JSON.stringify(result));
     assert.deepEqual([hits,decisions,rows.length],[4,4,4]);
     assert.deepEqual(rows.map(row=>[row.label,row.passed]),Array(4).fill(['order',true]));

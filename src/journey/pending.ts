@@ -58,7 +58,7 @@ export function watchPageRequests(context:BrowserContext,signal:AbortSignal){
   context.on('request',start);
   context.on('requestfinished',finish);
   context.on('requestfailed',finish);
-  return async function waitForEffects(frame:Frame,action:string,budget=5000,limit=budget){
+  async function waitForEffects(frame:Frame,action:string,budget=5000,limit=budget){
     if(!actions.has(action)||budget<=0)return;
     const until=performance.now()+limit;
     if(caps>=2){
@@ -94,5 +94,11 @@ export function watchPageRequests(context:BrowserContext,signal:AbortSignal){
         context.off('requestfailed',finish);
       }
     }
-  };
+  }
+  /** Wait for the page that is already on its way. False when none is. */
+  return Object.assign(waitForEffects,{async opened(frame:Frame,until:number){
+    if(!opening.has(frame))return false;
+    await opened(frame,until);
+    return true;
+  }});
 }

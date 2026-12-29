@@ -1,6 +1,6 @@
 import '../installers/playwright-platform.js';
 import {failureOf,networkReason,noteFailure,type Detail} from './failures.js';
-import {pageScript,scriptAccess} from './script-vars.js';
+import {leftPage,pageScript,runsScript,scriptAccess,UnknownScriptVariable} from './script-vars.js';
 import {watchPageRequests} from './pending.js';
 import {rememberTexts,shownTexts} from './page-look.js';
 import {saysMessage} from './check-lines.js';
@@ -658,7 +658,7 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     throw new Error('Cannot create browser context. Check device, recording and locale settings.');
   }
   const session = context;
-  const waitForEffects=fixture?async()=>{}:watchPageRequests(session,signal);
+  const waitForEffects=fixture?Object.assign(async()=>{},{opened:async()=>false}):watchPageRequests(session,signal);
   let frame = page.mainFrame();
   let firstOrigin: string | undefined;
   let layers:HeaderLayer[] = [];
@@ -1377,6 +1377,14 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
     const budget = (action === 'pauseFor' ? ms(spec.duration ?? raw) : limit) + 1000 + (read ? Math.min(limit,4000) : 0);
     let timer: NodeJS.Timeout | undefined;
     let dispatched=false,expired=false;
+    let expire=()=>{};
+    // The search for the element may use up the time of the step. A repair by the model has limits of its own, so the clock stops meanwhile.
+    const untimed=(rung:HealOptions['full'])=>rung&&(async(attempt:number)=>{
+      clearTimeout(timer);
+      try {return await rung(attempt);}
+      finally {timer=setTimeout(expire,budget);}
+    });
+    const repair=heal&&{...heal,narrow:untimed(heal.narrow),full:untimed(heal.full)};
     try {
       const result=await Promise.race([
         (async () => {
@@ -1385,14 +1393,18 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             for (let i = dialogs.length; i-- > 0;) if (dialogs[i].claimed) dialogs.splice(i, 1);
             for (const armed of dialogs) armed.claimed = true;
           }
+          const until=performance.now()+limit;
           if (read) await settle(limit);
           // A script runs once and in one page: not in the one that is just leaving. A page that keeps loading does not hold it back for longer than its time.
-          else if(action==='scriptEval'&&needsSettle) await frame.waitForLoadState('load',{timeout:limit}).catch(error=>{if(!timedOut(error)) throw error;});
+          else if(action==='scriptEval'&&needsSettle){
+            await waitForEffects.opened(frame,until);
+            await frame.waitForLoadState('load',{timeout:Math.max(1,until-performance.now())}).catch(error=>{if(!timedOut(error)) throw error;});
+          }
           if (!read && !['wait','waitFor','dialog','pauseFor'].includes(action)) needsSettle = true;
           if(promptingActions.has(action)||['type','typeSecret','hover'].includes(action)) await remember();
           if(access){
             requireInput(scope!==undefined,'script variables require a test');
-            const run=async()=>changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope);
+            const run=async()=>changes=await pageScript(frame,action,string(action==='scriptEval'?spec.code:spec.expression),access,scope,until,end=>waitForEffects.opened(frame,end));
             await run();
             if(action==='assertEval'&&!changes!.ok){
               if(spec.timeout===undefined)mismatch();
@@ -1400,14 +1412,15 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
             }
             return changes!.value;
           }
-          return perform(action,raw,spec,limit,()=>{dispatched=true;},heal);
+          return perform(action,raw,spec,limit,()=>{dispatched=true;},repair);
         })(),
         new Promise<never>((_,reject) => {
-          timer = setTimeout(() => {
+          expire=() => {
             expired=true;
             cancel();
             reject(new BrowserInputError('deadline exceeded'+stage+', session closed'));
-          },budget);
+          };
+          timer = setTimeout(expire,budget);
         })
       ]);
       clearTimeout(timer);
@@ -1428,11 +1441,13 @@ export async function launchBrowser(name:string, options:Spec, signal:AbortSigna
       if (error instanceof DOMException && error.name === 'TimeoutError' && (error as {safeMessage?:boolean}).safeMessage === true) throw error;
       // Playwright refuses to pick one of several equal elements. The message says so and the caller can tell it from other failures.
       const several=/strict mode violation/i.test(String((error as Error)?.message));
-      const message = error instanceof BrowserInputError ? error.message :
+      const left=runsScript(step)&&leftPage(error);
+      const message = error instanceof BrowserInputError || error instanceof UnknownScriptVariable ? error.message :
         timedOut(error) ? 'timed out after ' + limit + 'ms' :
-        !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' : 'failed, check the page and selector';
+        !browser.isConnected() ? 'browser disconnected' : several ? 'several elements match the target, use a selector that finds one' :
+        left ? 'the page changed while the script ran, so it may have run only in part. Wait for the new page before the script' : 'failed, check the page and selector';
       const detail='Browser ' + action + ': ' + message;
-      const cause=several?'several elements match the target':error instanceof Error&&networkReason(error.message);
+      const cause=several?'several elements match the target':left?'the page changed while the script ran':error instanceof Error&&networkReason(error.message);
       const reason=failureOf(error)??(cause?{reason:cause}:undefined);
       if(expired||timedOut(error))throw noteFailure(new DOMException(detail,'TimeoutError'),reason);
       // An action on a connected browser is a failed step. A lost browser or a closed session is not.

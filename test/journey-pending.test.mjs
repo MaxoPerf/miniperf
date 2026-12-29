@@ -144,3 +144,50 @@ test('a click that starts a download does not wait for a page',native,async t=>{
   await wait(page.mainFrame(),'click',5000,20000);
   assert.equal(await page.locator('h1').count(),1);
 });
+
+test('a script waits for the page that is on its way and is compiled again there, and one that has started runs once',async()=>{
+  const {pageScript}=await import('../dist/journey/script-vars.js');
+  const {createVariables}=await import('../dist/journey/variables.js');
+  const gone=()=>Error('frame.evaluateHandle: Execution context was destroyed, most likely because of a navigation');
+  const run=async(pages,cut=false)=>{
+    const log=[];let compiled=0;
+    const frame={
+      async evaluateHandle(){
+        const page=++compiled;log.push('compile '+page);
+        if(pages[page-1]==='dropped')throw gone();
+        return {async evaluate(){log.push('run '+page);if(cut)throw gone();return {ok:true,value:'x',changes:[]};},async dispose(){}};
+      },
+      async waitForLoadState(){log.push('loaded');},
+    };
+    const opened=async()=>pages[compiled-1]==='leaving';
+    const result=await pageScript(frame,'scriptEval','return 1',{read:[],write:[],reset:[]},createVariables({},'.').user(1)(1),performance.now()+5000,opened).then(r=>r.value,e=>e.message);
+    return [log.join(', '),result];
+  };
+  assert.deepEqual(await run(['stays']),['compile 1, run 1','x']);
+  assert.deepEqual(await run(['leaving','stays']),['compile 1, loaded, compile 2, run 2','x']);
+  assert.deepEqual(await run(['dropped','stays']),['compile 1, loaded, compile 2, run 2','x']);
+  const [log,message]=await run(['stays'],true);
+  assert.equal(log,'compile 1, run 1');
+  assert.match(message,/context was destroyed/);
+});
+
+test('a script that the page change cuts off names the cause and is not run again',native,async t=>{
+  const dir=await mkdtemp(join(process.cwd(),'.pending-'));
+  let runs=0;
+  const server=createServer((req,res)=>{
+    if(req.url==='/ran')runs++;
+    res.writeHead(200,{'content-type':'text/html'}).end('<h1>'+req.url+'</h1>');
+  });
+  await new Promise(done=>server.listen(0,'127.0.0.1',done));
+  t.after(async()=>{server.closeAllConnections();server.close();await rm(dir,{recursive:true,force:true});});
+  for(const vars of [{read:[]},undefined]){
+    runs=0;
+    const file=join(dir,(vars?'vars':'plain')+'.yaml'),out=join(dir,vars?'vars':'plain');
+    await writeFile(file,JSON.stringify({scenarios:{leave:{browsers:[browserName??'chrome'],browser:{executablePath,timeout:'8s'},steps:[
+      {go:'http://127.0.0.1:'+server.address().port},
+      {scriptEval:{code:"return (async()=>{await fetch('/ran'); location.href='/next'; await new Promise(()=>{})})()",...(vars&&{vars})}}]}}}));
+    await assert.rejects(runJourney(file,{signal:AbortSignal.timeout(30000),trustTools:true,directory:out}),
+      /Browser scriptEval: the page changed while the script ran, so it may have run only in part\. Wait for the new page before the script/);
+    assert.equal(runs,1);
+  }
+});

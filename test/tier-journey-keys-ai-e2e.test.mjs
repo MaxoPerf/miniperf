@@ -11,7 +11,7 @@ import {stringify} from 'yaml';
 
 // One local server is the shop and both models. "writer" compiles and "reader" decides during a run.
 const chrome=process.env.MINIPERF_TEST_CHROME,k6=process.env.MINIPERF_K6_PATH;
-let cwd,url,hits=[],asked=[];
+let cwd,url,hits=[],asked=[],thinking=0;
 const page='<form action=/sent><input id=name name=name><input id=city name=city><button id=send>Send</button></form>';
 const typed=(css,value)=>({type:{css,value}}),click=css=>({click:{css}}),local='__MINIPERF_LOCAL_INPUT__';
 const open=path=>[{request:{method:'GET',url:url+path,followRedirects:false}}];
@@ -45,6 +45,7 @@ const server=createServer(async(req,res)=>{
     return res.writeHead(200,{'content-type':html?'text/html':'application/json'}).end(html?page:'{"state":"paid"}');
   }
   const {model,messages}=JSON.parse(text),{content}=messages.at(-1);
+  if(model==='reader')await new Promise(done=>setTimeout(done,thinking));
   const answer=reply(model,JSON.parse(typeof content==='string'?content:content[0].text));
   res.writeHead(200,{'content-type':'application/json'}).end(JSON.stringify({choices:[{message:{content:JSON.stringify(answer)},finish_reason:'stop'}]}));
 });
@@ -203,14 +204,16 @@ describe('AI steps of a browser scenario',{skip:!chrome&&'Set MINIPERF_TEST_CHRO
   const gone=(locators,extra)=>({browser,scenarios:{shop:form({ai:{instruction:'Send it',action:'act',compiled:[{click:{locators}}],...extra}})}});
   const css=value=>({by:'css',value}),both=[css('#gone'),css('#send')],only=[css('#gone')];
   // feature: aiKeys/heal aiKeys/ai_fallback
-  for(const [name,locators,extra,passes,calls] of [
+  for(const [name,locators,extra,passes,calls,wait=0] of [
     ['a second locator heals a step',both,{},true,0],
     ['heal: forbidden keeps a broken step broken',both,{heal:'forbidden'},false,0],
     ['the model heals a step without another locator',only,{},true,1],
     ['ai_fallback: false never asks the model',only,{ai_fallback:false},false,0],
+    // Bug: the search used up the time of the step, and the model had one second left to answer.
+    ['a model that takes longer than the rest of the step heals it',only,{},true,1,3000],
   ])test(name,async()=>{
-    reset();
-    const code=await run(gone(locators,extra)).then(()=>0,error=>error.code);
+    reset();thinking=wait;
+    const code=await run(gone(locators,extra)).then(()=>0,error=>error.code).finally(()=>{thinking=0;});
     assert.deepEqual([code===0,sent().length,asked.length],[passes,passes?1:0,calls]);
   });
 });

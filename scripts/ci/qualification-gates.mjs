@@ -16,6 +16,12 @@ const commit = value => /^(?!0{40})[a-f0-9]{40}$/.test(value);
 const positive = value => Number.isSafeInteger(value) && value > 0;
 const git = (...args) => execFileSync('git', args, {encoding: 'utf8', stdio: 'pipe', timeout: 10000}).trim();
 
+// A request or answer that the network cuts off says nothing about the checks. Bad JSON does: the caller refuses it.
+const unreachable = error => {
+  if (error instanceof SyntaxError) throw error;
+  throw new AwaitingChecks('GitHub cannot be reached. Check the connection and retry.');
+};
+
 async function pages(path, key, signal) {
   const rows = [];
   let total;
@@ -23,11 +29,11 @@ async function pages(path, key, signal) {
     const url = new URL('https://api.github.com/repos/' + repository + '/actions/' + path);
     url.searchParams.set('per_page', '100');
     url.searchParams.set('page', page);
-    const response = await fetch(url, {headers: {Authorization: 'Bearer ' + GH_TOKEN}, redirect: 'error', signal});
+    const response = await fetch(url, {headers: {Authorization: 'Bearer ' + GH_TOKEN}, redirect: 'error', signal}).catch(unreachable);
     requireCheck(![401, 403, 404].includes(response.status), 'Metadata access denied. Check actions: read and API limits.');
     if (response.status >= 500) throw new AwaitingChecks('GitHub answered ' + response.status + '. Check GitHub status and retry.');
     requireCheck(response.ok, 'Cannot read Actions metadata. Check GitHub status and retry.');
-    const data = await response.json();
+    const data = await response.json().catch(unreachable);
     if (page === 1) total = data.total_count;
     requireCheck(Number.isSafeInteger(total) && total >= 0 && total === data.total_count && Array.isArray(data[key]),
       'Invalid Actions metadata. Check the API response format.');
