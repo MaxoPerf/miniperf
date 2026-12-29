@@ -19,6 +19,13 @@ test('a redirect is refused before the second request, and other answers pass', 
   assert.equal((await get(404)).status, 404);
 });
 
+test('the fetch of Node never gets the setting that loses the deadline', async t => {
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (_, init) => { asked.push(init?.redirect); return new Response('text'); });
+  for (const redirect of ['error', 'follow', undefined]) await fetch('http://127.0.0.1/', {redirect});
+  assert.deepEqual(asked, ['manual', 'follow', undefined]);
+});
+
 test('every call that refuses redirects uses our fetch, because the one of Node 22 can lose its deadline', async () => {
   for (const file of await readdir('src', {recursive: true})) if (file.endsWith('.ts') && file !== 'fetch.ts') {
     const text = await readFile(join('src', file), 'utf8');
