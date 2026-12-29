@@ -51,7 +51,9 @@ const converted=async file=>JSON.parse(await readFile(file,'utf8'));
 /** command → proof. `s` holds a folder, `file` writes into it, `out` returns [exit code, printed text]. */
 const commands={
   async ai({dir,out}){
-    const env={XDG_CONFIG_HOME:dir,PATH:'',HOME:dir};
+    await mkdir(join(dir,'bin'));
+    await writeFile(join(dir,'bin','claude'),'#!/bin/sh\nexit 1\n',{mode:0o755});
+    const env={XDG_CONFIG_HOME:dir,PATH:join(dir,'bin'),HOME:dir};
     assert.equal((await out(()=>useCommand(['claude','--model','m1'],env)))[0],0);
     const [,shown]=await out(()=>useCommand(['--show'],env));
     assert.match(shown,/claude/);assert.match(shown,/m1/);

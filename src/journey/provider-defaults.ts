@@ -8,6 +8,8 @@ import {freeOrigin} from './free-runtime.js';
 import {keyUse,providerKinds} from './gate.js';
 import {probeJourneyProvider} from './probe.js';
 import {agentCommands,pluginProvider} from './provider.js';
+import {miniperf} from '../command.js';
+import {cliLauncher} from '../native-tools.js';
 
 export type AiRole='compile'|'runtime';
 export interface AiSettings{provider:string;model?:string;endpoint?:string;apiKeyEnv?:string;apiKeyHeader?:string;stream?:boolean}
@@ -17,7 +19,7 @@ type Config=Partial<Record<AiRole,SavedDefault>>&{profiles?:Record<string,AiSett
 const isKind=(value:string)=>providerKinds.includes(value)||value.startsWith('plugin:');
 
 /** Appended to "no provider" errors so the fix is one copy-paste away. */
-export const providerHint=' Run `miniperf ai use codex` (or claude, cursor, agy; see `miniperf ai discover`) once, or pass --provider NAME.';
+export const providerHint=` Run \`${miniperf} ai use codex\` (or claude, cursor, agy; see \`${miniperf} ai discover\`) once, or pass --provider NAME.`;
 
 // Probe order for installed agent CLIs. `cursor` is the provider name of cursor-agent.
 const detectOrder=['codex','claude','cursor','agy'];
@@ -39,13 +41,13 @@ function readConfig(env:NodeJS.ProcessEnv):Config{
   if(!existsSync(file))return {};
   let parsed:unknown;
   try{parsed=JSON.parse(readFileSync(file,'utf8'));}
-  catch{throw Error('Cannot read '+file+'. Fix it or run miniperf ai use --reset.');}
+  catch{throw Error('Cannot read '+file+'. Fix it or run '+miniperf+' ai use --reset.');}
   const out:Config={};
   for(const role of ['compile','runtime'] as const){
     const row=(parsed as Record<string,unknown>|null)?.[role];
     if(row===undefined)continue;
     if(!row||typeof row!=='object'||typeof (row as AiSettings).provider!=='string'||!(row as AiSettings).provider.trim())
-      throw Error(file+': "'+role+'" needs a provider. Run miniperf ai use --reset.');
+      throw Error(file+': "'+role+'" needs a provider. Run '+miniperf+' ai use --reset.');
     out[role]=row as AiSettings;
   }
   // Profile rows are validated only when selected, so a bad one cannot break unrelated runs.
@@ -90,7 +92,7 @@ export function expandProfile(given:AiSettings,env:NodeJS.ProcessEnv=process.env
   const name=given.provider;
   if(isKind(name))return given;
   const found=profileNamed(readConfig(env),name);
-  if(!found)throw Error(`Unknown provider or profile "${name}". Run miniperf ai use --show.`);
+  if(!found)throw Error(`Unknown provider or profile "${name}". Run ${miniperf} ai use --show.`);
   try{checkProfile(found.row);}
   catch(error){throw Error(`AI profile "${name}": ${(error as Error).message}`);}
   const profile=found.row;
@@ -166,8 +168,8 @@ export function announceDetected(provider:string,json=false){
   announced.add(provider);
   const command=agentCommands.get(provider)??provider;
   // A machine-readable stderr stream (--json --progress) keeps one JSON object per line.
-  console.error(json?JSON.stringify({aiProvider:provider,detected:command,saveWith:'miniperf ai use '+provider}):
-    'AI provider: '+provider+' (detected on PATH as '+command+'). Save it with: miniperf ai use '+provider);
+  console.error(json?JSON.stringify({aiProvider:provider,detected:command,saveWith:miniperf+' ai use '+provider}):
+    'AI provider: '+provider+' (detected on PATH as '+command+'). Save it with: '+miniperf+' ai use '+provider);
 }
 
 /** Fill the CLI's flag bag for one role. Returns true when a provider was set. */
@@ -197,7 +199,7 @@ export function onTerminal(call:{json?:boolean;interactive?:boolean}={},env:Node
   return call.interactive!==false&&!call.json&&!env.CI&&!env.MAXOPERF_RUN_ID&&!!process.stdin.isTTY&&!!process.stdout.isTTY;
 }
 
-export const chooseAnother=' Choose another one: miniperf ai use';
+export const chooseAnother=` Choose another one: ${miniperf} ai use`;
 
 const installed=(env:NodeJS.ProcessEnv)=>{
   const names=detectOrder.filter(name=>onPath(agentCommands.get(name)!,env));
@@ -294,7 +296,7 @@ export async function chooseProvider({env=process.env,timeoutMs=30000,replace=fa
     for(const role of saved)config[role]={...chosen};
     writeConfig(env,config);
     console.log('AI provider: '+chosen.provider+' ('+(saved.length?'saved for '+saved.map(role=>role==='runtime'?'run':role).join(' and '):
-      'not saved, compile and run already have a default')+'). Change it with: miniperf ai use');
+      'not saved, compile and run already have a default')+'). Change it with: '+miniperf+' ai use');
     return chosen;
   }finally{
     process.off('SIGINT',abort);
@@ -332,7 +334,7 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     }
     const config=readConfig(env);
     const found=name===undefined?undefined:profileNamed(config,name);
-    if(name!==undefined&&!found)throw Error(`Unknown AI profile "${name}". Run miniperf ai use --show.`);
+    if(name!==undefined&&!found)throw Error(`Unknown AI profile "${name}". Run ${miniperf} ai use --show.`);
     if(values.reset){
       delete config.profiles![name!];
       const cleared=roles.filter(role=>config[role]?.profile===name);
@@ -343,7 +345,7 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
     else{
       const lines=[...roles.flatMap(role=>config[role]?[role+': '+describe(config[role])]:[]),
         ...Object.entries(config.profiles??{}).map(([profile,row])=>'profile '+profile+': '+describe(row??{}))];
-      await print({file,...config},lines.join('\n')||'No saved AI settings ('+file+'). Autodetect: '+(detectAgent(env)??'no agent command on PATH')+'. Run: miniperf ai use PROVIDER');
+      await print({file,...config},lines.join('\n')||'No saved AI settings ('+file+'). Autodetect: '+(detectAgent(env)??'no agent command on PATH')+'. Run: '+miniperf+' ai use PROVIDER');
     }
     return 0;
   }
@@ -382,6 +384,9 @@ export async function useCommand(args:string[],env:NodeJS.ProcessEnv=process.env
   }
   if(row.profile&&row.provider==='maxoperf'&&targets.includes('compile'))
     throw Error('maxoperf is a free runtime and cannot be the compile default. Use --runtime-only.');
+  const command=agentCommands.get(row.provider);
+  if(command&&!await cliLauncher(command,env.PATH??''))
+    throw Error(command+' is not installed, so nothing was saved. Install it and run this again. Installed agents: '+miniperf+' ai discover');
   for(const role of targets)config[role]=row;
   writeConfig(env,config);
   await print({file,...config},saved);
