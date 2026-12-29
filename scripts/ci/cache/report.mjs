@@ -10,11 +10,15 @@ const dir = join(process.env.RUNNER_TEMP, 'download-cache');
 if (!existsSync(join(dir, 'server.log'))) process.exit(0); // The job ended before its first download.
 const lines = file => existsSync(join(dir, file)) ? readFileSync(join(dir, file), 'utf8').split('\n').flatMap(line => { try { return [JSON.parse(line)]; } catch { return []; } }) : [];
 const direct = JSON.parse(readFileSync(new URL('direct.json', import.meta.url), 'utf8')).map(({host, why}) => ({host: new RegExp(`^(?:${host})$`, 'i'), why}));
-const allowed = host => direct.some(entry => entry.host.test(host));
+const allowed = host => direct.some(entry => entry.host.test(host)) || hub && /^(.+\.)?docker\.(io|com)$|^docker-images-prod\..+\.amazonaws\.com$/.test(host);
 const megabytes = list => Math.round(list.reduce((sum, {bytes = 0}) => sum + bytes, 0) / 1e6);
 
 const downloads = lines('downloads.ndjson');
-const cache = downloads.filter(({via}) => via === 'cache'), stored = cache.filter(({hit}) => hit && hit !== 'MISS' && hit !== 'EXPIRED');
+// Docker asks Docker Hub by itself when our mirror gives no answer: the cache is off, or a fork has no password.
+const hub = downloads.some(({host, status, why}) => host === 'docker' && status === 502 && why !== 'cache answered 404');
+// Docker's mirror does not say whether it had the layers.
+const docker = downloads.filter(({via, host}) => via === 'cache' && host === 'docker');
+const cache = downloads.filter(({via, host}) => via === 'cache' && host !== 'docker'), stored = cache.filter(({hit}) => hit && hit !== 'MISS' && hit !== 'EXPIRED');
 const source = downloads.filter(({via}) => via === 'source');
 // Two ways to miss the cache: its list does not have the file, or a program asked for a host that nobody listed.
 const unknown = source.filter(({why, status, host, path}) => status === 200 && (why === 'not listed' || why === 'cache answered 404') && !allowed(host) && !allowed(host + path));
@@ -25,12 +29,13 @@ const outside = [...new Set(names)].filter(name => name.includes('.') && !allowe
 const count = list => Object.entries(Object.groupBy(list, ({host, why}) => `${host} (${why})`)).map(([key, all]) => `${key}: ${all.length} files, ${megabytes(all)} MB`).sort();
 const text = [`### Downloads of ${process.argv[2]}`, '', '| From | Files | MB |', '| --- | --- | --- |',
   `| Our cache, stored before | ${stored.length} | ${megabytes(stored)} |`, `| Our cache, fetched for this run | ${cache.length - stored.length} | ${megabytes(cache) - megabytes(stored)} |`,
+  `| Our cache, Docker images | ${docker.length} | ${megabytes(docker)} |`,
   `| The source | ${source.length} | ${megabytes(source)} |`, '', ...count(source).map(line => '- ' + line), ''].join('\n');
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
 if (process.env.REPORTS) {
   mkdirSync(process.env.REPORTS, {recursive: true});
-  writeFileSync(join(process.env.REPORTS, 'downloads.json'), JSON.stringify({job: process.argv[2], stored: megabytes(stored), fetched: megabytes(cache) - megabytes(stored), source: megabytes(source), files: downloads.length, direct: count(source), names: outside}));
+  writeFileSync(join(process.env.REPORTS, 'downloads.json'), JSON.stringify({job: process.argv[2], stored: megabytes(stored), fetched: megabytes(cache) - megabytes(stored), docker: megabytes(docker), source: megabytes(source), files: downloads.length, direct: count(source), names: outside}));
 }
 if (source.some(({why}) => why === 'cache answered 401')) console.log('::warning::The download cache refused the password CI_CACHE_PASSWORD.');
 if (unknown.length || outside.length) {

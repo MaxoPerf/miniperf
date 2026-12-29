@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createServer, request} from 'node:http';
-import {mkdtemp, readFile, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -56,4 +56,20 @@ test('a request with a login of its own, or for a host that is not listed, never
   assert.equal(source.seen[1].authorization, 'Bearer own');
   assert.equal(cache.seen.length, 0);
   assert.deepEqual((await lines()).map(({via, why}) => [via, why]), [['source', 'not listed'], ['source', 'own login']]);
+});
+
+test('Docker Hub is a direct download, except when the cache gives no answer', async t => {
+  const temp = await mkdtemp(join(tmpdir(), 'download-report-')), dir = join(temp, 'download-cache');
+  t.after(() => rm(temp, {recursive: true, force: true}));
+  await mkdir(dir);
+  await writeFile(join(dir, 'server.log'), '');
+  await writeFile(join(dir, 'names.ndjson'), JSON.stringify({question: [{name: 'registry-1.docker.io'}]}) + '\n');
+  const report = async line => {
+    await writeFile(join(dir, 'downloads.ndjson'), JSON.stringify({host: 'docker', path: '/v2/library/node/manifests/22', ...line}) + '\n');
+    const child = spawn(process.execPath, ['scripts/ci/cache/report.mjs', 'job'], {env: {...process.env, NODE_OPTIONS: '', RUNNER_TEMP: temp, REPORTS: '', GITHUB_STEP_SUMMARY: ''}, stdio: 'ignore'});
+    return (await once(child, 'close'))[0];
+  };
+  assert.equal(await report({via: 'cache', status: 200, bytes: 5}), 1);
+  assert.equal(await report({via: 'source', status: 502, bytes: 0, why: 'cache answered 404'}), 1);
+  assert.equal(await report({via: 'source', status: 502, bytes: 0, why: 'no password'}), 0);
 });
