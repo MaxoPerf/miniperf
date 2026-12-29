@@ -60,6 +60,7 @@ import {redactor} from './page-look.js';
 import {redactEvidenceText} from '../evidence.js';
 import {blocking,describeProblem,problemPosition,withoutAuthoredText} from './validate.js';
 import {collectFailures,criterionLines,writeRunSummary,type SummaryCriterion,type LocalFailure,type RunSummary} from './failures.js';
+import {miniperf} from '../command.js';
 
 // A reviewed grant covers only controls that can call a provider. The full
 // control tree still bounds loops and drives evidence checks on every arm.
@@ -397,7 +398,7 @@ async function readForProvider(origins:string[],method:'GET'|'HEAD',path:string,
   const text=redactor(hidden)(Buffer.concat(chunks).toString());
   return {status:response.status,body:Buffer.from(text).subarray(0,32768).toString()};
 }
-const compileCommand=(file:string)=>'miniperf compile '+shellQuote(relative(process.cwd(),file)||file);
+const compileCommand=(file:string)=>miniperf+' compile '+shellQuote(relative(process.cwd(),file)||file);
 
 async function openInTargets(bundle:Project,targets:ReturnType<typeof compilationSession>['targets'],
   batch:ReturnType<typeof beginCompilation>,options:Pick<CompileOptions,'signal'|'step'|'until'|'changed'|'trustTools'|'preview'|'liveQuestions'>&{env?:Record<string,string>}){
@@ -472,7 +473,7 @@ async function prepare(bundle:Project,options:CompileSettings & {blindQuestions?
   if(options.onQuestion&&!pass) throw Error('Compiler questions require live compilation');
   if(options.live&&(preview||frozen)) throw Error('Live compilation cannot be combined with preview or frozen mode');
   if(frozen&&requiresFreshCompilation(bundle))
-    throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use miniperf project freeze to save a separate copy.');
+    throw Error('A compile-on-run instruction requires fresh compilation. For frozen replay, review the lock and use '+miniperf+' project freeze to save a separate copy.');
   const generated:string[]=[],lines:CompiledLine[]=[],pageLines:OpenLine[]=[];
   const kept:NonNullable<CompileOptions['kept']>=options.kept??new Map();
   // Nothing may send traffic while a line cannot be compiled at all.
@@ -937,7 +938,7 @@ export async function compileJourney(path:string,options:CompileSettings) {
     if(plan.executor!=='http'&&evaluator.supportsVision===false)throw Error('Live controls require a visual provider');
   }
   if(options.live&&bundle.plans.some(plan=>plan.executor==='http'&&plan.resolution.some(row=>row.mode==='runtime')))
-    throw Error('Use miniperf run for HTTP response assertions. Live compilation evaluates browser steps.');
+    throw Error('Use '+miniperf+' run for HTTP response assertions. Live compilation evaluates browser steps.');
   if(options.suggestPages&&!options.live) throw Error('Page suggestions require live compilation');
   const suggestions:PageSuggestion[]|undefined=options.suggestPages?[]:undefined;
   if(options.tunnels&&!options.live&&(options.preview||options.frozen||!options.trustTools||!(options.compileProvider??options.provider)))
@@ -1200,7 +1201,7 @@ export async function runJourney(path:string,options:Settings & Omit<Runtime,'pr
   if(generated.length&&!frozen&&!options.allowGenerated&&!options.confirmActions) {
     const review='Review generated actions in '+lockPath(bundle.file)+' for '+generated.join(', ')+'. ';
     if(requiresFreshCompilation(bundle))
-      throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use miniperf project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');
+      throw Error(review+'Each compile-on-run instruction resolves again on the next run. Use '+miniperf+' project freeze after reviewing the lock or explicitly allow fresh actions with --allow-generated.');
     throw Error(review+'Run with --frozen after review, or explicitly opt into --allow-generated.');
   }
   if(options.confirmLive&&!assignment&&!options.strictReplay&&!options.freeRuntime&&typeof evaluator?.decideControl!=='function'){

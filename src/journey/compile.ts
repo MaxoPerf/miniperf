@@ -39,6 +39,7 @@ import {parse} from 'yaml';
 import {renderLock} from './lock-writer.js';
 import {z} from 'zod';
 import {scriptRefusal} from './script-guard.js';
+import {miniperf} from '../command.js';
 
 const operationOrigins = new WeakMap<object,{path:string;index:number;total:number}>();
 /** Source owner and zero-based effect position for a materialized compiled operation. */
@@ -2120,7 +2121,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               if(pins)verifiedControls.set(active,{semantics,entry:{...structuredClone(binding),provider:provenance}});
               progress(candidate?'cached':provenance==='native'?'native':'generated');
             }else{
-              if(options.live)throw Error(where+': use miniperf run for HTTP runtime assertions');
+              if(options.live)throw Error(where+': use '+miniperf+' run for HTTP runtime assertions');
               runtimeSteps.set(active,{path:pathId,mode:'assert'});
               progress('runtime');
             }

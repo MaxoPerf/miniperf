@@ -5,6 +5,7 @@ import {basename,dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {CliArgumentError} from '../arguments.js';
 import type {Problem} from './validate.js';
+import {miniperf} from '../command.js';
 
 export interface CiSelection { selected: string[]; skipped: {file:string; reason:string}[]; fullRun: boolean; reason?: string }
 export interface CiFileResult { file:string; exitCode:0|1|2|3|4; journeys: {id:string; passed:boolean; quarantined?:string}[]
@@ -28,7 +29,7 @@ async function discover(root:string,tests:string){
     else if(kind==='workload')workloads.push({file,reason:'workload file'});
   }
   if(!files.length) throw new CliArgumentError('No MiniPerf project files match --tests '+tests+(workloads.length?
-    '. Left out as workload files, which ci does not run: '+workloads.map(row=>row.file).join(', ')+'. Run one with miniperf run FILE.':''));
+    '. Left out as workload files, which ci does not run: '+workloads.map(row=>row.file).join(', ')+'. Run one with '+miniperf+' run FILE.':''));
   return {files,workloads};
 }
 

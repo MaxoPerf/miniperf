@@ -17,6 +17,7 @@ import {browserConfiguration,countSteps,readProject,type Project} from './projec
 import {onTerminal} from './provider-defaults.js';
 import {publish} from './starter.js';
 import {profileValues} from './variables.js';
+import {miniperf} from '../command.js';
 
 export type FileOptions={
   origin?:string; account?:string; project?:string; name?:string; region?:string; workers?:string; seconds?:string;
@@ -138,7 +139,7 @@ async function readJourney(path:string,v:FileOptions){
   const file=resolve(path),shown=basename(file);
   const source=readFileSync(file,'utf8');
   if(projectKind(source)==='workload')
-    throw new Stop(shown+' is a workload file. cloud run takes journey files. For a workload use: miniperf cloud push, then miniperf cloud register',2);
+    throw new Stop(shown+' is a workload file. cloud run takes journey files. For a workload use: '+miniperf+' cloud push, then '+miniperf+' cloud register',2);
   // Planning, targets and upload read the files one after another. They must all see the same ones.
   const before=revisionOf(file);
   let project:Project|undefined,refused=false;
@@ -151,7 +152,7 @@ async function readJourney(path:string,v:FileOptions){
   // `check` may accept what planning refuses: the reason of planning is then all there is.
   const bundle=project??readProject(file);
   if(refused)throw new Stop(bundle.problems.filter(problem=>problem.severity==='error').map(problem=>shown+':'+problem.line+' '+problem.message));
-  const runtime='Runtime AI needs its own review: miniperf cloud register --help';
+  const runtime='Runtime AI needs its own review: '+miniperf+' cloud register --help';
   // A question that the lock answers is a rule and needs no AI. Questions without a rule stop below, as live ones.
   if(bundle.plans.some(plan=>plan.resolution.some(row=>row.mode==='runtime')))throw new Stop(runtime,2);
   const publicEnv=await refs(v['public-env'],loadPublicEnv);
@@ -159,10 +160,10 @@ async function readJourney(path:string,v:FileOptions){
   if(local)throw new Stop(shown+' targets '+local+', which MaxoPerf cannot reach. Use a public address, or a tunnel: ${tunnel.NAME} in the file and --tunnel-refs.',2);
   const open=await openJourneyLines(file,{signal:AbortSignal.timeout(30000)});
   if(open.length)throw new Stop([...open.map(row=>row.file+(row.line?':'+row.line:'')+' "'+row.text+'" is not compiled.'),
-    'Compile first: miniperf compile '+shellQuote(path)]);
+    'Compile first: '+miniperf+' compile '+shellQuote(path)]);
   const plan=await inspectFrozenPlan(file,AbortSignal.timeout(30000)).catch(error=>{
     const {message}=error as Error;
-    throw new Stop([...message.split('\n'),...(/frozen/.test(message)?['Compile first: miniperf compile '+shellQuote(path)]:[])]);
+    throw new Stop([...message.split('\n'),...(/frozen/.test(message)?['Compile first: '+miniperf+' compile '+shellQuote(path)]:[])]);
   });
   if(plan.executions.some(row=>row.runtime))throw new Stop(runtime,2);
   return {file,shown,bundle,plan,addresses,publicEnv,before,local:journeyBundle(file)};

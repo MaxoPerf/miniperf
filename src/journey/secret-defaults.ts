@@ -3,6 +3,7 @@ import {dirname,join,resolve} from 'node:path';
 import {configHome} from './provider-defaults.js';
 import {lockPath} from './compile.js';
 import {bundleJourney} from './bundle.js';
+import {miniperf} from '../command.js';
 
 const validName=/^[a-zA-Z_]\w*$/;
 // A project file is untrusted: it never reads the environment on its own. A variable that is not
@@ -140,7 +141,7 @@ export async function secretCommand(args:string[]):Promise<number>{
     if(legacy.length){
       for(const key of legacy)consent[key]=[anyProject];
       writeConsent(consent);
-      console.error('Note: '+legacy.join(', ')+' had no project list and now allow any project. Narrow one with: miniperf secret set NAME --for FILE');
+      console.error('Note: '+legacy.join(', ')+' had no project list and now allow any project. Narrow one with: '+miniperf+' secret set NAME --for FILE');
     }
     for(const key of Object.keys(store).sort())console.log(key+(consent[key].includes(anyProject)?'':'  ('+consent[key].join(', ')+')'));
     return 0;
@@ -197,20 +198,20 @@ export async function resolveSecrets(file:string,explicit:string[]=[]):Promise<R
       if(tty&&/^y/i.test(await ask('Project '+id+' wants '+name+'. Allow? [y/N] ',false))){
         allow(name,[id]);
         out[name]=user[name];
-      }else throw Error('Missing secret '+name+' for this project. Run: miniperf secret set '+name+' --for '+file);
+      }else throw Error('Missing secret '+name+' for this project. Run: '+miniperf+' secret set '+name+' --for '+file);
     }else if(tty){
       if(!deniedEnvName(name)&&process.env[name]&&/^y/i.test(await ask('Use $'+name+' from the environment? [y/N] ',false))){
         out[name]=process.env[name]!;
         continue;
       }
       const value=await ask('Secret '+name+' (hidden): ',true);
-      if(!value)throw Error('Missing secret '+name+'. Run: miniperf secret set '+name);
+      if(!value)throw Error('Missing secret '+name+'. Run: '+miniperf+' secret set '+name);
       out[name]=value;
       if(/^y/i.test(await ask('Save '+name+' for this project? [y/N] ',false))){
         writeStore({...readStore(),[name]:value});
         allow(name,[id]);
       }
-    }else throw Error('Missing secret '+name+'. Run: miniperf secret set '+name+' --for '+file);
+    }else throw Error('Missing secret '+name+'. Run: '+miniperf+' secret set '+name+' --for '+file);
   }
   return out;
 }
