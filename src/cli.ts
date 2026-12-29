@@ -92,12 +92,14 @@ async function main(argv: string[]): Promise<number> {
   if (argv[0] === 'ci') return (await import('./journey/ci.js')).ciCommand(argv.slice(1));
   if (['plan','compile','run'].includes(argv[0]) && !argv.some(arg=>['--help','-help','-h'].includes(arg))) {
     // A workload file has no journey. `run` does with it what `miniperf FILE` does.
-    const {projectKind,refuseJourneyOptions}=await import('./journey/dispatch.js');
-    const args=argv.slice(1), bare=await bareArguments(args), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
+    const {projectKind,refuseJourneyOptions,takesNoValue}=await import('./journey/dispatch.js');
+    // The value of an option is not a file name.
+    const args=argv.slice(1), bare=args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)), named=bare.filter(arg=>/\.(?:ya?ml|json)$/i.test(arg)&&statSync(arg,{throwIfNoEntry:false})?.isFile());
     const files=named.length?named:bare.every(arg=>arg.startsWith('-'))&&existsSync('miniperf.yaml')?['miniperf.yaml']:[];
     const kinds=files.map(file=>{try{return projectKind(readFileSync(file,'utf8'));}catch{return undefined;}});
-    // A named journey wins. Otherwise a JMeter plan or a k6 script is the workload.
-    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')]??bare.find(scriptEngine);
+    // A named journey wins. Otherwise a JMeter plan or a k6 script is the workload, unless it may be the value of an option.
+    const workload=kinds.includes('journey')?undefined:files[kinds.indexOf('workload')]??
+      args.find((arg,at)=>(!args[at-1]?.startsWith('-')||takesNoValue(args[at-1]!))&&scriptEngine(arg));
     if(workload!==undefined){
       const {shellQuote}=await import('./journey/failures.js');
       if(argv[0]!=='run')throw new Error(workload+' is a workload file with no steps to plan or compile. Run it with: '+miniperf+' run '+shellQuote(workload));
@@ -164,11 +166,6 @@ async function nativeCommand(argv: string[], positional?: boolean|''): Promise<n
   options.configFiles.forEach(scriptEngine);
   const {runCli} = await import('./run-cli.js');
   return runCli(options,pkg.version);
-}
-/** The arguments that are not the value of an option. */
-async function bareArguments(args:string[]):Promise<string[]>{
-  const {takesValue}=await import('./journey/dispatch.js');
-  return args.filter((_,at)=>!['-o','--option','-l','--log'].includes(args[at-1]!)&&!takesValue(args[at-1]));
 }
 // Edit distance, for "did you mean" on a mistyped command.
 function distance(a: string, b: string): number {

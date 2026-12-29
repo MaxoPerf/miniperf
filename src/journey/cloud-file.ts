@@ -42,15 +42,16 @@ const count=(n:number,noun:string)=>n+' '+noun+(n===1?'':'s');
 function command(file:string,v:FileOptions,region:string|undefined,more:string[]=[]){
   const given=(['workers','seconds','name','public-env','secret-refs','tunnel-refs','account','project','origin','token-env'] as const)
     .flatMap(key=>v[key]===undefined?[]:['--'+key,v[key]!]);
-  return ['miniperf','cloud','run',file,...(region?['--region',region]:[]),...given,...more,...(v.json?['--json']:[])]
-    .map(shellQuote).join(' ');
+  // The start may be several words: it stays unquoted.
+  return [miniperf,...['cloud','run',file,...(region?['--region',region]:[]),...given,...more,...(v.json?['--json']:[])]
+    .map(shellQuote)].join(' ');
 }
 
 const savedPath=(key:string)=>'.miniperf/cloud/'+key+'.json';
 
 /** `status` or `cancel` with the saved review of this key. */
-const follow=(v:FileOptions,key:string,action:string,...more:string[])=>['miniperf','cloud',action,savedPath(key),'--key',key,...more,
-  ...(['origin','token-env'] as const).flatMap(name=>v[name]===undefined?[]:['--'+name,v[name]!])].map(shellQuote).join(' ');
+const follow=(v:FileOptions,key:string,action:string,...more:string[])=>[miniperf,...['cloud',action,savedPath(key),'--key',key,...more,
+  ...(['origin','token-env'] as const).flatMap(name=>v[name]===undefined?[]:['--'+name,v[name]!])].map(shellQuote)].join(' ');
 
 /** What a refusal may claim. With a key given, an earlier call may have started the run. */
 const untouched=(v:FileOptions)=>v.key===undefined?[nothing]:!existsSync(savedPath(v.key))?

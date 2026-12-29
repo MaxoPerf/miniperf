@@ -56,32 +56,68 @@ test('compile and plan send a workload file to run',{timeout:120000},async t=>{
 
 test('journey options are refused for a script, whichever side of the file they stand on',{timeout:120000},async t=>{
   const {run}=await fixture(t);
-  for(const args of [['run','--plain','plan.jmx'],['run','plan.jmx','--plain']]){
+  for(const args of [['run','--plain','plan.jmx'],['run','plan.jmx','--plain'],['run','-plain','plan.jmx'],['run','plan.jmx','-plain']]){
     const result=await run(...args);
     assert.notEqual(result.code,0);
     assert.match(result.text,/--plain works only with journeys\. plan\.jmx is a workload file: remove --plain\./);
   }
+  const output=await run('run','plan.jmx','-output','x');
+  assert.match(output.text,/--output works only with journeys\. Name plan\.jmx in a YAML file and set settings\.artifacts-dir there\./);
   const users=await run('run','plan.jmx','--users','5');
   assert.notEqual(users.code,0);
   assert.match(users.text,/--users works only with journeys\. Name plan\.jmx in a YAML file and set execution\.concurrency there\./);
 });
 
-test('a missing file, a named journey and an option value keep today\'s behaviour',{timeout:120000},async t=>{
+test('a missing file, a named journey and an option value keep the output they had',{timeout:120000},async t=>{
   const {run,write,address}=await fixture(t);
-  const missing=await run('run','missing.js');
-  assert.notEqual(missing.code,0);
-  assert.doesNotMatch(missing.text,/not a k6 script|workload file/);
-  const journey=await run('run','journey.yaml','other.js');
-  assert.doesNotMatch(journey.text,/not a k6 script/);
+  const same=async(args,text)=>{
+    const result=await run(...args);
+    assert.deepEqual([result.code,result.text,result.seen],[1,text,[]],args.join(' '));
+  };
+  await same(['run','missing.js'],'miniperf: No file missing.js. For an address add https://: miniperf run https://missing.js\n');
+  await same(['run','journey.yaml','other.js'],'miniperf: Expected one project file\n');
   await write('miniperf.yaml',`execution:\n  - concurrency: 1\n    iterations: 1\n    scenario: s\nscenarios:\n  s:\n    requests:\n      - ${address}/yaml\n`);
-  const option=await run('run','--output','script.js');
-  assert.doesNotMatch(option.text,/not a k6 script|script\.js is a workload/);
-  assert.deepEqual(option.seen.length<=1,true);
+  // The default file is a workload, but script.js is the value of --output: the journey command answers, as before.
+  await same(['run','--output','script.js'],'miniperf: miniperf.yaml:7:5 Unknown key requests in s. See https://miniperf.io/library/docs-journey-syntax.html\n'+
+    's: unsupported option requests. Supported here: variablesLifetime, flowSnapshot, steps, headers, headerRules, variables, browser, browsers, hooks, ai, directives, instructions, recordedResponses, thinkTime, think-time, load, runtimeAi, transport, requestHooks\n');
+});
+
+test('a .js file that is the value of an option reaches the journey',{timeout:120000},async t=>{
+  const {run,write,address}=await fixture(t);
+  await write('miniperf.yaml',`version: 1\nscenarios:\n  main:\n    steps:\n      - request: {url: "${address}/journey"}\n`);
+  await write('plugin.js','export default {};\n');
+  const result=await run('run','--plugin','./plugin.js');
+  assert.equal(result.text,'miniperf: Plugin file ./plugin.js runs code from this project. Review it, then use --trust-tools.\n');
+  // Options that take a value, and one that nobody knows: the file after them is not looked at.
+  for(const option of ['--save-recordings','--correlate','--approve-correlation','--accept-correlation','--step','--until','--only',
+    '--allow-monitor','--cores','--step-events','-plugin','--unknown']){
+    const other=await run('run',option,'other.js');
+    assert.doesNotMatch(other.text,/not a k6 script/,option);
+  }
+});
+
+test('a script is found after an option without a value, in both spellings, and after --name=value',{timeout:120000},async t=>{
+  const {run}=await fixture(t);
+  for(const before of [['--verbose'],['-verbose'],['-v'],['-q'],['-n'],['--no-system-configs'],['--report'],['-report'],
+    ['--log=x.log'],['--only=a'],['-o','a=b'],['--']]){
+    const result=await run('plan',...before,'script.js');
+    assert.match(result.text,/script\.js is a workload file with no steps/,before.join(' '));
+  }
+});
+
+test('a k6 script that does not parse, or only requires k6, is not refused',{timeout:120000},async t=>{
+  const {run,write}=await fixture(t);
+  await write('broken.js',"import http from 'k6/http';\nexport default function( {\n");
+  await write('required.js',"const http=require('k6/http');\nmodule.exports.default=function(){};\n");
+  for(const file of ['broken.js','required.js']){
+    const result=await run('plan',file);
+    assert.match(result.text,new RegExp(file.replace('.','\\.')+' is a workload file with no steps'),file);
+  }
 });
 
 test('run script.js and script.js keep the load the script sets',{timeout:150000,skip:!k6&&'Set MINIPERF_K6_PATH to k6'},async t=>{
   const {run}=await fixture(t);
-  for(const args of [['run','script.js'],['script.js']]){
+  for(const args of [['run','script.js'],['script.js'],['run','--verbose','script.js']]){
     const result=await run(...args);
     assert.equal(result.code,0,result.text);
     assert.deepEqual(result.seen,['/k6','/k6'],args.join(' '));

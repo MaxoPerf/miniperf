@@ -244,3 +244,19 @@ test('ai use saves an installed agent, cursor through cursor-agent, and needs no
     assert.equal((await saved(bare))[args[1]==='--runtime-only'?'runtime':'compile'].provider,args[0]);
   }
 });
+
+test('ai use saves claude when only an npm shim is on PATH, as on Windows',async t=>{
+  const {env}=await sandbox(t);
+  const target=join(env.PATH,'node_modules','@anthropic-ai','claude-code','bin');
+  await mkdir(target,{recursive:true});
+  await writeFile(join(target,'claude.exe'),'');
+  // The text npm writes into claude.cmd, ending with the line that starts the program.
+  await writeFile(join(env.PATH,'claude.cmd'),'@ECHO off\r\nGOTO start\r\n:find_dp0\r\nSET dp0=%~dp0\r\nEXIT /b\r\n:start\r\nSETLOCAL\r\nCALL :find_dp0\r\n\r\n'+
+    '"%dp0%\\node_modules\\@anthropic-ai\\claude-code\\bin\\claude.exe"   %*\r\n');
+  // The Windows lookup, also on the other systems: it reads the platform when it runs.
+  const platform=Object.getOwnPropertyDescriptor(process,'platform');
+  Object.defineProperty(process,'platform',{...platform,value:'win32'});
+  t.after(()=>Object.defineProperty(process,'platform',platform));
+  await quiet(()=>useCommand(['claude'],env));
+  assert.deepEqual(await saved(env),{compile:{provider:'claude'},runtime:{provider:'claude'}});
+});

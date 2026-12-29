@@ -9,7 +9,7 @@ import ts from 'typescript';
 const root = fileURLToPath(new URL('..', import.meta.url));
 const src = join(root, 'src');
 const cli = readFileSync(join(src, 'cli.ts'), 'utf8');
-const names = [...JSON.parse(cli.match(/const commands = (\[.*?\]);/)[1].replaceAll("'", '"')), 'ai'];
+const names = [...JSON.parse(cli.match(/const commands = (\[.*?\]);/)[1].replaceAll("'", '"')), 'ai', 'URL', 'jmx2yaml', 'soapui2yaml'];
 const command = new RegExp(String.raw`(?<![/\w-])miniperf (?:--|(?:${names.join('|')})\b)`);
 
 // Texts that name the program or its syntax, not a next step to type.
@@ -21,6 +21,9 @@ const exceptions = [
   ['src/journey/doctor.ts', 'miniperf doctor [project.yaml]', 'Syntax text, not a next step'],
   ['src/journey/ci.ts', 'miniperf ci takes no project argument', 'Names the program in a sentence'],
   ['src/mcp.ts', 'Read one saved results file', 'Names the program in a sentence'],
+  ['src/cli.ts', '`miniperf ${pkg.version}', 'The version line'],
+  ['src/run-cli.ts', '`miniperf ${version}', 'The version line in the log'],
+  ['src/editor/cli.ts', "'--- miniperf '", 'A heading with the name of the program'],
 ];
 
 const files = dir => readdirSync(dir, {withFileTypes: true}).flatMap(entry =>
@@ -31,15 +34,22 @@ function findings(path, text) {
   if (path.startsWith('src/schemas/')) return [];
   const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true);
   const found = [];
+  const add = (node, line) => found.push({line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: line.trim()});
   const visit = node => {
+    const owner = () => [node, ...ancestors(node)].find(parent => ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) && /usage|help/i.test(parent.name.text));
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
-      const owner = [node, ...ancestors(node)].find(parent => ts.isVariableDeclaration(parent) && ts.isIdentifier(parent.name) && /usage|help/i.test(parent.name.text));
-      const shortHelp = owner?.name.text === 'shortHelp';
-      if (!owner || shortHelp) for (const line of node.text.split('\n')) {
+      const help = owner(), shortHelp = help?.name.text === 'shortHelp';
+      if (!help || shortHelp) for (const line of node.text.split('\n')) {
         if (/^\s*Usage:/.test(line) || (shortHelp && /^\s*miniperf cloud run FILE {3}Run a file/.test(line))) continue;
-        if (command.test(line)) found.push({line: file.getLineAndCharacterOfPosition(node.getStart()).line + 1, text: line.trim()});
+        if (command.test(line)) add(node, line);
       }
+      // The command follows in another piece: 'miniperf '+action, or `miniperf ${action}`. The text is the source of the whole.
+      if ((ts.isStringLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node)) && /(?<![/\w-])miniperf $/.test(node.text) && !help)
+        add(node, ts.isStringLiteral(node) ? node.getText() : (ts.isTemplateHead(node) ? node.parent : node.parent.parent).getText());
     }
+    // ['miniperf','cloud',...], joined later.
+    if (ts.isArrayLiteralExpression(node) && node.elements[0]?.text === 'miniperf' && names.includes(node.elements[1]?.text) && !owner())
+      add(node, node.getText());
     ts.forEachChild(node, visit);
   };
   const ancestors = node => node.parent ? [node.parent, ...ancestors(node.parent)] : [];
@@ -69,4 +79,17 @@ test('the check finds a planted command and ignores the allowed texts', () => {
   assert.equal(hit("const helpText = 'miniperf run FILE  Run';"), 0);
   assert.equal(hit("const a = 'npx @maxoperf/miniperf run x';"), 0);
   assert.equal(hit("const a = 'Run: '+miniperf+' run x';"), 0);
+  // Commands that are split into pieces, as the lines of a cloud review once were.
+  assert.equal(hit("const a = ['miniperf','cloud','run',file].join(' ');"), 1);
+  assert.equal(hit("const a = 'Run: miniperf '+action;"), 1);
+  assert.equal(hit('const a = `miniperf ${action} now`;'), 1);
+  assert.equal(hit('const a = `${x}: miniperf ${action}`;'), 1);
+  assert.equal(hit("return ['miniperf','cloud','run',file,...more].map(shellQuote).join(' ');"), 1);
+  assert.equal(hit("const follow = () => ['miniperf','cloud',action,path].join(' ');"), 1);
+  assert.equal(hit("const a = 'Try miniperf URL';"), 1);
+  assert.equal(hit("const a = 'Convert it: miniperf jmx2yaml plan.jmx';"), 1);
+  assert.equal(hit("const a = 'Convert it: miniperf soapui2yaml p.xml';"), 1);
+  assert.equal(hit("const a = join(home,'.cache','miniperf','tools');"), 0);
+  assert.equal(hit("const a = ['miniperf','k6'];"), 0);
+  assert.equal(hit("const usage = `miniperf ${action}`;"), 0);
 });

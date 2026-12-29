@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {execFile,spawn} from 'node:child_process';
 import {once} from 'node:events';
-import {mkdtemp,readFile,readdir,rm,stat,writeFile} from 'node:fs/promises';
+import {cp,mkdir,mkdtemp,readFile,readdir,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import {createServer} from 'node:http';
 import {join,resolve} from 'node:path';
 import {promisify} from 'node:util';
@@ -83,7 +83,7 @@ async function fixture(t,files={'shop.yaml':shop()}){
     return result.stdout.trimEnd().split('\n').at(-1);
   };
   const save=(name,content)=>writeFile(join(root,name),content);
-  return {root,origin,state,env,run,paste,review,save,writes,starts};
+  return {root,origin,state,env,exec,run,paste,review,save,writes,starts};
 }
 
 test('a script review writes nothing, shows the load and prints a command that starts exactly that run',async t=>{
@@ -122,6 +122,30 @@ test('a script review writes nothing, shows the load and prints a command that s
   assert.equal(again.code,0,again.stderr);
   assert.ok(again.stdout.startsWith('Starting\nAlready started. '+origin+'/runs/'+runId+'\n'),again.stdout);
   assert.deepEqual(writes().slice(before).map(call=>call.path),['/v1/runs']);
+});
+
+test('started through npx, the review and the lines after the start begin with npx',async t=>{
+  const {root,env,exec,save}=await fixture(t);
+  // A copy, not a link: the path of the file that runs decides the printed start.
+  const installed=join(root,'_npx','1','node_modules','@maxoperf','miniperf');
+  await mkdir(installed,{recursive:true});
+  await cp(resolve('dist'),join(installed,'dist'),{recursive:true});
+  await cp(resolve('package.json'),join(installed,'package.json'));
+  await symlink(resolve('node_modules'),join(installed,'node_modules'),'junction');
+  // Without it the folder lies in this repository, where npx needs a version.
+  await save('package.json','{}');
+  const npx=(args)=>exec(process.execPath,[join(installed,'dist','cli.js'),'cloud',...args],env);
+  const review=await npx(['run','shop.yaml']);
+  assert.equal(review.code,0,review.stderr);
+  const [label,command]=review.stdout.trimEnd().split('\n').slice(-2);
+  assert.match(label,/To start, run:$/);
+  assert.match(command,/^npx @maxoperf\/miniperf cloud run shop\.yaml --region eu-west-1 --base new --key run-/);
+  const json=JSON.parse((await npx(['run','shop.yaml','--json'])).stdout);
+  assert.match(json.command,/^npx @maxoperf\/miniperf cloud run shop\.yaml /);
+  const started=await npx(command.split(' ').slice(3));
+  assert.equal(started.code,0,started.stderr);
+  assert.match(started.stdout,/^Status: npx @maxoperf\/miniperf cloud status \.miniperf\/cloud\//m);
+  assert.match(started.stdout,/^Stop: +npx @maxoperf\/miniperf cloud cancel \.miniperf\/cloud\//m);
 });
 
 test('every changed input refuses the old hash, and a used key refuses another run, with no write',async t=>{
