@@ -14,7 +14,7 @@ import {noteFailure,type Detail} from './failures.js';
 import {timeConnect} from './samples.js';
 import {isDeepStrictEqual} from 'node:util';
 import {entryLimit,nodeLimit,parseJsonPath,selectJsonPath} from './jsonpath.js';
-import {parseCookie, Headers} from 'undici';
+import {errors, parseCookie, Headers} from 'undici';
 import {z} from 'zod';
 import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
@@ -556,6 +556,10 @@ async function fetchHop(url:URL,request:TransportRequest,parts?:RequestParts,fal
   try{
     // The same code as in a browser, which refuses the same ports.
     if(badPorts.has(url.port))throw Object.assign(Error('bad port'),{code:'ERR_UNSAFE_PORT'});
+    // Some Node versions refuse any other value, and some leave the header out without a word.
+    for(const name in request.headers)
+      if(name.length===10&&name.toLowerCase()==='connection'&&!/^\s*(close|keep-alive)\s*$/i.test(request.headers[name]!))
+        throw new errors.InvalidArgumentError('The header Connection can only be close or keep-alive');
     handed=true;
     const response=plugin?await pluginSend(plugin,request):await fallback.send(request);
     const {status}=response;
