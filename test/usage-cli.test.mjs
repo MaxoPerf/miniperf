@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createSocket} from 'node:dgram';
 import {createServer} from 'node:http';
+import {createServer as createNetServer} from 'node:net';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -277,6 +278,42 @@ test('an answer that stalls does not hold the command, also when memory is clean
     const [status]=await once(child,'close');clearTimeout(guard);
     assert.equal(status,0,mode);assert.equal(r.raw.length,1,mode);
     for(const res of r.collector.hold)res.destroy();
+  }
+});
+
+test('a connection that never opens holds the command for a second at most',async t=>{
+  const r=await rig(t);
+  // Takes the connection and never answers the greeting of TLS. For the client this is the same as a firewall that drops every packet.
+  const mute=createNetServer(()=>{});mute.listen(0,'127.0.0.1');await once(mute,'listening');
+  const sockets=new Set();mute.on('connection',socket=>{sockets.add(socket);socket.on('error',()=>{});});
+  t.after(()=>{for(const socket of sockets)socket.destroy();mute.close();});
+  const patch=join(r.dir,'dispatcher.mjs');
+  writeFileSync(patch,`import {Agent,setGlobalDispatcher} from ${JSON.stringify(import.meta.resolve('undici'))};setGlobalDispatcher(new Agent());`);
+  // `check` loads the network code of Node before the message, an unknown command does not. The third one has a connection setting of its own.
+  for(const [args,env] of [[['check',r.project],{}],[['nosuchword'],{}],[['check',r.project],{NODE_OPTIONS:'--import '+pathToFileURL(patch).href}]]){
+    rmSync(r.state,{force:true});sockets.clear();
+    const base=await r.run(args,{env:{...env,MINIPERF_TELEMETRY:'0'}});
+    const held=await r.run(args,{env:{...env,MINIPERF_TELEMETRY_URL:`https://127.0.0.1:${mute.address().port}/v1/miniperf/usage`}});
+    assert.deepEqual([held.status,held.stdout,held.stderr],[base.status,base.stdout,base.stderr],args[0]);
+    assert.equal(sockets.size,1,args[0]);
+    // Generous for a busy machine; the limit of an unfinished connection in fetch would add more than ten.
+    assert.ok(held.ms<base.ms+5000,args[0]+': '+held.ms+' against '+base.ms);
+    assert.ok(JSON.parse(readFileSync(r.state,'utf8')).failedAt>0,args[0]);
+  }
+});
+
+test('an answer that is not one, and a connection that closes early, change nothing',async t=>{
+  const r=await rig(t);
+  let reply;
+  const odd=createNetServer(socket=>{socket.on('error',()=>{});socket.once('data',()=>reply?socket.write(reply):socket.destroy());});
+  odd.listen(0,'127.0.0.1');await once(odd,'listening');t.after(()=>odd.close());
+  const base=await r.run(['nosuchword'],{env:{MINIPERF_TELEMETRY:'0'}});
+  for(reply of ['HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n','HTTP/1.1 100 Continue\r\n\r\n','not http\r\n\r\n','']){
+    rmSync(r.state,{force:true});
+    const odder=await r.run(['nosuchword'],{env:{MINIPERF_TELEMETRY_URL:`http://127.0.0.1:${odd.address().port}/v1/miniperf/usage`}});
+    assert.deepEqual([odder.status,odder.stdout,odder.stderr],[base.status,base.stdout,base.stderr],reply);
+    assert.ok(odder.ms<base.ms+5000,odder.ms+' against '+base.ms);
+    assert.ok(JSON.parse(readFileSync(r.state,'utf8')).failedAt>0,reply);
   }
 });
 

@@ -76,7 +76,7 @@ The setting in `~/.miniperf-rc` follows the words of `MINIPERF_TELEMETRY`. The t
 | `DO_NOT_TRACK` | It has any value except empty or `0`. | Empty or `0` leaves it on. |
 | `MINIPERF_DISABLE_DOWNLOADS` | It has any nonempty value, including `0`. The variable also stops MiniPerf from [downloading engines](native-tools.md). | Unset or empty leaves it on. |
 
-An opt-out always wins, also over `MINIPERF_TELEMETRY_URL`, which sends the message to a collector of your own. A source checkout, `MINIPERF_DISABLE_DOWNLOADS` and a MaxoPerf worker stay silent unless that address is set, so you can test a collector.
+An opt-out always wins, also over `MINIPERF_TELEMETRY_URL`, which sends the message to a collector of your own. A source checkout, `MINIPERF_DISABLE_DOWNLOADS` and a MaxoPerf worker stay silent unless that address is set, so you can test a collector. A proxy of Node.js keeps MiniPerf silent also with that address.
 
 ## Look at it first
 
@@ -93,6 +93,7 @@ The line starts with `miniperf usage data: ` and the event exactly as this comma
 | `DO_NOT_TRACK is set` | You opted out. |
 | `telemetry is false in ~/.miniperf-rc` | You opted out for good. |
 | `~/.miniperf-rc cannot be read` | The file is damaged. |
+| `Node.js uses a proxy` | `NODE_USE_ENV_PROXY=1` or `--use-env-proxy` is set. MiniPerf does not go around your proxy. |
 | `this is a source checkout` | A build from source never sends. |
 | `MINIPERF_DISABLE_DOWNLOADS is set` | You asked for an offline tool. |
 | `MaxoPerf runs this worker` | A worker of MaxoPerf was not told to report. |
