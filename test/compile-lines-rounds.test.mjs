@@ -519,3 +519,48 @@ test('a field says that it holds a text that the line names, never another value
   await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([input=>{views.push(input.view.elements.join('\n'));return [{cannot:{reason:'no'}}];}]));
   assert.match(views[0],/textbox "Co-host" holds "Tom"/);
 });
+
+// Bug: only the visible label says that a field holds a password, a PIN or a key, and such a field said what it holds.
+test('a field whose label names a secret never says what it holds',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Keys</title><label>Password <input value="Sunshine"></label><label for="p">PIN</label><input id="f1" value="x"><label>PIN <input value="Banana"></label>'+
+    '<span id="k">API key</span><input aria-labelledby="k" value="Zebra"><label>Recovery phrase <input value="Horse"></label><label>Kennwort <input value="Apfel"></label>'+
+    '<input name="userPinCode" value="Kiwi"><label>Guest <input value="Tom"></label>');
+  const seen=await pageView(w.page,[],undefined,false,'Remove Tom, Sunshine, Banana, Zebra, Horse, Apfel and Kiwi');await seen.dispose();
+  const held=seen.view.elements.filter(row=>row.includes('holds'));
+  assert.equal(held.length,1,seen.view.elements.join('\n'));
+  assert.match(held[0],/holds "Tom"/);
+});
+
+// Bug: every capitalized word of the line counted as a name wherever a field held it, the leading verb too.
+test('a word of the line names a field only when the value starts with it and it is no command',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Notes</title><label>Note <input value="remove after May"></label><label>Phrase <input value="correct horse staple"></label><label>Guest <input value="Tom Reyes"></label>');
+  const seen=await pageView(w.page,[],undefined,false,'Remove Tom and Horse');await seen.dispose();
+  const held=seen.view.elements.filter(row=>row.includes('holds'));
+  assert.equal(held.length,1,seen.view.elements.join('\n'));
+  assert.match(held[0],/"Guest" holds "Tom"/);
+});
+
+// Bug: the row found by the value of its field was locked by its position, so a run removed whoever stood there.
+test('a row named by the value of its field is locked by that value, or the line does not compile',{timeout:90_000},async t=>{
+  const row=name=>'<li><input aria-label="Co-host" value="'+name+'"><button onclick="fetch(\'/remove?\'+this.parentElement.firstChild.value)">Remove</button></li>';
+  const w=await world(t,'<title>Event</title><ul>'+row('Ada')+row('Tom Reyes')+'</ul>');
+  const second=input=>[{click:{ref:Number(/^\[(\d+)\]/.exec(input.view.elements.filter(item=>/button "Remove"/.test(item))[1])[1])}},end];
+  const out=await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([second]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  const {css}=out.lines[0].steps[0].click;
+  assert.ok(css.includes('Tom')&&!css.includes('Reyes')&&!css.includes('nth'),css);
+  // A run on the list in another order removes Tom, and without Tom it removes nobody.
+  w.hits.length=0;
+  await w.page.evaluate(()=>{const list=document.querySelector('ul');list.append(list.firstElementChild);});
+  await w.page.locator('css='+css).click();
+  await w.page.waitForTimeout(200);
+  assert.deepEqual(w.hits,['/remove?Tom%20Reyes']);
+  await w.page.evaluate(()=>document.querySelector('input[value^=Tom]').parentElement.remove());
+  assert.equal(await w.page.locator('css='+css).count(),0);
+  // A value that only a script put there cannot be found again.
+  await w.page.evaluate(()=>{const list=document.querySelector('ul');list.append(list.firstElementChild.cloneNode(true));
+    const [a,b]=list.querySelectorAll('input');a.value='Ada';b.value='Tom';b.setAttribute('value','Guest');});
+  const set=await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([second,second,second,second]));
+  assert.notEqual(set.lines[0].status,'compiled',JSON.stringify(set.lines[0].steps));
+  assert.match(JSON.stringify(set.lines[0]),/only by the value/);
+});

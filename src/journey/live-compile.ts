@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
-import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,targetSelector,type Seen} from './page-look.js';
+import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,heldRowSelector,targetSelector,type Seen} from './page-look.js';
 import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,replyStep,type ControlMode} from './control.js';
 
 /** The start of a text, in bytes. A cut character at the end is left out. */
@@ -791,6 +791,18 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!count&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(count!==1)throw Error(what+' matches '+count+' elements, not one');
       };
+      /** The selector by the value of a field, for a row that the line names by that value. */
+      const heldRow=async(target:ElementHandle)=>{
+        const owner=await target.ownerFrame(),main=(await opened()).mainFrame(),own=(handle:ElementHandle)=>owner&&owner!==main?inFrame(handle,owner):handle;
+        for(const line of seen?.view.elements??[]){
+          const [,number,held]=/^\[(\d+)\] .* holds "([^"]*)"/.exec(line)??[];
+          const field=held?await seen!.element(Number(number)):undefined;
+          if(!field||await field.handle.ownerFrame()!==owner)continue;
+          const selector=await heldRowSelector(owner??page,await own(target),await own(field.handle),held!,secrets());
+          if(selector===null)throw Error('this row is told apart only by the value "'+held+'" of its field, and no selector can find that again in a run');
+          if(selector)return selector;
+        }
+      };
       let found:Fields;
       // Alternatives written in the instruction: one of them must name exactly one element.
       const {locators}=value as {locators?:{by:string;value:string}[]};
@@ -840,12 +852,13 @@ export function liveDriver(bundle:Project,options:Settings){
           item.handle=await inFrame(item.handle,owner);
         }
         // A role and name form only fits a click, so other kinds get a CSS selector.
-        const selector=await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
+        const selector=await heldRow(item.handle)??await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
         if(!selector)throw Error('no selector finds only ['+String(ref)+']');
         found=selector;
       }else if(typeof css==='string'){
         await one(page.locator('css='+css),css);
-        found={css};
+        const handle=await page.locator('css='+css).elementHandles().then(all=>all[0]);
+        found=handle&&await heldRow(handle)||{css};
       }else if(kind==='click'&&(role==='button'||role==='link')&&typeof name==='string'){
         await one(page.getByRole(role,{name,exact:true}),role+' "'+name+'"');
         found={role,name};

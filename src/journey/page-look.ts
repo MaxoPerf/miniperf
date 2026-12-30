@@ -84,16 +84,22 @@ export function readPage({secrets,css,dom,within,off,said=''}:{secrets:string[];
   // The text of the sentence that a short field holds: its whole value, or a capitalized name among its words. Never for a password
   // field or one that looks like it, also when a password is shown as text, and never for a text that has to do with a secret.
   const named=(el:Element)=>{
-    if(!el.matches('input:not([type]),input[type=text i],input[type=search i],input[type=email i],input[type=tel i],input[type=url i]')||
-        /pass|pwd|secret|token|otp|pin\b|cvc|cvv|cc-|key/i.test(['autocomplete','name','id','aria-label','placeholder'].map(name=>el.getAttribute(name)).join(' ')))return;
+    if(!el.matches('input:not([type]),input[type=text i],input[type=search i],input[type=email i],input[type=tel i],input[type=url i]'))return;
+    // Everything that names the field: its attributes and every label that a user reads.
+    const by=(el.getAttribute('aria-labelledby')??'').split(/\s+/).map(id=>(el.getRootNode() as Document).getElementById?.(id)?.textContent);
+    const about=[...['autocomplete','name','id','aria-label','placeholder','title'].map(name=>el.getAttribute(name)),...by,
+      ...[...(el as HTMLInputElement).labels??[]].map(label=>label.textContent)].join(' ').replace(/([a-z])([A-Z])/g,'$1 $2');
+    if(/pass|pwd|secret|token|otp|(?<![a-z])pin(?![a-z])|pin.?code|cvc|cvv|cc-|key|recovery|mnemonic|seed|credential|private|security|one.?time|(?:access|auth\p{L}*|verification|backup) ?code|[2m]fa|kennwort|geheim|schlüssel|contraseña|clave|clé|chiave|senha|has[lł]o|wachtwoord|lösenord|adgangskode|parool|пароль|密码|密碼|パスワード|비밀번호/iu.test(about))return;
     const value=norm((el as HTMLInputElement).value).toLowerCase(),line=norm(said),low=line.toLowerCase();
     if(!/\p{L}.*\p{L}|\p{L}{2}/u.test(value)||hidden.some(s=>s.includes(value)||value.includes(s)))return;
     if(value.length>60)return;
     for(let at=low.indexOf(value);at>=0;at=low.indexOf(value,at+1))
       if(!/[\p{L}\p{N}]/u.test(low[at-1]??'')&&!/[\p{L}\p{N}]/u.test(low[at+value.length]??''))return line.slice(at,at+value.length);
     // "the co-host called Tom" for a field that holds "Tom Reyes".
-    const words=new Set(value.match(/\p{L}+/gu));
-    return line.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}])/gu)?.find(word=>words.has(word.toLowerCase()));
+    // Only the first word of the value, and never a word that says what to do.
+    const first=/^\p{L}+/u.exec(value)?.[0];
+    return line.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}])/gu)?.find(word=>word.toLowerCase()===first&&
+      !/^(?:add|cancel|change|check|choose|clear|click|confirm|delete|disable|drop|edit|enable|enter|invite|kick|make|open|please|remove|rename|save|select|set|take|the|type|update|verify)$/i.test(word));
   };
   const dropped='script,style,noscript,template,meta,link,head,base,input[type=hidden i],[data-runtime-ai-redact]';
   const editable='[contenteditable]:not([contenteditable=false i])';
@@ -437,6 +443,43 @@ export async function goneSelector(page:Page|Frame,handle:ElementHandle,secrets:
   });
   const clean=redactor(secrets);
   for(const css of candidates)if(!css.includes('${')&&clean(css)===squash(css)&&await page.locator('css='+css).count()===0)return css;
+}
+
+/**
+ * For an element of one row among equal rows, when the line names that row by the value of its field: a selector that
+ * finds the row by that value, so a later run follows it or fails. Its position would act on whoever stands there then.
+ * Returns undefined when the field names no row of the element, and null when no selector can follow the value.
+ */
+export async function heldRowSelector(page:Page|Frame,target:ElementHandle,field:ElementHandle,held:string,
+    secrets:readonly string[]):Promise<{css:string}|null|undefined>{
+  const css=await target.evaluate((node,{field,held})=>{
+    const el=node as Element,input=field as HTMLInputElement;
+    let row:Element|null=el;
+    while(row&&!row.contains(input))row=row.parentElement;
+    if(!row)return;
+    const part=(inner:Element)=>[...row!.children].find(child=>child.contains(inner));
+    const own=part(el),other=part(input);
+    // Both have a field of their own in equal parts: the field stands in another row.
+    if(own&&other&&own!==other&&own.localName===other.localName&&own.querySelector('input'))return;
+    const has=(box:Element,selector:string)=>box.matches(selector)||!!box.querySelector(selector);
+    const twin=(box:Element)=>[...box.parentElement?.children??[]].some(one=>one!==box&&one.localName===box.localName&&has(one,el.localName)&&has(one,'input'));
+    while(row&&row!==document.body&&!twin(row))row=row.parentElement;
+    if(!row||row===document.body)return;
+    // A selector reads the attribute. A value that only a script holds cannot be found again.
+    const value=input.value,at=value.toLowerCase().indexOf(held.toLowerCase());
+    if(at<0||input.getAttribute('value')!==value)return null;
+    const quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+    // Only what the line names goes into the selector, never the rest of the value.
+    const word=value.slice(at,at+held.length),found='input[value'+(word===value?'=':'~=')+quote(word)+']';
+    if(row===el)return el===input?found:null;
+    const label=el.getAttribute('aria-label'),text=(el.textContent??'').replace(/\s+/g,' ').trim();
+    const self=el===input?found:el.localName+(label?'[aria-label='+quote(label)+']':text&&text.length<=60?':text-is('+quote(text)+')':'');
+    return row.localName+':has('+found+') '+self;
+  },{field,held});
+  if(typeof css!=='string')return css;
+  const locator=page.locator('css='+css);
+  return redactor(secrets)(css)===squash(css)&&await locator.count()===1&&
+    await locator.evaluate((node,original)=>node===original,target,{timeout:2000}).catch(()=>false)?{css}:null;
 }
 
 /** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */
