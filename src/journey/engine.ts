@@ -65,6 +65,7 @@ import {pluginRefs,whereIs,type EngineParts} from './engine-parts.js';
 import {journeyOutputs} from './journey-outputs.js';
 import {bounded,defaultPartLimitMs} from './part-limits.js';
 import {miniperf} from '../command.js';
+import {harmlessScript} from './line-steps.js';
 
 // Step-level heal settings in authored snake_case; absent means the permissive default.
 function healFromStep(value:unknown){
@@ -254,7 +255,9 @@ export function checkProject({project,plans}:Pick<Project,'project'|'plans'>,
         }
         if(s.sensitive!==undefined&&(typeof s.sensitive!=='boolean'||s.save===undefined))
           throw Error('sensitive: true or false marks a saved step result. Add save to '+plan.name+', or set sensitive on an extractor.');
-        if(['upload','download','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key)))
+        // A script that is exactly one of MiniPerf's own templates (scroll, reload, count, compare an address) is no code of the project.
+        if(['upload','download','screenshot','scriptEval','storeEval','assertEval'].some(key=>key===s.action||Object.hasOwn(s,key))&&
+            !(harmlessScript(s)&&s.action===undefined&&['upload','download','screenshot','scriptEval','storeEval','assertEval'].filter(key=>Object.hasOwn(s,key)).length===1))
           requireTrust('browser-actions','Review browser files and scripts before enabling --trust-tools');
         scriptAccess(s);
         if(s.hooks) permissions.add('hooks');

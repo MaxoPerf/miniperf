@@ -1,6 +1,7 @@
 // tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {asksForThanks,goodNews,saysCount} from '../dist/journey/check-lines.js';
 import {localStep,ownStep,ownScript,ownCode,readTextCheck} from '../dist/journey/line-steps.js';
 
 const grab='fe'+'tch';
@@ -35,6 +36,16 @@ test('a sentence with one reading compiles to a step without a model',()=>{
     assert.deepEqual(localStep('Check the page title is '+text),{assertTitle:{expected:'${PAGE_TITLE}'}},text);
   assert.deepEqual(localStep('Check that the page does not contain "Out of stock"'),{assertPageContains:{text:'Out of stock',negate:true}});
   assert.deepEqual(localStep('Ensure the page contains the text order confirmed, ignoring case'),{assertPageContains:{text:'order confirmed',ignoreCase:true}});
+  // Bug: words without quotes were compared letter by letter, so "the page says we can host" failed on "We can host".
+  // Fix: the first letter of words without quotes may also be a capital. Quoted words are exact.
+  assert.deepEqual(localStep('Check that the page says we can host at most 120 guests'),{assertPageContains:{text:'[wW]e can host at most 120 guests',match:'regex'}});
+  assert.deepEqual(localStep('Check that the page says today costs $3.50 (net)'),{assertPageContains:{text:'[tT]oday costs \\$3\\.50 \\(net\\)',match:'regex'}});
+  assert.deepEqual(localStep('Check that the page says order ${ORDER} is confirmed'),{assertPageContains:{text:'order ${ORDER} is confirmed'}},'a variable stays one');
+  // "Paid" must not be found in "Unpaid", nor "Active" in "Inactive".
+  assert.deepEqual(localStep('Check that the page says Paid'),{assertPageContains:{text:'Paid'}});
+  assert.ok(!new RegExp(localStep('Check that the page says paid').assertPageContains.text).test('UNPAID'));
+  assert.deepEqual(localStep('Check that the page does not say sold out'),{assertPageContains:{text:'sold out',ignoreCase:true,negate:true}});
+  assert.deepEqual(localStep('Check that the page says "Sold out"'),{assertPageContains:{text:'Sold out'}});
   assert.deepEqual(localStep('Check the page matches the regex ORD-\\d{5}'),{assertPageContains:{text:'ORD-\\d{5}',match:'regex'}});
   assert.equal(localStep('Check that the URL contains /checkout').assertEval.expression,'location.href.includes("/checkout")');
   for(const words of ['does not contain','should not contain',"doesn't contain"])
@@ -262,4 +273,20 @@ test('a check of the browser by its user agent has a fixed reading that only thi
   assert.equal(code('Make sure the browser is Chrome'),'navigator.userAgent.includes("Chrome/") && !navigator.userAgent.includes("Edg/")');
   assert.equal(localStep('Make sure the browser is not Chrome'),undefined);
   for(const text of ['Check that the user agent contains Edg','Make sure the browser is Chrome','Make sure the browser is not Firefox'])assert.ok(ownScript(localStep(text)),text);
+});
+
+// "A thank you message pops up" takes the words of the page. It must not take a message for a claim that says more, nor a bad message.
+test('a line asks for a good message only when it claims nothing else, and only a good message is one',()=>{
+  for(const line of ['Subscribe and check that a thank you message pops up','type kim@example.org, press Subscribe, and make sure the confirmation toast appears','As a visitor I want to subscribe using kim@example.org and see that it worked','Abonniere mit kim@example.org und prüfe, dass eine Bestätigung erscheint','Suscríbete y comprueba que aparece un mensaje de confirmación','Abonne-toi et vérifie qu\'une confirmation apparaît'])assert.ok(asksForThanks(line),line);
+  for(const line of ['Subscribe and check that the confirmation page is shown','Subscribe and check that the success screen appears','Subscribe and check that the confirmation title appears',"Subscribe and check that a success message doesn't appear",'Subscribe so the total is 49 EUR and check that a confirmation appears','the total is wrong and a confirmation appears','Subscribe and check that the confirmation shows the total 49 EUR','Subscribe and check that the confirmation number ORD-5 is shown','Subscribe and check that the confirmation is gone','Subscribe and check that Kim gets a confirmation'])assert.ok(!asksForThanks(line),line);
+  for(const [message,isGood] of [['Thanks! You are on the list.',1],['Order received',1],['Danke! Du bist auf der Liste.',1],['Copied to clipboard',0],['Out of stock',0],['Insufficient funds',0],['Session timed out',0],['Please wait',0],['Zahlung abgebrochen',0],['Pago cancelado',0],['Envoi en cours',0],['Subscription is not confirmed',0],['Thank you. Your card was declined.',0],['Sending your request',0],['Removed from saved items',0],['Payment confirmed? Please wait',0],['Paiement annulé, merci',0],['Your payment was sent back',0],['Sold out, thank you',0],['Thank you for your patience, this is taking longer',0],['Great news is coming soon',0],['Welcome back, please sign in',0],['Added to waitlist',0]])
+    assert.equal(goodNews(message),!!isGood,message);
+});
+
+// Bug: "verify the user count is 25" was refused on a page that says "25 users", because the line does not hold these two words next to each other.
+// Fix: a count is taken when the line holds its number, no other number, no "not", and the thing that is counted.
+test('a sentence says a count when it names the number and the thing',()=>{
+  for(const [line,text] of [['verify the user count is 25','25 users'],['confirm the review count is 2','2 reviews'],['the number of users is 25','25 users']])assert.ok(saysCount(line,text),line);
+  for(const [line,text] of [['verify the user count is 25','25 orders'],['verify the user count is 25','26 users'],['verify the user count is not 25','25 users'],
+    ['verify 25 of 30 users are active','25 users'],['verify the total is 25.5 for the user','25 users'],['verify the user count is 25','25 users suspended']])assert.ok(!saysCount(line,text),line);
 });

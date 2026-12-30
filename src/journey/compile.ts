@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -781,6 +781,24 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
 /** "Delete my account and confirm it" may type the word DELETE that a page asks for. The compiler also needs it on the label of the field. */
 const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
 
+/** "Add Butter and Jam as two notes": type Butter, Add, type Jam, Add. The button is meant again when a field that was filled for its last click
+ *  has another value now. Any other repeat of it, also after some new entry, is an answer that was given twice. */
+function entersMore(done:readonly object[],action:object){
+  if(!('click' in action||'submit' in action))return false;
+  const last=done.findLastIndex(earlier=>isDeepStrictEqual(earlier,action));
+  const entries=(rows:readonly object[])=>rows.flatMap(row=>'type' in row?[row.type as Fields]:'select' in row?[row.select as Fields]:[]).map(({value,option,...field})=>({field,value:value??option}));
+  const before=entries(done.slice(0,last));
+  return entries(done.slice(last+1)).some(now=>before.some(then=>isDeepStrictEqual(then.field,now.field)&&!isDeepStrictEqual(then.value,now.value))&&!before.some(then=>isDeepStrictEqual(then,now)));
+}
+/** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
+function equals(elements:readonly string[],ref:unknown,line:string){
+  const rows=elements.flatMap(item=>{const m=/^\[(\d+)\] (.*?) in "([^"]*)"/.exec(item);return m?[{ref:m[1],what:m[2],place:m[3]}]:[];});
+  const own=rows.find(row=>row.ref===String(ref)),said=new Set(content(line));
+  if(!own||/(?<!\p{L})(?:first|last|second|third|top|bottom|next|any|each|every|all|both)(?!\p{L})/iu.test(line))return [];
+  const fits=(place:string)=>new Set(content(place).filter(word=>said.has(word))).size;
+  const same=rows.filter(row=>row.what===own.what&&fits(row.place)>=fits(own.place));
+  return new Set(same.map(row=>row.place)).size>1?same.map(row=>row.place):[];
+}
 /** A line that asks for an action more than once. */
 const asksAgain=/(?<!\p{L})(?:twice|double|again|repeatedly|(?:two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|\d+)\s+times|\d+x|doppelt|zweimal|nochmal|erneut|deux fois|encore|de nuevo|otra vez|dos veces|ancora|due volte|duas vezes|de novo)(?!\p{L})/iu;
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
@@ -819,6 +837,7 @@ const scriptOf=(raw:Record<string,unknown>)=>String((raw.scriptCheck as Fields|u
 /** The words and numbers of the line that a page script compares with. A second script has to compare with the same ones. */
 const claimOf=(script:string,sentence:string)=>[...script.matchAll(/(['"`])((?:(?!\1)[^\\])+)\1|\b(\d+)\b/g)].map(part=>(part[2]??part[3]!).trim().toLowerCase())
   .filter(part=>/[\p{L}\p{N}]/u.test(part)&&quoted(sentence.toLowerCase(),part));
+const guessedWords=(css:unknown)=>(String(css).match(/:(?:has-text|text|text-is)\(/g)?.length??0)>1?'':wordsOf(css)??/^text=["']?([^"']+)["']?$/.exec(String(css))?.[1]??'';
 /** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
  *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
 function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss,sentence:string){
@@ -875,7 +894,7 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
   const expected=actions.flatMap(action=>expects(action) as string??[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>('wait' in action||readTextCheck(action)!==undefined)&&proves(action,sentence))&&!actions.some(ownCheck);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value)||saysCount(sentence,value))&&!actions.some(action=>('wait' in action||readTextCheck(action)!==undefined)&&proves(action,sentence))&&!actions.some(ownCheck);
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
     if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;
@@ -2437,7 +2456,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // A check ran and its claim was false. No other form of the check takes that back.
               let refuted=false;
               // The answer to a dialog waits for the action that asks, and only after the page asked once.
-              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false;
+              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false,compared=false;
               for(const text of await looking.looks.asked())
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
@@ -2606,12 +2625,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     // The message was on the page and is gone, so it is not looked for again. A run waits for it right after the action.
                     let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
                     if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
-                    const text=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',low=text.toLowerCase();
-                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>saysMessage(row,text))){
-                      failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
+                    const said=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',gone=await looking.looks.gone();
+                    // A whole message for a line that names only its kind. A run compares sentence by sentence, so its longest one is kept.
+                    const kind=asksForThanks(instruction),whole=!!said&&kind&&goodNews(said)&&gone.some(row=>row.replace(/\s+/g,' ').trim()===said);
+                    const text=whole?said.split(/(?<=[.!?])\s+/).reduce((best,one)=>one.length>best.length?one:best):said;
+                    if(!text||/["\\]/.test(text)||!whole&&!quoted(guidance.toLowerCase(),text.toLowerCase())||!gone.some(row=>saysMessage(row,text))){
+                      failed(Error('"shown" takes words of the line that stand in "gone"'+(kind?', or the whole message as "gone" has it when it is the kind of message that the line names':'')));broken=true;break;
                     }
                     action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true,modelled).at(-1)!;
                     done.splice(at,0,action);
+                    if(whole)alerts.add(action);
+                    // A wait that was guessed before this message was seen: for its words, or only for the kind of the message, such as "confirmation".
+                    unmet=unmet.filter(miss=>!replaces(raw,action,miss,instruction)&&!(whole&&'wait' in miss.raw&&namesThanks(guessedWords((miss.raw.wait as Fields).css))));
                     names.set(action,text);
                     continue;
                   }
@@ -2643,7 +2668,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(told)alerts.add(action);
-                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
+                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase())&&!(checking&&'assertText' in action&&saysCount(instruction,expected)))
                       throw Error('the expected text must be written in the instruction: '+expected);
                   }catch(error){
                     if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);
@@ -2651,8 +2676,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  // One of several equal controls: asked back once, before anything is sent. The same answer again is taken.
+                  const others=!compared&&pinRef===undefined&&acting.some(kind=>kind in action)?equals((view as {elements:string[]}).elements,ref,guidance):[];
+                  if(others.length){
+                    compared=true;
+                    // A question back is no failure of the answer.
+                    failures--;
+                    failed(Error('several controls fit'),undefined,others.length+' controls are called the same and fit the line as well: in '+others.slice(0,8).map(place=>JSON.stringify(clean(place))).join(', ')+
+                      '. When a position, a value, a description or an earlier line settles which one is meant, give this action again. When nothing does, never choose for the user: answer "ask" with these names as choices');
+                    broken=true;break;
+                  }
                   // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
-                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))){
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)){
                     skipped++;
                     continue;
                   }

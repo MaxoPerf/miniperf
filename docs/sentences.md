@@ -53,6 +53,8 @@ On a terminal MiniPerf asks before it opens a browser and tells you what it send
 - `Change the quantity to 4`
 - `Clear the announcement and publish`
 
+`Change the quantity to 4` asks for a result. When the field has its own button that applies the value, such as Update in a cart, MiniPerf presses it, too. `Enter 4 in the Quantity field` only fills in the field.
+
 For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence. On a terminal it asks for the value once and can save it. In a script, put `PASSWORD` in the environment and add `--secret PASSWORD`. See [local secrets](../site/guides/secrets.md#store-local-secrets).
 
 ## Choose
@@ -90,7 +92,7 @@ Name the file as it lies in your project folder, with its ending. A name with sp
 - `Remember the order number as ORDER`, `Remember the page title as TITLE`, `Print the order number`, `Reset the variables ORDER and TITLE`
 - `Check that the page title is Acme Shop`, `Check that the page does not contain "Out of stock"`, `Check that the address contains /checkout`, `Check that there are 3 items in the list`, `Check that the user agent contains Edg`, `Make sure the browser is Firefox` (Edge is `Edg/`, Chrome is `Chrome/` without `Edg/`, Firefox is `Firefox/`)
 
-A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review. A check that names a variable, such as `Check that the address contains ${SLUG}`, reads the variable when it runs: the value is never written into the script. Say `${secret.NAME}` or a data column in a variable first. A script that the AI wrote still does. At run time these steps need `--trust-tools`, like every script step.
+A sentence with one reading is turned into a step without the AI. When the step is a script (scroll, back, refresh, a count, a check of the address), MiniPerf writes it from a fixed template and puts only the words of your sentence into it, as quoted text. Such a script needs no review, and a run does not need `--trust-tools` for it. A check that names a variable, such as `Check that the address contains ${SLUG}`, reads the variable when it runs: the value is never written into the script. Say `${secret.NAME}` or a data column in a variable first. A script that the AI or you wrote needs both.
 
 Windows are numbered from 1. A click that opens a window or another site is recorded as it is; the next line starts on the page that the browser shows then, so write `Switch to the second window` when the next line belongs to the new window.
 
@@ -124,7 +126,11 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Verify the candle is sold out`
 - `Subscribe with kai@example.com and check that it says "You are on the list"`
 
+`Check that the page says we host 120 guests` also finds "We host 120 guests": without quotes, the first letter may be a capital on the page. Quoted words must match exactly.
+
 A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too. Every run looks for the same words again and fails when the message denies them, as in "You are not on the list".
+
+You do not need to know the words. `Subscribe with kai@example.com and check that a thank you message appears` takes the message that the page shows, and the lock keeps its text. This works for a thank you, a success message or a confirmation, when the sentence claims nothing else about it. MiniPerf does not take a message that says that something failed, was refused or is still going on.
 
 `Publish and expect an error` takes the alert that the page shows after the action. The lock keeps its text.
 
@@ -163,6 +169,8 @@ A failed step looks like this. The AI writes the question, so its words vary.
 ```text
 shop.yaml:8 "Add the mug to the cart" can mean Stoneware Mug or Enamel Mug. Say which one. Answer of the AI: Which mug?
 ```
+
+When the AI picks one of several controls with the same name and the sentence does not say which, MiniPerf asks it once more before it uses that control.
 
 Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 

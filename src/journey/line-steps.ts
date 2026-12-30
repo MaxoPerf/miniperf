@@ -161,6 +161,9 @@ export function ownCode(code:unknown){
     try{return !!match&&make(match)===code;}catch{return false;}
   });
 }
+/** Whether such a script may run without trust. A ${NAME} in its text becomes part of the code when the step is read, so the text that was checked
+ *  is not the text that runs. A check of this file reads a variable as vars.NAME instead. */
+export const harmlessScript=(step:object)=>ownScript(step)&&!JSON.stringify(step).includes('${');
 /** Whether a step is a script that this file wrote. */
 export function ownScript(step:object){
   const {scriptEval,assertEval,storeEval}=step as Record<string,{code?:unknown;expression?:unknown;vars?:object}|undefined>;
@@ -461,9 +464,12 @@ export function localStep(text:string):Row|undefined{
     const expected=unquote(m[1]);
     if(expected&&!/\b(?:not|contains?|starts?|ends?)\b/i.test(m[1].split('"')[0]))return {assertTitle:{expected}};
   }
+  // Words without quotes are told, not copied: "the page says we can host 120 guests" also means "We can host 120 guests". Only the first letter
+  // is free, and only from small to capital: a capital begins a word, so "paid" never finds "Unpaid" this way.
+  const told=(text:string,given:string)=>text===given.trim()&&!/["“”„«»]/.test(text);
   if((m=new RegExp(check+'the (?:page|screen) (does not|doesn\'t|should not|shouldn\'t) (?:contain|say|show|display|include)(?: the text)? (.+)$','i').exec(line))){
     const rest=unquote(m[2]);
-    if(rest)return {assertPageContains:{text:rest,negate:true}};
+    if(rest)return {assertPageContains:{text:rest,...(told(rest,m[2])&&{ignoreCase:true}),negate:true}};
   }
   if((m=new RegExp(check+'the (?:page|screen) (?:matches|contains) the (?:regex|regular expression|pattern) (.+)$','i').exec(line))){
     const pattern=unquote(m[1]);
@@ -471,7 +477,8 @@ export function localStep(text:string):Row|undefined{
   }
   if((m=new RegExp(check+'the (?:page|screen) (?:contains|says|shows|displays|includes|has)(?: the text)? (.+?)(,? (?:\\(?ignoring case\\)?|ignore case|case[- ]insensitive))?$','i').exec(line))){
     const rest=unquote(m[1]);
-    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return {assertPageContains:{text:rest,...(m[2]&&{ignoreCase:true})}};
+    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return !m[2]&&told(rest,m[1])&&/^\p{Ll}/u.test(rest)&&!rest.includes('${')?
+      {assertPageContains:{text:'['+rest[0]+rest[0].toUpperCase()+']'+rest.slice(1).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),match:'regex'}}:{assertPageContains:{text:rest,...(m[2]&&{ignoreCase:true})}};
   }
   if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|(?:does not|doesn\'t|should not|shouldn\'t) contain|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){
     const text=unquote(m[2]),how=/n[o\']t contain/i.test(m[1])?'excludes':/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';

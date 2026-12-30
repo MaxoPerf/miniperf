@@ -42,7 +42,7 @@ export const asksToAct=(sentence:string)=>
  *  there the provider says whether the line acts. */
 export function onlyAsks(sentence:string){
   const line=sentence.trim();
-  if(!isPromptQuestion(line)||asksToAct(line))return false;
+  if(!isPromptQuestion(line)||orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line))return false;
   if(/^\W*(?:is|are|was|were|does|did|has)\s/i.test(line))return true;
   return !/[,;]|[.!?]\s+\S|(?<!\p{L})(?:and|then|so|but|und|dann|et|puis|y|luego|e|poi|depois)(?!\p{L})/iu.test(line)&&
     !/^\W*(?:i|we|you|my|our|when|if|as|since|because|now|once|after|before|do|have|please)(?!\p{L})/iu.test(line);
@@ -59,6 +59,13 @@ const amounts=[
 ].map(list=>new RegExp(String.raw`(?<!\p{L})(?:`+list+String.raw`)(?!\p{L})`,'iu'));
 /** Whether the sentence writes this small whole number as a word. */
 export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
+
+/** "The user count is 25" says "25 users": the number and the thing are both in the sentence, the thing maybe without its plural s. */
+export function saysCount(sentence:string,text:string){
+  const [,number,thing]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[];
+  const said=sentence.toLowerCase().match(/\p{L}+|\d+(?:[.,:]\d+)*/gu)??[],one=(word:string)=>word.replace(/s$/,'');
+  return !!number&&!!thing&&!negated.test(sentence)&&said.filter(word=>/^\d/.test(word)).join()===number&&said.some(word=>one(word)===one(thing));
+}
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
 export const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|without|ohne|sans|senza|sem|sin|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;
@@ -128,6 +135,7 @@ const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
 export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)$/.exec(String(css))?.[3];
 // What the sentence says that something says: "the amount says "$9"". A state proves nothing about it.
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
+const anyQuoted=/["\u201c\u201e\u00ab]([^"\u201c\u201d\u00bb]+)["\u201c\u201d\u00bb]/gu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
 const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= that(?!\p{L})| (?:the|it|there)(?!\p{L})[^.;,]*?\s(?:is|are|says?|shows?|reads?|appears?|exists?)(?!\p{L}))|expect|vérifie\p{L}*|(?:über)?prüfe?n?|comprueb\p{L}*|comprobar|verifi[cq]\p{L}*|controll(?:a|are|i)|confirm\p{L}* que|controleer\p{L}*|sprawdź|sprawdzić|проверь)(?!\p{L})/iu;
@@ -155,7 +163,7 @@ const filler=new Set(('a an the this that these those there is are be on in at o
   'by default currently exactly marked as now euro euros eur dollar dollars usd pounds per '+
   'en página comprueba muestra ve il lo gli è sono pagina che controlla verifica mostra').split(' '));
 const tokens=(text:string):string[]=>plain(text).match(/[\p{L}\p{N}]+(?:[.,:'’-][\p{L}\p{N}]+)*/gu)??[];
-const content=(text:string)=>tokens(text).filter(word=>!filler.has(word));
+export const content=(text:string)=>tokens(text).filter(word=>!filler.has(word));
 
 // An element found by words of the sentence shows that the page says them. Two words or more, or quoted ones,
 // with every number of the sentence, so that a wait for "guests" does not prove "at most 120 guests".
@@ -248,6 +256,9 @@ export function provesLine(action:object,sentence:string,name=''){
     return !claimed.length||claimed.some(word=>said.has(word))&&claimed.every(word=>said.has(word)||known.has(word));
   }
   if(saysWords(String(wait?.css),String(wait?.condition),sentence))return true;
+  // "Opened K7" is shown: the text is the claim. That the element which says it now is visible also holds when it says something else.
+  const texts=[...sentence.matchAll(anyQuoted)].map(row=>plain(row[1]));
+  if(texts.length&&!content(sentence.replace(anyQuoted,' ')).length&&!texts.every(text=>plain(String(wait?.css)).includes(text)))return false;
   // A state is a claim about one element, and the line has to name it, also by its numbers.
   const known=knownWords(name,wait?.css),named=content(sentence);
   const special=named.filter(word=>!generic.has(word)&&![disabled,enabled,checked,unchecked,gone,negated].some(state=>state.test(word)));
@@ -283,6 +294,25 @@ export const provesClaims=(checks:readonly {action:object;name:string}[],sentenc
 const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));
 // A text that names what was entered and says that something else came of it, or that it is not there yet.
 const otherwise=/(?<!\p{L})(?:already|duplicate|exists?|taken|deleted|removed|cancell?ed|saving|loading|sending|pending|waiting|wrong|unknown|missing|expired|sorry|try again|(?:un)?available|reserved|in use|banned|blocked|locked|adding|creating|updating|uploading|processing|invalid|required|must|cannot|can['’]?t)(?!\p{L})|[?…]\s*$|\.{3}\s*$/iu;
+const thanks=/(?<!\p{L})(?:thank(?:s|[- ]?you)|confirmation|success|dankes\p{L}*|bestätigung|erfolgsmeldung|remerciement|confirmaci[oó]n|agradecimiento|messaggio di conferma|confirmação|potwierdzeni\p{L}*|(?:it|that) (?:has )?worked)(?!\p{L})/giu;
+// What may stand beside the kind of the message. Anything else, such as a number, a name, a "not" or a thing of the page, is a claim of its own.
+const saysOnly=new Set(('and then und dann et y e i oraz sprawdź popup pop pops up toast notification banner notice comes came get gets got new short message appears appear shown shows show displayed visible '+
+  'dann eine einen meldung nachricht erscheint kommt wird angezeigt puis message notification apparaît apparait affichée affiché que qu une un aparece mensaje aparezca comprueba verifica '+
+  'qu\'une qu\'un appare compare messaggio viene mostrato che mensagem aparece uma um komunikat pojawia pojawi się że to de di da of').split(' '));
+const things=new Set('page screen site title heading text label word words listed seite página pagina '.trim().split(' '));
+const onlyKind=(text:string)=>text.search(thanks)>=0&&!negated.test(text)&&!/["\u201c\u201d\u201e\u00ab\u00bb\d]/.test(text)&&
+  tokens(text.replace(thanks,' ')).every(word=>!things.has(word)&&(filler.has(word)||saysOnly.has(word)));
+/** "A thank you message pops up", "the confirmation appears": the words name the kind of a good message and nothing else. */
+export const namesThanks=onlyKind;
+/** The same for the check of a line, when the line claims nothing else before it. */
+export function asksForThanks(line:string){
+  const part=claimPart(line),before=line.slice(0,line.length-part.length);
+  return onlyKind(part)&&before.search(copula)<0&&!claimsSomething(before);
+}
+const good=/(?<!\p{L})(?:thank\p{L}*|success\p{L}*|confirmed|done|saved|sent|received|added|subscribed|registered|submitted|booked|placed|completed?|welcome|congratulations|great|you(?: are|['’]re) (?:on|in|subscribed|registered|all set|signed up)|danke|vielen dank|erfolgreich|bestätigt|gespeichert|gesendet|erhalten|willkommen|merci|succès|confirmée?|enregistrée?|envoyée?|bienvenue|gracias|éxito|confirmad[oa]|guardad[oa]|enviad[oa]|recibid[oa]|bienvenid[oa]|grazie|successo|confermat[oa]|salvat[oa]|inviat[oa]|ricevut[oa]|obrigad[oa]|sucesso|salv[oa]|dziękujemy|sukces|potwierdzono|zapisano|wysłano)(?!\p{L})/iu;
+/** Whether a message can be such a good one: it says something good, and no part of it denies, refuses, or says that the work goes on. */
+export const goodNews=(message:string)=>good.test(message)&&message.split(/(?<=[.!?])\s+|\n/).every(one=>!denies(one)&&!refusing.test(one)&&!otherwise.test(one));
+const refusing=/(?<!\p{L})(?:cancel|annul|abgebroch|stornier|abgesagt|sold out|out of|ausverkauft|épuisé|agotad|esaurit|sent back|returned|refund|patien|geduld|longer|soon|bald|bientôt|wait|warte|sign in|log in|anmelden|offline|expired|timed out|insufficient|try |fail|refus|reject|invalid|denied|declin|not allowed|error|warn|complain|unable|cannot|could|problem|sorry|oops|abgelehnt|ungültig|fehler|fehlgeschlagen|warnung|leider|erreur|échou|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
 const inRow=/(?:^|[\s>])(?:li|tr|td|th|dd|article)(?=[.#:[]|$)|\[role=["']?(?:row|listitem|cell|gridcell)/;
 /** "Move it to 2027-03-25 and make sure the list shows the new day": a text that is new on the page and holds all that the line entered
  *  proves that the result is there, in the words of the page. It proves nothing else, such as a total. */
