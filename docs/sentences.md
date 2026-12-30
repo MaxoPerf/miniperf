@@ -53,6 +53,8 @@ On a terminal MiniPerf asks before it opens a browser and tells you what it send
 - `Change the quantity to 4`
 - `Clear the announcement and publish`
 
+`Change the quantity to 4` asks for a result. When the field has its own button that applies the value, such as Update in a cart, MiniPerf presses it, too. `Enter 4 in the Quantity field` only fills in the field.
+
 For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASSWORD}`. MiniPerf refuses a password written in the sentence. On a terminal it asks for the value once and can save it. In a script, put `PASSWORD` in the environment and add `--secret PASSWORD`. See [local secrets](../site/guides/secrets.md#store-local-secrets).
 
 ## Choose
@@ -124,7 +126,11 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Verify the candle is sold out`
 - `Subscribe with kai@example.com and check that it says "You are on the list"`
 
+Words without quotes may be written in upper or lower case: `Check that the page says we host 120 guests` holds for "We host 120 guests". Quoted words must match exactly.
+
 A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too. Every run looks for the same words again and fails when the message denies them, as in "You are not on the list".
+
+You do not need to know the words. `Subscribe with kai@example.com and check that a thank you message appears` takes the message that the page shows, and the lock keeps its text. A message that reports an error is not taken.
 
 `Publish and expect an error` takes the alert that the page shows after the action. The lock keeps its text.
 
@@ -163,6 +169,8 @@ A failed step looks like this. The AI writes the question, so its words vary.
 ```text
 shop.yaml:8 "Add the mug to the cart" can mean Stoneware Mug or Enamel Mug. Say which one. Answer of the AI: Which mug?
 ```
+
+Before MiniPerf uses one of several controls with the same name, it asks the AI once more whether the sentence, an earlier step or the position settles which one is meant. Nothing is clicked until then.
 
 Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 

@@ -461,9 +461,10 @@ export function localStep(text:string):Row|undefined{
     const expected=unquote(m[1]);
     if(expected&&!/\b(?:not|contains?|starts?|ends?)\b/i.test(m[1].split('"')[0]))return {assertTitle:{expected}};
   }
+  // Words without quotes are told, not copied: "the page says we can host 120 guests" holds for "We can host 120 guests".
   if((m=new RegExp(check+'the (?:page|screen) (does not|doesn\'t|should not|shouldn\'t) (?:contain|say|show|display|include)(?: the text)? (.+)$','i').exec(line))){
     const rest=unquote(m[2]);
-    if(rest)return {assertPageContains:{text:rest,negate:true}};
+    if(rest)return {assertPageContains:{text:rest,...(rest===m[2].trim()&&{ignoreCase:true}),negate:true}};
   }
   if((m=new RegExp(check+'the (?:page|screen) (?:matches|contains) the (?:regex|regular expression|pattern) (.+)$','i').exec(line))){
     const pattern=unquote(m[1]);
@@ -471,7 +472,7 @@ export function localStep(text:string):Row|undefined{
   }
   if((m=new RegExp(check+'the (?:page|screen) (?:contains|says|shows|displays|includes|has)(?: the text)? (.+?)(,? (?:\\(?ignoring case\\)?|ignore case|case[- ]insensitive))?$','i').exec(line))){
     const rest=unquote(m[1]);
-    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return {assertPageContains:{text:rest,...(m[2]&&{ignoreCase:true})}};
+    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return {assertPageContains:{text:rest,...((m[2]||rest===m[1].trim())&&{ignoreCase:true})}};
   }
   if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|(?:does not|doesn\'t|should not|shouldn\'t) contain|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){
     const text=unquote(m[2]),how=/n[o\']t contain/i.test(m[1])?'excludes':/contain/i.test(m[1])?'includes':/start/i.test(m[1])?'startsWith':'equals';

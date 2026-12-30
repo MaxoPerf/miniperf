@@ -782,6 +782,18 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
 const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(value)&&!quoted(instruction,value)&&/(?<!\p{L})(?:confirm|bestätig|conferm|potwierd)/iu.test(instruction);
 
 /** A line that asks for an action more than once. */
+/** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
+function equals(elements:readonly string[],ref:unknown,line:string){
+  const rows=elements.flatMap(item=>{const m=/^\[(\d+)\] (.*?) in "([^"]*)"/.exec(item);return m?[{ref:m[1],what:m[2],place:m[3]}]:[];});
+  const own=rows.find(row=>row.ref===String(ref)),said=new Set(line.toLowerCase().match(/[\p{L}\p{N}]+/gu));
+  if(!own||/(?<!\p{L})(?:first|last|second|third|top|bottom|next|any|each|every|all|both)(?!\p{L})/iu.test(line))return [];
+  const fits=(place:string)=>new Set(place.toLowerCase().match(/[\p{L}\p{N}]+/gu)?.filter(word=>said.has(word))).size;
+  const same=rows.filter(row=>row.what===own.what&&fits(row.place)>=fits(own.place));
+  return new Set(same.map(row=>row.place)).size>1?same.map(row=>row.place):[];
+}
+/** "Add Butter and Jam as two notes": the same button after something new was entered is another click, not a repeat. */
+const entersMore=(done:readonly object[],action:object)=>('click' in action||'submit' in action)&&
+  done.slice(done.findLastIndex(earlier=>isDeepStrictEqual(earlier,action))+1).some(item=>['type','select','upload','editContent'].some(kind=>kind in item));
 const asksAgain=/(?<!\p{L})(?:twice|double|again|repeatedly|(?:two|three|four|five|six|seven|eight|nine|ten|several|many|multiple|\d+)\s+times|\d+x|doppelt|zweimal|nochmal|erneut|deux fois|encore|de nuevo|otra vez|dos veces|ancora|due volte|duas vezes|de novo)(?!\p{L})/iu;
 const clickVerb=/^(?:click|choose|select|tap|press|activate)\s/i;
 const boundary=/[\s"'`“”‘’„«»「」『』（）、。！？：，()\[\]{}<>]/;
@@ -935,6 +947,10 @@ const wrong=String.raw`(?:errors?|warnings?|fail|refus|reject|invalid|denied|com
 const expectsNone=new RegExp(String.raw`(?<!\p{L})(?:no|zero|0|without|any|free of|kein\p{L}*|ohne|sans|aucune?|sin|ning[uú]n\p{L}*|senza|nessun\p{L}*|sem|nenhum\p{L}*|geen|zonder|not|never|nicht|ne|nunca|jamais|n['’]t)\s+(?:\p{L}+\s+){0,2}${wrong}|(?<!\p{L})for (?:errors|warnings)(?!\p{L})|n['’]t\s+(?:\p{L}+\s+){0,2}${wrong}|${wrong}\p{L}*[- ](?:free|frei)|${wrong}\p{L}*\s+(?:\p{L}+\s+){0,3}(?:gone|disappear\p{L}*|hidden|vanish\p{L}*|goes|removed|weg|verschw\p{L}*|dispar\p{L}*|desapar\p{L}*|spar\p{L}*)(?!\p{L})`,'iu');
 // "Save without a title and expect an error" does expect one: only what the line claims counts.
 const noneOf=/(?<!\p{L})(?:nothing|none|neither|nobody|no one|nowhere|rather than|instead of|stays? away|absent|nichts|niemand|statt|rien|personne|nada|nadie|niente|nessuno|niets)(?!\p{L})/iu;
+const thanks=/(?<!\p{L})(?:thank(?:s|[- ]?you)|confirmation|success message|bestätigung|dankes\p{L}*|remerciement|confirmaci[oó]n|agradecimiento|messaggio di conferma|confirmação|potwierdzeni\p{L}*|(?:it|that) (?:has )?worked)(?!\p{L})/iu;
+/** "A thank you message pops up", "the confirmation appears": the line names the kind of message and not its words, so the page's own words are taken. */
+const expectsThanks=(line:string)=>thanks.test(claimPart(line))&&
+  !/["“”„«»]|(?<!\p{L})(?:no|not|without|kein\p{L}*|nicht|ohne|sans|pas|sin|senza|non|sem|não|bez|nie|says?|reads?|sagt|dit|dice|diz)(?!\p{L})/iu.test(claimPart(line));
 const expectsRefusal=(line:string)=>line.split(/[,;.!]|(?<!\p{L})(?:and|then|und|dann|et|puis|y|luego|e|poi|en)(?!\p{L})/iu).some(part=>refused.test(part)&&!noneOf.test(part))&&!expectsNone.test(line)&&![negated,gone,/(?<!\p{L})(?:nobody|no one|nowhere)(?!\p{L})/iu].some(none=>none.test(claimPart(line).replace(new RegExp(wrong+String.raw`\p{L}*\s+(?:message\s+)?(?:says|reads|states|tells)(?!\p{L}).*`,'iu'),'')));
 const refusal=/(?<!\p{L})(?:fail|refus|reject|invalid|forbid|denied|deny|not allowed|must not|error|abgelehnt|ungültig|fehl|refusé|échou|rechaz|falla|rifiut|recus|inválid)/iu;
 // What is not there is answered with a 404 on every API, so no description has to name it.
@@ -2437,7 +2453,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               // A check ran and its claim was false. No other form of the check takes that back.
               let refuted=false;
               // The answer to a dialog waits for the action that asks, and only after the page asked once.
-              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false;
+              let questions=0,asker:object|undefined,answers:Entry['actions'][number][]=[],unsure=false,compared=false;
               for(const text of await looking.looks.asked())
                 options.onWarning?.((options.locate?.(pathId)??where)+': an earlier step made the page ask "'+clean(text)+'" and MiniPerf answered no. To answer yes, write - dialog: accept before that step');
               // What was tried and failed. The line is not done before something took the place of each.
@@ -2606,12 +2622,18 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     // The message was on the page and is gone, so it is not looked for again. A run waits for it right after the action.
                     let at=done.findLastIndex(item=>acting.some(kind=>kind in item))+1;
                     if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
-                    const text=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',low=text.toLowerCase();
-                    if(!text||/["\\]/.test(text)||!quoted(guidance.toLowerCase(),low)||!(await looking.looks.gone()).some(row=>saysMessage(row,text))){
-                      failed(Error('"shown" takes words of the line that stand in "gone"'));broken=true;break;
+                    const said=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',gone=await looking.looks.gone();
+                    // A whole message for a line that names only its kind. A run compares sentence by sentence, so its longest one is kept.
+                    const whole=!!said&&expectsThanks(instruction)&&!refused.test(said)&&gone.some(row=>row.replace(/\s+/g,' ').trim()===said);
+                    const text=whole?said.split(/(?<=[.!?])\s+/).reduce((best,one)=>one.length>best.length?one:best):said;
+                    if(!text||/["\\]/.test(text)||!whole&&!quoted(guidance.toLowerCase(),text.toLowerCase())||!gone.some(row=>saysMessage(row,text))){
+                      failed(Error('"shown" takes words of the line that stand in "gone"'+(expectsThanks(instruction)?', or the whole message as "gone" has it when it is the kind of message that the line names':'')));broken=true;break;
                     }
                     action=validate([...done,{wait:{message:text,timeout:'30s'}}],dated(),where,form,input,true,modelled).at(-1)!;
                     done.splice(at,0,action);
+                    alerts.add(action);
+                    // A wait that was guessed before this message was seen: for its words, or for a word of its kind such as "confirmation".
+                    unmet=unmet.filter(miss=>!replaces(raw,action,miss,instruction)&&!(whole&&'wait' in miss.raw&&thanks.test(String((miss.raw.wait as Fields).css))));
                     names.set(action,text);
                     continue;
                   }
@@ -2651,8 +2673,16 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(missed&&paces(raw.wait,instruction))continue;
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
+                  // One of several equal controls: asked back once, before anything is sent. The same answer again is taken.
+                  const others=!compared&&pinRef===undefined&&acting.some(kind=>kind in action)?equals((view as {elements:string[]}).elements,ref,guidance):[];
+                  if(others.length){
+                    compared=true;
+                    failed(Error('several controls fit'),undefined,others.length+' controls are called the same and fit the line as well: in '+others.slice(0,8).map(place=>JSON.stringify(clean(place))).join(', ')+
+                      '. When a position, a value, a description or an earlier line settles which one is meant, give the same answer again. When nothing does, never choose for the user: answer "ask" with these names as choices');
+                    broken=true;break;
+                  }
                   // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
-                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))){
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)){
                     skipped++;
                     continue;
                   }
