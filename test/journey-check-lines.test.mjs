@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
+import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,namedState,waitsOnJob,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
 import {ownStep} from '../dist/journey/line-steps.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {assertSafePrompt} from '../dist/journey/compile.js';
@@ -249,4 +249,56 @@ test('a check of the text of one element is proven by its own words and the elem
   const pattern=await ownStep({checkText:{ref:1,matches:'^ORD-\\d{5}$'}},'Check that the order number matches the pattern ^ORD-\\d{5}$',target('#order-number'));
   assert.equal(provesClaims([{action:pattern,name:''}],'Check that the order number matches the pattern ^ORD-\\d{5}$'),true);
   assert.equal(tells(starts,'Click Save and verify the order number starts with ORD-'),true);
+});
+
+test('a denial before the named state is proved by the check of that state',()=>{
+  const checks=expected=>[{action:{assertValue:{css:'#status',expected}},name:'Status of Ada'}];
+  const line='confirm Ada is not suspended or invited, her status must be Active';
+  assert.equal(namedState(line),'Active');
+  assert.equal(provesClaims(checks('Active'),line),true);
+  assert.equal(provesClaims(checks('Suspended'),line),false);
+  // Another thing keeps its own claim, and a lone denial is no named state.
+  for(const other of ['the cart is not empty and the total must be Free','Ada is not Active','Ada is not suspended, Bob must be Active']){
+    assert.equal(namedState(other),undefined,other);
+    assert.equal(provesClaims(checks('Active'),other),false,other);
+  }
+});
+
+// Bug: any "its X must be Y" dropped the denial before it, so "not locked, its plan must be Pro" passed without a look at the lock.
+test('a denial of another property than the named one keeps its own claim',()=>{
+  const checks=expected=>[{action:{assertValue:{css:'#field',expected}},name:'Field of Carter'}];
+  for(const [line,named] of [['confirm Carter is not deleted, his role must be Admin','Admin'],['confirm the account is not locked, its plan must be Pro','Pro'],
+    ['confirm the invoice is not overdue, its currency must be EUR','EUR'],['confirm the invoice is not overdue, it must be EUR','EUR'],
+    ['confirm Carter is not an owner, his status must be Active','Active']]){
+    assert.equal(namedState(line),undefined,line);
+    assert.equal(provesClaims(checks(named),line),false,line);
+  }
+  assert.equal(namedState('confirm Carter is not suspended, it must be Active'),'Active');
+});
+
+// Bug: every "until" made a read repeat, so a failing check of a state could pass up to 25 seconds later.
+test('a line waits for a job only when it says to wait, not when it claims until when',()=>{
+  for(const line of ['Check the plan is valid until 2027','Check the job runs every 5 minutes','Check that the status is pending until approved','Vérifie que le prix est 5 bis rue'])
+    assert.equal(waitsOnJob(line),false,line);
+  for(const line of ['Start a report and wait until it is done','Start a report and poll it until it is done','Read the job until it finishes','Read the job until the job is done',
+    'Read the job till done','Keep checking the job'])assert.equal(waitsOnJob(line),true,line);
+});
+
+// Bug: a denial of one property was dropped because another property was named after it.
+test('a denial is dropped only for a state of the same kind, said of nothing but its subject',()=>{
+  for(const line of ['the door is not locked, it must be Closed','the invoice is not paid, its status must be Shipped',
+    'the total shows 10 but Carter is not suspended, his status must be Active','the job is not archived, it must be Running'])
+    assert.equal(namedState(line),undefined,line);
+  for(const [line,state] of [['Carter is not suspended or invited, his status must be Active','Active'],['confirm that the door is not open, it must be Closed','Closed'],
+    ['the invoice is not overdue, its status must be Paid','Paid']])assert.equal(namedState(line),state,line);
+});
+
+// Bug: "do not wait", "the poll is closed" or "Carter attends" made a line wait.
+test('a negated wait and a noun are no order to wait',()=>{
+  for(const line of ['Do not wait, check that the job is done','There is no need to wait: the status is done',"Don't poll, read the job once",
+    'Check the job without waiting','The poll is closed','Check that the wait time is 5','The number of polls is 3','Check that Carter attends',
+    'Verify the waiting list is empty','Check the job status is queued before the workers poll it','Check that the queue shows 3 pending polls',
+    'Go to poll results','Add a comment to poll 3','Click the link to Poll Manager','Check the Warteschlange is empty','Check the order status is aguardando pagamento','Check that the status is en espera'])assert.equal(waitsOnJob(line),false,line);
+  for(const line of ['Wait until the job is done','then poll it','Please wait for the job to finish','Keep checking till it finishes',
+    'Start the job and wait until it is done','attends que le travail soit fini','Poll the job until done','Poll job 7','Poll /api/job every second','Start the job, then keep polling','Warte, bis der Job fertig ist','Espera hasta que termine','Aguarde o trabalho','Do not stop, wait until it is done'])assert.equal(waitsOnJob(line),true,line);
 });

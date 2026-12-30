@@ -120,7 +120,7 @@ export function previewLoadWorkers(plan:FrozenPlan,countOrGroups:number|readonly
 
 // Image-internal entry point. Keep this out of CLI, public SDK and MCP
 // receipts because the broker catalog contains private instructions.
-// With allowOpen, a source that has no lock and only open questions is reviewed with them listed as unresolved instead of refused.
+// With allowOpen, a source that has no lock and only open lines is reviewed with them listed as unresolved instead of refused.
 export async function inspectForRuntimeBroker(path:string,revision:string,signal=AbortSignal.timeout(30000),options:{allowOpen?:boolean}={}){
   if(!/^[a-f0-9]{64}$/.test(revision))throw Error('Missing reviewed revision');
   const runtimeNodes:BrokerNode[]=[];

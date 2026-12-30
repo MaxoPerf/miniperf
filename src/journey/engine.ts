@@ -844,7 +844,7 @@ export async function executeProject(bundle:Project,options:RunOptions,assignmen
           currentSignal().throwIfAborted();
           const step=fields(scope.step,'step');
           const reply=await checkedRequest(spec,{onSensitive,timing,onFailure,layers:layersFor(headers),headerOverrides:step.headers,
-            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,builtin,platformRun:options.platformRun||assignment?.platformRun,parts:requestParts(path,label),async onRetry(status,attempt){
+            signal:requestSignal,cookies,trace,maxResponseBytes:options.maxResponseBytes,builtin,platformRun:options.platformRun||assignment?.platformRun,pollEnds:pacer.deadline,parts:requestParts(path,label),async onRetry(status,attempt){
               step.retry={status,attempt};
               await hooks.event('onRetry');
             }},context,step,capture);

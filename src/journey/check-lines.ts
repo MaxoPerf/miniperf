@@ -85,6 +85,18 @@ export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean
   });
 const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erreichbar|en bonne santé|en marche|saludable|funciona|funziona|saudável)(?!\p{L})/iu;
 /** "Is the backend up?" and "the API is healthy" claim that its health says ok. A line that names a part, such as the database, claims more. */
+/** "wait until it is done", "then poll it": the line waits for something that takes its time. */
+// "Valid until 2027" and "pending until approved" claim a state: "until" waits only before "it is ...", "the job finishes" or "done".
+const noWait=[
+  // "Do not wait", "there is no need to poll", "without waiting".
+  /(?:(?<!\p{L})(?:not|never|without|no need(?: to)?)|n['’]t)\s+(?:\p{L}+\s+){0,2}?(?:wait|poll|keep)[^,.;:]*/giu,
+  // "The poll is closed", "the number of polls", "the wait time".
+  /(?<!\p{L})(?:the|a|an|of|no|its|this|that|our|my|each|every)\s+(?:waits?|poll\p{L}*)(?!\p{L})/giu,
+  /(?<!\p{L})(?:waits?|polls?)\s+(?:time|period|list|queue|count|interval|is|are|was)(?!\p{L})/giu];
+export const waitsOnJob=(sentence:string)=>/(?<!\p{L})(?:waits?|(?<=(?:^|[,;.:]|(?<!\p{L})(?:and|then|that|to|please|kindly|also|now|next|or))\W*)poll(?= (?:(?:it|its|this|that|until|till|for|the|every|again|job|jobs)(?!\p{L})|\/|https?:))|keep (?:on )?(?:checking|asking|reading|polling)|(?:until|till) (?:(?:it|they|he|she|(?:the|its|that|this|my|our)(?: [\p{L}\d-]+){1,3}?) (?:is|are|has|have|gets|becomes|shows|says|reads|turns|reaches|finishes|completes|succeeds|goes|changes)|done|finished|completed?|ready)|(?<=(?:^|[,;.:]|(?<!\p{L})(?:et|puis|ensuite))\W*)attends|attendez|attendre|jusqu['’]à ce qu\p{L}*|wart(?:e|en|et|est)|bis (?:er|sie|es|der|die|das)|(?<!(?<!\p{L})(?:de|en|em|la|una)\s+)esper(?:a|e|ar|en|amos)|hasta que|(?:aspett|attend)(?:a|i|are|ate|iamo)|finché|até que|aguard(?:a|e|ar|em|amos)|\p{L}*czekaj)(?!\p{L})/iu.test(noWait.reduce((left,words)=>left.replace(words,' '),sentence));
+/** An API that says "done" where the line says "till it finishes". A wrong word only fails the run, after its limit. */
+export const saysFinished=(sentence:string,value:string)=>/^(?:done|completed?|finished|ready|succeeded)$/i.test(value)&&!negated.test(sentence)&&
+  /(?<!\p{L})(?:done|complet\p{L}*|finish\p{L}*|ready|termin\p{L}*|fertig|prêt\p{L}*|list[oa]|pront[oa]|gotow\p{L}*)(?!\p{L})/iu.test(sentence);
 export const saysHealthy=(sentence:string,value:string)=>/^(?:ok|up|healthy|pass)$/i.test(value)&&wellWords.test(sentence)&&!negated.test(sentence)&&
   content(sentence.replace(wellWords,' ')).every(word=>/^(?:api|backend|server|service|site|app|system|health|endpoint|whether|if|that|der|die|das|le|la|el|il)$/.test(word));
 
@@ -340,8 +352,25 @@ export function claimsOf(sentence:string){
 const storesOnly=(sentence:string)=>/^\W*(?:please\s+)?(?:remember|store|save|keep|note|capture|record|memori[sz]e|read|extract|copy|grab)(?!\p{L})/iu.test(sentence)&&
   /(?<!\p{L})(?:as|into|in|to|under)\s+[`"']?(?:@|\$\{)?[A-Za-z_]\w*\}?[`"']?\s*[.!]?\s*$/iu.test(sentence)&&!claimsSomething(sentence);
 /** Whether the checks of a line prove each of its claims. */
+// "Ada is not suspended or invited, her status must be Active": the state that is named denies the others.
+// Only states of the same kind, so that "the door is not locked, it must be Closed" keeps both claims.
+const kinds=['active|inactive|suspended|invited|disabled|enabled|deactivated|banned|blocked|archived|deleted|removed','locked|unlocked','open|closed|resolved',
+  'pending|approved|rejected|declined','paid|unpaid|refunded|overdue','shipped|delivered','queued|running|paused|stopped|completed|failed','draft|published',
+  'confirmed|unconfirmed','verified|unverified'].map(list=>new RegExp('^(?:'+list+')$','i'));
+// The claim is a subject and the denial, nothing more: "the total shows 10 but Ada is not suspended" claims the total too.
+const denial=/^\W*(?:(?:please|and|then|also)\s+)*(?:(?:confirm|check|verify|ensure|assert|make sure)\s+(?:that\s+)?)?(?:(?!(?:is|are|was|were|has|have|shows?|says?|reads?|but|and|or|so|while|with|not|must|should)(?![\p{L}\p{N}]))[\p{L}\p{N}#'’.-]+\s+){1,4}?(?:is|are) not (\p{L}+(?:(?: or| nor) \p{L}+)*)\W*$/iu;
+const naming=new RegExp(String.raw`^(?:[Ii]t|[Hh]e|[Ss]he|[Tt]hey|(?:[Hh]is|[Hh]er|[Ii]ts|[Tt]heir) (?:status|state)) (?:must|has to|needs to|should) (?:be|read|show|say) ["'\u201c]?(\p{Lu}[\p{L}-]*)\W*$`,'u');
+/** The named state of the claim after a denial, when it is of the same kind as every denied one. */
+const named=(claim:string,next='')=>{
+  const denied=denial.exec(claim)?.[1]?.split(/ n?or /i),state=naming.exec(next)?.[1];
+  return denied&&state&&kinds.some(kind=>[state,...denied].every(word=>kind.test(word)))?state:undefined;
+};
+/** The claims that need a check of their own. A denial before "it must be X" is proved by the check of X. */
+const ownClaims=(sentence:string)=>claimsOf(sentence).filter((claim,i,all)=>!named(claim,all[i+1]));
+/** The one state that such a line names, such as "Active". */
+export const namedState=(sentence:string)=>claimsOf(sentence).map((claim,i,all)=>named(claim,all[i+1])).find(Boolean);
 export const provesClaims=(checks:readonly {action:object;name:string}[],sentence:string)=>
-  storesOnly(sentence)||claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
+  storesOnly(sentence)||ownClaims(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
 
 // Words of a claim that only say that the result of the line is there.
 const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));

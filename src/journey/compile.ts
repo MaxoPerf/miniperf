@@ -19,7 +19,7 @@ import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {redactor} from './page-look.js';
 import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,answeredActions,scheduled} from './artifacts.js';
-import {apiDestinations,apiMethods,readingSentence,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
+import {apiDestinations,apiMethods,readingSentence,ordersRepeat,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
 import {askAnswer,type QuestionHandler} from './questions.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,saysFinished,waitsOnJob,namedState,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -64,7 +64,7 @@ export interface LiveDriver{
   tape?():readonly TapeEntry[];
   looks:{
     hide(values:readonly string[]):void;
-    view(maxBytes:number,hidden?:boolean):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
+    view(maxBytes:number,hidden?:boolean,said?:string):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
     gone():Promise<string[]>;
     dom(css?:string,part?:number):Promise<{dom:string;part:number;parts:number}>;
     image(full:boolean):Promise<string>;
@@ -991,6 +991,22 @@ const fieldFor=(field:string,secret:string)=>secretName.test(letters(field))||us
 const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})|exists? no (?:longer|more)|nothing (?:(?:is|was) (?:there|here|found|left|stored)|exists)(?!\p{L})|(?<!\p{L})neither [^.]{0,80}?(?:exists?|(?:is|are) (?:there|found|available))(?!\p{L})|(?:is|are|be|was|were) (?:gone|missing|removed|deleted|absent|unknown|not (?:found|there|available))(?!\p{L})/giu;
 // "Nothing is missing" says that all of it is there.
 const nothingLost=/(?<!\p{L})(?:nothing|none|nobody|neither|no(?! longer| more)) [^.;,]{0,80}?(?:gone|missing|removed|deleted|absent|unknown|lost)(?!\p{L})/iu;
+// "wait until it is done": the GET before a check is sent again until that check holds, 25 times a second apart. Only the
+// run adds this, from the sentence and its lock, so the lock stays as it is.
+function waiting(instruction:unknown,actions:readonly object[]):Record<string,unknown>[]{
+  const rows=actions as readonly Record<string,unknown>[];
+  if(typeof instruction!=="string"||!waitsOnJob(instruction))return [...rows];
+  return rows.map((action,i)=>{
+    const request=action.request as {method?:string}|undefined,until:unknown[]=[];
+    // Every check that follows this read is awaited, whatever it reads.
+    for(const next of rows.slice(i+1)){
+      const check=next.httpAssert as {cases:{test:unknown}[]}|undefined;
+      if(!check)break;
+      until.push(check.cases[0].test);
+    }
+    return request?.method==='GET'&&until.length?{...action,request:{...request,retry:{attempts:25,delayMs:1000,until}}}:action;
+  });
+}
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
   home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean;means?:(value:string)=>boolean}):Entry['actions'] {
@@ -1008,14 +1024,20 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   const prose=instruction.replace(/https?:\/\/\S+|(?<!\S)\/\S+/g,' ');
   // What is left without the words that say it is not there must not say that it is there.
   const left=prose.replace(isAbsent,' ').replace(/,? (?:while|whereas|although|though) the (?:service|server|site|api|rest|others?)(?!\p{L})[^,.;]*/giu,' ');
-  const sent=new Map<string,string>();
+  const sent=new Map<string,string>(),keyed=new Set<string>();
+  const callOf=({method,url,headers,json,form:body}:{method:string;url:string;headers?:Record<string,string>;json?:object;form?:object})=>{
+    const key=Object.entries(headers??{}).find(([name])=>name.toLowerCase()==='idempotency-key')?.[1];
+    return key&&JSON.stringify([method,url,key,json,body]);
+  };
+  const calls=parsed.data.flatMap(action=>'request' in action?callOf(action.request)||[]:[]);
   const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
-  const result=parsed.data.map(action=>{
+  const result=parsed.data.map((action,at)=>{
     if('httpAssert' in action){
       if(JSON.stringify(action).includes('${secret.'))throw Error(where+': an answer is never compared with a secret');
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
-      const means=typeof expected==='string'&&(!!found?.means?.(expected)||test.kind==='json'&&/^\$\.(?:status|health|state)$/i.test(test.path)&&saysHealthy(instruction,expected));
+      const awaited=waitsOnJob(instruction)&&parsed.data.slice(0,at).some(before=>'request' in before&&before.request.method==='GET');
+      const means=typeof expected==='string'&&(awaited&&saysFinished(instruction,expected)||!!found?.means?.(expected)||test.kind==='json'&&/^\$\.(?:status|health|state)$/i.test(test.path)&&saysHealthy(instruction,expected));
       if(!written(expected)&&!means||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
       // "Check that order 7 is confirmed" claims nothing about its number.
       if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
@@ -1065,6 +1087,10 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       throw Error(where+': this sentence only reads, so it may not send '+method+'. Name the method in the sentence if you mean it');
     // A sentence such as "expect 201" states the status even when the provider leaves it out.
     const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
+    // The same request with the same idempotency key, sent twice: the statuses that the API names for new and repeated are its proof.
+    const call=callOf(request),again=!!call&&calls.indexOf(call)!==calls.lastIndexOf(call)&&
+      (status===201&&!keyed.has(call)||status===200&&keyed.has(call))&&!!found?.shown?.(String(status));
+    if(call)keyed.add(call);
     const target=URL.parse(url);
     let decoded:string;
     try {decoded=decodeURIComponent(filled(url));} catch {throw invalid();}
@@ -1073,7 +1099,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status===204&&noContent.test(instruction))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
+        status!==undefined&&!again&&!instruction.split(/\D+/).includes(String(status))&&!(status===204&&noContent.test(instruction))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
@@ -1973,7 +1999,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const asked=onlyAsks(instruction),reads=asked||readingSentence.test(instruction);
         // "Verify that I can delete order 9" and "Delete button of order 7 gone?" ask for no deletion. "Verify that DELETE /orders/9 answers 409" does.
         const checked=asked||isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
-        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
+        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction)||method==='POST'&&ordersRepeat(instruction));
         if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
       const sent=derived?options.written!.earlier(step):[],written=sent.length;
@@ -2085,10 +2111,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           else bindHttpAssertion(bound,{path:pathId,predicate:httpAssert as Predicate});
           return bound;
         };
+        const waits=waiting(instruction,selected.map(row=>row.action));
         const children=selected.map(({action,id:child},i)=>asStep(grouped
           ?{id:id+'.'+(child??i+1),...policy,...('storeText' in action||'storeValue' in action
-              ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
-          :{...metadata,...policy,...action},action as Action));
+              ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...waits[i]}
+          :{...metadata,...policy,...waits[i]},waits[i]));
         if(!options.preview&&!options.preparation) children.forEach((child,index)=>
           operationOrigins.set(child,{path:pathId,index,total:pinnedAction.length}));
         const active=grouped?group(children):children[0];
@@ -2457,7 +2484,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let doubt=false;
               // A wait for a css of its own that nothing on the page matched was sent back once.
               let guessed=false;
-              let failures=0,looks=0,malformed=0,insisted=false,judged=false;
+              let failures=0,looks=0,malformed=0,insisted=false,judged=false,stated=false;
               // The years a page showed: "19 March" on such a page needs no year of its own.
               const years=new Set<string>();
               const days=new Set<string>();
@@ -2507,7 +2534,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               };
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
-                const view=await looking.looks.view(look?8192:16384,drying);
+                const view=await looking.looks.view(look?8192:16384,drying,instruction);
                 let pinRef:number|undefined;
                 if(pin){
                   pinRef=await looking.looks.pinned?.(pin);
@@ -2594,6 +2621,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
                 // AI judges the whole line at the end, so waits and checks beside that add nothing.
                 if(!more&&options.runtime!==false&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
+                // A judgement by AI on every run can answer "uncertain". A line that names its state is checked by that state, so ask once more.
+                const state=!stated&&options.runtime!==false&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')?namedState(instruction):undefined;
+                if(state){stated=true;failed(Error('The line names the state it claims, "'+state+'". Check that state with assertValue, or with assertText on the element that says it. The states it denies need no check of their own, each other claim of the line needs its check. Answer runtime only when neither can prove it'));continue;}
                 let broken=false,skipped=0;
                 began=done.length;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.
@@ -3036,7 +3066,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
-          const row={...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...active};
+          const awaited=waiting(ai.instruction,compiled.actions)[i];
+          const row={...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...'request' in awaited?awaited:active};
           if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
           activeSteps.push(row);
         }
@@ -3062,7 +3093,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
       };
       jobs.set(pathId,dispatch);
-      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction},async()=>{
+      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction,...(step.save!==undefined&&{saves:true as const})},async()=>{
         if(untakenFailed.has(pathId))return true;
         advance();
         if(inputHash!==undefined&&reusable()&&!(options.step&&selected)||scheduledActions||carriable())await dispatch(false);

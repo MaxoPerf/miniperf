@@ -1,7 +1,7 @@
 import {formMasks} from './form-masks.js';
 import {foundByWords,stateWait,wordsOf} from './check-lines.js';
 import {localFile,namedFiles,unnamedFile,uploadFiles} from './dependencies.js';
-import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,targetSelector,type Seen} from './page-look.js';
+import {goneSelector,goneTexts,inFrame,pageDom,pageImage,pageView,redactUrl,redactor,heldRowSelector,targetSelector,type Seen} from './page-look.js';
 import {controlMode,controlNode,childSlots,controlInstruction,preparedControl,preparedHttpAssertion,replyStep,type ControlMode} from './control.js';
 
 /** The start of a text, in bytes. A cut character at the end is left out. */
@@ -30,7 +30,7 @@ import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {absentRead,launchBrowser} from './browser.js';
+import {absentRead,launchBrowser,locator} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {entrySample,evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
 import {hrefsIn,looksLikeAddress,runProbe} from './question-look.js';
@@ -635,8 +635,8 @@ export function liveDriver(bundle:Project,options:Settings){
    * The view of the page, and below it the frames that the page itself cannot read (another origin, at any depth), each read from inside.
    * Their numbers continue after the ones of the page, so one [n] names one element.
    */
-  async function viewWithFrames(page:Page,hide:string[],maxBytes:number,off=false):Promise<Seen>{
-    const main=await pageView(page,hide,maxBytes,off);
+  async function viewWithFrames(page:Page,hide:string[],maxBytes:number,off=false,said=''):Promise<Seen>{
+    const main=await pageView(page,hide,maxBytes,off,said);
     const parts:{from:number;seen:Seen}[]=[];
     const lines:string[]=[],number=(line:string)=>Number(/^\[(\d+)\]/.exec(line)?.[1]??0);
     const mainTop=Math.max(0,...main.view.elements.map(number));
@@ -648,7 +648,7 @@ export function liveDriver(bundle:Project,options:Settings){
       await owner?.dispose().catch(()=>{});
       if(!sealed||!frameAllowed(frame))continue;
       if(room<1024){cut=true;continue;}
-      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room,off);
+      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room,off,said);
       const found=inside.view.elements.map(line=>line.replace(/^\[(\d+)\] /,(_,n)=>'['+(Number(n)+top)+'] (in a frame) '));
       lines.push(...found);
       room-=Buffer.byteLength(JSON.stringify(found));
@@ -662,17 +662,18 @@ export function liveDriver(bundle:Project,options:Settings){
         const part=parts.findLast(item=>ref>item.from);
         return part&&ref>mainTop?part.seen.element(ref-part.from):main.element(ref);
       },
+      fields:async()=>(await Promise.all([main,...parts.map(part=>part.seen)].map(one=>one.fields()))).flat(),
       dispose:()=>Promise.all([main.dispose(),...parts.map(part=>part.seen.dispose())]).then(()=>{})
     };
   }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
-    async view(maxBytes:number,hidden?:boolean){
+    async view(maxBytes:number,hidden?:boolean,said?:string){
       await forget();
       seenHidden=hidden===true;
       await seen?.dispose().catch(()=>{});
       // A page may still move on after a click, and the next one can be read.
-      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes,seenHidden);break;}
+      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes,seenHidden,said);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
@@ -791,6 +792,24 @@ export function liveDriver(bundle:Project,options:Settings){
         if(!count&&kind==='wait'&&order&&foundByWords(what,sentence))return;
         if(count!==1)throw Error(what+' matches '+count+' elements, not one');
       };
+      /** The selector by the value of a field, for a row that the line names by that value. */
+      const heldRow=async(target:ElementHandle)=>{
+        const owner=await target.ownerFrame(),main=(await opened()).mainFrame(),own=(handle:ElementHandle)=>owner&&owner!==main?inFrame(handle,owner):handle;
+        let refused:Error|undefined;
+        for(const {handle,held,silent} of await seen?.fields()??[]){
+          if(await handle.ownerFrame()!==owner)continue;
+          const selector=await heldRowSelector(owner??page,await own(target),await own(handle),held,secrets(),silent);
+          if(selector===null)refused??=Error(silent?'a field in this row holds a name of the line, but it may be secret, so no selector can tell the row apart':'this row is told apart only by the value "'+held+'" of its field, and no selector can find that again in a run');
+          if(selector)return selector;
+        }
+        // "Sign in as Tom" names the account of the form, no row.
+        if(refused&&!/(?<!\p{L})(?:(?:sign|log)(?:s|n?ing)?[- ]?(?:in|on)|anmelde\p{L}*|connecte\p{L}*|inici\p{L}* sesión|zalogu\p{L}*)(?!\p{L})/iu.test(sentence))throw refused;
+      };
+      /** A field that this run types into: what it holds then names no row. */
+      const typedInto=async(css:string)=>{
+        if(kind==='type')await page.locator('css='+css).first().evaluate(node=>{(node as unknown as Record<symbol,boolean>)[Symbol.for('miniperf.typed')]=true;},
+          undefined,{timeout:2000}).catch(()=>{});
+      };
       let found:Fields;
       // Alternatives written in the instruction: one of them must name exactly one element.
       const {locators}=value as {locators?:{by:string;value:string}[]};
@@ -811,6 +830,16 @@ export function liveDriver(bundle:Project,options:Settings){
           if(named.length!==locators.length)throw Error('a made-up value needs a field that the page shows: name it by ref, id or css');
           for(const css of named)await plain('css='+css);
         }
+        // A run takes the first match of one of them, so each goes through the same rule for rows.
+        for(const item of locators){
+          const first=(await locator(page as unknown as Frame,item).elementHandles().catch(()=>[]))[0];
+          const row=first&&await heldRow(first);
+          if(!row)continue;
+          await typedInto(row.css);
+          const {locators:_,...others}=rest as Fields;
+          return {[kind]:{...row,...others}};
+        }
+        for(const css of named)await typedInto(css);
         return action;
       }
       if(ref!==undefined){
@@ -840,15 +869,17 @@ export function liveDriver(bundle:Project,options:Settings){
           item.handle=await inFrame(item.handle,owner);
         }
         // A role and name form only fits a click, so other kinds get a CSS selector.
-        const selector=await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
+        const selector=await heldRow(item.handle)??await targetSelector(page,kind==='click'?item:{...item,role:''},secrets());
         if(!selector)throw Error('no selector finds only ['+String(ref)+']');
         found=selector;
       }else if(typeof css==='string'){
         await one(page.locator('css='+css),css);
-        found={css};
+        const handle=await page.locator('css='+css).elementHandles().then(all=>all[0]);
+        found=handle&&await heldRow(handle)||{css};
       }else if(kind==='click'&&(role==='button'||role==='link')&&typeof name==='string'){
         await one(page.getByRole(role,{name,exact:true}),role+' "'+name+'"');
-        found={role,name};
+        const handle=(await page.getByRole(role,{name,exact:true}).elementHandles())[0];
+        found=handle&&await heldRow(handle)||{role,name};
       }else throw Error(String(kind)+' needs a ref or a css selector');
       if(kind==='select'){
         const list=await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLSelectElement
@@ -864,6 +895,7 @@ export function liveDriver(bundle:Project,options:Settings){
       // A secret belongs in a one-line field. Longer text is there to be read by others.
       if(kind==='type'&&String(rest.value).includes('${secret.'))await oneLine('css='+String(found.css));
       if(invented)await plain('css='+String(found.css));
+      await typedInto(String(found.css));
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});
