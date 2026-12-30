@@ -47,8 +47,10 @@ test('M1 the rules and their order, with and without an address',t=>{
   assert.equal(reason(t,{},{version:'0.1.1',rc:': ['}),'~/.miniperf-rc cannot be read');
   assert.equal(reason(t,{MINIPERF_DISABLE_DOWNLOADS:'1',MAXOPERF_RUN_ID:'r1'}),'MINIPERF_DISABLE_DOWNLOADS is set');
   // a proxy of Node is never used and never bypassed, also with an address; its value 0 and a proxy that Node ignores change nothing
-  for(const env of [{NODE_USE_ENV_PROXY:'1'},{NODE_OPTIONS:'--use-env-proxy'},{NODE_OPTIONS:'--no-warnings --use-env-proxy',MINIPERF_TELEMETRY_URL:'http://x'}])
+  for(const env of [{NODE_USE_ENV_PROXY:'1'},{NODE_OPTIONS:'--use-env-proxy'},{NODE_OPTIONS:'"--use_env_proxy"'},{NODE_OPTIONS:'--no-warnings --use-env-proxy',MINIPERF_TELEMETRY_URL:'http://x'}])
     assert.equal(reason(t,env),'Node.js uses a proxy',JSON.stringify(env));
+  process.execArgv.push('--use-env-proxy');
+  try{assert.equal(reason(t,{}),'Node.js uses a proxy');}finally{process.execArgv.pop();}
   for(const env of [{NODE_USE_ENV_PROXY:'0'},{HTTPS_PROXY:'http://x'},{NODE_OPTIONS:'--no-warnings'}])assert.equal(reason(t,env),undefined,JSON.stringify(env));
 });
 

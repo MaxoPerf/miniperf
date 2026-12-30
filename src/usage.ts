@@ -94,7 +94,7 @@ export function silence(c:Context):string|undefined{
     }catch{return '~/.miniperf-rc cannot be read';}
   }
   // Going around the proxy would be wrong, and a tunnel that stalls cannot be stopped: Node gives out its connection only when it is ready.
-  if(env.NODE_USE_ENV_PROXY==='1'||/(^|\s)--use-env-proxy(\s|$)/.test(env.NODE_OPTIONS??''))return 'Node.js uses a proxy';
+  if(env.NODE_USE_ENV_PROXY==='1'||/--use[-_]env[-_]proxy/.test([...process.execArgv,env.NODE_OPTIONS].join(' ')))return 'Node.js uses a proxy';
   if(!env.MINIPERF_TELEMETRY_URL){
     if(c.version==='0.1.1')return 'this is a source checkout';
     if(env.MINIPERF_DISABLE_DOWNLOADS)return 'MINIPERF_DISABLE_DOWNLOADS is set';
