@@ -25,4 +25,4 @@ if (process.env.REPORTS) {
   mkdirSync(process.env.REPORTS, {recursive: true});
   writeFileSync(join(process.env.REPORTS, 'downloads.json'), JSON.stringify({job: process.argv[2], rows}));
 }
-if (rows.some(({why}) => why === 'proxy: 407')) console.log('::warning::The download proxy refused the password CI_CACHE_PASSWORD.');
+if (rows.some(({why}) => why === 'proxy: 401')) console.log('::warning::The download proxy refused the password CI_CACHE_PASSWORD.');

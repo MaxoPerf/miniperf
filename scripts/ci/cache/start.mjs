@@ -56,11 +56,11 @@ else {
 appendFileSync(env, [`CI_CACHE_CA=${ca}`, `NODE_EXTRA_CA_CERTS=${ca}`,
   ...['SSL_CERT_FILE', 'CURL_CA_BUNDLE', 'GIT_SSL_CAINFO', 'PIP_CERT', 'REQUESTS_CA_BUNDLE'].map(name => `${name}=${all}`), ''].join('\n'));
 
-// Java has a list of its own in every installation, so Maven asks forward.mjs without encryption. Maven writes the id
+// Java has a list of its own in every installation, so Maven asks without encryption and forward.mjs adds it. Maven writes the id
 // next to every file, and offline it accepts only files of an id that it knows.
 mkdirSync(join(homedir(), '.m2'), {recursive: true});
 writeFileSync(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>
-<url>${url}/maven2</url></mirror></mirrors></settings>\n`);
+<url>http://repo.maven.apache.org/maven2</url></mirror></mirrors></settings>\n`);
 // Docker can keep images only as a mirror of Docker Hub.
 if (redirect === 'iptables' && spawnSync('docker', ['--version']).status === 0) {
   const file = '/etc/docker/daemon.json';

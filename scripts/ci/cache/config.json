@@ -1,5 +1,5 @@
 {
-  "proxy": "https://ci-cache.maxoperf.com:8443",
+  "proxy": {"host": "ci-cache.maxoperf.com", "api": 443, "https": 3128, "http": 3129},
   "hosts": [
     "registry.npmjs.org",
     "pypi.org",
