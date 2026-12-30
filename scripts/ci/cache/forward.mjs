@@ -8,7 +8,7 @@
  * machine, and Docker, which can keep images only as a mirror (http://127.0.0.1:<port>/v2/).
  *
  * Usage: node forward.mjs <log file> <address> <port>...   Each line of the log is one connection.
- * A port that is taken is fatal only when it is the first one.
+ * A port that is taken is fatal only when it is the first one, which also stands for port 80: Windows machines use that one themselves.
  */
 import {createHash} from 'node:crypto';
 import {Resolver} from 'node:dns';
@@ -97,7 +97,7 @@ function serverName(data) {
 /** The same for a connection without encryption. */
 function hostHeader(data) {
   const text = data.toString('latin1'), found = /\r\nhost: *([^\r\n:]*)(?::(\d+))?\r\n/i.exec(text);
-  return found ? {host: found[1] === '127.0.0.1' ? 'docker.mirror' : found[1].toLowerCase(), port: Number(found[2] ?? 80)} : text.includes('\r\n\r\n') || text.length > 65536 ? {host: ''} : undefined;
+  return found ? {host: found[1] === '127.0.0.1' ? 'docker.mirror' : found[1].toLowerCase(), port: found[2] === ports[0] ? 80 : Number(found[2] ?? 80)} : text.includes('\r\n\r\n') || text.length > 65536 ? {host: ''} : undefined;
 }
 
 async function forward(client, first, {host, port}) {
