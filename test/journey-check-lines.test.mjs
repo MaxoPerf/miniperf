@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,namedState,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
+import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,namedState,waitsOnJob,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
 import {ownStep} from '../dist/journey/line-steps.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {assertSafePrompt} from '../dist/journey/compile.js';
@@ -262,4 +262,24 @@ test('a denial before the named state is proved by the check of that state',()=>
     assert.equal(namedState(other),undefined,other);
     assert.equal(provesClaims(checks('Active'),other),false,other);
   }
+});
+
+// Bug: any "its X must be Y" dropped the denial before it, so "not locked, its plan must be Pro" passed without a look at the lock.
+test('a denial of another property than the named one keeps its own claim',()=>{
+  const checks=expected=>[{action:{assertValue:{css:'#field',expected}},name:'Field of Carter'}];
+  for(const [line,named] of [['confirm Carter is not deleted, his role must be Admin','Admin'],['confirm the account is not locked, its plan must be Pro','Pro'],
+    ['confirm the invoice is not overdue, its currency must be EUR','EUR'],['confirm the invoice is not overdue, it must be EUR','EUR'],
+    ['confirm Carter is not an owner, his status must be Active','Active']]){
+    assert.equal(namedState(line),undefined,line);
+    assert.equal(provesClaims(checks(named),line),false,line);
+  }
+  assert.equal(namedState('confirm Carter is not suspended, it must be Active'),'Active');
+});
+
+// Bug: every "until" made a read repeat, so a failing check of a state could pass up to 25 seconds later.
+test('a line waits for a job only when it says to wait, not when it claims until when',()=>{
+  for(const line of ['Check the plan is valid until 2027','Check the job runs every 5 minutes','Check that the status is pending until approved','Vérifie que le prix est 5 bis rue'])
+    assert.equal(waitsOnJob(line),false,line);
+  for(const line of ['Start a report and wait until it is done','Start a report and poll it until it is done','Read the job until it finishes','Read the job until the job is done',
+    'Read the job till done','Keep checking the job'])assert.equal(waitsOnJob(line),true,line);
 });

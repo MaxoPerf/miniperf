@@ -86,7 +86,8 @@ export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean
 const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erreichbar|en bonne santé|en marche|saludable|funciona|funziona|saudável)(?!\p{L})/iu;
 /** "Is the backend up?" and "the API is healthy" claim that its health says ok. A line that names a part, such as the database, claims more. */
 /** "wait until it is done", "then poll it": the line waits for something that takes its time. */
-export const waitsOnJob=(sentence:string)=>/(?<!\p{L})(?:waits?|poll\p{L}*|until|till|keep (?:on )?(?:checking|asking|reading)|every (?:\d+ )?(?:other |few )?(?:second|minute)s?|attends\p{L}*|jusqu\p{L}*|warte\p{L}*|bis|espera\p{L}*|hasta|aspett\p{L}*|finché|até|aguard\p{L}*|\p{L}*czekaj)(?!\p{L})/iu.test(sentence);
+// "Valid until 2027" and "pending until approved" claim a state: "until" waits only before "it is ...", "the job finishes" or "done".
+export const waitsOnJob=(sentence:string)=>/(?<!\p{L})(?:waits?|poll\p{L}*|keep (?:on )?(?:checking|asking|reading)|(?:until|till) (?:(?:it|they|he|she|(?:the|its|that|this|my|our)(?: [\p{L}\d-]+){1,3}?) (?:is|are|has|have|gets|becomes|shows|says|reads|turns|reaches|finishes|completes|succeeds|goes|changes)|done|finished|completed?|ready)|attends\p{L}*|jusqu['’]à ce qu\p{L}*|warte\p{L}*|bis (?:er|sie|es|der|die|das)|espera\p{L}*|hasta que|aspett\p{L}*|finché|até que|aguard\p{L}*|\p{L}*czekaj)(?!\p{L})/iu.test(sentence);
 /** An API that says "done" where the line says "till it finishes". A wrong word only fails the run, after its limit. */
 export const saysFinished=(sentence:string,value:string)=>/^(?:done|completed?|finished|ready|succeeded)$/i.test(value)&&!negated.test(sentence)&&
   /(?<!\p{L})(?:done|complet\p{L}*|finish\p{L}*|ready|termin\p{L}*|fertig|prêt\p{L}*|list[oa]|pront[oa]|gotow\p{L}*)(?!\p{L})/iu.test(sentence);
@@ -346,12 +347,17 @@ const storesOnly=(sentence:string)=>/^\W*(?:please\s+)?(?:remember|store|save|ke
   /(?<!\p{L})(?:as|into|in|to|under)\s+[`"']?(?:@|\$\{)?[A-Za-z_]\w*\}?[`"']?\s*[.!]?\s*$/iu.test(sentence)&&!claimsSomething(sentence);
 /** Whether the checks of a line prove each of its claims. */
 // "Ada is not suspended or invited, her status must be Active": the state that is named denies the others.
-const denial=/(?<!\p{L})(?:is|are) not \p{L}+(?:(?: or| nor) \p{L}+)*$/iu;
-const naming=/^(?:it|he|she|they|(?:his|her|its|their) \p{L}+) (?:must|has to|needs to|should) (?:be|read|show|say) ["'\u201c]?(\p{Lu}[\p{L}-]*)\W*$/u;
+// Only words that are states of one "status", so that "not locked, its plan must be Pro" keeps both claims.
+const states='(?:active|inactive|suspended|invited|deleted|removed|locked|unlocked|blocked|banned|disabled|enabled|archived|pending|approved|rejected|declined|'+
+  'confirmed|unconfirmed|cancell?ed|paid|unpaid|refunded|overdue|expired|draft|published|open|closed|resolved|verified|unverified|shipped|delivered|failed|completed|running|queued|paused|stopped)';
+const denial=new RegExp(String.raw`(?<!\p{L})(?:is|are) not `+states+'(?:(?: or| nor) '+states+String.raw`)*$`,'iu');
+const naming=new RegExp(String.raw`^(?:[Ii]t|[Hh]e|[Ss]he|[Tt]hey|(?:[Hh]is|[Hh]er|[Ii]ts|[Tt]heir) (?:status|state)) (?:must|has to|needs to|should) (?:be|read|show|say) ["'\u201c]?(\p{Lu}[\p{L}-]*)\W*$`,'u');
+const isState=new RegExp('^'+states+'$','i');
+const named=(claim:string)=>{const found=naming.exec(claim)?.[1];return found&&isState.test(found)?found:undefined;};
 /** The claims that need a check of their own. A denial before "it must be X" is proved by the check of X. */
-const ownClaims=(sentence:string)=>claimsOf(sentence).filter((claim,i,all)=>!(denial.test(claim)&&naming.test(all[i+1]??'')));
+const ownClaims=(sentence:string)=>claimsOf(sentence).filter((claim,i,all)=>!(denial.test(claim)&&named(all[i+1]??'')));
 /** The one state that such a line names, such as "Active". */
-export const namedState=(sentence:string)=>claimsOf(sentence).map((claim,i,all)=>denial.test(claim)?naming.exec(all[i+1]??'')?.[1]:undefined).find(Boolean);
+export const namedState=(sentence:string)=>claimsOf(sentence).map((claim,i,all)=>denial.test(claim)?named(all[i+1]??''):undefined).find(Boolean);
 export const provesClaims=(checks:readonly {action:object;name:string}[],sentence:string)=>
   storesOnly(sentence)||ownClaims(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
 
