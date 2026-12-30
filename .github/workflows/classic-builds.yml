@@ -14,6 +14,8 @@ on:
 permissions:
   contents: read
 env:
+  # Our own runs are not usage.
+  MINIPERF_TELEMETRY: '0'
   NPM_CONFIG_FETCH_RETRIES: 5
   NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
   NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000

@@ -29,6 +29,7 @@ import {platformResults} from './result-profile.js';
 import {importedSourceVerdict} from './source-verdict.js';
 import type {RunVerdict} from './schemas/run-verdict.js';
 import { RunCriteria, CriteriaExit, criteriaResults } from './run-criteria.js';
+import {noteError,noteRun,noteStopped,sendUsage} from './usage.js';
 import { KeyboardInterrupt, runSession, resolveBuiltinPlan, resultSources } from './session.js';
 const FORCE_EXIT_MS = 15_000;
 
@@ -117,6 +118,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
   const termination = new AbortController();
   let forced = false;
   const interrupt = (signal: NodeJS.Signals) => {
+    noteStopped();
     if (signal === 'SIGTERM' && process.platform !== 'win32') termination.abort();
     controller.abort(signal === 'SIGINT' ? new KeyboardInterrupt() : new Error('Interrupted'));
   };
@@ -190,6 +192,8 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       }
     };
     let plan = resolveBuiltinPlan(compilePlan(config,findScript),config,line=>artifacts!.write('warning',line));
+    noteRun(plan.provisioning==='cloud' ? {cloud:true} : {script:input.generated[0]?.kind ?? 'yaml', executors:plan.executions.map(entry=>entry.executor),
+      users:runMeta(plan,projectFile).users});
     await expandSoapProjects(config,plan,findScript,controller.signal);
     artifacts.capture('effective',config);
     if (process.env.MAXOPERF_SCENARIO_MANIFEST) plan = await bindScenarioManifest(plan, process.env.MAXOPERF_SCENARIO_MANIFEST);
@@ -240,7 +244,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
       // Without a terminal on both ends there is no dashboard: print the rows and the summary instead.
       const dashboard=terminalSettings.mode !== 'plain' && Boolean(process.stdin.isTTY && process.stdout.isTTY);
       terminal=!dashboard ? attachPlainTerminal(output.aggregate,process.stdout,initialFilter,described) : attachTerminal({aggregator:output.aggregate,initialFilter,panels,controls,handoff:{project:projectFile}, evidence:()=>output!.evidence.items(),
-        meta, evidenceEnabled:captureEnabled(settings), onStop:()=>controller.abort(new KeyboardInterrupt()),
+        meta, evidenceEnabled:captureEnabled(settings), onStop:()=>{noteStopped();controller.abort(new KeyboardInterrupt());},
         // A second Ctrl+C while the run is still stopping closes the dashboard but lets teardown hooks, child servers and the saved verdict finish; only a bounded wait ends the process.
         onExit:()=>{terminal?.dispose();forced=true;setTimeout(()=>process.exit(130),FORCE_EXIT_MS).unref();}});
       if (terminal.interactive) {
@@ -284,6 +288,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     return exitCode;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    noteError(message);
     exitCode = error instanceof CriteriaExit ? error.exitCode : forced ? 130 : error instanceof CliArgumentError ? 2 : 1;
     if (error instanceof CriteriaExit) {
       verdict = error.exitCode === 3 ? {status:'failed',exit_code:3,reason:'criterion_failed',criterion:error.position}
@@ -349,7 +354,7 @@ export async function runCli(options: Arguments, version: string): Promise<numbe
     } finally {
       // Keep both handlers installed while resources and partial results drain.
       process.off('SIGINT', interrupt); process.off('SIGTERM', interrupt);
-      if (termination.signal.aborted) process.kill(process.pid,'SIGTERM');
+      if (termination.signal.aborted) {await sendUsage(exitCode); process.kill(process.pid,'SIGTERM');}
     }
   }
 }

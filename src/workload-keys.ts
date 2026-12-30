@@ -114,7 +114,7 @@ const modules:Rule={fields:{
   nunit:{keys:['testFilter']},xunit:{keys:['testFilter']},
 }};
 const root:Rule={
-  keys:['cli-aliases','included-configs','locations-weighted','install-id'],
+  keys:['cli-aliases','included-configs','locations-weighted','install-id','telemetry'],
   fields:{settings,modules,services:{items:service},reporting:{items:reporter},cli:{fields:{linter:{keys:['ignored-warnings','lint-and-exit']}}},execution:{...execution,items:execution},scenarios:{values:scenario}},
 };
 

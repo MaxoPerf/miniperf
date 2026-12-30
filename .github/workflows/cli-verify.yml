@@ -21,6 +21,8 @@ permissions:
   contents: read
   attestations: read
 env:
+  # Our own runs are not usage.
+  MINIPERF_TELEMETRY: '0'
   # Registry fetches retry transient network errors; offline and fault-injection checks set their own limits.
   NPM_CONFIG_FETCH_RETRIES: 5
   NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000

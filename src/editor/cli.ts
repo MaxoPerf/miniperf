@@ -4,6 +4,7 @@ import {missingProject} from '../journey/quick.js';
 import {dirname,resolve,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {CliArgumentError} from '../arguments.js';
+import {noteStopped} from '../usage.js';
 import {parseArgs} from '../cli-options.js';
 
 const help=(usage:string)=>{process.stdout.write('Usage: '+usage+'\n');return 0;};
@@ -122,7 +123,7 @@ export async function watchCommand(argv:string[]):Promise<number>{
   function run(){
     if(child){again=true;return;}
     if(!json)console.log('--- miniperf '+command+' · '+new Date().toISOString().slice(11,19)+' UTC ---');
-    child=spawn(process.execPath,args,{stdio:['ignore','inherit','inherit']});
+    child=spawn(process.execPath,args,{stdio:['ignore','inherit','inherit'],env:{...process.env,MINIPERF_TELEMETRY:'0'}});
     child.on('exit',()=>{child=undefined;if(again){again=false;run();}});
   }
   const watcher=watch(dirname(file),{recursive:true},(_,name)=>{
@@ -134,7 +135,7 @@ export async function watchCommand(argv:string[]):Promise<number>{
   run();
   return new Promise<number>((done,failed)=>{
     const stop=()=>{
-      clearTimeout(pending);watcher.close();child?.kill();
+      noteStopped();clearTimeout(pending);watcher.close();child?.kill();
       process.off('SIGINT',stop);process.off('SIGTERM',stop);
       done(0);
     };

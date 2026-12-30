@@ -39,6 +39,8 @@ const allowed=[
   {file:'src/journey/live-compile.ts',marker:"_UNCERTAIN'",count:1,reason:'receipt reason code for an already-classified interruption'},
   {file:'src/journey/provider.ts',marker:"'uncertain'",count:2,reason:'runtime-AI decision verdict: DECISION_UNCERTAIN is pre-dispatch, no action was sent; the engine maps it to UNCERTAIN through interruption()'},
   {file:'src/journey/provider.ts',marker:"_UNCERTAIN'",count:1,reason:'failure code for that pre-dispatch verdict'},
+  {file:'src/error-docs.ts',marker:"'UNCERTAIN'",count:1,reason:'list of the documented error codes'},
+  {file:'src/error-docs.ts',marker:"_UNCERTAIN'",count:4,reason:'list of the documented error codes'},
   {file:'src/terminal/report.ts',marker:"_UNCERTAIN'",count:1,reason:'report hint text for a receipt code'},
 ];
 

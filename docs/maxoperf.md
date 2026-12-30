@@ -35,6 +35,8 @@ The first prompt lists the entrypoint, its SHA-256, file changes, saved load set
 
 To create a new uploaded test, omit `test-id` and supply `name`, `engine-kind`, `load-profile`, and either `location-plan` or `private-datacenter-id` under `modules.maxoperf`. The CLI asks for approval to create the test before it asks to apply files and start the run.
 
+When MaxoPerf runs your test, the first worker of the run sends one anonymous usage message. Set `MINIPERF_TELEMETRY=0` or `DO_NOT_TRACK=1` in the environment variables of the test to stop it. See [Usage data](telemetry.md#tests-that-run-on-maxoperf).
+
 ## Cloud runs and result uploads from a workload file
 
 `reporting: [maxoperf]`, `provisioning: cloud`, `-report`, `-cloud`, `-locations`, `-detach` and `-public` use MaxoPerf. Set `MAXOPERF_API_KEY`. The API origin is `MAXOPERF_API_URL`, or `https://app.maxoperf.com`. An `address` outside `maxoperf.com` that differs from `MAXOPERF_API_URL` is ignored with a message and receives no request.

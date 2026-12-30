@@ -38,7 +38,7 @@ facets=('testType','executor','difficulty','requires','location','format')
 origin='https://miniperf.io/'
 short={}
 refs={
- 'setup':'faq distribution native-tools schemas services-pip-install services-unpacker',
+ 'setup':'faq telemetry distribution native-tools schemas services-pip-install services-unpacker',
  'agents':'assistants terminal-assistant hosted-assistant SKILL tools','ai':'inference-providers judge-assertions api-runtime sentences',
  'browser':'functional-capabilities services-proxy-recorder editor cloud-providers selenium-options playwright-options','data':'schema-fields journeys journey-syntax journey-internals apiritif-expressions',
  'load':'live-control terminal journey-benchmark bench failure-criteria','engines':'jmeter-options jmeter-protocols k6-options locust-options pytest mocha postman siege-apachebench reader-plugins import-formats executors api-engine-slo native-api-parity dotnet-load gatling-generated jmeter-csv jmeter-grpc testng-source url-shorthand',

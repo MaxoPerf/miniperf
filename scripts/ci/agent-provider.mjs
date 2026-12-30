@@ -130,6 +130,7 @@ try {
     PATH: root + ':' + process.env.PATH,
     HOME: root,
     TMPDIR: root,
+    MINIPERF_TELEMETRY: '0',
   };
   await writeFile(
     join(root, provider),

@@ -24,7 +24,9 @@ const table=[
   ['selenium java and timed',entry('selenium',{'hold-for':'5s'},{script:'A.java'}),'final','final'],
   ['selenium generated without hold',entry('selenium'),'final','final'],
   ['selenium .py with zero hold',entry('selenium',{'hold-for':0},{script:'a.py'}),'final','final'],
-  ['pytest',entry('pytest'),'final','final'],
+  ['pytest',entry('pytest'),'stream','stream'],
+  ['newman',entry('newman'),'stream','stream'],
+  ['mocha',entry('mocha'),'final','final'],
 ];
 
 // feature: executors/apiritif
@@ -37,7 +39,7 @@ test('the platform profile reads Apiritif and timed Selenium through their reade
 
 // feature: executors/apiritif
 test('a plan keeps one policy per execution and an unknown profile fails before a run',async()=>{
-  assert.deepEqual(await withProfile('platform',()=>policies([entry('apiritif'),entry('pytest'),entry('junit')])),['reader','final','event-time']);
+  assert.deepEqual(await withProfile('platform',()=>policies([entry('apiritif'),entry('pytest'),entry('junit')])),['reader','stream','event-time']);
   await withProfile('bogus',()=>assert.throws(()=>policies([entry('junit')]),/MINIPERF_RESULT_PROFILE/));
   await withProfile('bogus',()=>assert.throws(()=>policies([entry('pytest')]),/MINIPERF_RESULT_PROFILE/));
 });

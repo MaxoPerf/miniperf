@@ -11,7 +11,7 @@ header,footer,main{width:min(1120px,90%);margin:auto}
 header,footer{padding:20px 0;font-size:14px;color:var(--quiet)}
 header,.intro{border-bottom:1px solid var(--line);justify-content:space-between}
 footer{border-top:1px solid var(--line);padding-block:32px}
-footer .brand{margin-right:auto}
+footer .brand{margin-right:auto}footer a{min-height:32px;display:inline-flex;align-items:center}footer .brand a{min-height:0}
 header nav{margin-left:auto}
 .intro{padding:clamp(38px,6vw,78px) 0}
 .eyebrow,.install>span,time{font:13px/1.5 var(--mono);color:var(--quiet)}

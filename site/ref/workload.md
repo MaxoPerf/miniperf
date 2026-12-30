@@ -82,6 +82,7 @@ On an interactive terminal, press `f` to change the displayed outcome population
 | `cliAliases` | Name to mapping | Define reusable configuration patches selected with the workload file, such as `-smoke` or `--smoke`. |
 | `cli.linter` | Mapping | Place `linter` under `cli`. Set `lintAndExit: true` to stop after linting. `ignoredWarnings` lists diagnostic IDs to suppress. |
 | `version`, `installId` | Metadata | Recognized by the classic linter. A root `version` together with scenario `steps` selects journey handling. |
+| `telemetry` | Boolean | `false` in `~/.miniperf-rc` turns [usage data](../../docs/telemetry.md) off. The key has no effect in any other file. |
 
 ## Run settings
 
