@@ -60,7 +60,7 @@ appendFileSync(env, [`CI_CACHE_CA=${ca}`, `NODE_EXTRA_CA_CERTS=${ca}`,
 // next to every file, and offline it accepts only files of an id that it knows.
 mkdirSync(join(homedir(), '.m2'), {recursive: true});
 writeFileSync(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>
-<url>http://repo.maven.apache.org/maven2</url></mirror></mirrors></settings>\n`);
+<url>http://repo.maven.apache.org${platform === 'win32' ? ':' + port : ''}/maven2</url></mirror></mirrors></settings>\n`);
 // Docker can keep images only as a mirror of Docker Hub.
 if (redirect === 'iptables' && spawnSync('docker', ['--version']).status === 0) {
   const file = '/etc/docker/daemon.json';
