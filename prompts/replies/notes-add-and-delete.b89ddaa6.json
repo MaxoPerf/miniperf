@@ -29,23 +29,8 @@
      }
     },
     {
-     "continue": true
-    }
-   ]
-  },
-  {
-   "ask": "compile",
-   "view": "c87c5fbf526e",
-   "refs": {
-    "4": [
-     "button \"Delete\" in \"Milk\"",
-     0
-    ]
-   },
-   "value": [
-    {
      "click": {
-      "ref": 4
+      "css": "li:has-text(\"Milk\") button:text-is(\"Delete\")"
      }
     },
     {
