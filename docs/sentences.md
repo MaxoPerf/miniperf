@@ -154,7 +154,7 @@ The words of your API may be in another language than the sentence. `Check that 
 
 The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. It is sent once, to a sign-in address of your `baseURL` or of an address that the sentence names. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
 
-To prove that a request with an idempotency key has one effect, ask for it twice. MiniPerf sends the same request two times and checks the status that your API description names for a repeat, such as `200` after `201`. Here is the whole test:
+To prove that a request with an idempotency key has one effect, ask for it twice. MiniPerf sends the same request two times and checks the status that your API description names for a repeat, such as `200` after `201`. A check line needs the key or the order to send, as in `verify payments are idempotent: order 7, key k-77, two identical calls`. A question and a line with `whether`, `if` or `do not send` send nothing. Here is the whole test:
 
 ```yaml
 baseURL: http://127.0.0.1:3000
@@ -166,7 +166,7 @@ scenarios:
       - ai: Pay order 7 twice with the same idempotency key k-77 and check there is only one payment
 ```
 
-A line can wait for a job. When it says to wait, poll or keep checking, the run reads the state again every second until the field holds the value, at most 25 times. Then it fails and says what it waited for, such as `$.status was still not "done" after 25 requests`. The read and its check have to come from the same line. Here is the whole test:
+A line can wait for a job. When it says to wait, poll or keep checking, or `until it is done`, the run reads the state again every second until every check of the line holds, at most 25 times. `Valid until 2027` is no wait. Then it fails and says what it waited for, such as `$.status was still not "done" after 25 requests`. The read and its check have to come from the same line. Here is the whole test:
 
 ```yaml
 baseURL: http://127.0.0.1:3000
@@ -248,7 +248,7 @@ Other limits:
 
 - **Frames.** "Switch to the payment-frame frame" (by name), "Switch to frame 0" (by index), "Switch to the chat support frame" (by the words of the frame) and "Switch back to the page" compile to a `switchFrame` step.
 - **Waits.** "Wait for ..." and "Wait until ..." order a wait and claim nothing: the line ends with the wait the sentence names, also when the state is reached already.
-- **A state that is named.** "Confirm Carter is not suspended, his status must be Active" compiles to one fixed check of `Active`. The states the line denies need no check of their own, and the run asks no AI. Here is the whole test:
+- **A state that is named.** "Confirm Carter is not suspended, his status must be Active" compiles to one fixed check of `Active`. The denied states need no check of their own when both are states of one status (`his status must be` or `it must be`), and the run asks no AI. A line such as `not locked, its plan must be Pro` keeps both claims. Here is the whole test:
 
   ```yaml
   scenarios:
@@ -258,7 +258,7 @@ Other limits:
         - go: https://shop.example/users
         - ai: Confirm Carter is not suspended, his status must be Active
   ```
-- **A name that stands in a field.** "Remove Tom from the co-hosts" finds the row whose input holds Tom. Values of fields are never sent to the AI. MiniPerf compares them on your machine, and when a field holds a text that your sentence itself names, the AI learns only that this field holds that text. It never does so for a password field or for a secret. Here is the whole test:
+- **A name that stands in a field.** "Remove Tom from the co-hosts" finds the row whose input holds Tom. Values of fields are never sent to the AI. MiniPerf compares them on your machine, and when a field holds a text that your sentence itself names, the AI learns only that this field holds that text. It never does so for a password field, a field whose name or label speaks of a password, PIN or key, or a secret. The row is then saved by that value, so a run follows Tom when the list changes its order, and fails when Tom is gone. When only a script holds the value, no selector can find it again and the line does not compile. Here is the whole test:
 
   ```yaml
   scenarios:
