@@ -121,7 +121,7 @@ A header is sent when the sentence writes its value, as in `Get the stats with X
 
 A sentence can use what it just created: `Create an order for product 1, quantity 2, then read it back and check that it is pending`. A value from an answer goes only to the address it came from.
 
-A line that sends one request twice with the same idempotency key is checked with the statuses that the description names for a new and a repeated request. A line that says to wait, poll or keep checking reads the state again every second until the checks of the line hold, at most 25 times. `should fail` is checked with the 4xx status that the description names. A GraphQL query counts as a read, a mutation does not.
+A line that sends one request twice with the same idempotency key is checked with the statuses that the description names for a new and a repeated request. A line that says to wait, poll or keep checking reads the state again every second until the checks of the line hold, at most 25 times and not past the end of a load run's `hold-for`. `should fail` is checked with the 4xx status that the description names. A GraphQL query counts as a read, a mutation does not.
 
 A sentence that checks something needs a check of the answer. One that sends a value or a method you did not write asks first on a terminal and needs `--allow-generated` without one.
 

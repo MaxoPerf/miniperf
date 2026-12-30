@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {createServer} from 'node:http';
 import {launchBrowser} from '../dist/journey/browser.js';
-import {pageView} from '../dist/journey/page-look.js';
+import {heldRowSelector,pageView} from '../dist/journey/page-look.js';
 import {compileLines} from '../dist/compiler/server.js';
 
 async function world(t,html){
@@ -563,4 +563,93 @@ test('a row named by the value of its field is locked by that value, or the line
   const set=await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([second,second,second,second]));
   assert.notEqual(set.lines[0].status,'compiled',JSON.stringify(set.lines[0].steps));
   assert.match(JSON.stringify(set.lines[0]),/only by the value/);
+});
+
+const remove=(name,more='')=>'<li><input aria-label="Co-host" value="'+name+'"'+more+'><button>Remove</button></li>';
+const rowsOf=page=>page.evaluate(()=>[...document.querySelectorAll('input')].map(field=>field.value));
+
+// Bug: with only Tom listed, "remove Tom" was locked as the button "Remove", and a later run removed whoever stood there.
+test('a row named by a field value is locked by that value also when it is the only row, however the AI names the button',{timeout:120_000},async t=>{
+  const w=await world(t,'<title>Event</title><ul>'+remove('Tom')+'</ul>');
+  const answers={
+    ref:input=>({click:{ref:refOf(input.view.elements,/button "Remove"/)}}),
+    role:()=>({click:{role:'button',name:'Remove'}}),
+    css:()=>({click:{css:'button'}}),
+    locators:()=>({click:{locators:[{by:'text',value:'Remove'}]}}),
+  };
+  for(const [kind,answer] of Object.entries(answers)){
+    const out=await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([input=>[answer(input),end]]));
+    assert.equal(out.lines[0].status,'compiled',kind+' '+out.lines[0].error);
+    const {css}=out.lines[0].steps[0].click;
+    assert.match(css??'',/input\[value="Tom"\]/,kind+' '+JSON.stringify(out.lines[0].steps));
+    await w.page.locator('input').evaluate(field=>field.setAttribute('value','Ada'));
+    assert.equal(await w.page.locator('css='+css).count(),0,kind);
+    await w.page.reload();
+  }
+});
+
+// Bug: what the run typed itself was taken for the name of a row, and the line did not compile.
+test('a value that the line typed itself names no row',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Profile</title><form onsubmit="return false"><input aria-label="First name"><button>Save</button></form>');
+  const type=input=>[{type:{ref:refOf(input.view.elements,/textbox "First name"/),value:'Tom'}},{continue:true}];
+  for(const [text,answer,kind] of [
+    ['Type Tom into the first name and check that it says Tom',input=>({assertValue:{ref:refOf(input.view.elements,/textbox "First name"/),expected:'Tom'}}),'assertValue'],
+    ['Type Tom into the first name and click Save',input=>({click:{ref:refOf(input.view.elements,/button "Save"/)}}),'click']]){
+    await w.page.reload();
+    const out=await compile(w,[line('a',text)],scripted([type,input=>[answer(input),end]]));
+    assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+    assert.ok(!JSON.stringify(out.lines[0].steps[1][kind]).includes('input[value'),JSON.stringify(out.lines[0].steps));
+  }
+});
+
+// Bug: the selector of a field was replaced by the value that the field holds now.
+test('a field that is the target keeps its own selector, whatever it holds',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Address</title><form><input name="city" value="Paris"><input name="country" value="France"></form>');
+  const field=input=>[{assertValue:{ref:refOf(input.view.elements,/holds "Paris"/),expected:'Paris'}},end];
+  const out=await compile(w,[line('a','Check that the city is Paris')],scripted([field]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.equal(out.lines[0].steps[0].assertValue.css,'input[name="city"]');
+  const set=await compile(w,[line('a','Set the city to Paris')],scripted([input=>[{type:{ref:refOf(input.view.elements,/holds "Paris"/),value:'Paris'}},end]]));
+  assert.equal(set.lines[0].steps[0].type.css,'input[name="city"]',set.lines[0].error);
+});
+
+// Bug: the wrapper of plain div rows matched the selector of the row too, so such a line never compiled.
+test('a row of plain elements is found by the path between the row, its field and the target',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Event</title>');
+  const div=name=>'<div><label><input value="'+name+'"></label><span><button>Remove</button></span></div>';
+  for(const html of ['<div>'+div('Ada')+div('Tom')+'</div>','<div><div>'+div('Tom')+'</div></div>',
+    '<table><tbody>'+['Ada','Tom'].map(name=>'<tr><td><input value="'+name+'"></td><td><button>Remove</button></td></tr>').join('')+'</tbody></table>']){
+    await w.page.setContent(html);
+    const target=await w.page.locator('button').nth(await rowsOf(w.page).then(names=>names.indexOf('Tom'))).elementHandle();
+    const field=await w.page.locator('input[value="Tom"]').elementHandle();
+    const found=await heldRowSelector(w.page,target,field,'Tom',[]);
+    assert.ok(found?.css.includes('Tom'),html+' '+JSON.stringify(found));
+    assert.ok(await w.page.locator('css='+found.css).evaluate((node,other)=>node===other,target));
+  }
+  // A button outside the list that names the person is not told apart by the value.
+  await w.page.setContent('<ul>'+remove('Tom')+'</ul><button id="x">Save</button>');
+  assert.equal(await heldRowSelector(w.page,await w.page.$('#x'),await w.page.$('input'),'Tom',[]),undefined);
+});
+
+// Bug: the held text was read back out of the printed line, so a value with quotes was cut off.
+test('a held value with quotes finds its row',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Event</title><ul>'+['Ada','Tom &quot;TJ&quot; Reyes'].map(name=>remove(name)).join('')+'</ul>');
+  const second=input=>[{click:{ref:Number(/^\[(\d+)\]/.exec(input.view.elements.filter(item=>/button "Remove"/.test(item))[1])[1])}},end];
+  const out=await compile(w,[line('a','Remove Tom "TJ" Reyes from the co-hosts')],scripted([second]));
+  assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
+  assert.ok(out.lines[0].steps[0].click.css.includes('TJ'),out.lines[0].steps[0].click.css);
+});
+
+// Bug: only the label and a few attributes said that a field holds a secret.
+test('a field masked or captioned as a secret in other ways never says what it holds',{timeout:90_000},async t=>{
+  const field=(value,more='')=>'<div><input value="'+value+'"'+more+'></div>';
+  const secret={Alpha:' style="-webkit-text-security:disc"',Bravo:' class="pw-input"',Delta:' data-testid="userPin"',Echo:' name="pw"',Golf:' aria-label="IBAN"',
+    Hotel:' aria-label="6-digit code"',India:' aria-label="Heslo"',Juliett:' aria-label="Şifre"',Kilo:' data-qa="pin"'};
+  const w=await world(t,'<meta charset="utf-8"><title>Keys</title>'+Object.entries(secret).map(([value,more])=>field(value,more)).join('')+
+    '<table><tr><td>Password</td><td><input value="Lima"></td></tr></table><fieldset><legend>PIN</legend><div><input value="Mike"></div></fieldset>'+
+    '<div><span>Passwort</span><div></div></div><div><span>Secret answer</span><input value="November"></div>'+field('Tom'));
+  const names=[...Object.keys(secret),'Lima','Mike','November','Tom'];
+  const seen=await pageView(w.page,[],undefined,false,'Remove '+names.join(', '));await seen.dispose();
+  const held=seen.view.elements.filter(row=>row.includes('holds'));
+  assert.deepEqual(held.map(row=>/holds "([^"]*)"/.exec(row)[1]),['Tom'],seen.view.elements.join('\n'));
 });

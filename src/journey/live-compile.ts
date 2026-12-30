@@ -30,7 +30,7 @@ import {createTools} from './tools.js';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
-import {absentRead,launchBrowser} from './browser.js';
+import {absentRead,launchBrowser,locator} from './browser.js';
 import {protocolRequest} from './protocols.js';
 import {entrySample,evidenceLimits,type PageSnapshot,type TapeEntry} from './question-evidence.js';
 import {hrefsIn,looksLikeAddress,runProbe} from './question-look.js';
@@ -662,6 +662,7 @@ export function liveDriver(bundle:Project,options:Settings){
         const part=parts.findLast(item=>ref>item.from);
         return part&&ref>mainTop?part.seen.element(ref-part.from):main.element(ref);
       },
+      fields:async()=>(await Promise.all([main,...parts.map(part=>part.seen)].map(one=>one.fields()))).flat(),
       dispose:()=>Promise.all([main.dispose(),...parts.map(part=>part.seen.dispose())]).then(()=>{})
     };
   }
@@ -794,14 +795,17 @@ export function liveDriver(bundle:Project,options:Settings){
       /** The selector by the value of a field, for a row that the line names by that value. */
       const heldRow=async(target:ElementHandle)=>{
         const owner=await target.ownerFrame(),main=(await opened()).mainFrame(),own=(handle:ElementHandle)=>owner&&owner!==main?inFrame(handle,owner):handle;
-        for(const line of seen?.view.elements??[]){
-          const [,number,held]=/^\[(\d+)\] .* holds "([^"]*)"/.exec(line)??[];
-          const field=held?await seen!.element(Number(number)):undefined;
-          if(!field||await field.handle.ownerFrame()!==owner)continue;
-          const selector=await heldRowSelector(owner??page,await own(target),await own(field.handle),held!,secrets());
+        for(const {handle,held} of await seen?.fields()??[]){
+          if(await handle.ownerFrame()!==owner)continue;
+          const selector=await heldRowSelector(owner??page,await own(target),await own(handle),held,secrets());
           if(selector===null)throw Error('this row is told apart only by the value "'+held+'" of its field, and no selector can find that again in a run');
           if(selector)return selector;
         }
+      };
+      /** A field that this run types into: what it holds then names no row. */
+      const typedInto=async(css:string)=>{
+        if(kind==='type')await page.locator('css='+css).first().evaluate(node=>{(node as unknown as Record<symbol,boolean>)[Symbol.for('miniperf.typed')]=true;},
+          undefined,{timeout:2000}).catch(()=>{});
       };
       let found:Fields;
       // Alternatives written in the instruction: one of them must name exactly one element.
@@ -823,6 +827,16 @@ export function liveDriver(bundle:Project,options:Settings){
           if(named.length!==locators.length)throw Error('a made-up value needs a field that the page shows: name it by ref, id or css');
           for(const css of named)await plain('css='+css);
         }
+        // A run takes the first match of one of them, so each goes through the same rule for rows.
+        for(const item of locators){
+          const first=(await locator(page as unknown as Frame,item).elementHandles().catch(()=>[]))[0];
+          const row=first&&await heldRow(first);
+          if(!row)continue;
+          await typedInto(row.css);
+          const {locators:_,...others}=rest as Fields;
+          return {[kind]:{...row,...others}};
+        }
+        for(const css of named)await typedInto(css);
         return action;
       }
       if(ref!==undefined){
@@ -861,7 +875,8 @@ export function liveDriver(bundle:Project,options:Settings){
         found=handle&&await heldRow(handle)||{css};
       }else if(kind==='click'&&(role==='button'||role==='link')&&typeof name==='string'){
         await one(page.getByRole(role,{name,exact:true}),role+' "'+name+'"');
-        found={role,name};
+        const handle=(await page.getByRole(role,{name,exact:true}).elementHandles())[0];
+        found=handle&&await heldRow(handle)||{role,name};
       }else throw Error(String(kind)+' needs a ref or a css selector');
       if(kind==='select'){
         const list=await page.locator('css='+String(found.css)).evaluate(node=>node instanceof HTMLSelectElement
@@ -877,6 +892,7 @@ export function liveDriver(bundle:Project,options:Settings){
       // A secret belongs in a one-line field. Longer text is there to be read by others.
       if(kind==='type'&&String(rest.value).includes('${secret.'))await oneLine('css='+String(found.css));
       if(invented)await plain('css='+String(found.css));
+      await typedInto(String(found.css));
       if(kind==='assertValue'){
         const readable=await page.locator('css='+String(found.css)).evaluate(node=>
           (node instanceof HTMLInputElement&&node.type!=='password')||node instanceof HTMLTextAreaElement||node instanceof HTMLSelectElement,undefined,{timeout:2000});
