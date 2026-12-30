@@ -126,11 +126,11 @@ One sentence may ask for several actions. All of them must be done, or the step 
 - `Verify the candle is sold out`
 - `Subscribe with kai@example.com and check that it says "You are on the list"`
 
-Words without quotes may be written in upper or lower case: `Check that the page says we host 120 guests` holds for "We host 120 guests". Quoted words must match exactly.
+`Check that the page says we host 120 guests` also finds "We host 120 guests": without quotes, the first letter may be a capital on the page. Quoted words must match exactly.
 
 A short message may be gone before the AI looks. MiniPerf remembers what the last action showed, so such a message can be checked too. Every run looks for the same words again and fails when the message denies them, as in "You are not on the list".
 
-You do not need to know the words. `Subscribe with kai@example.com and check that a thank you message appears` takes the message that the page shows, and the lock keeps its text. A message that reports an error is not taken.
+You do not need to know the words. `Subscribe with kai@example.com and check that a thank you message appears` takes the message that the page shows, and the lock keeps its text. This works for a thank you, a success message or a confirmation, when the sentence claims nothing else about it. MiniPerf does not take a message that says that something failed, was refused or is still going on.
 
 `Publish and expect an error` takes the alert that the page shows after the action. The lock keeps its text.
 
@@ -170,7 +170,7 @@ A failed step looks like this. The AI writes the question, so its words vary.
 shop.yaml:8 "Add the mug to the cart" can mean Stoneware Mug or Enamel Mug. Say which one. Answer of the AI: Which mug?
 ```
 
-Before MiniPerf uses one of several controls with the same name, it asks the AI once more whether the sentence, an earlier step or the position settles which one is meant. Nothing is clicked until then.
+When the AI picks one of several controls with the same name and the sentence does not say which, MiniPerf asks it once more before it uses that control.
 
 Write the answer into the sentence, such as `Add the Stoneware Mug to the cart`.
 

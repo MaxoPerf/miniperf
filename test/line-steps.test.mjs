@@ -36,8 +36,12 @@ test('a sentence with one reading compiles to a step without a model',()=>{
   assert.deepEqual(localStep('Check that the page does not contain "Out of stock"'),{assertPageContains:{text:'Out of stock',negate:true}});
   assert.deepEqual(localStep('Ensure the page contains the text order confirmed, ignoring case'),{assertPageContains:{text:'order confirmed',ignoreCase:true}});
   // Bug: words without quotes were compared letter by letter, so "the page says we can host" failed on "We can host".
-  // Fix: only quoted words are exact.
-  assert.deepEqual(localStep('Check that the page says we can host at most 120 guests'),{assertPageContains:{text:'we can host at most 120 guests',ignoreCase:true}});
+  // Fix: the first letter of words without quotes may also be a capital. Quoted words are exact.
+  assert.deepEqual(localStep('Check that the page says we can host at most 120 guests'),{assertPageContains:{text:'[wW]e can host at most 120 guests',match:'regex'}});
+  assert.deepEqual(localStep('Check that the page says today costs $3.50 (net)'),{assertPageContains:{text:'[tT]oday costs \\$3\\.50 \\(net\\)',match:'regex'}});
+  // "Paid" must not be found in "Unpaid", nor "Active" in "Inactive".
+  assert.deepEqual(localStep('Check that the page says Paid'),{assertPageContains:{text:'Paid'}});
+  assert.ok(!new RegExp(localStep('Check that the page says paid').assertPageContains.text).test('UNPAID'));
   assert.deepEqual(localStep('Check that the page does not say sold out'),{assertPageContains:{text:'sold out',ignoreCase:true,negate:true}});
   assert.deepEqual(localStep('Check that the page says "Sold out"'),{assertPageContains:{text:'Sold out'}});
   assert.deepEqual(localStep('Check the page matches the regex ORD-\\d{5}'),{assertPageContains:{text:'ORD-\\d{5}',match:'regex'}});

@@ -155,7 +155,7 @@ const filler=new Set(('a an the this that these those there is are be on in at o
   'by default currently exactly marked as now euro euros eur dollar dollars usd pounds per '+
   'en página comprueba muestra ve il lo gli è sono pagina che controlla verifica mostra').split(' '));
 const tokens=(text:string):string[]=>plain(text).match(/[\p{L}\p{N}]+(?:[.,:'’-][\p{L}\p{N}]+)*/gu)??[];
-const content=(text:string)=>tokens(text).filter(word=>!filler.has(word));
+export const content=(text:string)=>tokens(text).filter(word=>!filler.has(word));
 
 // An element found by words of the sentence shows that the page says them. Two words or more, or quoted ones,
 // with every number of the sentence, so that a wait for "guests" does not prove "at most 120 guests".
@@ -283,6 +283,15 @@ export const provesClaims=(checks:readonly {action:object;name:string}[],sentenc
 const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));
 // A text that names what was entered and says that something else came of it, or that it is not there yet.
 const otherwise=/(?<!\p{L})(?:already|duplicate|exists?|taken|deleted|removed|cancell?ed|saving|loading|sending|pending|waiting|wrong|unknown|missing|expired|sorry|try again|(?:un)?available|reserved|in use|banned|blocked|locked|adding|creating|updating|uploading|processing|invalid|required|must|cannot|can['’]?t)(?!\p{L})|[?…]\s*$|\.{3}\s*$/iu;
+const thanks=/(?<!\p{L})(?:thank(?:s|[- ]?you)|confirmation|success|dankes\p{L}*|bestätigung|erfolgsmeldung|remerciement|confirmaci[oó]n|agradecimiento|messaggio di conferma|confirmação|potwierdzeni\p{L}*|(?:it|that) (?:has )?worked)(?!\p{L})/giu;
+// What may stand beside the kind of the message. Anything else, such as a number, a name or a "not", is a claim of its own.
+const saysOnly=new Set(('and then popup pop pops up toast notification banner notice comes came get gets got new short a '+
+  'dann eine einen meldung nachricht erscheint kommt wird puis message notification apparaît apparait affichée aparece mensaje aparezca appare compare messaggio viene mostrato mensagem aparece komunikat pojawia pojawi się że to').split(' '));
+/** "A thank you message pops up", "the confirmation appears": the text names the kind of a good message and nothing else. */
+export const namesThanks=(text:string)=>text.search(thanks)>=0&&!negated.test(text)&&!/["\u201c\u201d\u201e\u00ab\u00bb\d]/.test(text)&&content(text.replace(thanks,' ')).every(word=>saysOnly.has(word));
+/** Whether a message can be such a good one: no part of it denies, refuses, or says that the work goes on. */
+export const goodNews=(message:string)=>message.split(/(?<=[.!?])\s+|\n/).every(one=>!denies(one)&&!refusing.test(one)&&!otherwise.test(one));
+const refusing=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|declin|not allowed|error|warn|complain|unable|cannot|could|problem|sorry|oops|abgelehnt|ungültig|fehler|fehlgeschlagen|warnung|leider|erreur|échou|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
 const inRow=/(?:^|[\s>])(?:li|tr|td|th|dd|article)(?=[.#:[]|$)|\[role=["']?(?:row|listitem|cell|gridcell)/;
 /** "Move it to 2027-03-25 and make sure the list shows the new day": a text that is new on the page and holds all that the line entered
  *  proves that the result is there, in the words of the page. It proves nothing else, such as a total. */

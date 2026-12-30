@@ -91,6 +91,16 @@ test('the same button after a new entry is clicked again, and without one it is 
   assert.deepEqual(w.hits.filter(url=>url.startsWith('/add')),['/add?Butter','/add?Jam']);
 });
 
+test('a button is not pressed again because something else was entered since',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Shop</title><button id="buy" onclick="fetch(\'/buy\')">Add mug</button><label>Coupon <input id="code"></label>');
+  const buy=click(/button "Add mug"/),code=input=>({type:{ref:refOf(input.view.elements,/textbox "Coupon"/),value:'SAVE10'}});
+  const twice=await compile(w,[line('a','Put the mug in the cart and enter SAVE10 as coupon')],scripted([input=>[buy(input),code(input),{continue:true}],input=>[buy(input),code(input),end],()=>[end]]));
+  assert.equal(twice.lines[0].steps.length,2,twice.lines[0].error);
+  const late=await compile(w,[line('a','Buy the mug and write SAVE10 as coupon')],scripted([input=>[buy(input),{continue:true}],input=>[code(input),buy(input),end]]));
+  assert.equal(late.lines[0].steps.length,2,late.lines[0].error);
+  assert.equal(w.hits.filter(url=>url==='/buy').length,2,'one click for each line');
+});
+
 // Bug: "add the mug" with two mugs on the page was compiled to the first one when the AI did not ask.
 // Fix: the line comes back once with the names of the equal controls, and nothing is clicked before that.
 test('one of several equal controls is asked back once before it is used',{timeout:90_000},async t=>{
@@ -103,6 +113,11 @@ test('one of several equal controls is asked back once before it is used',{timeo
   assert.notEqual(asked.lines[0].status,'compiled');
   assert.deepEqual(before,[],'nothing was clicked before the question');
   assert.match(note,/2 controls are called the same/);assert.match(note,/Stoneware Mug.*Enamel Mug/);assert.doesNotMatch(note,/as well: in[^.]*Linen/);
+  // Words such as "the" and "to" in the text of a card settle nothing.
+  const cards=await world(t,'<title>Shop</title>'+item('Stoneware Mug Made for the morning, good to hold.')+item('Enamel Mug Blue.'));
+  let rounds=0;
+  await compile(cards,[line('a','Add the mug to the cart')],scripted([input=>{rounds++;return [add('Stoneware')(input),end];},input=>{rounds++;return [add('Stoneware')(input),end];}]));
+  assert.equal(rounds,2);
   // The provider is sure, and says so by giving the same answer again.
   const sure=await compile(w,[line('a','Add the mug to the cart')],scripted([input=>[add('Enamel')(input),end],input=>[add('Enamel')(input),end]]));
   assert.equal(sure.lines[0].status,'compiled',sure.lines[0].error);assert.deepEqual(added(),['/add?Enamel']);
@@ -130,18 +145,29 @@ test('a line that names a kind of message takes the words of the message that is
   assert.equal(two.status,'compiled',two.error);
   assert.equal(two.steps.at(-1).wait.message,'You are on the list.');
   // A wait that was guessed first does not keep the line from being done, a failed check of something else does.
-  const guess=async(text,css)=>{
+  const guess=async(text,css,shown='You are on the list')=>{
     const w=await world(t,page('Thanks! You are on the list.'));
-    return (await compile(w,[line('a',text)],scripted([input=>[click(/button "Subscribe"/)(input),{wait:{css,condition:'visible',timeout:'1s'}},end],()=>[{shown:'You are on the list'},end],()=>[{shown:'You are on the list'},end],()=>[{shown:'You are on the list'},end],()=>[{shown:'You are on the list'},end]]))).lines[0];
+    return (await compile(w,[line('a',text)],scripted([input=>[click(/button "Subscribe"/)(input),{wait:{css,condition:'visible',timeout:'1s'}},end],()=>[{shown},end],()=>[{shown},end],()=>[{shown},end],()=>[{shown},end]]))).lines[0];
   };
   assert.equal((await guess('Subscribe and verify it says You are on the list','p:has-text("You are on the list")')).status,'compiled');
+  assert.equal((await guess('Subscribe and check that a confirmation appears','text=Confirmation','Thanks! You are on the list.')).status,'compiled');
   assert.equal((await guess('Subscribe and verify it says You are on the list and it says Total 10','p:has-text("Total 10")')).status,'failed');
+  assert.equal((await guess('Subscribe and check that a confirmation appears','.confirmation:has-text("Total 49")','Thanks! You are on the list.')).status,'failed');
   for(const [words,text,shown] of [
     ['You are on the list','Subscribe and check that the message says Paid','You are on the list'],
     ['You are on the list','Subscribe and check that the confirmation "Paid" appears','You are on the list'],
     ['You are on the list','Subscribe and check that no confirmation appears','You are on the list'],
     ['Subscription failed','Subscribe and check that a confirmation appears','Subscription failed'],
-    ['You are on the list','Subscribe and check that a confirmation appears','on the list']])
+    ['You are on the list','Subscribe and check that a confirmation appears','on the list'],
+    // A message that denies or is not done yet, and a claim that says more than the kind of the message.
+    ['Subscription is not confirmed','Subscribe and check that a confirmation appears','Subscription is not confirmed'],
+    ['Thank you. Your card was declined.','Subscribe and check that a thank you message appears','Thank you. Your card was declined.'],
+    ['Sending your request','Subscribe and check that a thank you message appears','Sending your request'],
+    ['Thanks for joining',"Subscribe and check that a success message doesn't appear",'Thanks for joining'],
+    ['Thanks for joining','Subscribe and check that the confirmation never appears','Thanks for joining'],
+    ['Order received','Subscribe and check that the confirmation shows the total 49 EUR','Order received'],
+    ['Order received','Subscribe and check that the confirmation number ORD-5 is shown','Order received'],
+    ['Added to cart','Subscribe and check that the cart total is 10','cart']])
     assert.equal((await run(words,text,shown)).status,'failed',text+' / '+shown);
 });
 
