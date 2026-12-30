@@ -1,15 +1,12 @@
 // tier: integration
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { access, chmod, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { functionalExecutors } from '../dist/executors/functional.js';
 
-const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const pytest = process.env.MINIPERF_TEST_PYTEST;
 const newman = process.env.MINIPERF_TEST_NEWMAN;
 
@@ -302,47 +299,3 @@ test('pytest with several workers reports each case once while it runs', {skip:!
   assert.equal(live.error, undefined);
   assert.deepEqual(cases(live.events).map(event => event.label).sort(), ['a', 'b', 'c', 'd', 'slow'].map(name => 'test_cases::test_' + name));
 });
-
-// Bug: the cases reached the console during the run, but the result files stayed empty until the tool ended.
-for (const executor of ['newman', 'pytest']) {
-  const command = executor === 'pytest' ? pytest : newman;
-  // feature: executors/newman, executors/pytest
-  test(`${executor} writes finished cases to the result file while it runs`, {skip:!command && `Set MINIPERF_TEST_${executor.toUpperCase()}`}, async t => {
-    let release;
-    const released = new Promise(resolve => { release = resolve; });
-    const server = createServer(async (request, response) => { if (request.url === '/slow') await released; response.end('ok'); });
-    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-    const url = `http://127.0.0.1:${server.address().port}`;
-    const dir = await mkdtemp(join(tmpdir(), `live-export-${executor}-`)), artifacts = join(dir, 'artifacts');
-    t.after(async () => { release(); server.closeAllConnections(); server.close(); await rm(dir, {recursive:true, force:true}); });
-    const script = executor === 'pytest' ? 'test_cases.py' : 'collection.json', names = ['one', 'two', 'slow'];
-    await writeFile(join(dir, script), executor === 'pytest'
-      ? 'import urllib.request\n' + names.map(name => `def test_${name}():\n    urllib.request.urlopen('${url}/${name}').read()\n`).join('')
-      : JSON.stringify({info:{name:'live', schema:'https://schema.getpostman.com/json/collection/v2.1.0/collection.json'},
-        item:names.map(name => ({name, request:{method:'GET', url:`${url}/${name}`}}))}));
-    await writeFile(join(dir, 'run.json'), JSON.stringify({settings:{'artifacts-dir':artifacts},
-      execution:[{executor, iterations:1, scenario:'live'}], scenarios:{live:{script}}, modules:{[executor]:{path:command}}}));
-    const child = spawn(process.execPath, [cli, 'run', 'run.json'], {cwd:dir, stdio:['ignore', 'pipe', 'pipe']});
-    let output = '', code;
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => { output += chunk; });
-    const ended = new Promise(resolve => child.on('close', value => { code = value; resolve(); }));
-    t.after(() => child.kill());
-    const rows = async () => (await readFile(join(artifacts, 'maxoperf-kpis.ldjson'), 'utf8').catch(() => '')).split('\n').slice(0, -1)
-      .map(line => JSON.parse(line)).filter(row => row.label === 'COMBINED' && row.outcome === 'all');
-    const count = list => list.reduce((sum, row) => sum + row.count, 0);
-    const deadline = Date.now() + 60000;
-    while (count(await rows()) < 2) {
-      assert.equal(code, undefined, output);
-      assert.ok(Date.now() < deadline, 'the result file stayed empty while the tool ran\n' + output);
-      await new Promise(resolve => setTimeout(resolve, 200));
-    }
-    const early = await rows();
-    assert.equal(count(early), 2);
-    release();
-    await ended;
-    assert.equal(code, 0, output);
-    const all = await rows();
-    assert.equal(count(all), 3);
-    assert.ok(all.at(-1).timestamp >= early.at(-1).timestamp + 5, 'the slow case has the time when it ended');
-  });
-}

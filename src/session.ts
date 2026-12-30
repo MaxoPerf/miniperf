@@ -141,8 +141,6 @@ function resultPolicy(executor: string, settings:Record<string,unknown>): Result
   if (executor==='locust' && settings.master===true) return 'final';
   if (executor==='external-results-loader' && settings.tail===true) return 'reader';
   if (loadIds.has(executor)) return 'stream';
-  // Both report each case as it finishes (live-cases.ts).
-  if (executor === 'newman' || executor === 'pytest') return 'stream';
   if (remoteIds.has(executor)) return 'event-time';
   if (platformResults() && (executor === 'gatling' || executor === 'junit' || executor === 'playwright')) return 'event-time';
   if (executor === 'robot' || usesDotnetLoad(executor,settings)) return 'ordered';
