@@ -120,10 +120,7 @@ jobs:
       - uses: ./.github/actions/download-cache
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
-          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - run: npm run check:parity
       - run: node scripts/ci/qualify-npm.mjs
@@ -252,10 +249,7 @@ jobs:
       - uses: ./.github/actions/download-cache
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
-          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
       - name: Require an identical second build
         env:

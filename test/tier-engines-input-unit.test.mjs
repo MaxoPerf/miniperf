@@ -24,7 +24,8 @@ import {molotovArgs} from '../dist/executors/load/molotov.js';
 import {remoteExecutors} from '../dist/executors/remote.js';
 
 const url='http://shop.test/cart';
-const signal=AbortSignal.timeout(30000);
+// One limit for the whole file. Tsung is downloaded in it, also when its source is slow.
+const signal=AbortSignal.timeout(300000);
 
 async function save(dir,name,text='') {
   const path=join(dir,name);

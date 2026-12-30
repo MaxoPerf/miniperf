@@ -40,14 +40,10 @@ jobs:
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run build
       - name: Restore the test durations of the newest full run
         uses: actions/cache/restore@v4
@@ -70,7 +66,7 @@ jobs:
       - id: plan
         run: node scripts/ci/plan-tests.mjs plan
       - run: tar -czf dist.tgz dist packages/sdk/dist
-      - name: Every download went through the cache
+      - name: List the downloads
         run: node scripts/ci/cache/report.mjs plan
       - uses: actions/upload-artifact@v4
         with:
@@ -108,18 +104,14 @@ jobs:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
         if: steps.tools.outputs.stored != 'true'
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci && npm run build
         if: steps.tools.outputs.stored != 'true'
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: ./.github/actions/toolbox
         if: steps.tools.outputs.stored != 'true'
-      - name: Every download went through the cache
+      - name: List the downloads
         if: always() && steps.tools.outputs.stored != 'true'
         run: node scripts/ci/cache/report.mjs toolbox
   test:
@@ -181,8 +173,6 @@ jobs:
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: ${{ matrix.node }}
           cache: ${{ !matrix.container && 'npm' || '' }}
@@ -193,21 +183,15 @@ jobs:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-java@v4
         if: matrix.java
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           distribution: zulu
           overwrite-settings: false
           java-version: ${{ matrix.java }}
       - uses: actions/setup-python@v5
         if: matrix.python
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           python-version: ${{ matrix.python }}
       - run: npm ci
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan
@@ -225,14 +209,12 @@ jobs:
           limited prepare
         env:
           PREPARE: ${{ matrix.prepare }}
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
           DEBIAN_FRONTEND: noninteractive
       - name: Run the tests
         run: node scripts/ci/plan-tests.mjs run "$LEG"
         env:
           LEG: ${{ matrix.name }}
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
-      - name: Every download went through the cache
+      - name: List the downloads
         if: always()
         run: node scripts/ci/cache/report.mjs "$LEG"
         env:
@@ -257,14 +239,10 @@ jobs:
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
       - uses: actions/setup-node@v4
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         with:
           node-version: 22.16.0
           cache: npm
       - run: npm ci
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - uses: actions/download-artifact@v4
         with:
           name: plan
@@ -297,7 +275,7 @@ jobs:
         with:
           path: test-results/durations.json
           key: durations-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Every download went through the cache
+      - name: List the downloads
         run: node scripts/ci/cache/report.mjs ci-result
       - name: The plan and every leg succeeded
         run: |

@@ -1,12 +1,9 @@
 name: Download cache
-description: Sends the downloads of this job through our cache, or to their sources when the cache does not answer. Run it right after the checkout.
+description: Sends the downloads of this job through our proxy, or to their sources when it does not answer. Run it right after the checkout.
 inputs:
   password:
     description: The secret CI_CACHE_PASSWORD. Empty in pull requests from forks.
     default: ''
-  strict:
-    description: Close the names of the sources, so that a download past the cache fails. Not in a job that asks npm for its newest release.
-    default: 'true'
 runs:
   using: composite
   steps:
@@ -14,4 +11,3 @@ runs:
       run: node scripts/ci/cache/start.mjs
       env:
         CI_CACHE_PASSWORD: ${{ inputs.password }}
-        CI_CACHE_STRICT: ${{ inputs.strict }}

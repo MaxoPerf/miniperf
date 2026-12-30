@@ -55,12 +55,9 @@ jobs:
       - uses: ./.github/actions/download-cache
         with:
           password: ${{ secrets.CI_CACHE_PASSWORD }}
-          strict: false
       - run: npm ci --ignore-scripts --no-audit --no-fund
-        env:
-          NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       - run: npm run pack:cli
-      - run: 'docker build ${CI_CACHE_LOCAL:+--network host --build-arg NPM_REGISTRY=$CI_CACHE_LOCAL/registry.npmjs.org/} --tag miniperf-release .'
+      - run: 'docker build ${CI_CACHE_CA:+--network host --secret id=ca,src=$CI_CACHE_CA} --tag miniperf-release .'
       - name: Qualify the image against the reviewed package
         env:
           EXPECTED_SHA256: ${{ inputs.sha256 }}

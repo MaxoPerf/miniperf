@@ -201,7 +201,7 @@ test('the toolbox recovers from a broken partial download', {timeout: 60_000}, a
   for (const path of ['ranges', 'whole']) {
     writeFileSync(join(dir, path + '.part'), 'broken');
     const url = `http://127.0.0.1:${server.address().port}/${path}`;
-    const shell = spawn('bash', ['-c', `source scripts/ci/cache/cached.sh\ndownloads='${dir}'\n${fetch.replace('--retry 3', '--retry 0')}\nfetch ${path} ${sha} ${url} || fetch ${path} ${sha} ${url}`]);
+    const shell = spawn('bash', ['-c', `downloads='${dir}'\n${fetch.replace('--retry 3', '--retry 0')}\nfetch ${path} ${sha} ${url} || fetch ${path} ${sha} ${url}`]);
     assert.equal((await once(shell, 'exit'))[0], 0, path);
     assert.equal(readFileSync(join(dir, path), 'utf8'), bytes);
   }

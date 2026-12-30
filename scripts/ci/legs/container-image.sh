@@ -3,7 +3,7 @@
 set -euo pipefail
 test "$(npm --version)" = 10.9.4
 npm run pack:cli
-docker build ${CI_CACHE_LOCAL:+--network host --build-arg NPM_REGISTRY=$CI_CACHE_LOCAL/registry.npmjs.org/} --tag miniperf-ci:standalone .
+docker build ${CI_CACHE_CA:+--network host --secret id=ca,src=$CI_CACHE_CA} --tag miniperf-ci:standalone .
 mkdir -p "$RUNNER_TEMP/reports/receipts"
 python3 scripts/ci/qualify-standalone.py miniperf-ci:standalone > "$RUNNER_TEMP/reports/receipts/standalone.json"
 
