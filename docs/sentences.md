@@ -222,6 +222,16 @@ Other limits:
 
 - **Frames.** "Switch to the payment-frame frame" (by name), "Switch to frame 0" (by index), "Switch to the chat support frame" (by the words of the frame) and "Switch back to the page" compile to a `switchFrame` step.
 - **Waits.** "Wait for ..." and "Wait until ..." order a wait and claim nothing: the line ends with the wait the sentence names, also when the state is reached already.
+- **A state that is named.** "Confirm Carter is not suspended, his status must be Active" compiles to one fixed check of `Active`. The states the line denies need no check of their own, and the run asks no AI. Here is the whole test:
+
+  ```yaml
+  scenarios:
+    users:
+      browser: {name: chrome}
+      steps:
+        - go: https://shop.example/users
+        - ai: Confirm Carter is not suspended, his status must be Active
+  ```
 - **A picked element.** When a user picks the element of a line, every action on an element uses it, not only "Click".
 - **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
 - **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.

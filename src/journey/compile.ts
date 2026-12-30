@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,namedState,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -2457,7 +2457,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               let doubt=false;
               // A wait for a css of its own that nothing on the page matched was sent back once.
               let guessed=false;
-              let failures=0,looks=0,malformed=0,insisted=false,judged=false;
+              let failures=0,looks=0,malformed=0,insisted=false,judged=false,stated=false;
               // The years a page showed: "19 March" on such a page needs no year of its own.
               const years=new Set<string>();
               const days=new Set<string>();
@@ -2594,6 +2594,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(!more&&!left||more&&!fresh.length){failed(invalid(),undefined,shape);continue;}
                 // AI judges the whole line at the end, so waits and checks beside that add nothing.
                 if(!more&&options.runtime!==false&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
+                // A judgement by AI on every run can answer "uncertain". A line that names its state is checked by that state, so ask once more.
+                const state=!stated&&options.runtime!==false&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')?namedState(instruction):undefined;
+                if(state){stated=true;failed(Error('The line names the state it claims, "'+state+'". Check that one state with assertValue, or with assertText on the element that says it. The states it denies need no check. Answer runtime only when neither can prove it'));continue;}
                 let broken=false,skipped=0;
                 began=done.length;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.

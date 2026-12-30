@@ -340,8 +340,15 @@ export function claimsOf(sentence:string){
 const storesOnly=(sentence:string)=>/^\W*(?:please\s+)?(?:remember|store|save|keep|note|capture|record|memori[sz]e|read|extract|copy|grab)(?!\p{L})/iu.test(sentence)&&
   /(?<!\p{L})(?:as|into|in|to|under)\s+[`"']?(?:@|\$\{)?[A-Za-z_]\w*\}?[`"']?\s*[.!]?\s*$/iu.test(sentence)&&!claimsSomething(sentence);
 /** Whether the checks of a line prove each of its claims. */
+// "Ada is not suspended or invited, her status must be Active": the state that is named denies the others.
+const denial=/(?<!\p{L})(?:is|are) not \p{L}+(?:(?: or| nor) \p{L}+)*$/iu;
+const naming=/^(?:it|he|she|they|(?:his|her|its|their) \p{L}+) (?:must|has to|needs to|should) (?:be|read|show|say) ["'\u201c]?(\p{Lu}[\p{L}-]*)\W*$/u;
+/** The claims that need a check of their own. A denial before "it must be X" is proved by the check of X. */
+const ownClaims=(sentence:string)=>claimsOf(sentence).filter((claim,i,all)=>!(denial.test(claim)&&naming.test(all[i+1]??'')));
+/** The one state that such a line names, such as "Active". */
+export const namedState=(sentence:string)=>claimsOf(sentence).map((claim,i,all)=>denial.test(claim)?naming.exec(all[i+1]??'')?.[1]:undefined).find(Boolean);
 export const provesClaims=(checks:readonly {action:object;name:string}[],sentence:string)=>
-  storesOnly(sentence)||claimsOf(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
+  storesOnly(sentence)||ownClaims(sentence).every(claim=>checks.some(({action,name})=>provesLine(action,claim,name)));
 
 // Words of a claim that only say that the result of the line is there.
 const appears=new Set('then and confirmation new up there list table row rows entry entries day date time result only here'.split(' '));

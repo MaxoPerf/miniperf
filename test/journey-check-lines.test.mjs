@@ -2,7 +2,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
-import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
+import {foundByWords,waitsFor,actsAndClaims,claimsOf,isCheckLine,mayClaim,onlyAsks,proves,provesClaims,provesLine,namedState,spelled,stateWait,tells,showsEntered,saysMessage} from '../dist/journey/check-lines.js';
 import {ownStep} from '../dist/journey/line-steps.js';
 import {launchBrowser} from '../dist/journey/browser.js';
 import {assertSafePrompt} from '../dist/journey/compile.js';
@@ -249,4 +249,17 @@ test('a check of the text of one element is proven by its own words and the elem
   const pattern=await ownStep({checkText:{ref:1,matches:'^ORD-\\d{5}$'}},'Check that the order number matches the pattern ^ORD-\\d{5}$',target('#order-number'));
   assert.equal(provesClaims([{action:pattern,name:''}],'Check that the order number matches the pattern ^ORD-\\d{5}$'),true);
   assert.equal(tells(starts,'Click Save and verify the order number starts with ORD-'),true);
+});
+
+test('a denial before the named state is proved by the check of that state',()=>{
+  const checks=expected=>[{action:{assertValue:{css:'#status',expected}},name:'Status of Ada'}];
+  const line='confirm Ada is not suspended or invited, her status must be Active';
+  assert.equal(namedState(line),'Active');
+  assert.equal(provesClaims(checks('Active'),line),true);
+  assert.equal(provesClaims(checks('Suspended'),line),false);
+  // Another thing keeps its own claim, and a lone denial is no named state.
+  for(const other of ['the cart is not empty and the total must be Free','Ada is not Active','Ada is not suspended, Bob must be Active']){
+    assert.equal(namedState(other),undefined,other);
+    assert.equal(provesClaims(checks('Active'),other),false,other);
+  }
 });

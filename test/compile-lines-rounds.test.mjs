@@ -473,3 +473,23 @@ test('a date that can be read two ways is asked about, never chosen',{timeout:90
   const clear=await compile(w,[line('a','Set the event date to 15/6/2027')],scripted([input=>[type('2027-06-15')(input),end]]));
   assert.equal(clear.lines[0].status,'compiled',clear.lines[0].error);
 });
+
+// Bug: "not suspended or invited, his status must be Active" stayed a question for AI, and the replay answered "uncertain".
+// Fix: a line that names its state is sent back once, to be checked by that state.
+test('a claim that names its state becomes a fixed check, not a question for every run',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Users</title><label>Status of Ada <select><option selected>Active</option><option>Suspended</option></select></label>');
+  const judge=()=>[{runtime:'assert'},end];
+  const fixed=input=>[{assertValue:{ref:refOf(input.view.elements,/Status of Ada/),expected:'Active'}},end];
+  const text='confirm Ada is not suspended or invited, her status must be Active';
+  // At once, and after it first asked for a judgement.
+  for(const answers of [[fixed],[judge,input=>{assert.match(input.note,/names the state it claims, "Active"/);return fixed(input);}]]){
+    const got=await compile(w,[line("a",text)],scripted(answers),{runtime:{allowed:true}});
+    assert.equal(got.lines[0].status,'compiled',got.lines[0].error);
+    assert.ok(got.lines[0].steps[0].assertValue,JSON.stringify(got.lines[0].steps));
+  }
+  // A claim without a named state is still a judgement, and so is one that the AI keeps as a judgement.
+  for(const [said,answers] of [['The page does not look broken',[judge]],[text,[judge,judge]]]){
+    const kept=await compile(w,[line('a',said)],scripted(answers),{runtime:{allowed:true}});
+    assert.match(JSON.stringify(kept.lines[0]),/runtime/,said);
+  }
+});
