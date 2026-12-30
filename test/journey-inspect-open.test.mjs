@@ -60,8 +60,17 @@ for(const executor of ['http','journey']){
   }
 }
 
-test('an open English step is refused with the compile command, with or without a question beside it',async t=>{
-  const {file,root}=await project(t,source('journey','      - Click the buy button\n'+question));
+test('open sentences of a page scenario are reviewed without a provider or a page, and listed as unresolved',async t=>{
+  const {file,root}=await project(t,source('journey',first.journey+'      - Click the buy button\n      - ai: Check that the cart shows two items\n      - ai: Read the price\n        save: price\n'+question));
+  const open=await archive(file,root,'open.json');
+  const report=await inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true});
+  assert.deepEqual(report.unresolved.map(row=>[row.path,row.mode]),[1,2,3,4].map(i=>['steps['+i+']',i===4?'compiled':'auto']));
+  assert.equal(report.plan.executions[0].browser,true);
+  assert.equal(report.plan.executions[0].runtime,false);
+});
+
+test('an open sentence of an API scenario is refused with the compile command, with or without a question beside it',async t=>{
+  const {file,root}=await project(t,source('http',first.http+'      - ai: Create an order for two mugs\n'+question));
   const open=await archive(file,root,'open.json');
   await assert.rejects(inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true}),/needs an AI provider to compile[\s\S]*miniperf compile/);
 });
@@ -104,8 +113,14 @@ test('a question without a mode is listed as auto and reviewed as live, since th
   assert.equal(report.plan.executions[0].runtime,true);
 });
 
-test('a compile-on-run step is an open English step and is refused',async t=>{
+test('a compile-on-run step of an API scenario is refused',async t=>{
   const {file,root}=await project(t,source('http',first.http+'      - ai: {mode: compile-on-run, instruction: Check the order}\n'+question));
   const open=await archive(file,root,'open.json');
   await assert.rejects(inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true}),/needs an AI provider to compile/);
+});
+
+test('a compile-on-run step of a page scenario is refused, as its frozen copy needs a lock',async t=>{
+  const {file,root}=await project(t,source('journey',first.journey+'      - ai: {mode: compile-on-run, instruction: Click the buy button}\n'));
+  const open=await archive(file,root,'open.json');
+  await assert.rejects(inspectForRuntimeBroker(open.out,open.revision,signal(),{allowOpen:true}));
 });

@@ -3062,7 +3062,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         }
       };
       jobs.set(pathId,dispatch);
-      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction},async()=>{
+      if(options.live||options.precheck)known.push(async()=>probe({scenario:name,path:pathId,instruction,...(step.save!==undefined&&{saves:true as const})},async()=>{
         if(untakenFailed.has(pathId))return true;
         advance();
         if(inputHash!==undefined&&reusable()&&!(options.step&&selected)||scheduledActions||carriable())await dispatch(false);

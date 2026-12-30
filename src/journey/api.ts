@@ -804,22 +804,26 @@ export async function inspectFrozenPlan(file:string,signal:AbortSignal,brokerNod
 }
 
 /**
- * Review a source that has no lock yet, in a disposable copy. Every open line must be a question: it gets a stand-in rule so the
- * ordinary frozen inspection runs over the whole project (live steps, controls, budgets), and is returned as unresolved. A real run asks the
- * visit for the rule. The stand-in lock stays in the copy, so never call this on a user's own file. An open English step is refused.
+ * Review a source that has no lock yet, in a disposable copy. Every open line gets a stand-in, a rule for a question and a click for a
+ * sentence, so the ordinary frozen inspection runs over the whole project (live steps, controls, budgets), and is returned as unresolved.
+ * A real run asks the visit for the rule and for the steps. The stand-in lock stays in the copy, so never call this on a user's own file.
  * A question without a mode (auto) may still end as a live question after the visit, so its report is not final: the caller reviews again then.
  */
 export async function reviewOpenQuestions(file:string,signal:AbortSignal){
   const bundle=readProject(file);
   const open=await openJourneyLines(file,{signal});
   const asks=(line:OpenLine)=>line.question||bundle.plans.find(plan=>plan.name===line.scenario)?.controls?.some(node=>node.path===line.path);
-  const steps=open.filter(line=>!asks(line));
-  if(steps.length)throw Error(gateMessage(steps,'Compile it in a terminal first: '+compileCommand(file)));
+  const steps=open.filter(line=>!asks(line)),refusal=()=>Error(gateMessage(steps,'Compile it in a terminal first: '+compileCommand(file)));
+  // Without a page only the visit can tell what a sentence does. A line of an API scenario needs its lock.
+  if(steps.some(line=>bundle.plans.find(plan=>plan.name===line.scenario)?.executor==='http'))throw refusal();
+  // A click stands in for a sentence, and a read for one that saves a value. "kept" takes both without a provider and without a page.
+  const kept:NonNullable<CompileOptions['kept']>=new Map(steps.map(({scenario,path,saves})=>[scenario+'.'+path,{provider:'review',
+    actions:saves?[{storeText:{css:'#value'}}]:[{click:{role:'button' as const,name:'Continue'}}]}]));
   // One distinct case per choice, as a rule must answer every label. A plain question has the one case "true".
   const stand=(request:{domain:string;labels?:readonly string[]})=>({kind:'compiled' as const,predicate:{
     version:request.domain==='http'?1 as const:2 as const,domain:request.domain,
     cases:(request.labels??[true]).map((value,index)=>({test:request.domain==='http'?{kind:'status',equals:200+index}:{kind:'page',field:'url',op:'contains',text:'/'+index},value}))}});
-  await compileJourney(file,{signal,compileProvider:{compile:async()=>{throw Error('An open step needs a provider');},compilePredicate:async (request:{domain:string;labels?:readonly string[]})=>stand(request)}} as unknown as CompileSettings);
+  await compileJourney(file,{signal,kept,compileProvider:{compile:async()=>{throw refusal();},compilePredicate:async (request:{domain:string;labels?:readonly string[]})=>stand(request)}} as unknown as CompileSettings);
   return open.map(({scenario,path})=>{
     const node=bundle.plans.find(plan=>plan.name===scenario)?.controls?.find(control=>control.path===path);
     return {scenario,path,mode:controlMode(node?.mode)};
