@@ -1,6 +1,6 @@
 // What MiniPerf shows an AI provider of an open page: a list of what can be used and read, the DOM in
-// parts and a masked screenshot. Attributes come from an allow list, field values are never read, and
-// every string passes the redaction below before it is returned.
+// parts and a masked screenshot. Attributes come from an allow list and field values are never sent: MiniPerf only
+// compares them here with the sentence, and says when a field holds a text that the sentence itself names. Every string passes the redaction below before it is returned.
 import type {ElementHandle,Frame,Page} from 'playwright-core';
 import {redactEvidenceText} from '../evidence.js';
 import {capture,mask,snapshot} from './runtime.js';
@@ -60,7 +60,7 @@ export function redactUrl(href:string,base:string,secrets:readonly string[]){
   return url.origin===URL.parse(base)?.origin?path:redactor(secrets)(url.origin)+path;
 }
 
-interface Row {role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}
+interface Row {role:string;name:string;context:string;state:string[];options?:string[];held?:string;ref:number;frame:boolean;shown:boolean;usable:boolean}
 type Tree=string|{t:string;a:Record<string,string>;c:Tree[]};
 
 // The one ancestor test, run in the page: an element or text node matches when it or anything around it
@@ -75,12 +75,37 @@ export function ancestorTest(){
 }
 type Within=ReturnType<typeof ancestorTest>;
 
-// Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
+// Runs in the page, so it stands alone. No field value leaves it, see `said` below: the one `value` attribute used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean}){
+export function readPage({secrets,css,dom,within,off,said=''}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean;said?:string}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
+  // The text of the sentence that a short field holds: its whole value, or a capitalized name among its words. Never for a password
+  // field or one that looks like it, also when a password is shown as text, and never for a text that has to do with a secret.
+  const named=(el:Element)=>{
+    if(!el.matches('input:not([type]),input[type=text i],input[type=search i],input[type=email i],input[type=tel i],input[type=url i]'))return;
+    // Everything that names the field: its attributes and every label that a user reads.
+    // A style may mask a text field like a password field.
+    if((getComputedStyle(el).getPropertyValue('-webkit-text-security')||'none')!=='none')return;
+    const by=(el.getAttribute('aria-labelledby')??'').split(/\s+/).map(id=>(el.getRootNode() as Document).getElementById?.(id)?.textContent);
+    // A caption may stand beside the field without being its label: in its row, its box or above its group.
+    const box=el.closest('li,tr,[role=row]')??(el.parentElement?.matches('body,form')?null:el.parentElement);
+    const about=[...['autocomplete','name','id','class','aria-label','placeholder','title','data-testid','data-test-id','data-test','data-qa','data-cy'].map(name=>el.getAttribute(name)),...by,
+      ...[...(el as HTMLInputElement).labels??[]].map(label=>label.textContent),box?.textContent,el.previousElementSibling?.textContent,
+      el.closest('fieldset')?.querySelector('legend')?.textContent].join(' ').replace(/([a-z])([A-Z])/g,'$1 $2');
+    if(/pass|pwd|secret|token|(?<![a-z])(?:otp|pin|pw|iban|nip)(?![a-z])|pin.?code|\d[- ]?(?:digit|stellig)|cvc|cvv|cc-|key|recovery|mnemonic|seed|credential|private|security|one.?time|(?:access|auth\p{L}*|verification|backup) ?code|[2m]fa|kennwort|geheim|schlüssel|contraseña|clave|clé|chiave|senha|has[lł]o|heslo|wachtwoord|lösenord|adgangskode|parool|parol|sifre|şifre|sandi|mật ?khẩu|jelszó|salasana|lozinka|geslo|slapta|κωδικ|συνθημ|סיסמ|مرور|السر|पासवर्ड|รหัส|пароль|密码|密碼|密钥|口令|パスワード|暗証|비밀번호|암호/iu.test(about))return;
+    const value=norm((el as HTMLInputElement).value).toLowerCase(),line=norm(said),low=line.toLowerCase();
+    if(!/\p{L}.*\p{L}|\p{L}{2}/u.test(value)||hidden.some(s=>s.includes(value)||value.includes(s)))return;
+    if(value.length>60)return;
+    for(let at=low.indexOf(value);at>=0;at=low.indexOf(value,at+1))
+      if(!/[\p{L}\p{N}]/u.test(low[at-1]??'')&&!/[\p{L}\p{N}]/u.test(low[at+value.length]??''))return line.slice(at,at+value.length);
+    // "the co-host called Tom" for a field that holds "Tom Reyes".
+    // Only the first word of the value, and never a word that says what to do.
+    const first=/^\p{L}+/u.exec(value)?.[0];
+    return line.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}])/gu)?.find(word=>word.toLowerCase()===first&&
+      !/^(?:add|cancel|change|check|choose|clear|click|confirm|delete|disable|drop|edit|enable|enter|invite|kick|make|open|please|remove|rename|save|select|set|take|the|type|update|verify)$/i.test(word));
+  };
   const dropped='script,style,noscript,template,meta,link,head,base,input[type=hidden i],[data-runtime-ai-redact]';
   const editable='[contenteditable]:not([contenteditable=false i])';
   const sealed='textarea,'+editable;
@@ -119,7 +144,7 @@ export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:str
   const split=(el:Element)=>holds(textOf(el))&&
     !children(el).some(node=>holds(node.nodeType===1?textOf(node as Element):node.textContent??''));
   const elements:Element[]=[];
-  const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];ref:number;frame:boolean;shown:boolean;usable:boolean}}[]=[];
+  const rows:{el:Element;frame:boolean;row:{role:string;name:string;context:string;state:string[];options?:string[];held?:string;ref:number;frame:boolean;shown:boolean;usable:boolean}}[]=[];
   function describe(el:Element,frame:boolean,usable:boolean,unseen_=false){
     const tag=el.tagName.toLowerCase(),type=(el.getAttribute('type')??'').toLowerCase();
     // A label of a hidden control stands for it, such as a drawn checkbox or switch.
@@ -156,11 +181,13 @@ export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:str
     if(el.getAttribute('aria-pressed'))state.push(el.getAttribute('aria-pressed')==='true'?'pressed':'not pressed');
     const open=el.getAttribute('aria-expanded')??(tag==='summary'?String((el.parentElement as HTMLDetailsElement).open):null);
     if(open)state.push(open==='true'?'expanded':'collapsed');
+    const held=said&&named(subject);
+    if(held)state.push('holds "'+held+'"');
     const options=tag==='select'?[...(el as HTMLSelectElement).options].slice(0,60).map(option=>
       norm(option.label)+(option.hasAttribute('selected')?' (default)':'')+(option.disabled?' (disabled)':'')):undefined;
     const box=el.getBoundingClientRect();
     elements.push(el);
-    rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),ref:elements.length,frame,
+    rows.push({el,frame,row:{role,name,context:'',state,...(options&&{options}),...(held&&{held}),ref:elements.length,frame,
       shown:!unseen_&&box.bottom>0&&box.top<innerHeight,usable}});
   }
   function walk(el:Element,frame:boolean,inside:boolean){
@@ -237,6 +264,8 @@ export interface Seen {
   view:PageView;
   /** The element behind a [n] of this view, its role and name as the browser read them. */
   element(ref:number):Promise<{handle:ElementHandle;role:string;name:string;context:string;hidden?:true}|undefined>;
+  /** The fields that hold a text of the line, also those that the size limit left out of the view. */
+  fields():Promise<{handle:ElementHandle;held:string}[]>;
   dispose():Promise<void>;
 }
 
@@ -305,9 +334,9 @@ export async function goneTexts(page:Page,secrets:readonly string[]){
   return texts.map(text=>clean(text));
 }
 
-export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false):Promise<Seen>{
+export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false,said=''):Promise<Seen>{
   const within=await page.evaluateHandle(ancestorTest);
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off});
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off,said});
   const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
   const clean=redactor(secrets);
   const lines=rows.map(row=>line(row as Row,clean));
@@ -331,6 +360,8 @@ export async function pageView(page:Page,secrets:readonly string[],maxBytes=view
       const {role,name,context,state}=rows[at];
       return {handle:found.asElement() as ElementHandle,role,name,context,...(state.includes('hidden')&&{hidden:true as const})};
     },
+    fields:()=>Promise.all((rows as Row[]).flatMap(({ref,held})=>held&&ref?[handle.evaluateHandle(({elements},index)=>elements[index],ref-1)
+      .then(found=>({handle:found.asElement() as ElementHandle,held}))]:[])),
     dispose:()=>handle.dispose()
   };
 }
@@ -421,6 +452,54 @@ export async function goneSelector(page:Page|Frame,handle:ElementHandle,secrets:
   });
   const clean=redactor(secrets);
   for(const css of candidates)if(!css.includes('${')&&clean(css)===squash(css)&&await page.locator('css='+css).count()===0)return css;
+}
+
+/**
+ * For an element in the row that the line names by the value of a field: a selector that finds the row by that value,
+ * so a later run follows it or fails. Its name alone or its position would act on whoever stands there then.
+ * Returns undefined when the value names no row of the element, and null when no selector can follow the value.
+ */
+export async function heldRowSelector(page:Page|Frame,target:ElementHandle,field:ElementHandle,held:string,
+    secrets:readonly string[]):Promise<{css:string}|null|undefined>{
+  const css=await target.evaluate((node,{field,held})=>{
+    const el=node as Element,input=((field as HTMLLabelElement).control??field) as HTMLInputElement;
+    // The target is the field itself: its own selector stays, whatever it holds. What this run typed names no row.
+    if(el===input||(el as HTMLLabelElement).control===input||(input as unknown as Record<symbol,boolean>)[Symbol.for('miniperf.typed')])return;
+    let box:Element|null=el;
+    while(box&&!box.contains(input))box=box.parentElement;
+    if(!box)return;
+    const rows='li,tr,[role=row]';
+    // The row of the target, or the row of the value, is another one.
+    const theirs=el.closest(rows),its=input.closest(rows);
+    if(theirs?!theirs.contains(input):its&&!its.contains(el))return;
+    const part=(inner:Element)=>[...box!.children].find(child=>child.contains(inner));
+    const own=part(el),other=part(input);
+    // Both have a field of their own in equal parts: the field stands in another row.
+    if(own&&other&&own!==other&&own.localName===other.localName&&own.querySelector('input'))return;
+    const row=box.closest(rows)??box;
+    if(row===document.body||row===document.documentElement)return;
+    const value=input.value,at=value.toLowerCase().indexOf(held.toLowerCase());
+    if(at<0)return;
+    // A selector reads the attribute. A value that only a script holds cannot be found again.
+    if(input.getAttribute('value')!==value)return null;
+    const quote=(text:string)=>'"'+text.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+    // Only what the line names goes into the selector, never the rest of the value.
+    const word=value.slice(at,at+held.length),found='input[value'+(word===value?'=':'~=')+quote(word)+']';
+    // The whole way from the row, so that a wrapper of equal rows does not match as well.
+    const path=(inner:Element,leaf:string)=>{
+      const steps=[leaf];
+      for(let up=inner.parentElement;up&&up!==row;up=up.parentElement)steps.unshift(up.localName);
+      return steps.join(' > ');
+    };
+    const holder=row.localName+(row.getAttribute('role')==='row'?'[role="row"]':'')+':has(> '+path(input,found)+')';
+    if(row===el)return holder;
+    const label=el.getAttribute('aria-label'),text=(el.textContent??'').replace(/\s+/g,' ').trim();
+    return holder+' > '+path(el,el.localName+(label?'[aria-label='+quote(label)+']':text&&text.length<=60?':text-is('+quote(text)+')':''));
+  },{field,held});
+  if(typeof css!=='string')return css;
+  const locator=page.locator('css='+css);
+  return redactor(secrets)(css)===squash(css)&&await locator.count()===1&&
+    await locator.evaluate((node,original)=>node===original,target,{timeout:2000}).catch(()=>false)?{css}:null;
 }
 
 /** A selector for this exact element that a later run can use. MiniPerf writes it, never the provider. */

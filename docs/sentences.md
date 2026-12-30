@@ -154,6 +154,32 @@ The words of your API may be in another language than the sentence. `Check that 
 
 The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. It is sent once, to a sign-in address of your `baseURL` or of an address that the sentence names. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
 
+To prove that a request with an idempotency key has one effect, ask for it twice. MiniPerf sends the same request two times and checks the status that your API description names for a repeat, such as `200` after `201`. A check line needs the key or the order to send, as in `verify payments are idempotent: order 7, key k-77, two identical calls`. These send nothing: a question, a line with `whether`, `if`, `dry run`, `read only`, `send nothing`, `avoid sending` or `do not send`, and a check of what a text, a list or the docs say. Here is the whole test:
+
+```yaml
+baseURL: http://127.0.0.1:3000
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - ai: Pay order 7 twice with the same idempotency key k-77 and check there is only one payment
+```
+
+A line can wait for a job. When it says to wait, poll or keep checking, or `until it is done`, the run reads the state again every second until every check of the line holds, at most 25 times. `Valid until 2027` is no wait, and neither is `do not wait` or `the poll is closed`. An answer 502, 503 or 504 is read again within the same 25 reads. A load run starts no further read after the end of its `hold-for`. Then it fails and says what it waited for, such as `$.status was still not "done" after 25 requests`. The read and its check have to come from the same line. Here is the whole test:
+
+```yaml
+baseURL: http://127.0.0.1:3000
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - ai: Start a sales report and wait until it is done
+```
+
+Exports to other tools, such as k6 or JMeter, do not wait: there the state is read once.
+
 AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 
 ## Unclear sentences
@@ -215,13 +241,33 @@ Other limits:
 - `Repeat until ...`, `While ...`, `Keep clicking ... until ...` and `For each row in a file` are not supported; the message names the construct. Write a number of times (`Repeat 3 times:`, at most 20) or wait for the state with one line, such as `Wait until the cart is empty`.
 
 - A drawing on a canvas has no elements that a sentence can name.
-- A sentence cannot repeat an HTTP request until the answer changes.
+- A sentence repeats an HTTP request only to wait for one field to hold a value, as described under [HTTP requests](#http-requests).
 - One line cannot send a request and let AI judge the answer. Write two lines.
 
 ## Frames, waits, picked elements and guidance
 
 - **Frames.** "Switch to the payment-frame frame" (by name), "Switch to frame 0" (by index), "Switch to the chat support frame" (by the words of the frame) and "Switch back to the page" compile to a `switchFrame` step.
 - **Waits.** "Wait for ..." and "Wait until ..." order a wait and claim nothing: the line ends with the wait the sentence names, also when the state is reached already.
+- **A state that is named.** "Confirm Carter is not suspended, his status must be Active" compiles to one fixed check of `Active`. The denied states need no check of their own when they are states of the same kind (such as active, suspended and invited) and the line says `his status must be` or `it must be`, and the run asks no AI. A line such as `the door is not locked, it must be Closed` keeps both claims. Here is the whole test:
+
+  ```yaml
+  scenarios:
+    users:
+      browser: {name: chrome}
+      steps:
+        - go: https://shop.example/users
+        - ai: Confirm Carter is not suspended, his status must be Active
+  ```
+- **A name that stands in a field.** "Remove Tom from the co-hosts" finds the row whose input holds Tom. Values of fields are never sent to the AI. MiniPerf compares them on your machine, and when a field holds a text that your sentence itself names, the AI learns only that this field holds that text. It never does so for a password field, a field masked like one, a field whose name, label or caption speaks of a password, PIN, key, code or IBAN, or a secret. The row is then saved by that value, also when it is the only one, so a run follows Tom when the list changes its order, and fails when Tom is gone. A field that is itself the target keeps its own selector, and a field that the run typed into names no row. When only a script holds the value, no selector can find it again and the line does not compile. Here is the whole test:
+
+  ```yaml
+  scenarios:
+    event:
+      browser: {name: chrome}
+      steps:
+        - go: https://events.example/new
+        - ai: Remove Tom from the co-hosts
+  ```
 - **A picked element.** When a user picks the element of a line, every action on an element uses it, not only "Click".
 - **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
 - **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.

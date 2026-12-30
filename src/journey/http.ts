@@ -26,7 +26,7 @@ import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
+type Context = {/** When the hold-for of a load run ends, on the clock of performance.now(). */ pollEnds?:number; onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
   /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -106,14 +106,33 @@ export const retryPolicy=z.strictObject({
     .refine(items=>new Set(items).size===items.length),
 });
 
+// A compiled line that waits for a job reads again until a field of a good answer holds the value that the line claims.
+// MiniPerf adds it while it runs the line. A file cannot write it: validateRetry refuses it.
+const pollPolicy=z.strictObject({attempts:z.number().int(),delayMs:z.number().int(),
+  until:z.array(z.union([z.strictObject({kind:z.literal('json'),path:z.string(),equals:z.unknown()}),
+    z.strictObject({kind:z.literal('status'),equals:z.number()}),z.strictObject({kind:z.literal('text'),contains:z.string()})])).min(1)});
+
 // Check expanded flows before dispatch, and resolved inputs at the transport boundary.
-export function validateRetry(input:Record<string,unknown>) {
+export function validateRetry(input:Record<string,unknown>,compiled=false) {
   if(!Object.hasOwn(input,'retry'))return;
   if((input.method!==undefined&&(typeof input.method!=='string'||!/^(GET|HEAD)$/i.test(input.method)))||
       ['body','json','multipart','form'].some(key=>Object.hasOwn(input,key)))
     throw Error('HTTP retry requires a bodyless GET or HEAD');
-  if(!retryPolicy.safeParse(input.retry).success)
+  if(!retryPolicy.safeParse(input.retry).success&&!(compiled&&pollPolicy.safeParse(input.retry).success))
     throw Error('Invalid HTTP retry. Use attempts 2–5, delayMs 1–60000 and unique statuses from 429, 502, 503, 504.');
+}
+
+/** The first awaited check that this answer does not pass yet, in words. */
+function unmet(status:number,body:string,until:z.infer<typeof pollPolicy>['until']){
+  for(const test of until){
+    if(test.kind==='status'){if(status!==test.equals)return 'the status was still not '+test.equals;continue;}
+    if(test.kind==='text'){if(!body.includes(test.contains))return 'the body still did not contain '+JSON.stringify(test.contains);continue;}
+    const parsed=parseJsonPath(test.path);
+    let held=false;
+    try {held=!!parsed&&selectJsonPath(parsed,JSON.parse(body),{entries:entryLimit,nodes:nodeLimit})[0]===test.equals;}
+    catch {/* not JSON yet */}
+    if(!held)return test.path+' was still not '+JSON.stringify(test.equals);
+  }
 }
 
 // Never shorten a server's requested wait. If it cannot be honored, keep the
@@ -125,7 +144,7 @@ function retryDelay(header:string|null,minimum:number) {
   return Number.isFinite(wait)&&wait<=60000?Math.max(minimum,wait):undefined;
 }
 const schema = z.strictObject({
-  retry:retryPolicy.optional(),
+  retry:z.union([retryPolicy,pollPolicy]).optional(),
   // The journey engine waits after the response. Loading checks the duration.
   thinkTime:value.optional(),
   url:z.string().min(1), label:z.string().optional(), method:z.string().regex(/^[a-z]+$/i).default('GET'),
@@ -621,7 +640,7 @@ export function reuseParsed<T extends object>(spec:T):T {
 /** Validates a resolved request. A result is accepted again without another parse. */
 export function parseRequest(input:Record<string,unknown>):Spec {
   if(parsedRequests.has(input))return input as Spec;
-  validateRetry(input);
+  validateRetry(input,true);
   const result = schema.safeParse(input);
   if (!result.success) {
     const issue = result.error.issues[0];
@@ -781,7 +800,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       if(cookie?.name)received.set(cookie.name,cookie.value);
     }
     const policy=spec.retry;
-    if(policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
+    if(policy && 'statuses' in policy && attempts<policy.attempts && policy.statuses.some(code=>code===status)){
       const wait=retryDelay(response.headers.get('retry-after'),policy.delayMs);
       if(wait!==undefined){
         await response.discard();
@@ -833,6 +852,19 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
         bytes=Buffer.concat(chunks);
         text=utf8.decode(bytes);
       }
+      // A good answer that does not hold the awaited value yet is read again. A bad status is judged below.
+      const awaited=policy&&'until' in policy?policy.until:undefined;
+      // So is the answer of a gateway that cannot reach the job for a moment.
+      const gateway=[502,503,504].includes(status)&&spec.status!==status&&!awaited?.some(test=>test.kind==='status'&&test.equals===status);
+      const pending=!awaited?undefined:gateway?'the answer was still '+status:status<300?unmet(status,text,awaited):undefined;
+      // A load run starts no further read after the end of its hold-for.
+      if(pending&&attempts<policy!.attempts&&performance.now()+policy!.delayMs<(ctx.pollEnds??Infinity)){
+        try {await delay(policy!.delayMs,undefined,{signal});}
+        catch(error){signal.throwIfAborted();throw error;}
+        attempts++;
+        await ctx.onRetry?.(status,attempts);
+        continue;
+      }
       const details=spec.retry?{attempts}:{};
       let shown=response.headers;
       if(ctx.parts?.hooks)({headers:shown,body:text}=await afterResponse(ctx.parts,status,shown,text,signal,wire));
@@ -844,6 +876,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       try {
         extracted=inspect(spec,status,shown,text,target.href,projections>0,
           {cookies:received,mark:ctx.onSensitive,plugin:ctx.parts?.inspect,builtin:ctx.builtin?.response});
+        if(pending)throw new AssertionError({message:'HTTP assertion failed: '+pending+' after '+attempts+' requests'});
       } catch(error) {
         if(error instanceof AssertionError){
           Object.assign(error,details);

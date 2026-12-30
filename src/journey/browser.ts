@@ -67,7 +67,7 @@ function ms(value: unknown): number {
 }
 
 const keys = ['css','xpath','role','label','placeholder','testId','id','name','linktext','text'];
-function locator(frame: Frame, target: unknown): Locator {
+export function locator(frame: Frame, target: unknown): Locator {
   if (typeof target === 'string') return frame.locator(target);
   requireInput(isObject(target), 'missing selector');
   const selectors = target.by ? [string(target.by)] : keys.filter(key =>
