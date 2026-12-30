@@ -40,7 +40,7 @@ export function parseCsvRows(text: string, final: boolean, source: string, diale
     } else cell += c;
   }
   if (final && quoted) throw new Error(`Malformed ${source}`);
-  if (final && (cell || row.length || (skipBlankLines && started))) {
+  if (final && (cell || row.length || started)) {
     checkCell();
     row.push(cell);
     rows.push(row);
