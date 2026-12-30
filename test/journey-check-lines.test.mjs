@@ -298,7 +298,7 @@ test('a negated wait and a noun are no order to wait',()=>{
   for(const line of ['Do not wait, check that the job is done','There is no need to wait: the status is done',"Don't poll, read the job once",
     'Check the job without waiting','The poll is closed','Check that the wait time is 5','The number of polls is 3','Check that Carter attends',
     'Verify the waiting list is empty','Check the job status is queued before the workers poll it','Check that the queue shows 3 pending polls',
-    'Check the Warteschlange is empty','Check the order status is aguardando pagamento','Check that the status is en espera'])assert.equal(waitsOnJob(line),false,line);
+    'Go to poll results','Add a comment to poll 3','Click the link to Poll Manager','Check the Warteschlange is empty','Check the order status is aguardando pagamento','Check that the status is en espera'])assert.equal(waitsOnJob(line),false,line);
   for(const line of ['Wait until the job is done','then poll it','Please wait for the job to finish','Keep checking till it finishes',
     'Start the job and wait until it is done','attends que le travail soit fini','Poll the job until done','Start the job, then keep polling','Warte, bis der Job fertig ist','Espera hasta que termine','Aguarde o trabalho','Do not stop, wait until it is done'])assert.equal(waitsOnJob(line),true,line);
 });

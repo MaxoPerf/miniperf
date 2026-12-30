@@ -481,7 +481,7 @@ export async function heldRowSelector(page:Page|Frame,target:ElementHandle,field
     const row=box.closest(rows)??box;
     if(row===document.body||row===document.documentElement)return;
     // A sign-in form is no row. In a row, a field that may be secret names it too, but no lock may say so.
-    if(silent)return row.localName==='form'||row.querySelector('input[type=password i]')?undefined:null;
+    if(silent)return row.querySelector('input[type=password i]')?undefined:null;
     const value=input.value,at=value.toLowerCase().indexOf(held.toLowerCase());
     // The page shows it with other spaces: no selector finds that value again.
     if(at<0)return null;

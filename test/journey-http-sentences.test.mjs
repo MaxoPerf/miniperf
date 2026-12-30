@@ -574,6 +574,14 @@ test('a line that waits reads until every check that follows the read holds',{ti
 });
 
 // Bug: a question, or a line that forbids sending, sent the payments.
+test('a long line that nearly orders two calls is read at once',()=>{
+  for(const part of [' key 1',' key "a"',', order 7',' one payment',' with the same key']){
+    const from=performance.now();
+    sentenceMethods(('Verify payments are idempotent, key 1'+part.repeat(60)).slice(0,297)+' !');
+    assert.ok(performance.now()-from<500,part);
+  }
+});
+
 test('a line that only asks, forbids sending or checks a text orders no calls',()=>{
   const posts=line=>sentenceMethods(line).includes('POST');
   for(const line of ['Is it true that payments are idempotent for order 7 with key k-77 for two identical calls',
@@ -603,7 +611,7 @@ test('a line that only asks, forbids sending or checks a text orders no calls',(
     'Send two identical calls with the idempotency key k-77 to nobody'])assert.ok(!posts(line),line);
   for(const line of ['verify payments are idempotent: order 7, key k-77, two identical calls','Payments are idempotent: key "k-77", 2 identical requests, only one payment','Make sure that the payments are idempotent: order 7, key k-77, two identical calls',
     'Check that the payments are idempotent: order 7, two identical calls with the same key k-77',
-    'Send two identical calls with the idempotency key k-77 for order 7'])assert.ok(posts(line),line);
+    'Send two identical calls with the idempotency key k-77 for order 7','Verify payments are idempotent: order 7, key k-77, two identical calls, expect 200'])assert.ok(posts(line),line);
 });
 
 test('a wait reads again after an answer of a gateway',{timeout:100000},async t=>{

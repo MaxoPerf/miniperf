@@ -17,23 +17,27 @@ const acting:[RegExp,(typeof apiMethods)[number]][]=[[/\b(?:creates|submits|adds
 // What may stand before the verb of an order.
 const lead=/^(?:(?:please|now|also|first|next|finally|just|again|\p{L}+ly|(?:can|could|would) you|let's|(?:i|we)(?:'d| would)? (?:want|need|like|have) to|try to|go and|(?:at|on|in|to|with|using|against|from|as) ?(?=[,:]|$|\p{L}))[\s,:]*)+/iu;
 const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|his|her|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
-// "key k-77", "order 7", "two identical calls": the only things that may stand in a line that orders two equal calls.
-const keyPart=String.raw`(?:(?:with|using|and) )?(?:the )?(?:same )?(?:idempotency )?key ?[:=]? ?(?:"[^"]+"|'[^']+'|\x60[^\x60]+\x60|\$\{\w+\}|[\w.-]*\d[\w.-]*)`;
-const thingPart=String.raw`(?:for )?(?:the )?(?:order|payment|invoice|cart|basket|booking|transfer|refund|user|customer|item|product|subscription|ticket)s? (?:id |number )?#?[\w-]*\d[\w-]*`;
-const extra='(?:[,;]? (?:'+keyPart+'|with the same (?:idempotency )?key|'+thingPart+'|(?:expect )?(?:only |exactly )?(?:one|1|a single) [a-z]+))*';
-const calls='(?:two|2) identical (?:calls|requests)';
-const claimed=new RegExp('^(?:(?:verify|check|confirm|assert|ensure|make sure|prove|test)(?: that)? )?(?:the )?(?:orders?|payments?|invoices?|bookings?|transfers?|refunds?|requests?|calls?|posts?|(?:order|payment) (?:creation|requests|calls))'+
-  ' (?:is|are) idempotent[:,]?'+extra+'[,;:]? ((?:send|make) )?'+calls+extra+'\\.?$','i');
-const sent=new RegExp('^(?:send|make|fire|issue) '+calls+'(?=.* idempoten)'+extra+'\\.?$','i');
+const part=(words:string)=>new RegExp('(?<![^\\s,;:])(?:'+words+')(?=[\\s,;:.]|$)','gi');
+const keyPart=part(String.raw`(?:(?:with|using|and) )?(?:the )?(?:same )?(?:idempotency )?key(?: ?[:=])? ?(?:"[^"]+"|'[^']+'|\x60[^\x60]+\x60|\$\{\w+\}|(?=[\w-]*\d)[\w-]+)`);
+const callPart=part('(?:(send|make) )?(?:two|2) identical (?:calls|requests)');
+/** What else may stand in a line that orders two equal calls: "order 7", "only one payment", "expect 200". */
+const others=[part('with the same (?:idempotency )?key'),
+  part(String.raw`(?:for )?(?:the )?(?:order|payment|invoice|cart|basket|booking|transfer|refund|user|customer|item|product|subscription|ticket) (?:id |number )?#?(?=[\w-]*\d)[\w-]+`),
+  part('(?:expect )?(?:only |exactly )?(?:one|1|a single) (?:order|payment|invoice|booking|transfer|refund|charge|entry|record)'),part(String.raw`expect (?:status )?[1-5]\d\d`)];
+const claimed=/^(?:(?:verify|check|confirm|assert|ensure|make sure|prove|test)(?: that)? )?(?:the )?(?:orders?|payments?|invoices?|bookings?|transfers?|refunds?|requests?|calls?|(?:order|payment) (?:creation|requests|calls)) (?:is|are) idempotent(?=[\s,;:])/i;
+const sent=/^(?:send|make|fire|issue) (?=(?:two|2) identical (?:calls|requests)\b.* idempoten)/i;
 /**
  * Two equal calls are paid calls, so the whole line has to be this order: "payments are idempotent: order 7, key k-77, two identical calls",
  * with the key or "send", or "Send two identical calls with the idempotency key k-77 for order 7". Any other word in the line and nothing is sent.
  */
 export function ordersRepeat(instruction:string){
-  const line=instruction.trim().replace(/\s+/g,' ');
-  if(line.length>300)return false;
-  const claim=claimed.exec(line);
-  return claim?!!claim[1]||new RegExp(' '+keyPart,'i').test(line):sent.test(line);
+  const line=instruction.trim().replace(/\s+/g,' '),head=claimed.exec(line)??sent.exec(line);
+  if(line.length>300||!head)return false;
+  // Each known phrase leaves a comma, so that two halves never form a new phrase. Nothing else may be left.
+  let rest=line.slice(head[0].length),calls=0,named=sent.test(line);
+  rest=rest.replace(callPart,(_,order)=>{calls++;named||=!!order;return ',';}).replace(keyPart,()=>{named=true;return ',';});
+  for(const words of others)rest=rest.replace(words,',');
+  return calls===1&&named&&/^[\s,;:.]*$/.test(rest);
 }
 /** GET and the write methods that a sentence orders. "Get the latest post" and "items I can delete" order none. */
 export function sentenceMethods(instruction:string){
