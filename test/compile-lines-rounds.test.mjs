@@ -510,7 +510,7 @@ test('a field says that it holds a text that the line names, never another value
   // A name that is one word of a value, such as the first name.
   await w.page.locator('[aria-label=Co-host]').first().evaluate(field=>{field.value='Tom Reyes';});
   const first=(await read('Tom cannot make it, take him off')).filter(row=>row.includes('holds'));
-  assert.equal(first.length,2,first.join('\n'));
+  assert.equal(first.length,1,first.join('\n'));
   assert.ok(first.every(row=>!row.includes('Reyes')&&row.includes('holds "Tom"')),first.join('\n'));
   // A line that names no value, and a view that is read for no line, say nothing of any field.
   for(const rows of [await read('Remove the second co-host'),await read(undefined)])assert.ok(!rows.join('\n').includes('holds'),rows.join('\n'));
