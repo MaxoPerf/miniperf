@@ -178,7 +178,7 @@ scenarios:
       - ai: Start a sales report and wait until it is done
 ```
 
-A project that `miniperf freeze` wrote and the exports to other tools do not wait.
+Exports to other tools, such as k6 or JMeter, do not wait: there the state is read once.
 
 AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 

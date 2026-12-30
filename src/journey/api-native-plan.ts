@@ -422,7 +422,6 @@ function intentExtras(spec:Fields,where:string,method:string,status:number,paylo
   if(spec.retry!==undefined){
     // The journey spelling: attempts count every send, including the first.
     const retry=fields(spec.retry,where+'.retry');
-    if(retry.until!==undefined)throw Error(where+': waiting for a value has no native export. Run the file with MiniPerf');
     only(retry,['attempts','delayMs','statuses'],where+'.retry');
     const {attempts,delayMs,statuses}=retry;
     if(typeof attempts!=='number'||!Number.isInteger(attempts)||attempts<2||attempts>5)throw Error(where+'.retry.attempts must be an integer from 2 to 5');
