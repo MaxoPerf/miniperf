@@ -228,7 +228,7 @@ Small fixes go into the open pull request, or wait for the next planned one. Do 
 
 - The machine trusts the certificate of the proxy, [ca.crt](scripts/ci/cache/ca.crt). A program with a list of its own reads it from `NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE` or a similar variable, so pass these on when a test starts a program that downloads with an environment of its own. Java reads none of them: Maven asks the proxy through `~/.m2/settings.xml`, and another Java program that downloads by itself needs the certificate in its own store.
 - The proxy finds a source by its name, so an HTTPS address with an IP number instead of a name does not work.
-- Windows and the jobs in a container cannot redirect every connection. They send only the hosts of [config.json](scripts/ci/cache/config.json) through the proxy. Add a new host there. On Windows use HTTPS for it, or port 4460 for HTTP, because Windows holds port 80 itself. Its list `direct` names what is passed on unopened, with the reason.
+- Windows and the jobs in a container cannot redirect every connection. They send only the hosts of [config.json](scripts/ci/cache/config.json) through the proxy. Add a new host there. Its list `direct` names what is passed on unopened, with the reason.
 - `List the downloads` at the end of a job shows each host and the way it took.
 - The jobs that sign and publish a release do not use the proxy.
 

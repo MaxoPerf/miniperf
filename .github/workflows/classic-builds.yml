@@ -62,7 +62,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: msys2 {0}
         run: |
-          echo 'Server = http://repo.msys2.org:4460/msys/$arch/' > /etc/pacman.d/mirrorlist.msys
+          echo 'Server = http://repo.msys2.org/msys/$arch/' > /etc/pacman.d/mirrorlist.msys
           sed -i '/^\[\(ucrt64\|mingw\|clang\)/,/^$/d' /etc/pacman.conf # this build uses only [msys]
           pacman -Sy --noconfirm --needed base-devel gcc perl libexpat-devel
       - name: Build under MSYS2 (Windows)

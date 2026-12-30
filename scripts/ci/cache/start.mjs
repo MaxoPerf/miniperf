@@ -33,6 +33,8 @@ const forward = [process.execPath, join(here, 'forward.mjs'), join(dir, 'downloa
 const group = '4873', keep = ['sudo', '--preserve-env=CI_CACHE_PASSWORD'];
 const [file, ...args] = redirect === 'pf' ? [...keep, ...forward]
   : redirect ? [...keep, 'setpriv', '--reuid', String(process.getuid()), '--regid', group, '--clear-groups', ...forward] : forward;
+// A web server that comes with the Windows machines holds port 80. Where it is missing, there is nothing to stop.
+if (platform === 'win32') spawnSync('net', ['stop', 'W3SVC', '/y']);
 const output = openSync(join(dir, 'forward.log'), 'a');
 writeFileSync(join(dir, 'downloads.ndjson'), '');
 // GitHub ends a step only when nobody holds its output any more, and it ends processes with its own marker.
@@ -60,7 +62,7 @@ appendFileSync(env, [`CI_CACHE_CA=${ca}`, `NODE_EXTRA_CA_CERTS=${ca}`,
 // next to every file, and offline it accepts only files of an id that it knows.
 mkdirSync(join(homedir(), '.m2'), {recursive: true});
 writeFileSync(join(homedir(), '.m2', 'settings.xml'), `<settings><mirrors><mirror><id>central</id><mirrorOf>central</mirrorOf>
-<url>http://repo.maven.apache.org${platform === 'win32' ? ':' + port : ''}/maven2</url></mirror></mirrors></settings>\n`);
+<url>http://repo.maven.apache.org/maven2</url></mirror></mirrors></settings>\n`);
 // Docker can keep images only as a mirror of Docker Hub.
 if (redirect === 'iptables' && spawnSync('docker', ['--version']).status === 0) {
   const file = '/etc/docker/daemon.json';
