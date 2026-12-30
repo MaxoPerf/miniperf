@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,namedState,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,saysFinished,waitsOnJob,namedState,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -991,6 +991,17 @@ const fieldFor=(field:string,secret:string)=>secretName.test(letters(field))||us
 const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})|exists? no (?:longer|more)|nothing (?:(?:is|was) (?:there|here|found|left|stored)|exists)(?!\p{L})|(?<!\p{L})neither [^.]{0,80}?(?:exists?|(?:is|are) (?:there|found|available))(?!\p{L})|(?:is|are|be|was|were) (?:gone|missing|removed|deleted|absent|unknown|not (?:found|there|available))(?!\p{L})/giu;
 // "Nothing is missing" says that all of it is there.
 const nothingLost=/(?<!\p{L})(?:nothing|none|nobody|neither|no(?! longer| more)) [^.;,]{0,80}?(?:gone|missing|removed|deleted|absent|unknown|lost)(?!\p{L})/iu;
+// "wait until it is done": the GET before a check is sent again until that check holds, 25 times a second apart. Only the
+// run adds this, from the sentence and its lock, so the lock stays as it is.
+function waiting(instruction:unknown,actions:readonly object[]):Record<string,unknown>[]{
+  const rows=actions as readonly Record<string,unknown>[];
+  if(typeof instruction!=="string"||!waitsOnJob(instruction))return [...rows];
+  return rows.map((action,i)=>{
+    const request=action.request as {method?:string}|undefined,next=rows[i+1] as {httpAssert?:{cases:{test:{kind:string;path?:string;equals?:unknown}}[]}}|undefined;
+    const test=next?.httpAssert?.cases[0].test;
+    return request?.method==='GET'&&test?.kind==='json'?{...action,request:{...request,retry:{attempts:25,delayMs:1000,until:{path:test.path,equals:test.equals}}}}:action;
+  });
+}
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
   home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean;means?:(value:string)=>boolean}):Entry['actions'] {
@@ -1015,12 +1026,13 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   };
   const calls=parsed.data.flatMap(action=>'request' in action?callOf(action.request)||[]:[]);
   const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
-  const result=parsed.data.map(action=>{
+  const result=parsed.data.map((action,at)=>{
     if('httpAssert' in action){
       if(JSON.stringify(action).includes('${secret.'))throw Error(where+': an answer is never compared with a secret');
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
-      const means=typeof expected==='string'&&(!!found?.means?.(expected)||test.kind==='json'&&/^\$\.(?:status|health|state)$/i.test(test.path)&&saysHealthy(instruction,expected));
+      const awaited=waitsOnJob(instruction)&&parsed.data.slice(0,at).some(before=>'request' in before&&before.request.method==='GET');
+      const means=typeof expected==='string'&&(awaited&&saysFinished(instruction,expected)||!!found?.means?.(expected)||test.kind==='json'&&/^\$\.(?:status|health|state)$/i.test(test.path)&&saysHealthy(instruction,expected));
       if(!written(expected)&&!means||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
       // "Check that order 7 is confirmed" claims nothing about its number.
       if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
@@ -2094,10 +2106,11 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           else bindHttpAssertion(bound,{path:pathId,predicate:httpAssert as Predicate});
           return bound;
         };
+        const waits=waiting(instruction,selected.map(row=>row.action));
         const children=selected.map(({action,id:child},i)=>asStep(grouped
           ?{id:id+'.'+(child??i+1),...policy,...('storeText' in action||'storeValue' in action
-              ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...action}
-          :{...metadata,...policy,...action},action as Action));
+              ?{save:step.save,...(step.sensitive!==undefined&&{sensitive:step.sensitive})}:{}),...waits[i]}
+          :{...metadata,...policy,...waits[i]},waits[i]));
         if(!options.preview&&!options.preparation) children.forEach((child,index)=>
           operationOrigins.set(child,{path:pathId,index,total:pinnedAction.length}));
         const active=grouped?group(children):children[0];
@@ -3048,7 +3061,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
           const active=compiled.answer&&'click' in action?{click:{...action.click,elementId:compiled.answer.optionId}}:action;
           // A frozen copy replaces a compiled HTTP step with these request steps, so keep their identity.
           reviewed?.push(allow?{...identity,...active}:active);
-          const row={...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...active};
+          const awaited=waiting(ai.instruction,compiled.actions)[i];
+          const row={...identity,...(options.stampPolicy&&!allow&&!('call' in action)&&policy),...'request' in awaited?awaited:active};
           if(!options.preview&&!options.preparation) operationOrigins.set(row,{path:pathId,index:i,total:compiled.actions.length});
           activeSteps.push(row);
         }

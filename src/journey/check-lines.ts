@@ -85,6 +85,11 @@ export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean
   });
 const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erreichbar|en bonne santé|en marche|saludable|funciona|funziona|saudável)(?!\p{L})/iu;
 /** "Is the backend up?" and "the API is healthy" claim that its health says ok. A line that names a part, such as the database, claims more. */
+/** "wait until it is done", "then poll it": the line waits for something that takes its time. */
+export const waitsOnJob=(sentence:string)=>/(?<!\p{L})(?:waits?|poll\p{L}*|until|till|keep (?:on )?(?:checking|asking|reading)|every (?:\d+ )?(?:other |few )?(?:second|minute)s?|attends\p{L}*|jusqu\p{L}*|warte\p{L}*|bis|espera\p{L}*|hasta|aspett\p{L}*|finché|até|aguard\p{L}*|\p{L}*czekaj)(?!\p{L})/iu.test(sentence);
+/** An API that says "done" where the line says "till it finishes". A wrong word only fails the run, after its limit. */
+export const saysFinished=(sentence:string,value:string)=>/^(?:done|completed?|finished|ready|succeeded)$/i.test(value)&&!negated.test(sentence)&&
+  /(?<!\p{L})(?:done|complet\p{L}*|finish\p{L}*|ready|termin\p{L}*|fertig|prêt\p{L}*|list[oa]|pront[oa]|gotow\p{L}*)(?!\p{L})/iu.test(sentence);
 export const saysHealthy=(sentence:string,value:string)=>/^(?:ok|up|healthy|pass)$/i.test(value)&&wellWords.test(sentence)&&!negated.test(sentence)&&
   content(sentence.replace(wellWords,' ')).every(word=>/^(?:api|backend|server|service|site|app|system|health|endpoint|whether|if|that|der|die|das|le|la|el|il)$/.test(word));
 

@@ -166,6 +166,20 @@ scenarios:
       - ai: Pay order 7 twice with the same idempotency key k-77 and check there is only one payment
 ```
 
+A line can wait for a job. When it says to wait, poll or keep checking, the run reads the state again every second until the field holds the value, at most 25 times. Then it fails and says what it waited for, such as `$.status was still not "done" after 25 requests`. The read and its check have to come from the same line. Here is the whole test:
+
+```yaml
+baseURL: http://127.0.0.1:3000
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - ai: Start a sales report and wait until it is done
+```
+
+A project that `miniperf freeze` wrote and the exports to other tools do not wait.
+
 AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 
 ## Unclear sentences
@@ -227,7 +241,7 @@ Other limits:
 - `Repeat until ...`, `While ...`, `Keep clicking ... until ...` and `For each row in a file` are not supported; the message names the construct. Write a number of times (`Repeat 3 times:`, at most 20) or wait for the state with one line, such as `Wait until the cart is empty`.
 
 - A drawing on a canvas has no elements that a sentence can name.
-- A sentence cannot repeat an HTTP request until the answer changes.
+- A sentence repeats an HTTP request only to wait for one field to hold a value, as described under [HTTP requests](#http-requests).
 - One line cannot send a request and let AI judge the answer. Write two lines.
 
 ## Frames, waits, picked elements and guidance
