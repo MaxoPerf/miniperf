@@ -77,6 +77,8 @@ export interface LiveDriver{
     target(action:Record<string,unknown>,sentence:string,checking:boolean,order?:boolean):Promise<Record<string,unknown>>;
     /** The [n] of the view that the picked element has, or undefined when it is not on the page. */
     pinned?(locators:readonly {by:string;value:string}[]):Promise<number|undefined>;
+    /** Whether [n] of the view is the header of a column. */
+    header?(ref:number):Promise<boolean>;
   };
   forget():Promise<void>;
   /** Names of the variables that the caller declared. */
@@ -798,11 +800,9 @@ export function turnsPage(done:readonly object[],action:object,name:string){
 }
 const sorts=/(?<!\p{L})(?:sort\p{L}*|(?:re)?order(?:ed)? (?:\p{L}+ )*by|(?:de|a)scending|desc|asc|(?:highest|lowest|biggest|largest|smallest|newest|oldest|latest|earliest|cheapest|most expensive)(?: \p{L}+)* (?:first|last|at the top|on top)|sortier\p{L}*|absteigend|aufsteigend|orden(?:a|ar|e) (?:\p{L}+ )*por|de mayor a menor|de menor a mayor|tri(?:e|er|ez)|décroissant|croissant|ordina\p{L}* (?:\p{L}+ )*per|decrescente|crescente)(?!\p{L})/iu;
 /** A column header sorts one way with the first click and the other way with the second. A line that orders a sorting may click it twice, after a look
- *  at what the first click did. A control that sends, adds or removes something is never such a header. */
-export function turnsOrder(done:readonly object[],action:object,name:string,line:string){
-  return 'click' in action&&sorts.test(line)&&isDeepStrictEqual(done.at(-1),action)&&!isDeepStrictEqual(done.at(-2),action)&&
-    !/(?<!\p{L})(?:add|buy|order|cart|basket|submit|save|delete|remove|pay|send|book|confirm|create|checkout|next|previous|\d+)(?!\p{L})/iu.test(name);
-}
+ *  at what the first click did. The page says whether the control is such a header: any other one may buy, send or like a second time. */
+const turnsOrder=(done:readonly object[],action:object,line:string)=>
+  'click' in action&&sorts.test(line)&&isDeepStrictEqual(done.at(-1),action)&&!isDeepStrictEqual(done.at(-2),action);
 /** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
 function equals(elements:readonly string[],ref:unknown,line:string){
   const rows=elements.flatMap(item=>{const m=/^\[(\d+)\] (.*?) in "([^"]*)"/.exec(item);return m?[{ref:m[1],what:m[2],place:m[3]}]:[];});
@@ -1970,9 +1970,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
       if(sends){
         const replayed=!!reviewed&&reviewed.some(action=>'request' in action||'httpAssert' in action||'runtime' in action);
         looks=!replayed&&options.replies===2&&!options.preview&&!frozen&&!!await options.httpLook?.allowed();
-        const reads=onlyAsks(instruction)||readingSentence.test(instruction);
-        // "Verify that I can delete order 9" asks for no deletion. "Verify that DELETE /orders/9 answers 409" does.
-        const checked=isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
+        const asked=onlyAsks(instruction),reads=asked||readingSentence.test(instruction);
+        // "Verify that I can delete order 9" and "Delete button of order 7 gone?" ask for no deletion. "Verify that DELETE /orders/9 answers 409" does.
+        const checked=asked||isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
         const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
         if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
@@ -2707,7 +2707,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     broken=true;break;
                   }
                   // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
-                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)&&!turnsPage(done,action,chosen)&&!(done.length===began&&turnsOrder(done,action,chosen,instruction))){
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)&&!turnsPage(done,action,chosen)&&!(done.length===began&&turnsOrder(done,action,instruction)&&typeof ref==='number'&&await looking.looks.header?.(ref))){
                     skipped++;
                     continue;
                   }

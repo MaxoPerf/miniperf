@@ -288,15 +288,19 @@ test('a line asks for a good message only when it claims nothing else, and only 
 test('a sentence says a count when it names the number and the thing',()=>{
   for(const [line,text] of [['verify the user count is 25','25 users'],['confirm the review count is 2','2 reviews'],['the number of users is 25','25 users']])assert.ok(saysCount(line,text),line);
   for(const [line,text] of [['verify the user count is 25','25 orders'],['verify the user count is 25','26 users'],['verify the user count is not 25','25 users'],
-    ['verify 25 of 30 users are active','25 users'],['verify the total is 25.5 for the user','25 users'],['verify the user count is 25','25 users suspended']])assert.ok(!saysCount(line,text),line);
+    ['verify 25 of 30 users are active','25 users'],['verify the total is 25.5 for the user','25 users'],['verify the user count is 25','25 users suspended'],
+    ['Check user 25','25 users'],['Check page 2','2 pages'],['Check invoice 12','12 invoices'],['the user count is 25 of 30','25 users'],['the user count for page 2','2 users']])assert.ok(!saysCount(line,text),line);
 });
 
 // "vérifie qu'elle est confirmée" and "confrimed" mean the "confirmed" of the API. Another word of the API never does.
 test('a word of an API is taken from another language or with one typing error, and nothing else is',()=>{
   const api=['confirmed','refunded','refused','shipped','shipping','unconfirmed','started','starred'],known=word=>api.includes(word);
-  for(const [line,value] of [['vérifie qu\'elle est confirmée','confirmed'],['pls chek order 7 is confrimed','confirmed'],['comprueba que está confirmado','confirmed'],['order 7 is comfirmed','confirmed'],['it is refundd','refunded'],['Conferma l\'ordine 9','confirmed'],['Confirma el pedido 9','confirmed']])
+  for(const [line,value] of [['vérifie qu\'elle est confirmée','confirmed'],['pls chek order 7 is confrimed','confirmed'],['comprueba que está confirmado','confirmed'],['order 7 is comfirmed','confirmed'],['it is refnuded','refunded'],['Conferma l\'ordine 9','confirmed'],['Confirma el pedido 9','confirmed']])
     if(line.includes('comfirmed'))assert.ok(!sameWord(line,value,known),'another beginning is another word');else assert.ok(sameWord(line,value,known),line);
-  for(const [line,value] of [['order 7 is unconfirmed','confirmed'],['order 7 is refunded','refused'],['order 7 is shipped','shipping'],['order 7 is starred','started'],['order 7 is pending','confirmed'],['the total is 10','ok']])
+  for(const [line,value] of [['order 7 is unconfirmed','confirmed'],['order 7 is refunded','refused'],['order 7 is shipped','shipping'],['order 7 is starred','started'],['order 7 is pending','confirmed'],['the total is 10','ok'],
+    // Another word of the same family, and a "not", name no value.
+    ['Check that the delivery is still pending','delivered'],['Set the delivery address of order 7 to Main St','delivered'],['the card expires soon','expired'],['the shop closes at 6','closed'],
+    ['ask for a refund','refunded'],['take the starter plan','started'],['cancel the newsletter','cancelled'],['vérifie qu\'elle n\'est pas confirmée','confirmed'],['do not confirme it','confirmed']])
     assert.ok(!sameWord(line,value,known),line+' / '+value);
 });
 test('a whole service that is up says ok, a part of it is a claim of its own',()=>{
@@ -306,8 +310,9 @@ test('a whole service that is up says ok, a part of it is a claim of its own',()
 
 test('a time with its half of the day is the time that a time field takes',()=>{
   for(const [line,value] of [['it runs from 6:30 pm to 9 pm','18:30'],['it runs from 6:30 pm to 9 pm','21:00'],['the doors open at half past six in the evening and we finish at nine at night','18:30'],
-    ['the doors open at half past six in the evening and we finish at nine at night','21:00'],['at 12 am','00:00'],['at 12 pm','12:00'],['quarter to one p.m.','12:45'],['at two at night','02:00'],['at 9 in the morning','09:00']])assert.ok(saysTime(line,value),line+' '+value);
-  for(const [line,value] of [['it runs from 6:30 pm','06:30'],['at 9','21:00'],['at 9 am','21:00'],['at 13 pm','13:00'],['9 pm','21:30']])assert.ok(!saysTime(line,value),line+' '+value);
+    ['the doors open at half past six in the evening and we finish at nine at night','21:00'],['at 12 am','00:00'],['at 12 pm','12:00'],['quarter to one p.m.','12:45'],['at two at night','02:00'],['at 9 in the morning','09:00'],['open from 6 to 9 pm','21:00'],['from 6:30 to 9 pm','21:00']])assert.ok(saysTime(line,value),line+' '+value);
+  for(const [line,value] of [['it runs from 6:30 pm','06:30'],['at 9','21:00'],['at 9 am','21:00'],['at 13 pm','13:00'],['9 pm','21:30'],['at 20 past 6 pm','18:00'],
+    ['ten to nine in the evening','21:00'],['five past six pm','18:00'],['25 to 5 pm','17:00'],['twenty-five to five pm','17:00']])assert.ok(!saysTime(line,value),line+' '+value);
 });
 
 test('a date of numbers that can be read two ways has both readings, any other has none',()=>{

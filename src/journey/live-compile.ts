@@ -677,6 +677,10 @@ export function liveDriver(bundle:Project,options:Settings){
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
     },
+    async header(ref:number){
+      const part=await seen?.element(ref).catch(()=>undefined);
+      return !!await part?.handle.evaluate(node=>!!(node as Element).closest('th,[role=columnheader],[aria-sort]')).catch(()=>false);
+    },
     async pinned(locators:readonly {by:string;value:string}[]){
       const places=locators.map(({by,value})=>by==='id'?{by:'css',value:'[id='+JSON.stringify(value)+']'}:by==='name'?{by:'css',value:'[name='+JSON.stringify(value)+']'}:{by,value});
       if(!places.length||!seen)return undefined;

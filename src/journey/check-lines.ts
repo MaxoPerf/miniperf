@@ -42,7 +42,9 @@ export const asksToAct=(sentence:string)=>
  *  there the provider says whether the line acts. */
 export function onlyAsks(sentence:string){
   const line=sentence.trim();
-  if(!isPromptQuestion(line)||orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line))return false;
+  if(!isPromptQuestion(line)||asksToAct(line))return false;
+  // "Book 7 still there?" and "Cancel request still pending?" start with a noun. A question mark keeps them from acting.
+  if(!/\?\W*$/.test(line)&&(orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line)))return false;
   if(/^\W*(?:is|are|was|were|does|did|has)\s/i.test(line))return true;
   return !/[,;]|[.!?]\s+\S|(?<!\p{L})(?:and|then|so|but|und|dann|et|puis|y|luego|e|poi|depois)(?!\p{L})/iu.test(line)&&
     !/^\W*(?:i|we|you|my|our|when|if|as|since|because|now|once|after|before|do|have|please)(?!\p{L})/iu.test(line);
@@ -61,7 +63,8 @@ const amounts=[
 export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
 
 const bare=(word:string)=>word.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
-const stem=(word:string)=>word.replace(/(?:ed|ee?s?|ad[oa]s?|at[oa]|iert|[aeo])$/,'');
+// Endings that make "confirmed" in French, Spanish, Portuguese, Italian and German, and the -a of an order ("Conferma").
+const foreign=/(?:é(?:e?s?)|[ai]d[oa]s?|at[oai]|iert|a)$/iu;
 /** One letter too many, missing, wrong, or two in the wrong order. */
 function oneSlip(a:string,b:string){
   let start=0,end=0;
@@ -71,11 +74,14 @@ function oneSlip(a:string,b:string){
   return x.length<=1&&y.length<=1||x.length===2&&y===x[1]+x[0];
 }
 /** Whether a sentence writes this word of an API in another language ("confirmée") or with one typing error ("confrimed"). A word that the API knows
- *  itself is meant as it stands, and "shipping" is not "shipped". */
-export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean)=>/^[a-z]{6,}$/i.test(value)&&
+ *  itself is meant as it stands. "Delivery" is not "delivered", "expires" is not "expired", and a line that says "not" names no value this way. */
+export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean)=>/^[a-z]{6,}$/i.test(value)&&!negated.test(sentence)&&
   (sentence.match(/\p{L}{6,}/gu)??[]).some(word=>{
     const a=bare(word),b=value.toLowerCase();
-    return a.slice(0,3)===b.slice(0,3)&&a.endsWith('ing')===b.endsWith('ing')&&(stem(a)===stem(b)&&stem(b).length>=5||oneSlip(a,b)||stem(a).length>=6&&stem(b).length>=6&&oneSlip(stem(a),stem(b)))&&(a===b||!known(word.toLowerCase()));
+    if(a.slice(0,3)!==b.slice(0,3)||a!==b&&known(word.toLowerCase()))return false;
+    if(a.slice(-2)===b.slice(-2)&&oneSlip(a,b))return true;
+    const stem=foreign.test(word.normalize('NFC'))&&/ed$/.test(b)?bare(word.normalize('NFC').replace(foreign,'')):'',own=b.slice(0,-2);
+    return stem.length>=5&&stem===own||stem.length>=6&&own.length>=6&&oneSlip(stem,own);
   });
 const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erreichbar|en bonne santé|en marche|saludable|funciona|funziona|saudável)(?!\p{L})/iu;
 /** "Is the backend up?" and "the API is healthy" claim that its health says ok. A line that names a part, such as the database, claims more. */
@@ -93,7 +99,10 @@ export function twoReadings(text:string):[string,string]|undefined{
 const hourWords='one two three four five six seven eight nine ten eleven twelve'.split(' ');
 const clock=new RegExp(String.raw`(?<![\p{L}\d:.])(?:(half|quarter) (past|to) )?(\d{1,2}|${hourWords.join('|')})(?:[:.](\d\d))?(?: o['\u2019]?clock)?\s?(a\.?m\.?|p\.?m\.?|in the (?:morning|afternoon|evening)|at night)(?!\p{L})`,'giu');
 /** Whether a sentence states this time of a time field (18:30) with a half of the day: "6:30 pm", "half past six in the evening". */
-export const saysTime=(sentence:string,value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&[...sentence.matchAll(clock)].some(([,part,side,said,minutes,half])=>{
+export const saysTime=(sentence:string,value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&[...sentence.matchAll(clock)].some(row=>{
+  const [,part,side,said,minutes,half]=row;
+  // "20 past 6 pm" and "ten to nine in the evening" say more than the hour. "From 6 to 9 pm" does not.
+  if(/(?<!(?<!\p{L})(?:from|between)\s+)(?<![\p{L}\d:.])(?:five|ten|fifteen|twenty(?:[- ]five)?|minutes?|\d+)\s+(?:past|to|after|before|till|of)\s+$/iu.test(sentence.slice(0,row.index)))return false;
   const hour=/^\d/.test(said)?Number(said):hourWords.indexOf(said.toLowerCase())+1;
   if(hour<1||hour>12||part&&minutes)return false;
   const late=/^(?:p|in the (?:afternoon|evening)|at night)/i.test(half)&&!(/night/i.test(half)&&(hour<6||hour===12));
@@ -101,11 +110,10 @@ export const saysTime=(sentence:string,value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\
   return value===String(Math.floor(day/60)).padStart(2,'0')+':'+String(day%60).padStart(2,'0');
 });
 
-/** "The user count is 25" says "25 users": the number and the thing are both in the sentence, the thing maybe without its plural s. */
+/** "The user count is 25" and "the number of users is 25" say "25 users". "Check user 25" names one user and counts nothing. */
 export function saysCount(sentence:string,text:string){
-  const [,number,thing]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[];
-  const said=sentence.toLowerCase().match(/\p{L}+|\d+(?:[.,:]\d+)*/gu)??[],one=(word:string)=>word.replace(/s$/,'');
-  return !!number&&!!thing&&!negated.test(sentence)&&said.filter(word=>/^\d/.test(word)).join()===number&&said.some(word=>one(word)===one(thing));
+  const [,number,things]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[],thing=things?.replace(/s$/,'')+'s?';
+  return !!number&&!negated.test(sentence)&&new RegExp(String.raw`(?<!\p{L})(?:${thing} (?:count|total)|(?:count|number|amount|total) of (?:all |the )*${thing}|total ${thing})(?: (?:is|are|be|should|must|equals?|shows?|says?|now|exactly))*[ :=]+${number}(?![.,:]?\d|\p{L})(?! (?:of|to|or|and) \d)`,'iu').test(sentence);
 }
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');

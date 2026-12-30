@@ -256,11 +256,15 @@ test('a line that checks something needs a check of what it claims',{timeout:100
 });
 
 test('a check gets no write method, and a value nobody wrote is asked about',{timeout:100000},async t=>{
-  const s=await setup(t,{line:'Verify that I can delete order 7',answer:(data,url)=>{
-    assert.ok(!data.allow.methods.includes('DELETE'));
-    return reply([{request:{method:'DELETE',url:url+'/api/orders/7',bearer:'token',status:200}}]);
-  }});
-  assert.match((await s.run(run)).output,/may not send DELETE/);
+  // Bug: a question that starts with a word like an order ("Book 7 still there?") was offered every method. Fix: a question only reads.
+  for(const line of ['Verify that I can delete order 7','Book 7 still there?','Delete button of order 7 gone?']){
+    const s=await setup(t,{line,answer:(data,url)=>{
+      assert.ok(!data.allow.methods.includes('DELETE'),line);
+      return reply([{request:{method:'DELETE',url:url+'/api/orders/7',bearer:'token',status:200}}]);
+    }});
+    assert.match((await s.run(run)).output,/may not send DELETE/,line);
+    assert.ok(!s.hits.some(hit=>hit.startsWith('DELETE')),line);
+  }
   const post=await setup(t,{line:'Post a new order for one mug',answer:(data,url)=>reply([{request:{method:'POST',url:url+'/api/orders',bearer:'token',json:{productId:1,quantity:500}}}])});
   const no=await post.terminal(['run','shop.yaml','--plain','--trust-tools'],[['can read','y\r'],['Run these actions? [y/N]','n\r']]);
   assert.match(no.output,/does not name this method or a value/);

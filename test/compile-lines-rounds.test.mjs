@@ -445,7 +445,7 @@ test('the expected text may end with the full stop of the page, and a text that 
 // Bug: "highest first" needs two clicks on the column header. The second was dropped as a repeated answer, and the list stayed sorted the wrong way without a word.
 // Fix: a line that orders a sorting may click the header again after it saw what the first click did.
 test('a column header is clicked a second time when the line wants the other order',{timeout:90_000},async t=>{
-  const table='<title>Orders</title><table><tr><th><a id="total" href="#" onclick="const d=this.dataset;d.dir=d.dir===\'asc\'?\'desc\':\'asc\';document.getElementById(\'dir\').textContent=d.dir;return false">Total</a></th></tr></table><p id="dir">none</p><button id="add" onclick="fetch(\'/hit\')">Add</button>';
+  const table='<title>Orders</title><table><tr><th><a id="total" href="#" onclick="const d=this.dataset;d.dir=d.dir===\'asc\'?\'desc\':\'asc\';document.getElementById(\'dir\').textContent=d.dir;return false">Total</a></th></tr></table><p id="dir">none</p><button id="add" onclick="fetch(\'/hit\')">Add</button><button>+</button><button>Margherita</button>';
   const total=click(/link "Total"/),add=click(/button "Add"/);
   for(const text of ['Sort orders by total, highest first','show the most expensive orders at the top','order by Total descending']){
     const w=await world(t,table);
@@ -453,8 +453,8 @@ test('a column header is clicked a second time when the line wants the other ord
     assert.equal(got.lines[0].steps?.length,2,text+' '+got.lines[0].error);
     assert.equal(await w.page.locator('#dir').textContent(),'desc');
   }
-  // Two in one answer, a line without a sorting, and a control that sends something stay one click.
-  for(const [text,pick,answers] of [['Sort orders by total',total,input=>[[total(input),total(input),end]]],['Open the total',total],['Add the order and show the highest first',add]]){
+  // Two in one answer, a line without a sorting, and a control that is no column header stay one click.
+  for(const [text,pick,answers] of [['Sort orders by total',total,input=>[[total(input),total(input),end]]],['Open the total',total],['Add the order and show the highest first',add],['Add the cheapest one first',click(/button "\+"/)],['Order the pizza delivered by noon',click(/button "Margherita"/)]]){
     const w=await world(t,table);
     const got=await compile(w,[line('a',text)],scripted(answers?[input=>answers(input)[0]]:[input=>[pick(input),{continue:true}],input=>[pick(input),end]]));
     assert.equal(got.lines[0].steps?.length,1,text);
