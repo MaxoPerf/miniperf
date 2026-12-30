@@ -212,6 +212,11 @@ test('a wait for a visible element proves a claim of being shown, and no weaker 
   assert.equal(provesClaims([{action:wait('#cart-link'),name:'Cart'}],'Verify the Cart link is displayed'),true);
   assert.equal(provesClaims([{action:wait('h1'),name:'Welcome back'}],'Check that the Welcome back heading is shown'),true);
   assert.equal(provesClaims([{action:wait('h1','present'),name:'Welcome back'}],'Check that the Welcome back heading is shown'),false);
+  // Bug: a quoted text was proven by "the element that says it now is visible", which also holds when it says something else.
+  // Fix: the selector has to look for the text, or the check compares it.
+  assert.equal(provesClaims([{action:wait('#result'),name:'Opened K7'}],'Verify "Opened K7" is shown'),false);
+  assert.equal(provesClaims([{action:wait('p:has-text("Opened K7")'),name:''}],'Verify "Opened K7" is shown'),true);
+  assert.equal(provesClaims([{action:wait('#send'),name:'Send'}],'Check that the "Send" button is shown'),true);
 });
 
 test('a value of a field is claimed by what is selected in it, and only by that field',()=>{

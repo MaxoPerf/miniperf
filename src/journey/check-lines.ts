@@ -135,6 +135,7 @@ const plain=(text:string)=>text.toLowerCase().replace(/\s+/g,' ').trim();
 export const wordsOf=(css:unknown)=>/^([^,]*):(?:has-text|text|text-is)\(\s*(["'])((?:(?!\2)[^\\])+)\2\s*\)$/.exec(String(css))?.[3];
 // What the sentence says that something says: "the amount says "$9"". A state proves nothing about it.
 const quotes=/(?<!\p{L})(?:says?|said|shows?|reads?|contains?|displays?|equals?|have|has|got|holds?|lists?|is|are|sagt|zeigt|steht|dice|muestra|affiche|indique|mostra|diz)\s*:?\s*(["'\u201c\u201e\u00ab])(.+?)["'\u201c\u201d\u00bb]/giu;
+const anyQuoted=/["\u201c\u201e\u00ab]([^"\u201c\u201d\u00bb]+)["\u201c\u201d\u00bb]/gu;
 const quotedClaims=(sentence:string)=>[...sentence.matchAll(quotes)].map(row=>plain(row[2]));
 
 const claim=/(?:(?<!\p{L})(?:and|then|et|puis|und|dann|y|luego|e|poi|depois|i|en)\s+|[,.;:]\s*)(?:and\s+|then\s+|please\s+)*(?:check(?! ?(?:out|in|box))|verify|assert|make sure|ensure|confirm(?= that(?!\p{L})| (?:the|it|there)(?!\p{L})[^.;,]*?\s(?:is|are|says?|shows?|reads?|appears?|exists?)(?!\p{L}))|expect|vérifie\p{L}*|(?:über)?prüfe?n?|comprueb\p{L}*|comprobar|verifi[cq]\p{L}*|controll(?:a|are|i)|confirm\p{L}* que|controleer\p{L}*|sprawdź|sprawdzić|проверь)(?!\p{L})/iu;
@@ -255,6 +256,9 @@ export function provesLine(action:object,sentence:string,name=''){
     return !claimed.length||claimed.some(word=>said.has(word))&&claimed.every(word=>said.has(word)||known.has(word));
   }
   if(saysWords(String(wait?.css),String(wait?.condition),sentence))return true;
+  // "Opened K7" is shown: the text is the claim. That the element which says it now is visible also holds when it says something else.
+  const texts=[...sentence.matchAll(anyQuoted)].map(row=>plain(row[1]));
+  if(texts.length&&!content(sentence.replace(anyQuoted,' ')).length&&!texts.every(text=>plain(String(wait?.css)).includes(text)))return false;
   // A state is a claim about one element, and the line has to name it, also by its numbers.
   const known=knownWords(name,wait?.css),named=content(sentence);
   const special=named.filter(word=>!generic.has(word)&&![disabled,enabled,checked,unchecked,gone,negated].some(state=>state.test(word)));
