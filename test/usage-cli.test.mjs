@@ -302,6 +302,21 @@ test('a connection that never opens holds the command for a second at most',asyn
   }
 });
 
+test('an answer that is not one, and a connection that closes early, change nothing',async t=>{
+  const r=await rig(t);
+  let reply;
+  const odd=createNetServer(socket=>{socket.on('error',()=>{});socket.once('data',()=>reply?socket.write(reply):socket.destroy());});
+  odd.listen(0,'127.0.0.1');await once(odd,'listening');t.after(()=>odd.close());
+  const base=await r.run(['nosuchword'],{env:{MINIPERF_TELEMETRY:'0'}});
+  for(reply of ['HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: x\r\n\r\n','HTTP/1.1 100 Continue\r\n\r\n','not http\r\n\r\n','']){
+    rmSync(r.state,{force:true});
+    const odder=await r.run(['nosuchword'],{env:{MINIPERF_TELEMETRY_URL:`http://127.0.0.1:${odd.address().port}/v1/miniperf/usage`}});
+    assert.deepEqual([odder.status,odder.stdout,odder.stderr],[base.status,base.stdout,base.stderr],reply);
+    assert.ok(odder.ms<base.ms+5000,odder.ms+' against '+base.ms);
+    assert.ok(JSON.parse(readFileSync(r.state,'utf8')).failedAt>0,reply);
+  }
+});
+
 test('a name server that never answers holds the command for a second at most; one that answers does not stop the message',async t=>{
   const r=await rig(t);
   const names=createSocket('udp4');names.bind(0,'127.0.0.1');await once(names,'listening');t.after(()=>names.close());

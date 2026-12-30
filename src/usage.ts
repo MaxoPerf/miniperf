@@ -93,6 +93,8 @@ export function silence(c:Context):string|undefined{
       if(off((rc as {telemetry?:unknown}).telemetry))return 'telemetry is false in ~/.miniperf-rc';
     }catch{return '~/.miniperf-rc cannot be read';}
   }
+  // Going around the proxy would be wrong, and a tunnel that stalls cannot be stopped: Node gives out its connection only when it is ready.
+  if(env.NODE_USE_ENV_PROXY==='1'||/(^|\s)--use-env-proxy(\s|$)/.test(env.NODE_OPTIONS??''))return 'Node.js uses a proxy';
   if(!env.MINIPERF_TELEMETRY_URL){
     if(c.version==='0.1.1')return 'this is a source checkout';
     if(env.MINIPERF_DISABLE_DOWNLOADS)return 'MINIPERF_DISABLE_DOWNLOADS is set';
@@ -160,7 +162,9 @@ export async function sendUsage(exitCode:number){
     }
     let sent=false;
     try{
-      const target=env0.MINIPERF_TELEMETRY_URL||defaultUrl,signal=AbortSignal.timeout(1000),{hostname,protocol}=new URL(target);
+      const target=env0.MINIPERF_TELEMETRY_URL||defaultUrl,{hostname,protocol}=new URL(target);
+      const {request}=await import(protocol==='https:'?'node:https':'node:http') as typeof import('node:http');
+      const signal=AbortSignal.timeout(1000);
       // The lookup of a request cannot be cancelled, and Node waits for it even in process.exit: a name server that never answers would hold
       // the command for ten seconds. This one can be cancelled. Any answer, also an error, means that the name server works.
       if(!/^[\d.]+$|^\[/.test(hostname)){
@@ -171,11 +175,11 @@ export async function sendUsage(exitCode:number){
       }
       // Not fetch: a connection that fetch is still opening outlives the signal by ten seconds, for example behind a firewall that drops
       // every packet. This request closes its socket with the signal, whatever it is waiting for. It follows no redirect.
-      const {request}=await import(protocol==='https:'?'node:https':'node:http') as typeof import('node:http');
       const status=await new Promise<number>((done,failed)=>{
-        request(target,{method:'POST',signal,headers:{'content-type':'application/json','user-agent':'miniperf'}},response=>{
+        signal.addEventListener('abort',failed);
+        request(target,{method:'POST',agent:false,signal,headers:{'content-type':'application/json','user-agent':'miniperf'}},response=>{
           done(response.statusCode??0);response.destroy();
-        }).on('error',failed).end(JSON.stringify(event));
+        }).on('error',failed).on('close',failed).end(JSON.stringify(event));
       });
       sent=status>=200&&status<300;
     }catch{/* the pause below is the answer */}

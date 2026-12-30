@@ -93,6 +93,7 @@ The line starts with `miniperf usage data: ` and the event exactly as this comma
 | `DO_NOT_TRACK is set` | You opted out. |
 | `telemetry is false in ~/.miniperf-rc` | You opted out for good. |
 | `~/.miniperf-rc cannot be read` | The file is damaged. |
+| `Node.js uses a proxy` | `NODE_USE_ENV_PROXY=1` or `--use-env-proxy` is set. MiniPerf does not go around your proxy. |
 | `this is a source checkout` | A build from source never sends. |
 | `MINIPERF_DISABLE_DOWNLOADS is set` | You asked for an offline tool. |
 | `MaxoPerf runs this worker` | A worker of MaxoPerf was not told to report. |
