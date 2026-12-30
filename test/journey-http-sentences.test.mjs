@@ -584,8 +584,26 @@ test('a line that only asks, forbids sending or checks a text orders no calls',(
     'verify idempotency of key k-77 with two identical calls and do not actually ever send them',
     'check the docs say payments are idempotent for key k-77 with two identical calls',
     'verify the list of idempotent operations names key k-77 for two identical calls',
-    'check that the text mentions idempotency, key k-77 and two identical requests'])assert.ok(!posts(line),line);
-  assert.ok(posts('verify payments are idempotent: order 7, key k-77, two identical calls'));
+    'check that the text mentions idempotency, key k-77 and two identical requests',
+    'Verify order 7 is idempotent, key k-77, two identical calls, but make no requests',
+    "Verify order 7 is idempotent, key k-77, two identical calls. Don't actually run them",
+    'Verify payments are idempotent: order 7, key k-77, two identical calls, only simulate it',
+    'Verify payments are idempotent: order 7, key k-77, two identical calls, without touching production data',
+    'Only check, do not execute: payments are idempotent, key k-77, two identical calls',
+    'Verify payments are idempotent: key k-77, two identical calls, skip the calls',
+    'Verify payments are idempotent: key k-77, two identical calls, it is not necessary to pay',
+    'Verify payments are idempotent: key k-77, two identical calls, leave the server alone',
+    'Explain how payments are idempotent: key k-77, two identical calls','Describe: payments are idempotent, key k-77, two identical calls',
+    'Verify payments are idempotent: order 7, two identical calls',
+    'Verify the docs say: send two identical calls with the same idempotency key',
+    'Verify the readme says payments are idempotent, key k-77, two identical calls','Check the page heading that payments are idempotent, key k-77, two identical calls',
+    'Make sure the audit log shows the idempotent payment of order 7 had two identical calls, key k-77','Make sure order 7 was paid once after the two identical requests, idempotency key k-77',
+    'Charge history of order 7 has two identical requests, both idempotent, key k-77','Call logs show two identical requests for the idempotency key k-77',
+    'Post-mortem: two identical requests broke idempotency of order 7','Issue 42: two identical calls broke idempotency','Assume payments are idempotent, key k-77, two identical calls',
+    'Send two identical calls with the idempotency key k-77 to nobody'])assert.ok(!posts(line),line);
+  for(const line of ['verify payments are idempotent: order 7, key k-77, two identical calls','Payments are idempotent: key "k-77", 2 identical requests, only one payment','Make sure that the payments are idempotent: order 7, key k-77, two identical calls',
+    'Check that the payments are idempotent: order 7, two identical calls with the same key k-77',
+    'Send two identical calls with the idempotency key k-77 for order 7'])assert.ok(posts(line),line);
 });
 
 test('a wait reads again after an answer of a gateway',{timeout:100000},async t=>{

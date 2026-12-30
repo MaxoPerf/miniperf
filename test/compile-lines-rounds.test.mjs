@@ -588,6 +588,21 @@ test('a row named by a field value is locked by that value also when it is the o
   }
 });
 
+// Bug: a button cell with any input, a value with two spaces, or an ordinary word such as "passenger" lost the row, and the replay removed someone else.
+test('a row stays named by its field beside hidden inputs, input buttons and ordinary words, or the line is refused',{timeout:120_000},async t=>{
+  const row=(value,cell,name='')=>'<table><tr><td><input'+name+' value="'+value+'"></td><td>'+cell+'</td></tr></table>',button='<button>Remove</button>';
+  for(const [body,refused] of [[row('Tom','<input type="hidden" name="id" value="7">'+button)],[row('Tom','<input type="submit" value="Remove">')],
+    [row('Tom','<input type="checkbox">'+button)],[row('Tom',button,' name="passenger"')],[row('Tom',button+' Security team')],[row('Tom',button,' name="monkey"')],[row('Tom','<input type="text" aria-label="Note">'+button)],
+    ['<div class="row"><div><input value="Tom"></div><div><input type="email">'+button+'</div></div>'],[row('Tom  Reyes',button),true],
+    [row('Tom','<button>Pin</button>'+button),true],[row('Tom',button+' 2 tokens'),true],['<ul><li><textarea>Tom</textarea>'+button+'</li></ul>',true]]){
+    const w=await world(t,'<title>Event</title>'+body);
+    const out=await compile(w,[line('a',refused?'Remove Tom Reyes':'Remove Tom from the co-hosts')],scripted(Array(4).fill(input=>[{click:{ref:refOf(input.view.elements,/button "Remove"/)}},end])));
+    if(refused){assert.notEqual(out.lines[0].status,'compiled',JSON.stringify(out.lines[0].steps));continue;}
+    assert.equal(out.lines[0].status,'compiled',body+' '+out.lines[0].error);
+    assert.match(out.lines[0].steps[0].click.css??'',/input\[value="Tom"\]/,body+JSON.stringify(out.lines[0].steps));
+  }
+});
+
 // Bug: what the run typed itself was taken for the name of a row, and the line did not compile.
 test('a value that the line typed itself names no row',{timeout:90_000},async t=>{
   const w=await world(t,'<title>Profile</title><form onsubmit="return false"><input aria-label="First name"><button>Save</button></form>');

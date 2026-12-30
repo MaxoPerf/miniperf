@@ -10,26 +10,30 @@ export const apiDestinations=z.strictObject({
 export const apiAllow=apiDestinations.extend({calls:z.number().int().min(1).max(10000)});
 
 const writes:[RegExp,(typeof apiMethods)[number]][]=[
-  [/^(?:post|create|submit|place|add|register)\b/i,'POST'],[/^(?:put|replace|update)\b/i,'PUT'],
+  [/^(?:post|create|submit|place|add|register)\b(?!-)/i,'POST'],[/^(?:put|replace|update)\b/i,'PUT'],
   [/^patch\b/i,'PATCH'],[/^(?:delete|remove|get rid of)\b/i,'DELETE'],
 ];
 const acting:[RegExp,(typeof apiMethods)[number]][]=[[/\b(?:creates|submits|adds|registers)\b/i,'POST'],[/\breplaces\b/i,'PUT'],[/\b(?:deletes|removes)\b/i,'DELETE']];
 // What may stand before the verb of an order.
 const lead=/^(?:(?:please|now|also|first|next|finally|just|again|\p{L}+ly|(?:can|could|would) you|let's|(?:i|we)(?:'d| would)? (?:want|need|like|have) to|try to|go and|(?:at|on|in|to|with|using|against|from|as) ?(?=[,:]|$|\p{L}))[\s,:]*)+/iu;
 const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|his|her|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
-const asking=/^\W*(?:is|are|was|were|does|did|do|can|could|will|would|has|have|should|what|why|how|when|which|who)\s+(?!you(?!\p{L}))/iu;
-const forbids=[/(?:\b(?:not|never|without|no)|n['’]t)\s+(?:\p{L}+\s+)?(?:send|mak|pay|call|post|submit|fir|issu|plac|charg)/iu,
-  /(?:\b(?:never|without|avoid\p{L}*|do not|does not|must not|should not)|n['’]t)\b[^.;!]*?\b(?:send|sent|fir(?:e|ing)|submit|issu(?:e|ing))/iu,
-  /\b(?:dry[- ]?run|read[- ]only)\b|\bsend(?:s|ing)? nothing\b|\bnothing (?:is |gets |must be |may be |should be )?sent\b/i];
-/** "payments are idempotent: key k-1, two identical calls" orders the calls, whatever verb it starts with. A question orders none. */
+// "key k-77", "order 7", "two identical calls": the only things that may stand in a line that orders two equal calls.
+const keyPart=String.raw`(?:(?:with|using|and) )?(?:the )?(?:same )?(?:idempotency )?key ?[:=]? ?(?:"[^"]+"|'[^']+'|\x60[^\x60]+\x60|\$\{\w+\}|[\w.-]*\d[\w.-]*)`;
+const thingPart=String.raw`(?:for )?(?:the )?(?:order|payment|invoice|cart|basket|booking|transfer|refund|user|customer|item|product|subscription|ticket)s? (?:id |number )?#?[\w-]*\d[\w-]*`;
+const extra='(?:[,;]? (?:'+keyPart+'|with the same (?:idempotency )?key|'+thingPart+'|(?:expect )?(?:only |exactly )?(?:one|1|a single) [a-z]+))*';
+const calls='(?:two|2) identical (?:calls|requests)';
+const claimed=new RegExp('^(?:(?:verify|check|confirm|assert|ensure|make sure|prove|test)(?: that)? )?(?:the )?(?:orders?|payments?|invoices?|bookings?|transfers?|refunds?|requests?|calls?|posts?|(?:order|payment) (?:creation|requests|calls))'+
+  ' (?:is|are) idempotent[:,]?'+extra+'[,;:]? ((?:send|make) )?'+calls+extra+'\\.?$','i');
+const sent=new RegExp('^(?:send|make|fire|issue) '+calls+'(?=.* idempoten)'+extra+'\\.?$','i');
+/**
+ * Two equal calls are paid calls, so the whole line has to be this order: "payments are idempotent: order 7, key k-77, two identical calls",
+ * with the key or "send", or "Send two identical calls with the idempotency key k-77 for order 7". Any other word in the line and nothing is sent.
+ */
 export function ordersRepeat(instruction:string){
-  const line=instruction.replace(/https?:\/\/\S+/gi,' ');
-  if(!/\bidempoten/i.test(line)||!/\b(?:two|2) identical (?:calls|requests)\b/i.test(line)||/\?|\b(?:whether|if)\b/i.test(line)||
-      asking.test(line)||forbids.some(words=>words.test(line)))return false;
-  // A key in a line that checks what a text, a list or the docs say is what they name, no order for calls.
-  return !/\b(?:docs?|documentation|text|lists?|listed|logs?|page|heading|readme|guide|article|paragraph|message|says?|mentions?)\b/i.test(line)&&
-      /\bkey\s*[:=]?\s*(?:["'`][^"'`]+["'`]|\$\{\w+\}|[\w.-]*\d)/i.test(line)||
-    line.split(/[.;,:!\n]+(?:\s|$)|\b(?:and|then|but)\b/i).some(text=>/^(?:send|pay|make|post|submit|fire|issue|charge|place|call)\b/i.test(text.trim().replace(lead,'')));
+  const line=instruction.trim().replace(/\s+/g,' ');
+  if(line.length>300)return false;
+  const claim=claimed.exec(line);
+  return claim?!!claim[1]||new RegExp(' '+keyPart,'i').test(line):sent.test(line);
 }
 /** GET and the write methods that a sentence orders. "Get the latest post" and "items I can delete" order none. */
 export function sentenceMethods(instruction:string){
