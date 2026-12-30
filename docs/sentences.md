@@ -258,6 +258,16 @@ Other limits:
         - go: https://shop.example/users
         - ai: Confirm Carter is not suspended, his status must be Active
   ```
+- **A name that stands in a field.** "Remove Tom from the co-hosts" finds the row whose input holds Tom. Values of fields are never sent to the AI. MiniPerf compares them on your machine, and when a field holds a text that your sentence itself names, the AI learns only that this field holds that text. It never does so for a password field or for a secret. Here is the whole test:
+
+  ```yaml
+  scenarios:
+    event:
+      browser: {name: chrome}
+      steps:
+        - go: https://events.example/new
+        - ai: Remove Tom from the co-hosts
+  ```
 - **A picked element.** When a user picks the element of a line, every action on an element uses it, not only "Click".
 - **Values in guidance.** A value or an address written in the guidance of a line counts like one written in the line, with the same checks for secrets.
 - **Run-to-run changes.** When a sentence says that its target or value changes from run to run, the line comes back with `runtimeHint: {instruction, why}`. It never makes the line a Runtime AI line.

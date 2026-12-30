@@ -1,6 +1,6 @@
 // What MiniPerf shows an AI provider of an open page: a list of what can be used and read, the DOM in
-// parts and a masked screenshot. Attributes come from an allow list, field values are never read, and
-// every string passes the redaction below before it is returned.
+// parts and a masked screenshot. Attributes come from an allow list and field values are never sent: MiniPerf only
+// compares them here with the sentence, and says when a field holds a text that the sentence itself names. Every string passes the redaction below before it is returned.
 import type {ElementHandle,Frame,Page} from 'playwright-core';
 import {redactEvidenceText} from '../evidence.js';
 import {capture,mask,snapshot} from './runtime.js';
@@ -75,12 +75,26 @@ export function ancestorTest(){
 }
 type Within=ReturnType<typeof ancestorTest>;
 
-// Runs in the page, so it stands alone. Field values are never read: the one `value` used is the
+// Runs in the page, so it stands alone. No field value leaves it, see `said` below: the one `value` attribute used is the
 // caption of a button input. Frames of the same origin and open shadow roots are walked like the page.
-export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean}){
+export function readPage({secrets,css,dom,within,off,said=''}:{secrets:string[];css?:string;dom:boolean;within:Within;off?:boolean;said?:string}){
   const norm=(text:string|null|undefined)=>(text??'').replace(/\s+/g,' ').trim();
   const hidden=secrets.map(s=>norm(s).toLowerCase()).filter(Boolean);
   const holds=(text:string)=>hidden.some(s=>norm(text).toLowerCase().includes(s));
+  // The text of the sentence that a short field holds: its whole value, or a capitalized name among its words. Never for a password
+  // field or one that looks like it, also when a password is shown as text, and never for a text that has to do with a secret.
+  const named=(el:Element)=>{
+    if(!el.matches('input:not([type]),input[type=text i],input[type=search i],input[type=email i],input[type=tel i],input[type=url i]')||
+        /pass|pwd|secret|token|otp|pin\b|cvc|cvv|cc-|key/i.test(['autocomplete','name','id','aria-label','placeholder'].map(name=>el.getAttribute(name)).join(' ')))return;
+    const value=norm((el as HTMLInputElement).value).toLowerCase(),line=norm(said),low=line.toLowerCase();
+    if(!/\p{L}.*\p{L}|\p{L}{2}/u.test(value)||hidden.some(s=>s.includes(value)||value.includes(s)))return;
+    if(value.length>60)return;
+    for(let at=low.indexOf(value);at>=0;at=low.indexOf(value,at+1))
+      if(!/[\p{L}\p{N}]/u.test(low[at-1]??'')&&!/[\p{L}\p{N}]/u.test(low[at+value.length]??''))return line.slice(at,at+value.length);
+    // "the co-host called Tom" for a field that holds "Tom Reyes".
+    const words=new Set(value.match(/\p{L}+/gu));
+    return line.match(/(?<![\p{L}\p{N}])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}])/gu)?.find(word=>words.has(word.toLowerCase()));
+  };
   const dropped='script,style,noscript,template,meta,link,head,base,input[type=hidden i],[data-runtime-ai-redact]';
   const editable='[contenteditable]:not([contenteditable=false i])';
   const sealed='textarea,'+editable;
@@ -156,6 +170,8 @@ export function readPage({secrets,css,dom,within,off}:{secrets:string[];css?:str
     if(el.getAttribute('aria-pressed'))state.push(el.getAttribute('aria-pressed')==='true'?'pressed':'not pressed');
     const open=el.getAttribute('aria-expanded')??(tag==='summary'?String((el.parentElement as HTMLDetailsElement).open):null);
     if(open)state.push(open==='true'?'expanded':'collapsed');
+    const held=said&&named(subject);
+    if(held)state.push('holds "'+held+'"');
     const options=tag==='select'?[...(el as HTMLSelectElement).options].slice(0,60).map(option=>
       norm(option.label)+(option.hasAttribute('selected')?' (default)':'')+(option.disabled?' (disabled)':'')):undefined;
     const box=el.getBoundingClientRect();
@@ -305,9 +321,9 @@ export async function goneTexts(page:Page,secrets:readonly string[]){
   return texts.map(text=>clean(text));
 }
 
-export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false):Promise<Seen>{
+export async function pageView(page:Page,secrets:readonly string[],maxBytes=viewBytes,off=false,said=''):Promise<Seen>{
   const within=await page.evaluateHandle(ancestorTest);
-  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off});
+  const handle=await page.evaluateHandle(readPage,{secrets:[...secrets],dom:false,within,off,said});
   const {rows,title}=await handle.evaluate(({rows,title})=>({rows,title}));
   const clean=redactor(secrets);
   const lines=rows.map(row=>line(row as Row,clean));

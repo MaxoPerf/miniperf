@@ -91,7 +91,7 @@ It can click, type, choose from a list, press a key, hover, drag, give a file th
 
 A sentence such as `upload avatar.png as my picture` takes the file from the project folder. It needs `--trust-tools`, as an [`upload`](https://miniperf.io/library/ref-browser.html) step does. The AI gets the name of the file, never its content.
 
-It never sees the value of a field. MiniPerf compares it on your machine. A password field cannot be checked.
+It never sees the value of a field. MiniPerf compares it on your machine, and says that a field holds a text only when your sentence itself names that text, never for a password field or a secret. A password field cannot be checked.
 
 An older MiniPerf refuses a lock that holds `select`, `hover`, `drag`, `upload`, `assertValue`, `switchFrame` or `dialog`.
 

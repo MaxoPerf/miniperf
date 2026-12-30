@@ -493,3 +493,29 @@ test('a claim that names its state becomes a fixed check, not a question for eve
     assert.match(JSON.stringify(kept.lines[0]),/runtime/,said);
   }
 });
+
+// Bug: "remove Tom from the co-hosts" found no Tom, because the name stands in a field and no value is sent. Fix: a field
+// says that it holds a text that the sentence itself names. Nothing else of a value is sent, and nothing of a password.
+test('a field says that it holds a text that the line names, never another value or a password',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Event</title><ul><li><input aria-label="Co-host" value="Tom"><button>Remove</button></li>'+
+    '<li><input aria-label="Co-host" value="Ada"><button>Remove</button></li></ul><label>Password <input type="password" value="Tom"></label>'+
+    '<label>Shown password <input name="password" value="Tom"></label><label>Note <input value="Tomorrow"></label>'+
+    '<label>Code <input value="hunter2"></label><textarea aria-label="Story">Tom</textarea>');
+  const read=async line=>{const seen=await pageView(w.page,['hunter2'],undefined,false,line);await seen.dispose();return seen.view.elements;};
+  const rows=await read('Remove tom from the co-hosts, not hunter2');
+  const held=rows.filter(row=>row.includes('holds'));
+  assert.equal(held.length,1,rows.join('\n'));
+  assert.match(held[0],/textbox "Co-host" holds "tom"/);
+  assert.ok(!rows.join('\n').includes('Ada')&&!rows.join('\n').includes('Tomorrow'),rows.join('\n'));
+  // A name that is one word of a value, such as the first name.
+  await w.page.locator('[aria-label=Co-host]').first().evaluate(field=>{field.value='Tom Reyes';});
+  const first=(await read('Tom cannot make it, take him off')).filter(row=>row.includes('holds'));
+  assert.equal(first.length,2,first.join('\n'));
+  assert.ok(first.every(row=>!row.includes('Reyes')&&row.includes('holds "Tom"')),first.join('\n'));
+  // A line that names no value, and a view that is read for no line, say nothing of any field.
+  for(const rows of [await read('Remove the second co-host'),await read(undefined)])assert.ok(!rows.join('\n').includes('holds'),rows.join('\n'));
+  // The compiler hands the line to the view, so the AI sees it.
+  const views=[];
+  await compile(w,[line('a','Remove Tom from the co-hosts')],scripted([input=>{views.push(input.view.elements.join('\n'));return [{cannot:{reason:'no'}}];}]));
+  assert.match(views[0],/textbox "Co-host" holds "Tom"/);
+});

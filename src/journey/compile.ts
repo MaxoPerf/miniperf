@@ -64,7 +64,7 @@ export interface LiveDriver{
   tape?():readonly TapeEntry[];
   looks:{
     hide(values:readonly string[]):void;
-    view(maxBytes:number,hidden?:boolean):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
+    view(maxBytes:number,hidden?:boolean,said?:string):Promise<{url:string;title:string;elements:string[];truncated?:true;gone?:string[]}>;
     gone():Promise<string[]>;
     dom(css?:string,part?:number):Promise<{dom:string;part:number;parts:number}>;
     image(full:boolean):Promise<string>;
@@ -2529,7 +2529,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
               };
               const shape='answer with steps that end with {"continue":true} or {"done":true,"left":[]}';
               for(let round=1;!judged;){
-                const view=await looking.looks.view(look?8192:16384,drying);
+                const view=await looking.looks.view(look?8192:16384,drying,instruction);
                 let pinRef:number|undefined;
                 if(pin){
                   pinRef=await looking.looks.pinned?.(pin);

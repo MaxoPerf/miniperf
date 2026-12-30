@@ -635,8 +635,8 @@ export function liveDriver(bundle:Project,options:Settings){
    * The view of the page, and below it the frames that the page itself cannot read (another origin, at any depth), each read from inside.
    * Their numbers continue after the ones of the page, so one [n] names one element.
    */
-  async function viewWithFrames(page:Page,hide:string[],maxBytes:number,off=false):Promise<Seen>{
-    const main=await pageView(page,hide,maxBytes,off);
+  async function viewWithFrames(page:Page,hide:string[],maxBytes:number,off=false,said=''):Promise<Seen>{
+    const main=await pageView(page,hide,maxBytes,off,said);
     const parts:{from:number;seen:Seen}[]=[];
     const lines:string[]=[],number=(line:string)=>Number(/^\[(\d+)\]/.exec(line)?.[1]??0);
     const mainTop=Math.max(0,...main.view.elements.map(number));
@@ -648,7 +648,7 @@ export function liveDriver(bundle:Project,options:Settings){
       await owner?.dispose().catch(()=>{});
       if(!sealed||!frameAllowed(frame))continue;
       if(room<1024){cut=true;continue;}
-      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room,off);
+      const inside=await pageView({evaluateHandle:(...args:unknown[])=>(frame.evaluateHandle as (...a:unknown[])=>Promise<unknown>)(...args),url:()=>frame.url()} as unknown as Page,hide,room,off,said);
       const found=inside.view.elements.map(line=>line.replace(/^\[(\d+)\] /,(_,n)=>'['+(Number(n)+top)+'] (in a frame) '));
       lines.push(...found);
       room-=Buffer.byteLength(JSON.stringify(found));
@@ -667,12 +667,12 @@ export function liveDriver(bundle:Project,options:Settings){
   }
   const looks={
     hide(values:readonly string[]){local.push(...values);},
-    async view(maxBytes:number,hidden?:boolean){
+    async view(maxBytes:number,hidden?:boolean,said?:string){
       await forget();
       seenHidden=hidden===true;
       await seen?.dispose().catch(()=>{});
       // A page may still move on after a click, and the next one can be read.
-      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes,seenHidden);break;}
+      for(let turn=0;;turn++)try{seen=await viewWithFrames(await opened(),secrets(),maxBytes,seenHidden,said);break;}
       catch(error){if(turn>1||!/context was destroyed|frame was detached|frame got detached/i.test(String((error as Error).message)))throw error;await delay(300,undefined,{signal:currentSignal});}
       const gone=(await looks.gone()).map(text=>text.split('\n')[0]);
       return {...seen.view,...(gone.length&&{gone})};
