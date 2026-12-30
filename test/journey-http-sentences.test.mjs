@@ -25,7 +25,7 @@ async function listen(t,handler){
 async function setup(t,{line,answer,first,described=true,lines}){
   const dir=await mkdtemp(join(tmpdir(),'sentences '));
   t.after(()=>rm(dir,{recursive:true,force:true}));
-  const hits=[],bodies=[],asked=[],state={status:'confirmed',polls:0,ready:3},keys=new Set();
+  const hits=[],bodies=[],asked=[],state={status:'confirmed',polls:0,ready:3,gateway:[]},keys=new Set();
   const url=await listen(t,async(req,res)=>{
     let body='';
     for await(const chunk of req)body+=chunk;
@@ -34,6 +34,7 @@ async function setup(t,{line,answer,first,described=true,lines}){
     if(req.url==='/openapi.json')return send(200,{paths:{'/api/job':{get:{}},'/api/orders/{id}/payments':{post:{responses:{200:{},201:{}}}},'/api/login':{post:{}},'/graphql':{post:{}},'/api/orders':{post:{responses:{422:{}}}},'/api/orders/{id}':{get:{},patch:{enum:['confirmed']}},'/api/health':{get:{}},'/api/stats':{get:{}}}});
     if(req.url==='/api/login')return JSON.parse(body).password===password?send(200,{token}):send(403,{});
     if(req.url==='/api/stats')return send(200,{region:req.headers['x-shop-region']??''});
+    if(req.url==='/api/job'&&state.gateway.length)return send(state.gateway.shift(),{});
     if(req.url==='/api/job')return send(200,{status:++state.polls>=state.ready?'done':'running'});
     if(req.url==='/api/health')return send(200,{state:'ok'});
     if(req.url==='/graphql')return send(200,{data:{product:{name:'Teapot',price:32}}});
@@ -570,4 +571,45 @@ test('a line that waits reads until every check that follows the read holds',{ti
     assert.equal(first.code,0,line+'\n'+first.output);
     assert.equal(s.hits.filter(hit=>hit==='GET /api/job').length,3,line);
   }
+});
+
+// Bug: a question, or a line that forbids sending, sent the payments.
+test('a line that only asks, forbids sending or checks a text orders no calls',()=>{
+  const posts=line=>sentenceMethods(line).includes('POST');
+  for(const line of ['Is it true that payments are idempotent for order 7 with key k-77 for two identical calls',
+    'verify payments are idempotent: order 7, key k-77, two identical calls, dry run only',
+    'verify idempotency of order 7 with key k-77 for two identical calls, read-only',
+    'verify idempotency of order 7 with key k-77 for two identical calls but send nothing',
+    'verify idempotency of key k-77 with two identical calls, avoid sending them',
+    'verify idempotency of key k-77 with two identical calls and do not actually ever send them',
+    'check the docs say payments are idempotent for key k-77 with two identical calls',
+    'verify the list of idempotent operations names key k-77 for two identical calls',
+    'check that the text mentions idempotency, key k-77 and two identical requests'])assert.ok(!posts(line),line);
+  assert.ok(posts('verify payments are idempotent: order 7, key k-77, two identical calls'));
+});
+
+test('a wait reads again after an answer of a gateway',{timeout:100000},async t=>{
+  const s=await setup(t,{line:'Wait until the job is done',answer:(data,url)=>reply([job(url),done],'check')});
+  s.state.gateway=[502,503,504];s.state.ready=1;
+  const first=await s.run(run);
+  assert.equal(first.code,0,first.output);
+  assert.equal(s.hits.filter(hit=>hit==='GET /api/job').length,4);
+  // Without a wait such an answer fails at once.
+  const once=await setup(t,{line:'Check that the job is done',answer:(data,url)=>reply([job(url),done],'check')});
+  once.state.gateway=[503];
+  assert.notEqual((await once.run(run)).code,0);
+  assert.equal(once.hits.filter(hit=>hit==='GET /api/job').length,1);
+});
+
+test('a load run stops waiting when its hold-for ends',{timeout:100000},async t=>{
+  const s=await setup(t,{line:'Wait until the job is done',answer:(data,url)=>reply([job(url),done],'check')});
+  assert.equal((await s.run(run)).code,0);
+  const file=join(s.dir,'shop.yaml'),project=parse(await readFile(file,'utf8'));
+  project.execution[0]['hold-for']='3s';
+  await writeFile(file,stringify(project,{lineWidth:0}));
+  s.state.polls=0;s.state.ready=1000;
+  const failed=await s.run(frozen);
+  assert.notEqual(failed.code,0,failed.output);
+  assert.match(failed.output,/was still not "done" after [2-4] requests/);
+  assert.ok(s.state.polls<=4,String(s.state.polls));
 });

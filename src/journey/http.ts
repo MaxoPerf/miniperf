@@ -26,7 +26,7 @@ import {badPorts,decodeBody,decoders,defaultTransport,encodeBody,nullBodyStatus,
 // Ordinary runs read at most this much of one response, so a hostile or broken server cannot exhaust worker memory.
 const defaultResponseBytes=64*1024*1024;
 const utf8=new TextDecoder();
-type Context = {onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
+type Context = {/** When the hold-for of a load run ends, on the clock of performance.now(). */ pollEnds?:number; onRetry?:(status:number,attempt:number)=>Promise<void>; onSensitive?:(value:unknown,explicit:boolean)=>void; timing?:{latencyMs?:number;bytes?:number;connectMs?:number}; onFailure?:(item:FailurePreview,wire?:WireExchange)=>void; trace?:TraceSession; headerOverrides?:unknown; scopedHeadersOnly?:boolean; maxResponseBytes?:number; headers?: Record<string,string|null>; layers?:HeaderLayer[]; signal: AbortSignal; cookies: Map<string,string>; parts?:RequestParts; /** A platform started this run: a text body gets no content type of its own. */ platformRun?:boolean; /** A failed request keeps its whole exchange for the caller to mask. */ fullExchange?:boolean;
   /** The default parts, as the engine took them from the registry. */ builtin?:{transport:Transport;response:ResponseParts}};
 export const value = z.union([z.string(),z.number(),z.boolean()]);
 const fields = z.record(z.string(),value);
@@ -854,8 +854,11 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       }
       // A good answer that does not hold the awaited value yet is read again. A bad status is judged below.
       const awaited=policy&&'until' in policy?policy.until:undefined;
-      const pending=awaited&&status<300?unmet(status,text,awaited):undefined;
-      if(pending&&attempts<policy!.attempts){
+      // So is the answer of a gateway that cannot reach the job for a moment.
+      const gateway=[502,503,504].includes(status)&&spec.status!==status&&!awaited?.some(test=>test.kind==='status'&&test.equals===status);
+      const pending=!awaited?undefined:gateway?'the answer was still '+status:status<300?unmet(status,text,awaited):undefined;
+      // A load run starts no further read after the end of its hold-for.
+      if(pending&&attempts<policy!.attempts&&performance.now()+policy!.delayMs<(ctx.pollEnds??Infinity)){
         try {await delay(policy!.delayMs,undefined,{signal});}
         catch(error){signal.throwIfAborted();throw error;}
         attempts++;
