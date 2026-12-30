@@ -127,6 +127,23 @@ npx @maxoperf/miniperf ci --tests shop.yaml
 
 The app must be reachable from the CI job. See [MiniPerf in CI](docs/ci.md) for GitHub Actions, GitLab and reports.
 
+## Connect a coding agent (MCP)
+
+`miniperf mcp` is a local [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server. It lets Codex, Claude Code, Cursor and other MCP clients write, check, run and debug your tests. Add it to the MCP settings of your client:
+
+```json
+{
+  "mcpServers": {
+    "miniperf": {
+      "command": "npx",
+      "args": ["-y", "@maxoperf/miniperf", "mcp", "--workspace", "/absolute/path/to/project"]
+    }
+  }
+}
+```
+
+The server starts read-only and needs no account. Writes and local runs need startup flags and your approval. Codex uses a TOML file instead. See [Test with your coding agent](docs/assistants.md) for each client and the flags.
+
 ## Install the MiniPerf CLI
 
 `npx` needs no install. To type `miniperf` in place of `npx @maxoperf/miniperf`, install it once.

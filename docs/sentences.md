@@ -70,10 +70,10 @@ For a password write `${secret.NAME}`, as in `Sign in as mira with ${secret.PASS
 
 - `Search for a flight to Vienna on 1 April`
 - `Set the delivery date to 5 March 2027`
-- `Set the start time to 18:30 and the end time to 21:00`
+- `Set the start time to 18:30 and the end time to 9 pm`
 - `Set the setup window from 10 March 2027 to 11 March 2027`
 
-A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed. `One day later` or `tomorrow` names no date, so write the date itself. `Same day, but at 16:00` works when the page shows the day.
+A day without a year takes the year that the page shows. A full date is the safest. The lock keeps the date that compile typed. `3/4/2027` can mean March or April, so MiniPerf asks. `One day later` or `tomorrow` names no date, so write the date itself. `Same day, but at 16:00` works when the page shows the day.
 
 ## Files and dragging
 
@@ -147,7 +147,10 @@ In a scenario with `executor: http` a sentence can ask your API. See [HTTP sente
 - `Delete order 9`
 - `Add the note "Leave at the door" to order 7`
 - `Check that the response header x-api-version is 2`
+- `Check that deleting order 9 answers with no content`
 - `Sign in as tester@example.com with ${secret.PASSWORD}, then get my profile`
+
+The words of your API may be in another language than the sentence. `Check that order 7 is shipped` also fits an answer with `"status": "versendet"`.
 
 The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. It is sent once, to a sign-in address of your `baseURL` or of an address that the sentence names. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
 
@@ -163,6 +166,7 @@ When two things fit, MiniPerf asks you on a terminal. Without one the step fails
 | `Delete John` | John Carter or John Miller |
 | `Add a bag` | a cabin bag or a checked bag |
 | `Sort by price` | low to high or high to low |
+| `Set the date to 3/4/2027` | 3 April or 4 March |
 
 A failed step looks like this. The AI writes the question, so its words vary.
 
