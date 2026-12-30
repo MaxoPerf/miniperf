@@ -53,10 +53,10 @@ test('each state wait passes where the state holds and fails where it does not',
 });
 
 test('only a plain question or a bare claim is a check before the AI answers',()=>{
-  for(const line of ['Is the cart empty?','is 12c free? fail if not','Are there 25 users','The cart is empty','Order 1001 is Paid','Does the page show the total?'])
+  for(const line of ['Is the cart empty?','is 12c free? fail if not','Are there 25 users','The cart is empty','Order 1001 is Paid','Does the page show the total?','Book 7 still there?','Cancel request of order 7 still pending?','Search results empty?'])
     assert.equal(onlyAsks(line),true,line);
   for(const line of ['We are a couple and want to see flights to Rome','When I select the Evening shift and click Next','order 1003 has left the warehouse, update it to Shipped',
-    'Pay order 7 twice and check there is only one payment','can you press Go for me?','do the payment','I want what is on the first page','Add the mug','clear only the alert saying the ladder is due','remove the note that is about Milk'])
+    'Pay order 7 twice and check there is only one payment','can you press Go for me?','do the payment','I want what is on the first page','Add the mug','clear only the alert saying the ladder is due','remove the note that is about Milk','anyone should be able to see it, so enable public listing'])
     assert.equal(onlyAsks(line),false,line);
 });
 

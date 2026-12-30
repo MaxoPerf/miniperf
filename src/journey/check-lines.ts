@@ -3,8 +3,8 @@ import {readTextCheck} from './line-steps.js';
 
 // Which sentences only check something, and which waits prove what a sentence claims.
 // Word lists: a sentence they miss is handled as before, so they err on the side of missing.
-const act=String.raw`(?!(?:take|grab|switch|apply)(?!\p{L})[^,;.]*\b(?:should|must)\b)(?:click|tap|hit|push|type|enter|fill|open|take|grab|switch|apply|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|reserve|reschedule|resolve|rename|cancel|buy|drag|drop(?!-| ?down)|upload|attach|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
-const actsPlainly=new RegExp(String.raw`(?:^|[\n.;,]|(?<!\p{L})(?:and|then|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
+const act=String.raw`(?!(?:take|grab|switch|apply)(?!\p{L})[^,;.]*\b(?:should|must)\b)(?:click|tap|hit|push|type|enter|fill|open|take|grab|switch|apply|visit|navigate|go|press|add|delete|remove|choose|select|pick|tick|untick|log|sign|submit|send|save|search|book|reserve|reschedule|resolve|rename|cancel|buy|drag|drop(?!-| ?down)|upload|attach|enable|disable|activate|deactivate|turn (?:on|off)|clique[zr]?|klick[e]?|pulsa|clicca|haz clic)(?!\p{L})`;
+const actsPlainly=new RegExp(String.raw`(?:^|[\n.;,]|(?<!\p{L})(?:and|then|so|puis|ensuite|dann|danach|und|luego|después|poi|depois)(?!\p{L}))\s*(?:then\s+)?(?:please\s+)?`+act,'iu');
 // "Tester: tick Non-stop" and "Select DL118 -> seat 12C" act. "The page should show the heading: Search results" does not.
 const marked=new RegExp(String.raw`(?:->|→)|(?<!(?<!\p{L})(?:be|is|are|says?|reads?|shows?|equals?|contains?|displays?)\s?):\s*(?:please\s+)?`+act,'iu');
 const checks=/(?<!\p{L})(?:should|must|check|verify|assert|make sure|ensure|confirm|expect|prüf|stelle sicher|vérifi|assure|comprueb|verific|asegúr|controll|assicur|confira|controleer|sprawd|upewnij|провер|убед)/iu;
@@ -42,7 +42,9 @@ export const asksToAct=(sentence:string)=>
  *  there the provider says whether the line acts. */
 export function onlyAsks(sentence:string){
   const line=sentence.trim();
-  if(!isPromptQuestion(line)||orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line))return false;
+  if(!isPromptQuestion(line)||asksToAct(line))return false;
+  // "Book 7 still there?" and "Cancel request still pending?" start with a noun. A question mark keeps them from acting.
+  if(!/\?\W*$/.test(line)&&(orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line)))return false;
   if(/^\W*(?:is|are|was|were|does|did|has)\s/i.test(line))return true;
   return !/[,;]|[.!?]\s+\S|(?<!\p{L})(?:and|then|so|but|und|dann|et|puis|y|luego|e|poi|depois)(?!\p{L})/iu.test(line)&&
     !/^\W*(?:i|we|you|my|our|when|if|as|since|because|now|once|after|before|do|have|please)(?!\p{L})/iu.test(line);
@@ -60,11 +62,58 @@ const amounts=[
 /** Whether the sentence writes this small whole number as a word. */
 export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
 
-/** "The user count is 25" says "25 users": the number and the thing are both in the sentence, the thing maybe without its plural s. */
+const bare=(word:string)=>word.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+// Endings that make "confirmed" in French, Spanish, Portuguese, Italian and German, and the -a of an order ("Conferma").
+const foreign=/(?:é(?:e?s?)|[ai]d[oa]s?|at[oai]|iert|a)$/iu;
+/** One letter too many, missing, wrong, or two in the wrong order. */
+function oneSlip(a:string,b:string){
+  let start=0,end=0;
+  while(start<a.length&&a[start]===b[start])start++;
+  while(end<Math.min(a.length,b.length)-start&&a.at(-1-end)===b.at(-1-end))end++;
+  const x=a.slice(start,a.length-end),y=b.slice(start,b.length-end);
+  return x.length<=1&&y.length<=1||x.length===2&&y===x[1]+x[0];
+}
+/** Whether a sentence writes this word of an API in another language ("confirmée") or with one typing error ("confrimed"). A word that the API knows
+ *  itself is meant as it stands. "Delivery" is not "delivered", "expires" is not "expired", and a line that says "not" names no value this way. */
+export const sameWord=(sentence:string,value:string,known:(word:string)=>boolean)=>/^[a-z]{6,}$/i.test(value)&&!negated.test(sentence)&&
+  (sentence.match(/\p{L}{6,}/gu)??[]).some(word=>{
+    const a=bare(word),b=value.toLowerCase();
+    if(a.slice(0,3)!==b.slice(0,3)||a!==b&&known(word.toLowerCase()))return false;
+    if(a.slice(-2)===b.slice(-2)&&oneSlip(a,b))return true;
+    const stem=foreign.test(word.normalize('NFC'))&&/ed$/.test(b)?bare(word.normalize('NFC').replace(foreign,'')):'',own=b.slice(0,-2);
+    return stem.length>=5&&stem===own||stem.length>=6&&own.length>=6&&oneSlip(stem,own);
+  });
+const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erreichbar|en bonne santé|en marche|saludable|funciona|funziona|saudável)(?!\p{L})/iu;
+/** "Is the backend up?" and "the API is healthy" claim that its health says ok. A line that names a part, such as the database, claims more. */
+export const saysHealthy=(sentence:string,value:string)=>/^(?:ok|up|healthy|pass)$/i.test(value)&&wellWords.test(sentence)&&!negated.test(sentence)&&
+  content(sentence.replace(wellWords,' ')).every(word=>/^(?:api|backend|server|service|site|app|system|health|endpoint|whether|if|that|der|die|das|le|la|el|il)$/.test(word));
+
+/** The two days that "3/4/2027" can mean, unless the text says which number is the day. "13/4/2027" and "3.4.2027" have one reading. */
+export function twoReadings(text:string):[string,string]|undefined{
+  if(/(?<!\p{L})(?:(?:day|month)[- ]first|dd?[/-]mm?[/-]y+|mm?[/-]dd?[/-]y+)(?!\p{L})/iu.test(text))return;
+  const [,a,,b,year]=/(?<![\d/.-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d\d)(?![\d/-])/.exec(text)??[];
+  if(!a||!b||!year||Number(a)===Number(b)||Math.max(Number(a),Number(b))>12||!Number(a)||!Number(b))return;
+  const day=(month:string,date:string)=>(year.length===2?'20':'')+year+'-'+month.padStart(2,'0')+'-'+date.padStart(2,'0');
+  return [day(b,a),day(a,b)];
+}
+const hourWords='one two three four five six seven eight nine ten eleven twelve'.split(' ');
+const clock=new RegExp(String.raw`(?<![\p{L}\d:.])(?:(half|quarter) (past|to) )?(\d{1,2}|${hourWords.join('|')})(?:[:.](\d\d))?(?: o['\u2019]?clock)?\s?(a\.?m\.?|p\.?m\.?|in the (?:morning|afternoon|evening)|at night)(?!\p{L})`,'giu');
+/** Whether a sentence states this time of a time field (18:30) with a half of the day: "6:30 pm", "half past six in the evening". */
+export const saysTime=(sentence:string,value:string)=>/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value)&&[...sentence.matchAll(clock)].some(row=>{
+  const [,part,side,said,minutes,half]=row;
+  // "20 past 6 pm" and "ten to nine in the evening" say more than the hour. "From 6 to 9 pm" does not.
+  if(/(?<!(?<!\p{L})(?:from|between)\s+)(?<![\p{L}\d:.])(?:five|ten|fifteen|twenty(?:[- ]five)?|minutes?|\d+)\s+(?:past|to|after|before|till|of)\s+$/iu.test(sentence.slice(0,row.index)))return false;
+  const hour=/^\d/.test(said)?Number(said):hourWords.indexOf(said.toLowerCase())+1;
+  if(hour<1||hour>12||part&&minutes)return false;
+  const late=/^(?:p|in the (?:afternoon|evening)|at night)/i.test(half)&&!(/night/i.test(half)&&(hour<6||hour===12));
+  const total=(hour%12+(late?12:0))*60+(part?(side.toLowerCase()==='to'?-1:1)*(part.toLowerCase()==='half'?30:15):Number(minutes??0)),day=(total+1440)%1440;
+  return value===String(Math.floor(day/60)).padStart(2,'0')+':'+String(day%60).padStart(2,'0');
+});
+
+/** "The user count is 25" and "the number of users is 25" say "25 users". "Check user 25" names one user and counts nothing. */
 export function saysCount(sentence:string,text:string){
-  const [,number,thing]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[];
-  const said=sentence.toLowerCase().match(/\p{L}+|\d+(?:[.,:]\d+)*/gu)??[],one=(word:string)=>word.replace(/s$/,'');
-  return !!number&&!!thing&&!negated.test(sentence)&&said.filter(word=>/^\d/.test(word)).join()===number&&said.some(word=>one(word)===one(thing));
+  const [,number,things]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[],thing=things?.replace(/s$/,'')+'s?';
+  return !!number&&!negated.test(sentence)&&new RegExp(String.raw`(?<!\p{L})(?:${thing} (?:count|total)|(?:count|number|amount|total) of (?:all |the )*${thing}|total ${thing})(?: (?:is|are|be|should|must|equals?|shows?|says?|now|exactly))*[ :=]+${number}(?![.,:]?\d|\p{L})(?! (?:of|to|or|and) \d)`,'iu').test(sentence);
 }
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
@@ -199,10 +248,13 @@ type Waited={css?:unknown;condition?:unknown;message?:unknown}|undefined;
 /** A wait for a message proves what a wait for a visible element with these words proves. */
 const waited=(wait:Waited)=>typeof wait?.message==='string'?{css:':text("'+wait.message+'")',condition:'visible'}:wait;
 
+/** An element that starts with all that the line claims proves it: "7 dates are still free this spring". */
+const whole=(own:{how:string;text:string},sentence:string)=>own.how==='startsWith'&&saysWords(':has-text("'+own.text+'")','visible',sentence);
 /** Whether an action is a check of its own: it fails when the claim of the sentence is false. */
 export function proves(action:object,sentence:string){
   if('assertText' in action||'assertValue' in action)return true;
   const own=readTextCheck(action);
+  if(own&&whole(own,sentence))return true;
   if(own)return textOpWords[own.how].test(sentence)&&!negated.test(sentence)&&sentence.includes(own.text);
   const wait=waited((action as {wait?:Waited}).wait);
   if(typeof wait?.css!=='string'||typeof wait.condition!=='string')return false;
@@ -225,6 +277,7 @@ export function provesLine(action:object,sentence:string,name=''){
   const {assertText,assertValue}=action as Record<string,{expected?:unknown;css?:unknown}|undefined>,wait=waited((action as {wait?:Waited}).wait);
   const expected=assertText?.expected??assertValue?.expected,line=plain(sentence);
   const textOwn=readTextCheck(action);
+  if(textOwn&&whole(textOwn,sentence))return true;
   if(textOwn){
     // The element has to be the one that the sentence speaks of: all the words before "starts with" are in its name or its selector.
     const known=knownWords(name,textOwn.css);

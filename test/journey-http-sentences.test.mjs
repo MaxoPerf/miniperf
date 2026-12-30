@@ -256,11 +256,15 @@ test('a line that checks something needs a check of what it claims',{timeout:100
 });
 
 test('a check gets no write method, and a value nobody wrote is asked about',{timeout:100000},async t=>{
-  const s=await setup(t,{line:'Verify that I can delete order 7',answer:(data,url)=>{
-    assert.ok(!data.allow.methods.includes('DELETE'));
-    return reply([{request:{method:'DELETE',url:url+'/api/orders/7',bearer:'token',status:200}}]);
-  }});
-  assert.match((await s.run(run)).output,/may not send DELETE/);
+  // Bug: a question that starts with a word like an order ("Book 7 still there?") was offered every method. Fix: a question only reads.
+  for(const line of ['Verify that I can delete order 7','Book 7 still there?','Delete button of order 7 gone?']){
+    const s=await setup(t,{line,answer:(data,url)=>{
+      assert.ok(!data.allow.methods.includes('DELETE'),line);
+      return reply([{request:{method:'DELETE',url:url+'/api/orders/7',bearer:'token',status:200}}]);
+    }});
+    assert.match((await s.run(run)).output,/may not send DELETE/,line);
+    assert.ok(!s.hits.some(hit=>hit.startsWith('DELETE')),line);
+  }
   const post=await setup(t,{line:'Post a new order for one mug',answer:(data,url)=>reply([{request:{method:'POST',url:url+'/api/orders',bearer:'token',json:{productId:1,quantity:500}}}])});
   const no=await post.terminal(['run','shop.yaml','--plain','--trust-tools'],[['can read','y\r'],['Run these actions? [y/N]','n\r']]);
   assert.match(no.output,/does not name this method or a value/);
@@ -338,6 +342,23 @@ test('a verb of the line names the value that a read showed',{timeout:100000},as
   assert.equal((await s.run(frozen)).code,0);
   const bad=await setup(t,{line:'Confirm order 7',answer:patch('cancelled')});
   assert.match((await bad.run(run)).output,/must be written/);
+});
+
+// Bug: "vérifie qu'elle est confirmée", "confrimed" and "Conferma l'ordine 7" were refused, because the line does not hold "confirmed" letter by letter.
+// Fix: the word that the API shows is taken for the same word in another language or with one typing error.
+test('a word of the API may stand in the line in another language or with a typing error',{timeout:200000},async t=>{
+  for(const line of ['Récupère la commande 7 et vérifie qu\'elle est confirmée','pls chek order 7 is confrimed']){
+    const s=await setup(t,{line,answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')])});
+    const good=await s.run(run);
+    assert.equal(good.code,0,good.output);
+    s.state.status='pending';
+    assert.notEqual((await s.run(frozen)).code,0,line);
+  }
+  const other=await setup(t,{line:'Récupère la commande 7 et vérifie qu\'elle est expédiée',answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')])});
+  assert.match((await other.run(run)).output,/expected value must be written in the instruction/);
+  const write=await setup(t,{line:'Conferma l\'ordine 7',answer:(data,url)=>reply([{request:{method:'PATCH',url:url+'/api/orders/7',bearer:'token',json:{status:'confirmed'}}}])});
+  const sent=await write.run(run);
+  assert.ok(!/must be written in the instruction/.test(sent.output),sent.output);
 });
 
 test('later reads do not push out the first answer',{timeout:100000},async t=>{

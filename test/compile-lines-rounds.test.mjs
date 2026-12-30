@@ -415,3 +415,61 @@ test('a repeated action later in a line gets its own note after the line went on
   assert.equal(out.lines[0].status,'compiled',out.lines[0].error);
   assert.equal(out.lines[0].steps.length,2);
 });
+
+// Bug: a form with several pages has the same "Next" on each. The second click was taken for a repeated answer and the line failed.
+// Fix: such a button is meant again once something was filled in or chosen after its last click.
+test('the Next button of a form with several pages is clicked on each page that was filled in',{timeout:90_000},async t=>{
+  const wizard='<title>Join</title><div id="p1"><label>Name <input id="n"></label></div><div id="p2" hidden><label><input type="checkbox" id="sat">Saturday</label></div><div id="p3" hidden>Review</div>'+
+    '<button id="next" onclick="const p=[1,2,3].find(i=>!document.getElementById(\'p\'+i).hidden);if(p<3){document.getElementById(\'p\'+p).hidden=true;document.getElementById(\'p\'+(p+1)).hidden=false;}">Next</button>';
+  const w=await world(t,wizard);
+  const next=click(/button "Next"/),type=input=>({type:{ref:refOf(input.view.elements,/textbox "Name"/),value:'Noa'}});
+  const done=await compile(w,[line('a','Apply as Noa for Saturday and go to the review')],scripted([
+    input=>[type(input),next(input),{continue:true}],input=>[click(/checkbox "Saturday"/)(input),next(input),{continue:true}],[end]]));
+  assert.equal(done.lines[0].status,'compiled',done.lines[0].error);
+  assert.equal(done.lines[0].steps.length,4);
+  assert.equal(await w.page.locator('#p3').isVisible(),true);
+  // Nothing new was entered since: that is the same answer twice.
+  const again=await world(t,wizard);
+  const twice=await compile(again,[line('a','Enter Noa and go on')],scripted([input=>[type(input),next(input),{continue:true}],input=>[next(input),end]]));
+  assert.equal(twice.lines[0].steps.length,2);
+});
+test('the expected text may end with the full stop of the page, and a text that starts with the whole claim proves it',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Hall</title><p id="free">7 dates are still free this spring.</p><p id="other">3 dates are taken.</p>');
+  const text='Check that 7 dates are still free this spring',ref=input=>refOf(input.view.elements,/7 dates/);
+  for(const step of [input=>({assertText:{ref:ref(input),expected:'7 dates are still free this spring.'}}),input=>({checkText:{ref:ref(input),startsWith:'7 dates are still free this spring'}})]){
+    const got=await compile(w,[line('a',text)],scripted([input=>[{line:'check'},step(input),end]]));
+    assert.equal(got.lines[0].status,'compiled',got.lines[0].error);
+  }
+});
+
+// Bug: "highest first" needs two clicks on the column header. The second was dropped as a repeated answer, and the list stayed sorted the wrong way without a word.
+// Fix: a line that orders a sorting may click the header again after it saw what the first click did.
+test('a column header is clicked a second time when the line wants the other order',{timeout:90_000},async t=>{
+  const table='<title>Orders</title><table><tr><th><a id="total" href="#" onclick="const d=this.dataset;d.dir=d.dir===\'asc\'?\'desc\':\'asc\';document.getElementById(\'dir\').textContent=d.dir;return false">Total</a></th></tr></table><p id="dir">none</p><button id="add" onclick="fetch(\'/hit\')">Add</button><button>+</button><button>Margherita</button>';
+  const total=click(/link "Total"/),add=click(/button "Add"/);
+  for(const text of ['Sort orders by total, highest first','show the most expensive orders at the top','order by Total descending']){
+    const w=await world(t,table);
+    const got=await compile(w,[line('a',text)],scripted([input=>[total(input),{continue:true}],input=>[total(input),end]]));
+    assert.equal(got.lines[0].steps?.length,2,text+' '+got.lines[0].error);
+    assert.equal(await w.page.locator('#dir').textContent(),'desc');
+  }
+  // Two in one answer, a line without a sorting, and a control that is no column header stay one click.
+  for(const [text,pick,answers] of [['Sort orders by total',total,input=>[[total(input),total(input),end]]],['Open the total',total],['Add the order and show the highest first',add],['Add the cheapest one first',click(/button "\+"/)],['Order the pizza delivered by noon',click(/button "Margherita"/)]]){
+    const w=await world(t,table);
+    const got=await compile(w,[line('a',text)],scripted(answers?[input=>answers(input)[0]]:[input=>[pick(input),{continue:true}],input=>[pick(input),end]]));
+    assert.equal(got.lines[0].steps?.length,1,text);
+  }
+});
+
+// Bug: "5/6/2027" was typed as one of its two readings without a word, the one wrong step without a message in 458 hidden sentences.
+// Fix: MiniPerf refuses the choice, and the AI asks which day is meant.
+test('a date that can be read two ways is asked about, never chosen',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Event</title><label>Event date <input type="date" id="date"></label>');
+  const type=value=>input=>({type:{ref:refOf(input.view.elements,/Event date/),value}});
+  const asked=await compile(w,[line('a','Set the event date to 5/6/2027')],scripted([input=>[type('2027-06-05')(input),end],
+    input=>{assert.match(input.note,/2027-06-05 or 2027-05-06/);return [{ask:{question:'Which day is meant?',choices:['5 June 2027','6 May 2027']}}];}]));
+  assert.notEqual(asked.lines[0].status,'compiled');
+  assert.equal(await w.page.locator('#date').inputValue(),'','nothing was typed');
+  const clear=await compile(w,[line('a','Set the event date to 15/6/2027')],scripted([input=>[type('2027-06-15')(input),end]]));
+  assert.equal(clear.lines[0].status,'compiled',clear.lines[0].error);
+});
