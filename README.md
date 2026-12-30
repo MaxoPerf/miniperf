@@ -138,6 +138,8 @@ miniperf --version
 
 In a clone or the unzipped repository, write `npx @maxoperf/miniperf@latest`. Without `@latest`, npm takes the folder for the package and finds no command.
 
+MiniPerf sends one anonymous message about the command when it ends, which `MINIPERF_TELEMETRY=0` turns off. See [usage data](docs/telemetry.md).
+
 MiniPerf also runs your JMeter, k6, Gatling and Locust tests. See [load executors](docs/executors.md).
 
 ## Check the first book

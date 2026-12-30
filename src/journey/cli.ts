@@ -49,6 +49,7 @@ import {gateMessage,NeedsPage,ProviderRequired,type GateRow,type OpenLine} from 
 import {deterministic} from './deterministic.js';
 import {isAddress,missingProject,loadFlags,quickNotice,saveQuickFile} from './quick.js';
 import {miniperf} from '../command.js';
+import {noteRun,noteStopped} from '../usage.js';
 
 // Expansion may re-serialise an unchanged project. Only a different project is a reviewed one.
 function sameProject(a:string,b:string){
@@ -474,7 +475,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     if(concurrency!==undefined&&!config)throw Error('Use --runtime-concurrency and --runtime-queue-limit with --runtime-provider and --runtime-budget');
     if(concurrency!==undefined&&free)throw Error('--runtime-concurrency and --runtime-queue-limit do not apply to the free runtime');
     const controller=new AbortController();
-    const stop=()=>controller.abort();
+    const stop=()=>{noteStopped();controller.abort();};
     process.on('SIGINT',stop);
     process.on('SIGTERM',stop);
     try{
@@ -496,6 +497,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
       const open=yamls.flatMap(group=>previewApiIntent(group.yaml,group.name?groupIntentLock(intentLock,group.name):intentLock).open);
       applyAiDefaults(v,{role:'compile',needed:open.length>0,managed:false,detect:true});
       const compiler=role('compile-');
+      noteRun({script:'journey',executors:[v.executor],ai:{compile:open.length>0&&!!compiler,runtime:!!config}});
       if(open.length&&compiler&&!v.json)console.error('Compiling '+open.length+' step'+(open.length===1?'':'s')+' with '+compiler.provider+'…');
       const compileKey=compiler?.key?bindings([compiler.key])[compiler.key]:undefined;
       if(compiler?.key&&!compileKey)throw Error('Empty compile provider key binding');
@@ -856,7 +858,7 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
   if(ipcOptions&&command!=='run') throw Error('Journey controls require run');
   const controller=new AbortController();
   const {signal}=controller;
-  const stop=()=>controller.abort();
+  const stop=()=>{noteStopped();controller.abort();};
   let stoppedByUser=false;
   // A managed supervisor escalates from graceful SIGINT to cancellation via SIGTERM.
   const drain=assignment?new AbortController():undefined;
@@ -1056,9 +1058,13 @@ async function journey(command:string,args:string[],call:{interactive?:boolean})
     aggregator.liveWindowMs=liveWindowMs;
     let users={active:0,stopped:0};
     let meta:{title:string;users?:number;durationMs?:number}={title:basename(file)};
-    if(!v.json)try {
-      const plans=planJourney(file,{...selection,lenient:true});
-      meta={title:basename(file),users:plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0),
+    try {
+      const kinds:string[]=[];
+      const plans=planJourney(file,{...selection,lenient:true,onPlan:kind=>kinds.push(kind)});
+      const users=plans.reduce((n,p)=>n+p.concurrency*p.browsers.length,0);
+      noteRun({script:'journey',executors:plans.map((p,at)=>p.driver??p.browserDriver??(kinds[at]==='http'?'http':'journey')),
+        browsers:plans.flatMap((p,at)=>p.driver||kinds[at]==='http'?[]:p.browsers),users,ai:{compile:!!(shared||compiler),runtime:!!(shared||runtime)}});
+      if(!v.json)meta={title:basename(file),users,
         ...(plans.every(p=>p.durationMs!==null)&&{durationMs:Math.max(...plans.map(p=>p.durationMs!))})};
     }catch{/* The run itself reports an invalid project. */}
     // The live view takes the screen and keys, so it opens after preparation and its questions.

@@ -60,9 +60,8 @@ class Live:
         if self.off or reporter is None:
             return
         try:
-            start = getattr(self.xml, 'suite_start', None)
-            start = start.as_utc() if start is not None else datetime.fromtimestamp(self.xml.suite_start_time, timezone.utc)
-            line = (json.dumps(dict(timestamp=start.isoformat(), case=ET.tostring(reporter.to_xml(), encoding='unicode'))) + '\\n').encode('ascii')
+            # The report has one time for all cases. Give each case the time when it ended.
+            line = (json.dumps(dict(timestamp=datetime.now(timezone.utc).isoformat(), case=ET.tostring(reporter.to_xml(), encoding='unicode'))) + '\\n').encode('ascii')
             self.written += len(line)
             if self.written > ${limit}:
                 self.off = True

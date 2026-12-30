@@ -82,7 +82,7 @@ Create `local.json` in the npm project, replacing the executable path with the v
 }
 ```
 
-Run `miniperf -n local.json` in the same shell. This sends a request only to the loopback target and writes local run artifacts. If using a copied managed cache instead of an installed executable, replace `path` with `cache-dir` pointing to the restored cache. Keep `downloads-disabled` enabled for offline runs.
+Run `miniperf -n local.json` in the same shell. This sends a request only to the loopback target and writes local run artifacts. MiniPerf also tries to send [usage data](telemetry.md) when a command ends, so set `MINIPERF_TELEMETRY=0` first on a machine without a network; `MINIPERF_DISABLE_DOWNLOADS` also keeps it silent. If using a copied managed cache instead of an installed executable, replace `path` with `cache-dir` pointing to the restored cache. Keep `downloads-disabled` enabled for offline runs.
 
 ## Upgrade and uninstall
 

@@ -9,6 +9,7 @@ import {compileConfig} from '../config.js';
 import {compilePlan, isObject} from '../plan.js';
 import type {ActiveControlRegistry} from '../controls/registry.js';
 import {parseDocument} from 'yaml';
+import {childUsageEnv} from '../usage.js';
 
 const MAX_SOURCE_BYTES = 64 * 1024;
 const MAX_REQUESTS = 100;
@@ -238,7 +239,7 @@ export class LocalRunSessions {
         env:{PATH:safeSystemPath,HOME:dir,TMPDIR:dir,XDG_CONFIG_HOME:dir,XDG_CACHE_HOME:dir,LANG:'C',
           K6_MAX_REDIRECTS:'0',K6_NO_USAGE_REPORT:'true',K6_DISCARD_RESPONSE_BODIES:'true',
           MINIPERF_CONTROL_SOCKET:handle.socketPath,MINIPERF_CONTROL_TOKEN:handle.token,MINIPERF_CONTROL_RUN_ID:handle.runId,
-          MINIPERF_CONTROL_SESSION_ID:handle.sessionId,MAXOPERF_RUNNER_ID:handle.runnerId}});
+          MINIPERF_CONTROL_SESSION_ID:handle.sessionId,MAXOPERF_RUNNER_ID:handle.runnerId,...childUsageEnv()}});
       const groupSignal=(signal:NodeJS.Signals)=>{
         if (!child.pid) return;
         try {process.kill(-child.pid,signal);} catch (err) {if ((err as NodeJS.ErrnoException).code!=='ESRCH') throw err;}

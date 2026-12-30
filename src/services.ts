@@ -220,7 +220,7 @@ export function createBuiltinReporter(name:string, spec:Record<string,unknown>, 
       functional.push({
         suite:typeof event.scenarioRef==='string' ? event.scenarioRef : 'functional',
         label:event.label, status:unknown ? 'broken' : event.status as Functional['status'],
-        timestamp:event.timestamp, elapsed,
+        timestamp:event.timestampAtEnd ? event.timestamp-(elapsed ?? 0) : event.timestamp, elapsed,
         message:typeof event.message==='string' && event.message ? event.message : unknown ? 'Unknown test outcome' : '',
       });
     }, async flush() {

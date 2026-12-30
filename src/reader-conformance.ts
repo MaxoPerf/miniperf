@@ -42,7 +42,7 @@ export function conformReader({plugin, packageName, id, reader, good, expect, ma
   async function run(dir: string, artifacts = 'results') {
     await writeFile(join(dir, 'run.json'), JSON.stringify({settings: {'artifacts-dir': artifacts, plugins: [packageName]},
       execution: [{executor: 'external-results-loader', 'data-file': 'input.dat', 'data-format': format, ...config, scenario: {}}]}));
-    const env: NodeJS.ProcessEnv = {...process.env, MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1'};
+    const env: NodeJS.ProcessEnv = {...process.env, MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', MINIPERF_TELEMETRY: '0'};
     const out = await promisify(execFile)(process.execPath, ['--import', offline, cli, '-n', 'run.json'], {cwd: dir, timeout: 30000, env});
     assert.ok(!out.stderr.includes(networkUse), networkUse);
     const rows = (await readFile(join(dir, artifacts, 'maxoperf-kpis.ldjson'), 'utf8')).trim().split('\n').filter(Boolean).map(l => JSON.parse(l) as {label?: string; executor?: string; scenario_id?: string; scenario_ref?: string});
@@ -91,7 +91,7 @@ export function conformReader({plugin, packageName, id, reader, good, expect, ma
     const dir = await project(t, good);
     await writeFile(join(dir, 'run.json'), JSON.stringify({settings: {'artifacts-dir': 'r', plugins: [packageName]},
       execution: [{executor: 'external-results-loader', 'data-file': 'input.dat', 'data-format': `${id}:absent`, scenario: {}}]}));
-    await assert.rejects(promisify(execFile)(process.execPath, [cli, '-n', 'run.json'], {cwd: dir, timeout: 30000, env: {...process.env, MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1'}}),
+    await assert.rejects(promisify(execFile)(process.execPath, [cli, '-n', 'run.json'], {cwd: dir, timeout: 30000, env: {...process.env, MINIPERF_ALLOW_UNSIGNED_PLUGINS: '1', MINIPERF_TELEMETRY: '0'}}),
       (e: Failed) => /No reader registered/.test(e.stdout + e.stderr));
   });
 }

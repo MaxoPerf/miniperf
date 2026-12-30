@@ -36,6 +36,10 @@ A runtime AI step asks a provider for a decision for every user and iteration, w
 
 Push the project with `miniperf cloud push` and run it on managed workers. One plan allows up to 10,000 concurrent users; beyond that, ask MaxoPerf for capacity.
 
+## Does MiniPerf send data about my use?
+
+One anonymous message when a command ends: the command, engines, a range of users and the result, without file names, addresses or error text. `MINIPERF_TELEMETRY=0`, `DO_NOT_TRACK=1` and `telemetry: false` in `~/.miniperf-rc` each turn it off. See [Usage data](telemetry.md).
+
 ## Does a project read my environment variables?
 
 Not on its own. A `${secret.NAME}` value comes from `--secret NAME`, `.miniperf/secrets.env`, the store set with `miniperf secret set NAME`, or a hidden prompt on a terminal. The prompt may offer to use an environment variable of that name, and only if you answer yes.
