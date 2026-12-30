@@ -82,6 +82,14 @@ const wellWords=/(?<!\p{L})(?:healthy|up|running|alive|online|gesund|läuft|erre
 export const saysHealthy=(sentence:string,value:string)=>/^(?:ok|up|healthy|pass)$/i.test(value)&&wellWords.test(sentence)&&!negated.test(sentence)&&
   content(sentence.replace(wellWords,' ')).every(word=>/^(?:api|backend|server|service|site|app|system|health|endpoint|whether|if|that|der|die|das|le|la|el|il)$/.test(word));
 
+/** The two days that "3/4/2027" can mean, unless the text says which number is the day. "13/4/2027" and "3.4.2027" have one reading. */
+export function twoReadings(text:string):[string,string]|undefined{
+  if(/(?<!\p{L})(?:(?:day|month)[- ]first|dd?[/-]mm?[/-]y+|mm?[/-]dd?[/-]y+)(?!\p{L})/iu.test(text))return;
+  const [,a,,b,year]=/(?<![\d/.-])(\d{1,2})([/-])(\d{1,2})\2(\d{4}|\d\d)(?![\d/-])/.exec(text)??[];
+  if(!a||!b||!year||Number(a)===Number(b)||Math.max(Number(a),Number(b))>12||!Number(a)||!Number(b))return;
+  const day=(month:string,date:string)=>(year.length===2?'20':'')+year+'-'+month.padStart(2,'0')+'-'+date.padStart(2,'0');
+  return [day(b,a),day(a,b)];
+}
 const hourWords='one two three four five six seven eight nine ten eleven twelve'.split(' ');
 const clock=new RegExp(String.raw`(?<![\p{L}\d:.])(?:(half|quarter) (past|to) )?(\d{1,2}|${hourWords.join('|')})(?:[:.](\d\d))?(?: o['\u2019]?clock)?\s?(a\.?m\.?|p\.?m\.?|in the (?:morning|afternoon|evening)|at night)(?!\p{L})`,'giu');
 /** Whether a sentence states this time of a time field (18:30) with a half of the day: "6:30 pm", "half past six in the evening". */

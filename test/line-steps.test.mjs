@@ -1,7 +1,7 @@
 // tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {asksForThanks,goodNews,saysCount,saysTime,sameWord,saysHealthy} from '../dist/journey/check-lines.js';
+import {asksForThanks,goodNews,saysCount,saysTime,twoReadings,sameWord,saysHealthy} from '../dist/journey/check-lines.js';
 import {localStep,ownStep,ownScript,ownCode,readTextCheck} from '../dist/journey/line-steps.js';
 
 const grab='fe'+'tch';
@@ -308,4 +308,10 @@ test('a time with its half of the day is the time that a time field takes',()=>{
   for(const [line,value] of [['it runs from 6:30 pm to 9 pm','18:30'],['it runs from 6:30 pm to 9 pm','21:00'],['the doors open at half past six in the evening and we finish at nine at night','18:30'],
     ['the doors open at half past six in the evening and we finish at nine at night','21:00'],['at 12 am','00:00'],['at 12 pm','12:00'],['quarter to one p.m.','12:45'],['at two at night','02:00'],['at 9 in the morning','09:00']])assert.ok(saysTime(line,value),line+' '+value);
   for(const [line,value] of [['it runs from 6:30 pm','06:30'],['at 9','21:00'],['at 9 am','21:00'],['at 13 pm','13:00'],['9 pm','21:30']])assert.ok(!saysTime(line,value),line+' '+value);
+});
+
+test('a date of numbers that can be read two ways has both readings, any other has none',()=>{
+  assert.deepEqual(twoReadings('the event is on 5/6/2027'),['2027-06-05','2027-05-06']);
+  assert.deepEqual(twoReadings('date: 05-06-27'),['2027-06-05','2027-05-06']);
+  for(const text of ['on 15/6/2027','on 6/15/2027','on 6/6/2027','am 5.6.2027','on 2027-05-06','on 5 June 2027','5/6 of the seats','on 5/6/2027 (day first)','as DD/MM/YYYY: 5/6/2027','room 5/6/2027-1'])assert.equal(twoReadings(text),undefined,text);
 });

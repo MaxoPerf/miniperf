@@ -441,3 +441,35 @@ test('the expected text may end with the full stop of the page, and a text that 
     assert.equal(got.lines[0].status,'compiled',got.lines[0].error);
   }
 });
+
+// Bug: "highest first" needs two clicks on the column header. The second was dropped as a repeated answer, and the list stayed sorted the wrong way without a word.
+// Fix: a line that orders a sorting may click the header again after it saw what the first click did.
+test('a column header is clicked a second time when the line wants the other order',{timeout:90_000},async t=>{
+  const table='<title>Orders</title><table><tr><th><a id="total" href="#" onclick="const d=this.dataset;d.dir=d.dir===\'asc\'?\'desc\':\'asc\';document.getElementById(\'dir\').textContent=d.dir;return false">Total</a></th></tr></table><p id="dir">none</p><button id="add" onclick="fetch(\'/hit\')">Add</button>';
+  const total=click(/link "Total"/),add=click(/button "Add"/);
+  for(const text of ['Sort orders by total, highest first','show the most expensive orders at the top','order by Total descending']){
+    const w=await world(t,table);
+    const got=await compile(w,[line('a',text)],scripted([input=>[total(input),{continue:true}],input=>[total(input),end]]));
+    assert.equal(got.lines[0].steps?.length,2,text+' '+got.lines[0].error);
+    assert.equal(await w.page.locator('#dir').textContent(),'desc');
+  }
+  // Two in one answer, a line without a sorting, and a control that sends something stay one click.
+  for(const [text,pick,answers] of [['Sort orders by total',total,input=>[[total(input),total(input),end]]],['Open the total',total],['Add the order and show the highest first',add]]){
+    const w=await world(t,table);
+    const got=await compile(w,[line('a',text)],scripted(answers?[input=>answers(input)[0]]:[input=>[pick(input),{continue:true}],input=>[pick(input),end]]));
+    assert.equal(got.lines[0].steps?.length,1,text);
+  }
+});
+
+// Bug: "5/6/2027" was typed as one of its two readings without a word, the one wrong step without a message in 458 hidden sentences.
+// Fix: MiniPerf refuses the choice, and the AI asks which day is meant.
+test('a date that can be read two ways is asked about, never chosen',{timeout:90_000},async t=>{
+  const w=await world(t,'<title>Event</title><label>Event date <input type="date" id="date"></label>');
+  const type=value=>input=>({type:{ref:refOf(input.view.elements,/Event date/),value}});
+  const asked=await compile(w,[line('a','Set the event date to 5/6/2027')],scripted([input=>[type('2027-06-05')(input),end],
+    input=>{assert.match(input.note,/2027-06-05 or 2027-05-06/);return [{ask:{question:'Which day is meant?',choices:['5 June 2027','6 May 2027']}}];}]));
+  assert.notEqual(asked.lines[0].status,'compiled');
+  assert.equal(await w.page.locator('#date').inputValue(),'','nothing was typed');
+  const clear=await compile(w,[line('a','Set the event date to 15/6/2027')],scripted([input=>[type('2027-06-15')(input),end]]));
+  assert.equal(clear.lines[0].status,'compiled',clear.lines[0].error);
+});

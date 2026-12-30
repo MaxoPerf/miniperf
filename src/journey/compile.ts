@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,sameWord,saysHealthy,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,twoReadings,sameWord,saysHealthy,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -795,6 +795,13 @@ export function turnsPage(done:readonly object[],action:object,name:string){
   if(!('click' in action)||!/^\W*(?:next|continue|weiter|suivant|continuer|siguiente|continuar|avanti|continua|próximo|seguinte|volgende|dalej)(?: (?:step|page|schritt|seite|étape|página|paso|pagina|passo))?\W*$/iu.test(name))return false;
   const last=done.findLastIndex(earlier=>isDeepStrictEqual(earlier,action));
   return done.slice(last+1).some(row=>['type','select','check','click'].some(kind=>kind in row)&&!done.slice(0,last).some(earlier=>isDeepStrictEqual(earlier,row)));
+}
+const sorts=/(?<!\p{L})(?:sort\p{L}*|(?:re)?order(?:ed)? (?:\p{L}+ )*by|(?:de|a)scending|desc|asc|(?:highest|lowest|biggest|largest|smallest|newest|oldest|latest|earliest|cheapest|most expensive)(?: \p{L}+)* (?:first|last|at the top|on top)|sortier\p{L}*|absteigend|aufsteigend|orden(?:a|ar|e) (?:\p{L}+ )*por|de mayor a menor|de menor a mayor|tri(?:e|er|ez)|décroissant|croissant|ordina\p{L}* (?:\p{L}+ )*per|decrescente|crescente)(?!\p{L})/iu;
+/** A column header sorts one way with the first click and the other way with the second. A line that orders a sorting may click it twice, after a look
+ *  at what the first click did. A control that sends, adds or removes something is never such a header. */
+export function turnsOrder(done:readonly object[],action:object,name:string,line:string){
+  return 'click' in action&&sorts.test(line)&&isDeepStrictEqual(done.at(-1),action)&&!isDeepStrictEqual(done.at(-2),action)&&
+    !/(?<!\p{L})(?:add|buy|order|cart|basket|submit|save|delete|remove|pay|send|book|confirm|create|checkout|next|previous|\d+)(?!\p{L})/iu.test(name);
 }
 /** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
 function equals(elements:readonly string[],ref:unknown,line:string){
@@ -2662,6 +2669,9 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                       throw Error('the line says what should be possible, so MiniPerf does not say yes for it. When it is meant, write - dialog: accept as a step before it');
                     if(kinds&&!Object.hasOwn(raw,kinds[done.length]??''))throw Error('expected action sequence ['+kinds.join(', ')+']');
                     const word=(raw.type as Fields|undefined)?.value;
+                    const readings=twoReadings(guidance);
+                    if(typeof word==='string'&&readings?.includes(word))
+                      throw Error('the date of the line can be '+readings.join(' or ')+'. Never choose for the user: answer "ask" with these two dates as choices, each with the name of its month');
                     ref=(Object.values(raw)[0] as Fields|undefined)?.ref;
                     chosen=/"([^"]*)"/.exec((view as {elements:string[]}).elements.find(item=>item.startsWith('['+String(ref)+']'))??'')?.[1]??'';
                     if(typeof word==='string'&&confirmWord(instruction,word)&&!(view as {elements:string[]}).elements.some(item=>
@@ -2697,7 +2707,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     broken=true;break;
                   }
                   // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
-                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)&&!turnsPage(done,action,chosen)){
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)&&!turnsPage(done,action,chosen)&&!(done.length===began&&turnsOrder(done,action,chosen,instruction))){
                     skipped++;
                     continue;
                   }
