@@ -340,6 +340,23 @@ test('a verb of the line names the value that a read showed',{timeout:100000},as
   assert.match((await bad.run(run)).output,/must be written/);
 });
 
+// Bug: "vérifie qu'elle est confirmée", "confrimed" and "Conferma l'ordine 7" were refused, because the line does not hold "confirmed" letter by letter.
+// Fix: the word that the API shows is taken for the same word in another language or with one typing error.
+test('a word of the API may stand in the line in another language or with a typing error',{timeout:200000},async t=>{
+  for(const line of ['Récupère la commande 7 et vérifie qu\'elle est confirmée','pls chek order 7 is confrimed']){
+    const s=await setup(t,{line,answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')])});
+    const good=await s.run(run);
+    assert.equal(good.code,0,good.output);
+    s.state.status='pending';
+    assert.notEqual((await s.run(frozen)).code,0,line);
+  }
+  const other=await setup(t,{line:'Récupère la commande 7 et vérifie qu\'elle est expédiée',answer:(data,url)=>reply([get(url,'/api/orders/7'),expect('$.status','confirmed')])});
+  assert.match((await other.run(run)).output,/expected value must be written in the instruction/);
+  const write=await setup(t,{line:'Conferma l\'ordine 7',answer:(data,url)=>reply([{request:{method:'PATCH',url:url+'/api/orders/7',bearer:'token',json:{status:'confirmed'}}}])});
+  const sent=await write.run(run);
+  assert.ok(!/must be written in the instruction/.test(sent.output),sent.output);
+});
+
 test('later reads do not push out the first answer',{timeout:100000},async t=>{
   const s=await setup(t,{line:'Get order 7',answer:(data,url)=>data.looked.length<2?{look:{get:'/api/health'}}:reply([get(url,'/api/orders/7')])});
   assert.equal((await s.run(run)).code,0);

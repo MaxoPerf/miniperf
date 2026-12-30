@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,saysTime,sameWord,saysHealthy,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -765,7 +765,7 @@ function validate(output:unknown, instruction:string, where:string,form?:Form,in
         remaining.delete(step.type.css);
       }else if(!step.type.value&&input===undefined){
         if(!empties.test(instruction))throw Error(invalid().message+'. The line does not ask to empty a field');
-      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!namesVariable(instruction,step.type.value)&&!statedDate(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value)&&
+      }else if(input!==undefined?step.type.value!==input:!instruction.includes(step.type.value)&&!namesVariable(instruction,step.type.value)&&!statedDate(instruction,step.type.value)&&!saysTime(instruction,step.type.value)&&!spelled(instruction,step.type.value)&&!confirmWord(instruction,step.type.value)&&
           !(looked&&asksMadeUp.test(instruction)&&madeUp(step.type)))
         throw Error(invalid().message+(looked&&asksMadeUp.test(instruction)?'. A made-up value is short and plain, and never a password or a real number. For a card use DEMO-1234, for its expiry 12/30, for its code 000':
           /^\d{4}-\d\d-\d\d$/.test(step.type.value)?'. Write the date in the line, such as 19 March 2027':'. Write the text to type in the line'));
@@ -789,6 +789,12 @@ function entersMore(done:readonly object[],action:object){
   const entries=(rows:readonly object[])=>rows.flatMap(row=>'type' in row?[row.type as Fields]:'select' in row?[row.select as Fields]:[]).map(({value,option,...field})=>({field,value:value??option}));
   const before=entries(done.slice(0,last));
   return entries(done.slice(last+1)).some(now=>before.some(then=>isDeepStrictEqual(then.field,now.field)&&!isDeepStrictEqual(then.value,now.value))&&!before.some(then=>isDeepStrictEqual(then,now)));
+}
+/** The "Next" button of a form with several pages is the same button on each of them. It is meant again once something was filled in or chosen after its last click. */
+export function turnsPage(done:readonly object[],action:object,name:string){
+  if(!('click' in action)||!/^\W*(?:next|continue|weiter|suivant|continuer|siguiente|continuar|avanti|continua|próximo|seguinte|volgende|dalej)(?: (?:step|page|schritt|seite|étape|página|paso|pagina|passo))?\W*$/iu.test(name))return false;
+  const last=done.findLastIndex(earlier=>isDeepStrictEqual(earlier,action));
+  return done.slice(last+1).some(row=>['type','select','check','click'].some(kind=>kind in row)&&!done.slice(0,last).some(earlier=>isDeepStrictEqual(earlier,row)));
 }
 /** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
 function equals(elements:readonly string[],ref:unknown,line:string){
@@ -946,6 +952,8 @@ const meansBoolean=(instruction:string,path:string,value:boolean)=>{
   const claim=line.split(/\b(?:is|are|was|were|be)\b/).at(-1)!;
   return words.some(word=>new RegExp('(?<!\\p{L})'+word+'(?!\\p{L})','u').test(claim))&&value!==negated.test(line);
 };
+/** What 204 says. */
+const noContent=/(?<!\p{L})(?:no|without|empty|kein\p{L}*|leer\p{L}*|sans|vide|sin|senza) (?:content|body|inhalt|contenu|contenido|contenuto|response body|answer body)(?!\p{L})/iu;
 const unreadable='Your last answer was not valid JSON of an allowed form. Answer with one JSON object and nothing around it, and write a quote inside a text as \\".';
 // The line expects the page to say no.
 const refused=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|not allowed|error|warn|complain|abgelehnt|ungültig|fehler|warnung|erreur|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
@@ -978,7 +986,7 @@ const isAbsent=/(?:not|n['’]t|no longer|never) (?:any ?more )?exists?(?!\p{L})
 const nothingLost=/(?<!\p{L})(?:nothing|none|nobody|neither|no(?! longer| more)) [^.;,]{0,80}?(?:gone|missing|removed|deleted|absent|unknown|lost)(?!\p{L})/iu;
 // found: what a sentence without a URL may use besides the reviewed destinations.
 function validateRequests(output:unknown,instruction:string,where:string,allow:ApiDestinations,form?:Form,found?:{saved:Map<string,string[]>;previous:boolean;derived:boolean;known?:(path:string)=>boolean;
-  home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean}):Entry['actions'] {
+  home?:string;shown?:(text:string)=>boolean;named?:(value:string)=>boolean;means?:(value:string)=>boolean}):Entry['actions'] {
   const invalid=()=>Error(where+': invalid or unsafe compiled action');
   const parsed=answeredActions.safeParse(output);
   if(!parsed.success)throw invalid();
@@ -1000,7 +1008,8 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       if(JSON.stringify(action).includes('${secret.'))throw Error(where+': an answer is never compared with a secret');
       // A wrong field fails the run, a value nobody wrote could pass it.
       const {test}=action.httpAssert.cases[0], expected=test.kind==='text'?test.contains:test.equals;
-      if(!written(expected)||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
+      const means=typeof expected==='string'&&(!!found?.means?.(expected)||test.kind==='json'&&/^\$\.(?:status|health|state)$/i.test(test.path)&&saysHealthy(instruction,expected));
+      if(!written(expected)&&!means||typeof expected==='boolean'&&!meansBoolean(instruction,test.kind==='json'?test.path:'',expected))throw Error(where+': the expected value must be written in the instruction: '+redactEvidenceText(String(expected)).slice(0,100));
       // "Check that order 7 is confirmed" claims nothing about its number.
       if(found?.derived&&urls.includes(String(expected))&&instruction.split(String(expected)).length===2)
         throw Error(where+': '+String(expected)+' only names what is requested. Check what the line claims about it');
@@ -1040,7 +1049,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         // A GraphQL query is written by the AI. Its values still come from the sentence.
         const values=field==='query'&&/\/graphql\/?$/i.test(URL.parse(url)?.pathname??'')?
           [...value.matchAll(/"([^"]*)"|(?<![\w.])-?\d+(?:\.\d+)?/g)].map(row=>row[1]??row[0]):[value];
-        if(!values.every(item=>written(item)||!!found?.named?.(String(item))))throw Error(where+': the value of '+field+' must be written in the instruction');
+        if(!values.every(item=>written(item)||!!found?.named?.(String(item))||!!found?.means?.(String(item))))throw Error(where+': the value of '+field+' must be written in the instruction');
         assertSafePrompt(value,where);
       }
     }
@@ -1057,7 +1066,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
+        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status===204&&noContent.test(instruction))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
@@ -2222,7 +2231,8 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
             // "confirm order 9" names the value confirmed, once a read showed it.
             named:value=>readTexts.some(read=>read.includes(value))&&(instruction.toLowerCase().match(/\p{L}{4,}/gu)??[])
               .some(word=>value.toLowerCase().startsWith(word)&&value.length<=word.length+4),
-          }:{shown:()=>true,named:()=>true})});
+            means:value=>readTexts.some(read=>read.includes(value))&&sameWord(instruction,value,word=>readTexts.some(read=>read.toLowerCase().includes(word))),
+          }:{shown:()=>true,named:()=>true,means:value=>sameWord(instruction,value,()=>false)})});
           if(ai.allow===undefined && ai.action==='request' && !isDeepStrictEqual(checked,literal))
             throw Error(where+': compiled HTTP request differs from the literal instruction');
           return checked;
@@ -2668,7 +2678,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(told)alerts.add(action);
-                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase())&&!(checking&&'assertText' in action&&saysCount(instruction,expected)))
+                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase().replace(/(?<=\s.*\p{L})[.!]$/u,''))&&!(checking&&'assertText' in action&&saysCount(instruction,expected)))
                       throw Error('the expected text must be written in the instruction: '+expected);
                   }catch(error){
                     if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);
@@ -2687,7 +2697,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     broken=true;break;
                   }
                   // The same action on the same element twice: a page that does not change after a click invites it. Only a line that asks for it twice gets it.
-                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)){
+                  if(['click','type','select','submit','doubleClick','contextClick'].some(kind=>kind in action)&&!asksAgain.test(instruction)&&done.some(earlier=>isDeepStrictEqual(earlier,action))&&!entersMore(done,action)&&!turnsPage(done,action,chosen)){
                     skipped++;
                     continue;
                   }

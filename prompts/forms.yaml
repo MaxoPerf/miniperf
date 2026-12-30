@@ -351,8 +351,8 @@
   prompts:
     - Set the accent colour to "#ff8800"
     - "accent color: #ff8800"
-    - make the colour picker value #ff8800
-    - our brand orange is #ff8800, use it as the accent colour
+    - "make the colour picker value #ff8800"
+    - "our brand orange is #ff8800, use it as the accent colour"
     - {text: Choisis la couleur d'accent "#ff8800", lang: fr}
   solve:
     - type: {css: "#colour", value: "#ff8800"}
