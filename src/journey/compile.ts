@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,saysCount,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -2668,7 +2668,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     checkSecretTyping(guidance,[...done,action],where);
                     const expected=expects(action) as string|undefined;
                     if(told)alerts.add(action);
-                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase()))
+                    else if(expected!==undefined&&!quoted(guidance.toLowerCase(),expected.toLowerCase())&&!(checking&&'assertText' in action&&saysCount(instruction,expected)))
                       throw Error('the expected text must be written in the instruction: '+expected);
                   }catch(error){
                     if((error as {final?:boolean}).final)throw Error((options.locate?.(pathId)??where)+': '+(error as Error).message);

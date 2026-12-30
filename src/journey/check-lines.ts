@@ -42,7 +42,7 @@ export const asksToAct=(sentence:string)=>
  *  there the provider says whether the line acts. */
 export function onlyAsks(sentence:string){
   const line=sentence.trim();
-  if(!isPromptQuestion(line)||asksToAct(line))return false;
+  if(!isPromptQuestion(line)||orders(line)||/^\W*(?:please\s+)?(?:clear|dismiss|close)\s/i.test(line))return false;
   if(/^\W*(?:is|are|was|were|does|did|has)\s/i.test(line))return true;
   return !/[,;]|[.!?]\s+\S|(?<!\p{L})(?:and|then|so|but|und|dann|et|puis|y|luego|e|poi|depois)(?!\p{L})/iu.test(line)&&
     !/^\W*(?:i|we|you|my|our|when|if|as|since|because|now|once|after|before|do|have|please)(?!\p{L})/iu.test(line);
@@ -59,6 +59,13 @@ const amounts=[
 ].map(list=>new RegExp(String.raw`(?<!\p{L})(?:`+list+String.raw`)(?!\p{L})`,'iu'));
 /** Whether the sentence writes this small whole number as a word. */
 export const spelled=(sentence:string,value:unknown)=>/^\d{1,2}$/.test(String(value))&&!!amounts[Number(value)]?.test(sentence);
+
+/** "The user count is 25" says "25 users": the number and the thing are both in the sentence, the thing maybe without its plural s. */
+export function saysCount(sentence:string,text:string){
+  const [,number,thing]=/^(\d+) (\p{L}{3,})$/u.exec(text.trim().toLowerCase())??[];
+  const said=sentence.toLowerCase().match(/\p{L}+|\d+(?:[.,:]\d+)*/gu)??[],one=(word:string)=>word.replace(/s$/,'');
+  return !!number&&!!thing&&!negated.test(sentence)&&said.filter(word=>/^\d/.test(word)).join()===number&&said.some(word=>one(word)===one(thing));
+}
 
 const words=(list:string)=>new RegExp(String.raw`(?<!\p{L})(?:`+list+')','iu');
 export const negated=/(?<!\p{L})(?:not|never|no|none|nothing|neither|nicht|nichts|nie|niemals|kein\p{L}*|pas|non|aucun\p{L}*|jamais|nunca|ning\p{L}n\p{L}*|nada|nessun\p{L}*|niente|without|ohne|sans|senza|sem|sin|n[ãa]o|nenhum\p{L}*|niet|geen|не|нет|ни)(?!\p{L})|n['’]t(?!\p{L})/iu;

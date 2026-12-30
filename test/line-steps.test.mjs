@@ -1,7 +1,7 @@
 // tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {asksForThanks,goodNews} from '../dist/journey/check-lines.js';
+import {asksForThanks,goodNews,saysCount} from '../dist/journey/check-lines.js';
 import {localStep,ownStep,ownScript,ownCode,readTextCheck} from '../dist/journey/line-steps.js';
 
 const grab='fe'+'tch';
@@ -281,4 +281,12 @@ test('a line asks for a good message only when it claims nothing else, and only 
   for(const line of ['Subscribe and check that the confirmation page is shown','Subscribe and check that the success screen appears','Subscribe and check that the confirmation title appears',"Subscribe and check that a success message doesn't appear",'Subscribe so the total is 49 EUR and check that a confirmation appears','the total is wrong and a confirmation appears','Subscribe and check that the confirmation shows the total 49 EUR','Subscribe and check that the confirmation number ORD-5 is shown','Subscribe and check that the confirmation is gone','Subscribe and check that Kim gets a confirmation'])assert.ok(!asksForThanks(line),line);
   for(const [message,isGood] of [['Thanks! You are on the list.',1],['Order received',1],['Danke! Du bist auf der Liste.',1],['Copied to clipboard',0],['Out of stock',0],['Insufficient funds',0],['Session timed out',0],['Please wait',0],['Zahlung abgebrochen',0],['Pago cancelado',0],['Envoi en cours',0],['Subscription is not confirmed',0],['Thank you. Your card was declined.',0],['Sending your request',0],['Removed from saved items',0],['Payment confirmed? Please wait',0],['Paiement annulé, merci',0],['Your payment was sent back',0],['Sold out, thank you',0],['Thank you for your patience, this is taking longer',0],['Great news is coming soon',0],['Welcome back, please sign in',0],['Added to waitlist',0]])
     assert.equal(goodNews(message),!!isGood,message);
+});
+
+// Bug: "verify the user count is 25" was refused on a page that says "25 users", because the line does not hold these two words next to each other.
+// Fix: a count is taken when the line holds its number, no other number, no "not", and the thing that is counted.
+test('a sentence says a count when it names the number and the thing',()=>{
+  for(const [line,text] of [['verify the user count is 25','25 users'],['confirm the review count is 2','2 reviews'],['the number of users is 25','25 users']])assert.ok(saysCount(line,text),line);
+  for(const [line,text] of [['verify the user count is 25','25 orders'],['verify the user count is 25','26 users'],['verify the user count is not 25','25 users'],
+    ['verify 25 of 30 users are active','25 users'],['verify the total is 25.5 for the user','25 users'],['verify the user count is 25','25 users suspended']])assert.ok(!saysCount(line,text),line);
 });
