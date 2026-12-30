@@ -19,7 +19,7 @@ import {fields as actionFields,type Project} from './project.js';
 import {runtimeTools} from './runtime-tools.js';
 import {redactor} from './page-look.js';
 import {actions,compiledActions,scriptActions,readActions,httpAssertionActions,deferredAssertion,lockedActions,entry,hashes,lockSchema,requestActions,answeredActions,scheduled} from './artifacts.js';
-import {apiDestinations,apiMethods,readingSentence,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
+import {apiDestinations,apiMethods,readingSentence,ordersRepeat,sentenceAllow,sentenceMethods,sentenceStatus} from './api-destinations.js';
 import {askAnswer,type QuestionHandler} from './questions.js';
 import {apiIntentRequest} from './api-intent.js';
 import {redactEvidenceText} from '../evidence.js';
@@ -1008,7 +1008,12 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
   const prose=instruction.replace(/https?:\/\/\S+|(?<!\S)\/\S+/g,' ');
   // What is left without the words that say it is not there must not say that it is there.
   const left=prose.replace(isAbsent,' ').replace(/,? (?:while|whereas|although|though) the (?:service|server|site|api|rest|others?)(?!\p{L})[^,.;]*/giu,' ');
-  const sent=new Map<string,string>();
+  const sent=new Map<string,string>(),keyed=new Set<string>();
+  const callOf=({method,url,headers,json,form:body}:{method:string;url:string;headers?:Record<string,string>;json?:object;form?:object})=>{
+    const key=Object.entries(headers??{}).find(([name])=>name.toLowerCase()==='idempotency-key')?.[1];
+    return key&&JSON.stringify([method,url,key,json,body]);
+  };
+  const calls=parsed.data.flatMap(action=>'request' in action?callOf(action.request)||[]:[]);
   const secrets=found?.derived?new Set(instruction.match(new RegExp(secretReference,'g'))):new Set<string>();
   const result=parsed.data.map(action=>{
     if('httpAssert' in action){
@@ -1065,6 +1070,10 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
       throw Error(where+': this sentence only reads, so it may not send '+method+'. Name the method in the sentence if you mean it');
     // A sentence such as "expect 201" states the status even when the provider leaves it out.
     const status=request.status??(requests===1&&parsed.data.length===1?sentenceStatus(instruction):undefined);
+    // The same request with the same idempotency key, sent twice: the statuses that the API names for new and repeated are its proof.
+    const call=callOf(request),again=!!call&&calls.indexOf(call)!==calls.lastIndexOf(call)&&
+      (status===201&&!keyed.has(call)||status===200&&keyed.has(call))&&!!found?.shown?.(String(status));
+    if(call)keyed.add(call);
     const target=URL.parse(url);
     let decoded:string;
     try {decoded=decodeURIComponent(filled(url));} catch {throw invalid();}
@@ -1073,7 +1082,7 @@ function validateRequests(output:unknown,instruction:string,where:string,allow:A
         ': no sentence, no earlier request, no API description and no answer. Write the path in the line');
     if(!target||!allow.origins.includes(target.origin)||target.username||target.password||url.includes('#')||
         !allow.methods.includes(method)&&!queries||decoded.includes('${')||/[\x00-\x20\x7f]/.test(url)||redactEvidenceText(decoded)!==decoded||
-        status!==undefined&&!instruction.split(/\D+/).includes(String(status))&&!(status===204&&noContent.test(instruction))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
+        status!==undefined&&!again&&!instruction.split(/\D+/).includes(String(status))&&!(status===204&&noContent.test(instruction))&&!(status>=400&&status<500&&(refusal.test(instruction)&&found?.shown?.(String(status))||[404,410].includes(status)&&(left!==prose||gone.test(prose)||absent.test(prose))&&!present.test(left)&&!nothingLost.test(prose))&&!unrefused.test(instruction))||
         body&&(!form||method==='GET'||method==='HEAD'))throw invalid();
     if(found?.derived)for(const [name,path] of Object.entries(request.extract??{})){
       if([...found.saved.values()].some(names=>names.includes(name)))throw Error(where+': an earlier step saves '+name+' already. Save this value with another name');
@@ -1973,7 +1982,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
         const asked=onlyAsks(instruction),reads=asked||readingSentence.test(instruction);
         // "Verify that I can delete order 9" and "Delete button of order 7 gone?" ask for no deletion. "Verify that DELETE /orders/9 answers 409" does.
         const checked=asked||isCheckLine(instruction)||/^\W*(?:verify|assert|check)\s/i.test(instruction);
-        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction));
+        const named=sentenceMethods(instruction).filter(method=>!checked||method==='GET'||new RegExp('\\b'+method+'\\b').test(instruction)||method==='POST'&&ordersRepeat(instruction));
         if(looks||replayed)derived={origins:options.written!.origins,methods:reads?[...named,'HEAD']:[...apiMethods]};
       }
       const sent=derived?options.written!.earlier(step):[],written=sent.length;

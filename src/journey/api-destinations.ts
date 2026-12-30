@@ -17,11 +17,13 @@ const acting:[RegExp,(typeof apiMethods)[number]][]=[[/\b(?:creates|submits|adds
 // What may stand before the verb of an order.
 const lead=/^(?:(?:please|now|also|first|next|finally|just|again|\p{L}+ly|(?:can|could|would) you|let's|(?:i|we)(?:'d| would)? (?:want|need|like|have) to|try to|go and|(?:at|on|in|to|with|using|against|from|as) ?(?=[,:]|$|\p{L}))[\s,:]*)+/iu;
 const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|his|her|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
+/** "payments are idempotent: key k-1, two identical calls" orders the calls, whatever verb it starts with. A question orders none. */
+export const ordersRepeat=(instruction:string)=>/\bidempoten/i.test(instruction)&&/\b(?:two|2) identical (?:calls|requests)\b/i.test(instruction)&&!/\?\s*$/.test(instruction);
 /** GET and the write methods that a sentence orders. "Get the latest post" and "items I can delete" order none. */
 export function sentenceMethods(instruction:string){
   const clauses=instruction.replace(/https?:\/\/\S+/gi,' , ').split(/[.;,:!?\n]+(?:\s|$)|\b(?:and|then|but)\b/i).map(text=>text.trim().replace(/^\W+/,'').replace(lead,''));
   const reads=readingSentence.test(instruction);
-  return ['GET' as const,...(['POST','PUT','PATCH','DELETE'] as const).filter(method=>new RegExp('\\b'+method+'\\b').test(instruction)||
+  return ['GET' as const,...(['POST','PUT','PATCH','DELETE'] as const).filter(method=>new RegExp('\\b'+method+'\\b').test(instruction)||method==='POST'&&ordersRepeat(instruction)||
     !reads&&new RegExp('\\b'+method+' (?:request|call)\\b','i').test(instruction)||
     // After a reading order, "and place of birth" and "and update time" name fields. "And delete it" is an order.
     clauses.some(text=>(!reads||!/^(?:post|place|update|patch|put|register|submit)\b/i.test(text)||ordered.test(text))&&writes.some(([verb,name])=>name===method&&verb.test(text)))||!reads&&acting.some(([verb,name])=>name===method&&verb.test(instruction)))];

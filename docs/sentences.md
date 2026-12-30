@@ -154,6 +154,18 @@ The words of your API may be in another language than the sentence. `Check that 
 
 The AI sees only the name of a secret. MiniPerf puts the value into the password field of the request. It is sent once, to a sign-in address of your `baseURL` or of an address that the sentence names. Later sentences can use the token of the answer, as in `Create an order for product 1 using the token`.
 
+To prove that a request with an idempotency key has one effect, ask for it twice. MiniPerf sends the same request two times and checks the status that your API description names for a repeat, such as `200` after `201`. Here is the whole test:
+
+```yaml
+baseURL: http://127.0.0.1:3000
+execution:
+  - {executor: http, scenario: shop}
+scenarios:
+  shop:
+    steps:
+      - ai: Pay order 7 twice with the same idempotency key k-77 and check there is only one payment
+```
+
 AI checks a line about headers on every run. It sees common headers and those that the line names, never cookies, tokens or keys.
 
 ## Unclear sentences
