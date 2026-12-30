@@ -5,6 +5,7 @@ import {spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createSocket} from 'node:dgram';
 import {createServer} from 'node:http';
+import {createServer as createNetServer} from 'node:net';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
@@ -278,6 +279,20 @@ test('an answer that stalls does not hold the command, also when memory is clean
     assert.equal(status,0,mode);assert.equal(r.raw.length,1,mode);
     for(const res of r.collector.hold)res.destroy();
   }
+});
+
+test('a connection that never opens holds the command for a second at most',async t=>{
+  const r=await rig(t);
+  // Takes the connection and never answers the greeting of TLS. For the client this is the same as a firewall that drops every packet.
+  const mute=createNetServer(()=>{});mute.listen(0,'127.0.0.1');await once(mute,'listening');
+  const sockets=new Set();mute.on('connection',socket=>{sockets.add(socket);socket.on('error',()=>{});});
+  t.after(()=>{for(const socket of sockets)socket.destroy();mute.close();});
+  const base=await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY:'0'}});
+  const held=await r.run(['check',r.project],{env:{MINIPERF_TELEMETRY_URL:`https://127.0.0.1:${mute.address().port}/v1/miniperf/usage`}});
+  assert.deepEqual([held.status,held.stdout,held.stderr],[base.status,base.stdout,base.stderr]);
+  assert.equal(sockets.size,1);
+  assert.ok(held.ms<base.ms+2500,held.ms+' against '+base.ms);
+  assert.ok(JSON.parse(readFileSync(r.state,'utf8')).failedAt>0);
 });
 
 test('a name server that never answers holds the command for a second at most; one that answers does not stop the message',async t=>{

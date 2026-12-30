@@ -161,7 +161,7 @@ export async function sendUsage(exitCode:number){
     }
     let sent=false;
     try{
-      const target=env0.MINIPERF_TELEMETRY_URL||defaultUrl,signal=AbortSignal.timeout(1000),{hostname}=new URL(target);
+      const target=env0.MINIPERF_TELEMETRY_URL||defaultUrl,end=Date.now()+1000,signal=AbortSignal.timeout(1000),{hostname}=new URL(target);
       // The lookup of fetch cannot be cancelled, and Node waits for it even in process.exit: a name server that never answers would hold
       // the command for ten seconds. This one can be cancelled. Any answer, also an error, means that the name server works.
       if(!/^[\d.]+$|^\[/.test(hostname)){
@@ -169,7 +169,9 @@ export async function sendUsage(exitCode:number){
         signal.addEventListener('abort',()=>names.cancel());
         await names.resolve4(hostname).catch(()=>signal.throwIfAborted());
       }
-      const response=await fetch(target,{method:'POST',redirect:'error',signal,
+      // The signal ends fetch, but not a connection that is still being opened: that one has a limit of its own, ten seconds by default.
+      const dispatcher=(await import('./connections.js')).connections()&&new (await import('undici')).Agent({connect:{timeout:Math.max(1,end-Date.now())}});
+      const response=await fetch(target,{method:'POST',redirect:'error',signal,...(dispatcher&&{dispatcher} as RequestInit),
         headers:{'content-type':'application/json','user-agent':'miniperf'},body:JSON.stringify(event)});
       await response.body?.cancel();
       sent=response.status>=200&&response.status<300;
