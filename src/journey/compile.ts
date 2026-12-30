@@ -894,7 +894,7 @@ const sentences=(text:string)=>text.split(/\n|(?<=[.!?])\s+/).map(sentence=>sent
 function checkVerification(actions:Entry['actions'],own:string[],inherited:string[],clickLine:boolean,where:string,warn?:(message:string)=>void){
   if('runtime' in actions[0])return;
   const expected=actions.flatMap(action=>expects(action) as string??[]);
-  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value))&&!actions.some(action=>('wait' in action||readTextCheck(action)!==undefined)&&proves(action,sentence))&&!actions.some(ownCheck);
+  const unmet=(sentence:string)=>!expected.some(value=>quoted(sentence,value)||saysCount(sentence,value))&&!actions.some(action=>('wait' in action||readTextCheck(action)!==undefined)&&proves(action,sentence))&&!actions.some(ownCheck);
   for(const sentence of own.flatMap(sentences).map(text=>text.replace(/^(?:[-*]|\d+[.)])\s+/,'')).filter(unmet)){
     // "The price is 12. Verify that." The check before it is the one that is meant.
     if(/^(?:please )?(?:verify|assert|check|confirm)(?: (?:it|this|that))?(?:,? please)?[.!]?$/i.test(sentence)&&actions.some(action=>expects(action)!==undefined||'wait' in action))continue;

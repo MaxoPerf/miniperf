@@ -777,11 +777,20 @@ live('a day needs no year when the page shows the year',async t=>{
 });
 
 live('a check that no fixed step proves after several tries is judged by AI on every run',async t=>{
-  const wrong={...steps({assertText:{css:'#n',expected:'25 users'}}),line:'check'};
-  const s=await setup(t,{html:'<!doctype html><p id="n">25 users</p>',steps:()=>[{ai:'verify the user count is 25'}],repeat:true,replies:[wrong]});
+  const wrong={...steps({assertText:{css:'#n',expected:'25 people signed up'}}),line:'check'};
+  const s=await setup(t,{html:'<!doctype html><p id="n">25 people signed up</p>',steps:()=>[{ai:'verify the user count is 25'}],repeat:true,replies:[wrong]});
   await s.compile();
   assert.deepEqual((await s.actions())[0],[{runtime:'assert'}]);
   assert.equal(s.asked.length,4);
+});
+
+// Bug: "the user count is 25" was judged by AI on every run although the page says "25 users".
+// Fix: the number and the counted thing are both in the line, so the text is a fixed check.
+live('a count in other words is a fixed check',async t=>{
+  const s=await setup(t,{html:'<!doctype html><p id="n">25 users</p>',steps:()=>[{ai:'verify the user count is 25'}],repeat:true,replies:[{...steps({assertText:{css:'#n',expected:'25 users'}}),line:'check'}]});
+  await s.compile();
+  assert.deepEqual((await s.actions())[0],[{assertText:{css:'#n',expected:'25 users'}}]);
+  assert.equal(s.asked.length,1);
 });
 
 live('a sentence after an upload step sees the page with the file, and the file needs --trust-tools',async t=>{
