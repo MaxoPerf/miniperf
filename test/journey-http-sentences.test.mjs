@@ -516,7 +516,11 @@ test('two identical calls for an idempotent payment are ordered, a question abou
   const posts=line=>sentenceMethods(line).includes('POST');
   assert.ok(posts('verify payments are idempotent: order 7, key k-77, two identical calls'));
   for(const line of ['Are payments idempotent with two identical calls?','verify payments are idempotent',
-    'check the log for two identical calls','Get order 7 and check it has two identical items'])assert.ok(!posts(line),line);
+    'check the log for two identical calls','Get order 7 and check it has two identical items',
+    'check whether payments are idempotent with two identical calls','Tell me if payments are idempotent with two identical requests.',
+    'Do not send two identical requests, just check that the docs call payments idempotent',
+    'Are payments idempotent with two identical calls? Just check.','check the audit log lists two identical calls under idempotency'])assert.ok(!posts(line),line);
+  assert.ok(posts('Payments are idempotent: send two identical requests for order 7'));
 });
 
 const job=url=>({request:{method:'GET',url:url+'/api/job'}});
@@ -554,4 +558,16 @@ test('a wait that reaches its limit fails and says what it waited for, and a fil
   const written=await setup(t,{lines:[{request:{url:'/api/job',retry:{attempts:3,delayMs:1,until:{path:'$.status',equals:'done'}}}}]});
   assert.match((await written.run(['run','shop.yaml','--plain'])).output,/Invalid HTTP retry/);
   assert.equal(written.hits.length,0);
+});
+
+// Bug: only one JSON check was awaited. A text check gave no wait, and a second claim failed at once.
+test('a line that waits reads until every check that follows the read holds',{timeout:100000},async t=>{
+  const text={expect:{kind:'text',contains:'done'}};
+  for(const [line,checks] of [['Wait until the job is done',[text]],['Wait until the job is done and its status says done',[done,text]],
+    ['Wait until the job answers running, then until it is done',[done,text]]]){
+    const s=await setup(t,{line,answer:(data,url)=>reply([job(url),...checks],'check')});
+    const first=await s.run(run);
+    assert.equal(first.code,0,line+'\n'+first.output);
+    assert.equal(s.hits.filter(hit=>hit==='GET /api/job').length,3,line);
+  }
 });

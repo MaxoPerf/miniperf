@@ -18,7 +18,13 @@ const acting:[RegExp,(typeof apiMethods)[number]][]=[[/\b(?:creates|submits|adds
 const lead=/^(?:(?:please|now|also|first|next|finally|just|again|\p{L}+ly|(?:can|could|would) you|let's|(?:i|we)(?:'d| would)? (?:want|need|like|have) to|try to|go and|(?:at|on|in|to|with|using|against|from|as) ?(?=[,:]|$|\p{L}))[\s,:]*)+/iu;
 const ordered=/^(?:get rid of|\p{L}+) (?:it|them|this|that|these|those|the|an?|my|our|his|her|its|their|all|both|one|another|new|order|user|item|\S*\d)(?!\p{L})/iu;
 /** "payments are idempotent: key k-1, two identical calls" orders the calls, whatever verb it starts with. A question orders none. */
-export const ordersRepeat=(instruction:string)=>/\bidempoten/i.test(instruction)&&/\b(?:two|2) identical (?:calls|requests)\b/i.test(instruction)&&!/\?\s*$/.test(instruction);
+export function ordersRepeat(instruction:string){
+  const line=instruction.replace(/https?:\/\/\S+/gi,' ');
+  if(!/\bidempoten/i.test(line)||!/\b(?:two|2) identical (?:calls|requests)\b/i.test(line)||/\?|\b(?:whether|if)\b/i.test(line)||
+      /(?:\b(?:not|never|without|no)|n['’]t)\s+(?:\p{L}+\s+)?(?:send|mak|pay|call|post|submit|fir|issu|plac|charg)/iu.test(line))return false;
+  return /\bkey\s*[:=]?\s*(?:["'`][^"'`]+["'`]|\$\{\w+\}|[\w.-]*\d)/i.test(line)||
+    line.split(/[.;,:!\n]+(?:\s|$)|\b(?:and|then|but)\b/i).some(text=>/^(?:send|pay|make|post|submit|fire|issue|charge|place|call)\b/i.test(text.trim().replace(lead,'')));
+}
 /** GET and the write methods that a sentence orders. "Get the latest post" and "items I can delete" order none. */
 export function sentenceMethods(instruction:string){
   const clauses=instruction.replace(/https?:\/\/\S+/gi,' , ').split(/[.;,:!?\n]+(?:\s|$)|\b(?:and|then|but)\b/i).map(text=>text.trim().replace(/^\W+/,'').replace(lead,''));

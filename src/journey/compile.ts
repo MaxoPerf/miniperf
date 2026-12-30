@@ -997,9 +997,14 @@ function waiting(instruction:unknown,actions:readonly object[]):Record<string,un
   const rows=actions as readonly Record<string,unknown>[];
   if(typeof instruction!=="string"||!waitsOnJob(instruction))return [...rows];
   return rows.map((action,i)=>{
-    const request=action.request as {method?:string}|undefined,next=rows[i+1] as {httpAssert?:{cases:{test:{kind:string;path?:string;equals?:unknown}}[]}}|undefined;
-    const test=next?.httpAssert?.cases[0].test;
-    return request?.method==='GET'&&test?.kind==='json'?{...action,request:{...request,retry:{attempts:25,delayMs:1000,until:{path:test.path,equals:test.equals}}}}:action;
+    const request=action.request as {method?:string}|undefined,until:unknown[]=[];
+    // Every check that follows this read is awaited, whatever it reads.
+    for(const next of rows.slice(i+1)){
+      const check=next.httpAssert as {cases:{test:unknown}[]}|undefined;
+      if(!check)break;
+      until.push(check.cases[0].test);
+    }
+    return request?.method==='GET'&&until.length?{...action,request:{...request,retry:{attempts:25,delayMs:1000,until}}}:action;
   });
 }
 // found: what a sentence without a URL may use besides the reviewed destinations.

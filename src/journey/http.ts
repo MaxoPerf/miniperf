@@ -108,7 +108,9 @@ export const retryPolicy=z.strictObject({
 
 // A compiled line that waits for a job reads again until a field of a good answer holds the value that the line claims.
 // MiniPerf adds it while it runs the line. A file cannot write it: validateRetry refuses it.
-const pollPolicy=z.strictObject({attempts:z.number().int(),delayMs:z.number().int(),until:z.strictObject({path:z.string(),equals:z.unknown()})});
+const pollPolicy=z.strictObject({attempts:z.number().int(),delayMs:z.number().int(),
+  until:z.array(z.union([z.strictObject({kind:z.literal('json'),path:z.string(),equals:z.unknown()}),
+    z.strictObject({kind:z.literal('status'),equals:z.number()}),z.strictObject({kind:z.literal('text'),contains:z.string()})])).min(1)});
 
 // Check expanded flows before dispatch, and resolved inputs at the transport boundary.
 export function validateRetry(input:Record<string,unknown>,compiled=false) {
@@ -120,10 +122,17 @@ export function validateRetry(input:Record<string,unknown>,compiled=false) {
     throw Error('Invalid HTTP retry. Use attempts 2–5, delayMs 1–60000 and unique statuses from 429, 502, 503, 504.');
 }
 
-function holds(body:string,{path,equals}:{path:string;equals:unknown}){
-  const parsed=parseJsonPath(path);
-  try {return !!parsed&&selectJsonPath(parsed,JSON.parse(body),{entries:entryLimit,nodes:nodeLimit})[0]===equals;}
-  catch {return false;}
+/** The first awaited check that this answer does not pass yet, in words. */
+function unmet(status:number,body:string,until:z.infer<typeof pollPolicy>['until']){
+  for(const test of until){
+    if(test.kind==='status'){if(status!==test.equals)return 'the status was still not '+test.equals;continue;}
+    if(test.kind==='text'){if(!body.includes(test.contains))return 'the body still did not contain '+JSON.stringify(test.contains);continue;}
+    const parsed=parseJsonPath(test.path);
+    let held=false;
+    try {held=!!parsed&&selectJsonPath(parsed,JSON.parse(body),{entries:entryLimit,nodes:nodeLimit})[0]===test.equals;}
+    catch {/* not JSON yet */}
+    if(!held)return test.path+' was still not '+JSON.stringify(test.equals);
+  }
 }
 
 // Never shorten a server's requested wait. If it cannot be honored, keep the
@@ -845,7 +854,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       }
       // A good answer that does not hold the awaited value yet is read again. A bad status is judged below.
       const awaited=policy&&'until' in policy?policy.until:undefined;
-      const pending=!!awaited&&status<300&&!holds(text,awaited);
+      const pending=awaited&&status<300?unmet(status,text,awaited):undefined;
       if(pending&&attempts<policy!.attempts){
         try {await delay(policy!.delayMs,undefined,{signal});}
         catch(error){signal.throwIfAborted();throw error;}
@@ -864,7 +873,7 @@ async function performRequest(input:Record<string,unknown>,ctx:Context,browser?:
       try {
         extracted=inspect(spec,status,shown,text,target.href,projections>0,
           {cookies:received,mark:ctx.onSensitive,plugin:ctx.parts?.inspect,builtin:ctx.builtin?.response});
-        if(pending)throw new AssertionError({message:'HTTP assertion failed: '+awaited!.path+' was still not '+JSON.stringify(awaited!.equals)+' after '+attempts+' requests'});
+        if(pending)throw new AssertionError({message:'HTTP assertion failed: '+pending+' after '+attempts+' requests'});
       } catch(error) {
         if(error instanceof AssertionError){
           Object.assign(error,details);
