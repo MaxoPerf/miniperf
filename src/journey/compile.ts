@@ -2623,7 +2623,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                 if(!more&&options.runtime!==false&&checking&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')&&fresh.every(raw=>isMap(raw)&&!acting.some(kind=>kind in raw)&&!('hover' in raw)))fresh=[{runtime:'assert'}];
                 // A judgement by AI on every run can answer "uncertain". A line that names its state is checked by that state, so ask once more.
                 const state=!stated&&options.runtime!==false&&fresh.some(raw=>isMap(raw)&&raw.runtime==='assert')?namedState(instruction):undefined;
-                if(state){stated=true;failed(Error('The line names the state it claims, "'+state+'". Check that one state with assertValue, or with assertText on the element that says it. The states it denies need no check. Answer runtime only when neither can prove it'));continue;}
+                if(state){stated=true;failed(Error('The line names the state it claims, "'+state+'". Check that state with assertValue, or with assertText on the element that says it. The states it denies need no check of their own, each other claim of the line needs its check. Answer runtime only when neither can prove it'));continue;}
                 let broken=false,skipped=0;
                 began=done.length;
                 // A wait sends nothing, so a check that turns out to need the run replaces the waits before it.

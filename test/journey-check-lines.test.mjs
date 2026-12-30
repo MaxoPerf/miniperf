@@ -283,3 +283,21 @@ test('a line waits for a job only when it says to wait, not when it claims until
   for(const line of ['Start a report and wait until it is done','Start a report and poll it until it is done','Read the job until it finishes','Read the job until the job is done',
     'Read the job till done','Keep checking the job'])assert.equal(waitsOnJob(line),true,line);
 });
+
+// Bug: a denial of one property was dropped because another property was named after it.
+test('a denial is dropped only for a state of the same kind, said of nothing but its subject',()=>{
+  for(const line of ['the door is not locked, it must be Closed','the invoice is not paid, its status must be Shipped',
+    'the total shows 10 but Carter is not suspended, his status must be Active','the job is not archived, it must be Running'])
+    assert.equal(namedState(line),undefined,line);
+  for(const [line,state] of [['Carter is not suspended or invited, his status must be Active','Active'],['confirm that the door is not open, it must be Closed','Closed'],
+    ['the invoice is not overdue, its status must be Paid','Paid']])assert.equal(namedState(line),state,line);
+});
+
+// Bug: "do not wait", "the poll is closed" or "Carter attends" made a line wait.
+test('a negated wait and a noun are no order to wait',()=>{
+  for(const line of ['Do not wait, check that the job is done','There is no need to wait: the status is done',"Don't poll, read the job once",
+    'Check the job without waiting','The poll is closed','Check that the wait time is 5','The number of polls is 3','Check that Carter attends',
+    'Verify the waiting list is empty'])assert.equal(waitsOnJob(line),false,line);
+  for(const line of ['Wait until the job is done','then poll it','Please wait for the job to finish','Keep checking till it finishes',
+    'Start the job and wait until it is done','attends que le travail soit fini','Poll the job until done','Do not stop, wait until it is done'])assert.equal(waitsOnJob(line),true,line);
+});
