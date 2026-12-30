@@ -41,9 +41,11 @@ const dial = (host, port, wait) => new Promise((done, fail) => {
 
 let pausedUntil = 0, failures = 0;
 const certificates = new Map();
-/** Asks the proxy for the certificate of a host, once. This also tells whether it is there and takes the password. */
+/** Asks the proxy for the certificate of a host, once a minute. This also tells whether it is there and takes the password. */
 function certificate(host) {
-  if (!certificates.has(host)) certificates.set(host, new Promise((done, fail) => {
+  if (certificates.has(host)) return certificates.get(host);
+  setTimeout(() => certificates.delete(host), 60_000).unref();
+  certificates.set(host, new Promise((done, fail) => {
     https.get({host: proxy.host, port: proxy.api, path: `/_certificate/${host}`, auth: 'ci:' + password, servername: proxy.name ?? proxy.host, ca, lookup, timeout: 10_000}, answer => {
       answer.resume();
       if (answer.statusCode === 401) pausedUntil = Infinity;

@@ -63,7 +63,7 @@
     {"host": "ab\\.chatgpt\\.com", "why": "The Codex program asks this by itself when it starts."},
     {"host": "search\\.maven\\.org", "why": "Gatling asks for its newest version by itself when it starts. Nothing depends on the answer."},
     {"host": "(.+\\.)?invalid|.+\\.(test|example|localhost)|(.+\\.)?example\\.(com|org|net)|.+\\.internal\\.cloudapp\\.net", "why": "Made-up names in our tests. Azure's machines also try them with their own ending."},
-    {"host": "miniperf\\.io", "why": "The check of the site compares with the pages that are live."},
+    {"host": "miniperf\\.io|(.+\\.)?maxoperf(-tunnel)?\\.com", "why": "Our own pages and services. The tests compare with what is live."},
     {"host": "stats\\.grafana\\.org", "why": "k6 counts its runs there by itself. Nothing depends on the answer."},
     {"host": ".+\\.in-addr\\.arpa", "why": "A program asks for the name of an address. Nothing is downloaded."},
     {"host": "gatling\\.io|api\\.eu\\.amplitude\\.com", "why": "Gatling counts its runs there and asks for news by itself. Nothing depends on the answer."},
