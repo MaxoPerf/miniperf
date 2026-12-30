@@ -161,6 +161,9 @@ export function ownCode(code:unknown){
     try{return !!match&&make(match)===code;}catch{return false;}
   });
 }
+/** Whether such a script may run without trust. A ${NAME} in its text becomes part of the code when the step is read, so the text that was checked
+ *  is not the text that runs. A check of this file reads a variable as vars.NAME instead. */
+export const harmlessScript=(step:object)=>ownScript(step)&&!JSON.stringify(step).includes('${');
 /** Whether a step is a script that this file wrote. */
 export function ownScript(step:object){
   const {scriptEval,assertEval,storeEval}=step as Record<string,{code?:unknown;expression?:unknown;vars?:object}|undefined>;

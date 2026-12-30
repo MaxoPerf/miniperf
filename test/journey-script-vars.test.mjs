@@ -47,6 +47,10 @@ test('a script that MiniPerf wrote from its own template runs without trust, a c
     {assertEval:{expression:'document.querySelectorAll("p").length === 2 || fetch("/x")'}},
     {assertEval:{expression:'document.querySelectorAll("p").length === 2',vars:{read:['name']}}},
     {scriptEval:{code:'window.scrollTo(0, 0); alert(1)'}},
+    // The value of a variable would become code: 'p"),alert(1),document.querySelector("p'.
+    {scriptEval:{code:'document.querySelector("${name}").scrollIntoView({block: "center"});'}},
+    {scriptEval:{code:'document.querySelector("$${name}").scrollIntoView({block: "center"});'}},
+    {assertEval:{expression:'document.querySelector("${name}").innerText.trim().startsWith("a")'}},
     {scriptEval:{code:'window.scrollTo(0, 0);',vars:{write:['name']}}}])
     await assert.rejects((await fixture(t,[page,step]))(false),/trust-tools/,JSON.stringify(step));
 });
