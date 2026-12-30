@@ -28,7 +28,7 @@ import {aiJson,toolSchema} from './tools.js';
 import {actionSequence,compiledTwin,maxCompiledActions,runtimeAction} from './twin.js';
 import {runtimeVerb} from './prompt-source.js';
 import {ownStep,ownScript,ownActing,localStep,writtenAddress,readTextCheck} from './line-steps.js';
-import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
+import {foundByWords,waitsFor,waitsToAppear,actsAndClaims,mayClaim,claimPart,claimsSomething,gone,isCheckLine,onlyAsks,orders,proves,negated,provesClaims,saysGone,saysMessage,content,namesThanks,asksForThanks,goodNews,showsEntered,tells,spelled,wordsOf} from './check-lines.js';
 import type {LiveEvidence} from './live-compile.js';
 import type {JourneyToolAccess} from './provider.js';
 import {createHash, randomUUID} from 'node:crypto';
@@ -786,9 +786,9 @@ const confirmWord=(instruction:string,value:string)=>/^\p{Lu}{4,12}$/u.test(valu
 function entersMore(done:readonly object[],action:object){
   if(!('click' in action||'submit' in action))return false;
   const last=done.findLastIndex(earlier=>isDeepStrictEqual(earlier,action));
-  const entries=(rows:readonly object[])=>rows.flatMap(row=>'type' in row?[row.type as Fields]:[]).map(({value,...field})=>({field,value}));
+  const entries=(rows:readonly object[])=>rows.flatMap(row=>'type' in row?[row.type as Fields]:'select' in row?[row.select as Fields]:[]).map(({value,option,...field})=>({field,value:value??option}));
   const before=entries(done.slice(0,last));
-  return entries(done.slice(last+1)).some(now=>before.some(then=>isDeepStrictEqual(then.field,now.field)&&then.value!==now.value)&&!before.some(then=>isDeepStrictEqual(then,now)));
+  return entries(done.slice(last+1)).some(now=>before.some(then=>isDeepStrictEqual(then.field,now.field)&&!isDeepStrictEqual(then.value,now.value))&&!before.some(then=>isDeepStrictEqual(then,now)));
 }
 /** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
 function equals(elements:readonly string[],ref:unknown,line:string){
@@ -837,7 +837,7 @@ const scriptOf=(raw:Record<string,unknown>)=>String((raw.scriptCheck as Fields|u
 /** The words and numbers of the line that a page script compares with. A second script has to compare with the same ones. */
 const claimOf=(script:string,sentence:string)=>[...script.matchAll(/(['"`])((?:(?!\1)[^\\])+)\1|\b(\d+)\b/g)].map(part=>(part[2]??part[3]!).trim().toLowerCase())
   .filter(part=>/[\p{L}\p{N}]/u.test(part)&&quoted(sentence.toLowerCase(),part));
-const guessedWords=(css:unknown)=>wordsOf(css)??/^text=["']?([^"']+)["']?$/.exec(String(css))?.[1]??'';
+const guessedWords=(css:unknown)=>(String(css).match(/:(?:has-text|text|text-is)\(/g)?.length??0)>1?'':wordsOf(css)??/^text=["']?([^"']+)["']?$/.exec(String(css))?.[1]??'';
 /** Whether a step that worked takes the place of one that failed. A failed check needs a check of the same claim. A click that
  *  reached its element and failed needs another click. One whose element was not found needs any action, not a check. */
 function replaces(raw:Record<string,unknown>,action:Record<string,unknown>,miss:Miss,sentence:string){
@@ -2627,7 +2627,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     if(at&&isDeepStrictEqual(done[at],{switchFrame:'default'}))at++;
                     const said=typeof raw.shown==='string'?raw.shown.replace(/\s+/g,' ').trim():'',gone=await looking.looks.gone();
                     // A whole message for a line that names only its kind. A run compares sentence by sentence, so its longest one is kept.
-                    const kind=namesThanks(claimPart(instruction)),whole=!!said&&kind&&goodNews(said)&&gone.some(row=>row.replace(/\s+/g,' ').trim()===said);
+                    const kind=asksForThanks(instruction),whole=!!said&&kind&&goodNews(said)&&gone.some(row=>row.replace(/\s+/g,' ').trim()===said);
                     const text=whole?said.split(/(?<=[.!?])\s+/).reduce((best,one)=>one.length>best.length?one:best):said;
                     if(!text||/["\\]/.test(text)||!whole&&!quoted(guidance.toLowerCase(),text.toLowerCase())||!gone.some(row=>saysMessage(row,text))){
                       failed(Error('"shown" takes words of the line that stand in "gone"'+(kind?', or the whole message as "gone" has it when it is the kind of message that the line names':'')));broken=true;break;

@@ -474,7 +474,7 @@ export function localStep(text:string):Row|undefined{
   }
   if((m=new RegExp(check+'the (?:page|screen) (?:contains|says|shows|displays|includes|has)(?: the text)? (.+?)(,? (?:\\(?ignoring case\\)?|ignore case|case[- ]insensitive))?$','i').exec(line))){
     const rest=unquote(m[1]);
-    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return !m[2]&&told(rest,m[1])&&/^\p{Ll}/u.test(rest)?
+    if(rest&&!/\b(?:and|then)\b.*\b(?:click|type|press)\b/i.test(rest))return !m[2]&&told(rest,m[1])&&/^\p{Ll}/u.test(rest)&&!rest.includes('${')?
       {assertPageContains:{text:'['+rest[0]+rest[0].toUpperCase()+']'+rest.slice(1).replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),match:'regex'}}:{assertPageContains:{text:rest,...(m[2]&&{ignoreCase:true})}};
   }
   if((m=new RegExp(check+'the (?:current )?(?:url|address)(?: of the page)? (contains|(?:does not|doesn\'t|should not|shouldn\'t) contain|starts with|is|equals|should be|should contain|should start with) (.+)$','i').exec(line))){

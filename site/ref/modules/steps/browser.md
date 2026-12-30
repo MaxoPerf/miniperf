@@ -35,7 +35,7 @@ Choose the browser and its timeout under `browser` (default `chrome`, `15s`). Th
 ## Limits and errors
 
 - A selector that matches several elements can fail with a strict locator error.
-- Scripts, uploads, screenshots and recording need `--trust-tools`.
+- Scripts, uploads, screenshots and recording need `--trust-tools`. The fixed scripts that MiniPerf writes for a sentence, such as a scroll or a count, do not.
 - MiniPerf never replays a sent click on another candidate selector.
 
 ## Related

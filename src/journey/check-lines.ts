@@ -284,13 +284,23 @@ const appears=new Set('then and confirmation new up there list table row rows en
 // A text that names what was entered and says that something else came of it, or that it is not there yet.
 const otherwise=/(?<!\p{L})(?:already|duplicate|exists?|taken|deleted|removed|cancell?ed|saving|loading|sending|pending|waiting|wrong|unknown|missing|expired|sorry|try again|(?:un)?available|reserved|in use|banned|blocked|locked|adding|creating|updating|uploading|processing|invalid|required|must|cannot|can['’]?t)(?!\p{L})|[?…]\s*$|\.{3}\s*$/iu;
 const thanks=/(?<!\p{L})(?:thank(?:s|[- ]?you)|confirmation|success|dankes\p{L}*|bestätigung|erfolgsmeldung|remerciement|confirmaci[oó]n|agradecimiento|messaggio di conferma|confirmação|potwierdzeni\p{L}*|(?:it|that) (?:has )?worked)(?!\p{L})/giu;
-// What may stand beside the kind of the message. Anything else, such as a number, a name or a "not", is a claim of its own.
-const saysOnly=new Set(('and then popup pop pops up toast notification banner notice comes came get gets got new short a '+
-  'dann eine einen meldung nachricht erscheint kommt wird puis message notification apparaît apparait affichée aparece mensaje aparezca appare compare messaggio viene mostrato mensagem aparece komunikat pojawia pojawi się że to').split(' '));
-/** "A thank you message pops up", "the confirmation appears": the text names the kind of a good message and nothing else. */
-export const namesThanks=(text:string)=>text.search(thanks)>=0&&!negated.test(text)&&!/["\u201c\u201d\u201e\u00ab\u00bb\d]/.test(text)&&content(text.replace(thanks,' ')).every(word=>saysOnly.has(word));
-/** Whether a message can be such a good one: no part of it denies, refuses, or says that the work goes on. */
-export const goodNews=(message:string)=>message.split(/(?<=[.!?])\s+|\n/).every(one=>!denies(one)&&!refusing.test(one)&&!otherwise.test(one));
+// What may stand beside the kind of the message. Anything else, such as a number, a name, a "not" or a thing of the page, is a claim of its own.
+const saysOnly=new Set(('and then und dann et y e i oraz sprawdź popup pop pops up toast notification banner notice comes came get gets got new short message appears appear shown shows show displayed visible '+
+  'dann eine einen meldung nachricht erscheint kommt wird angezeigt puis message notification apparaît apparait affichée affiché que qu une un aparece mensaje aparezca comprueba verifica '+
+  'qu\'une qu\'un appare compare messaggio viene mostrato che mensagem aparece uma um komunikat pojawia pojawi się że to de di da of').split(' '));
+const things=new Set('page screen site title heading text label word words listed seite página pagina '.trim().split(' '));
+const onlyKind=(text:string)=>text.search(thanks)>=0&&!negated.test(text)&&!/["\u201c\u201d\u201e\u00ab\u00bb\d]/.test(text)&&
+  tokens(text.replace(thanks,' ')).every(word=>!things.has(word)&&(filler.has(word)||saysOnly.has(word)));
+/** "A thank you message pops up", "the confirmation appears": the words name the kind of a good message and nothing else. */
+export const namesThanks=onlyKind;
+/** The same for the check of a line, when the line claims nothing else before it. */
+export function asksForThanks(line:string){
+  const part=claimPart(line),before=line.slice(0,line.length-part.length);
+  return onlyKind(part)&&before.search(copula)<0&&!claimsSomething(before);
+}
+const good=/(?<!\p{L})(?:thank\p{L}*|success\p{L}*|confirmed|done|saved|sent|received|added|subscribed|registered|submitted|booked|placed|completed?|welcome|congratulations|great|you(?: are|['’]re) (?:on|in|subscribed|registered|all set|signed up)|danke|vielen dank|erfolgreich|bestätigt|gespeichert|gesendet|erhalten|willkommen|merci|succès|confirmée?|enregistrée?|envoyée?|bienvenue|gracias|éxito|confirmad[oa]|guardad[oa]|enviad[oa]|recibid[oa]|bienvenid[oa]|grazie|successo|confermat[oa]|salvat[oa]|inviat[oa]|ricevut[oa]|obrigad[oa]|sucesso|salv[oa]|dziękujemy|sukces|potwierdzono|zapisano|wysłano)(?!\p{L})/iu;
+/** Whether a message can be such a good one: it says something good, and no part of it denies, refuses, or says that the work goes on. */
+export const goodNews=(message:string)=>good.test(message)&&message.split(/(?<=[.!?])\s+|\n/).every(one=>!denies(one)&&!refusing.test(one)&&!otherwise.test(one));
 const refusing=/(?<!\p{L})(?:fail|refus|reject|invalid|denied|declin|not allowed|error|warn|complain|unable|cannot|could|problem|sorry|oops|abgelehnt|ungültig|fehler|fehlgeschlagen|warnung|leider|erreur|échou|avertiss|rechaz|advertenc|avis(?:o|a)|rifiut|errore|avvis|recus|erro(?!\p{L})|inválid|fout|geweigerd)/iu;
 const inRow=/(?:^|[\s>])(?:li|tr|td|th|dd|article)(?=[.#:[]|$)|\[role=["']?(?:row|listitem|cell|gridcell)/;
 /** "Move it to 2027-03-25 and make sure the list shows the new day": a text that is new on the page and holds all that the line entered

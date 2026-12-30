@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
+import {createServer} from 'node:http';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {stringify} from 'yaml';
@@ -33,6 +34,23 @@ test('page scripts require trust and validate variable access before launch',asy
 });
 
 const live={skip:!process.env.MINIPERF_TEST_CHROME,timeout:30000};
+// Bug: "Check that there are 2 reviews" compiled without review, and its run then asked for --trust-tools.
+// Fix: a script that is exactly one of MiniPerf's own templates needs no trust. Any other text of it still does.
+test('a script that MiniPerf wrote from its own template runs without trust, a changed one does not',{timeout:60000},async t=>{
+  const own=[{assertEval:{expression:'document.querySelectorAll("p").length === 2'}},{assertEval:{expression:'location.href.startsWith("http://127.0.0.1:")'}},{scriptEval:{code:'window.scrollTo(0, 0);',vars:{}}}];
+  const server=createServer((request,response)=>response.setHeader('content-type','text/html').end('<title>Shop</title><p>a</p><p>b</p>')).listen(0,'127.0.0.1');
+  await new Promise(done=>server.once('listening',done));
+  t.after(()=>{server.closeAllConnections();server.close();});
+  const page={go:'http://127.0.0.1:'+server.address().port+'/'};
+  assert.equal((await (await fixture(t,[page,...own]))(false)).completed,1);
+  for(const step of [
+    {assertEval:{expression:'document.querySelectorAll("p").length === 2 || fetch("/x")'}},
+    {assertEval:{expression:'document.querySelectorAll("p").length === 2',vars:{read:['name']}}},
+    {scriptEval:{code:'window.scrollTo(0, 0); alert(1)'}},
+    {scriptEval:{code:'window.scrollTo(0, 0);',vars:{write:['name']}}}])
+    await assert.rejects((await fixture(t,[page,step]))(false),/trust-tools/,JSON.stringify(step));
+});
+
 // feature: stepActions/scriptEval stepActions/storeEval
 test('page script reads, changes, stores and resets named values with literal JavaScript',live,async t=>{
   const run=await fixture(t,[

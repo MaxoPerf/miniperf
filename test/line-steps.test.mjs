@@ -1,6 +1,7 @@
 // tier: unit
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {asksForThanks,goodNews} from '../dist/journey/check-lines.js';
 import {localStep,ownStep,ownScript,ownCode,readTextCheck} from '../dist/journey/line-steps.js';
 
 const grab='fe'+'tch';
@@ -39,6 +40,7 @@ test('a sentence with one reading compiles to a step without a model',()=>{
   // Fix: the first letter of words without quotes may also be a capital. Quoted words are exact.
   assert.deepEqual(localStep('Check that the page says we can host at most 120 guests'),{assertPageContains:{text:'[wW]e can host at most 120 guests',match:'regex'}});
   assert.deepEqual(localStep('Check that the page says today costs $3.50 (net)'),{assertPageContains:{text:'[tT]oday costs \\$3\\.50 \\(net\\)',match:'regex'}});
+  assert.deepEqual(localStep('Check that the page says order ${ORDER} is confirmed'),{assertPageContains:{text:'order ${ORDER} is confirmed'}},'a variable stays one');
   // "Paid" must not be found in "Unpaid", nor "Active" in "Inactive".
   assert.deepEqual(localStep('Check that the page says Paid'),{assertPageContains:{text:'Paid'}});
   assert.ok(!new RegExp(localStep('Check that the page says paid').assertPageContains.text).test('UNPAID'));
@@ -271,4 +273,12 @@ test('a check of the browser by its user agent has a fixed reading that only thi
   assert.equal(code('Make sure the browser is Chrome'),'navigator.userAgent.includes("Chrome/") && !navigator.userAgent.includes("Edg/")');
   assert.equal(localStep('Make sure the browser is not Chrome'),undefined);
   for(const text of ['Check that the user agent contains Edg','Make sure the browser is Chrome','Make sure the browser is not Firefox'])assert.ok(ownScript(localStep(text)),text);
+});
+
+// "A thank you message pops up" takes the words of the page. It must not take a message for a claim that says more, nor a bad message.
+test('a line asks for a good message only when it claims nothing else, and only a good message is one',()=>{
+  for(const line of ['Subscribe and check that a thank you message pops up','type kim@example.org, press Subscribe, and make sure the confirmation toast appears','As a visitor I want to subscribe using kim@example.org and see that it worked','Abonniere mit kim@example.org und prüfe, dass eine Bestätigung erscheint','Suscríbete y comprueba que aparece un mensaje de confirmación','Abonne-toi et vérifie qu\'une confirmation apparaît'])assert.ok(asksForThanks(line),line);
+  for(const line of ['Subscribe and check that the confirmation page is shown','Subscribe and check that the success screen appears','Subscribe and check that the confirmation title appears',"Subscribe and check that a success message doesn't appear",'Subscribe so the total is 49 EUR and check that a confirmation appears','the total is wrong and a confirmation appears','Subscribe and check that the confirmation shows the total 49 EUR','Subscribe and check that the confirmation number ORD-5 is shown','Subscribe and check that the confirmation is gone','Subscribe and check that Kim gets a confirmation'])assert.ok(!asksForThanks(line),line);
+  for(const [message,isGood] of [['Thanks! You are on the list.',1],['Order received',1],['Danke! Du bist auf der Liste.',1],['Copied to clipboard',0],['Out of stock',0],['Insufficient funds',0],['Session timed out',0],['Please wait',0],['Zahlung abgebrochen',0],['Pago cancelado',0],['Envoi en cours',0],['Subscription is not confirmed',0],['Thank you. Your card was declined.',0],['Sending your request',0],['Removed from saved items',0],['Payment confirmed? Please wait',0]])
+    assert.equal(goodNews(message),!!isGood,message);
 });
