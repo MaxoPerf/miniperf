@@ -795,12 +795,15 @@ export function liveDriver(bundle:Project,options:Settings){
       /** The selector by the value of a field, for a row that the line names by that value. */
       const heldRow=async(target:ElementHandle)=>{
         const owner=await target.ownerFrame(),main=(await opened()).mainFrame(),own=(handle:ElementHandle)=>owner&&owner!==main?inFrame(handle,owner):handle;
+        let refused:Error|undefined;
         for(const {handle,held,silent} of await seen?.fields()??[]){
           if(await handle.ownerFrame()!==owner)continue;
           const selector=await heldRowSelector(owner??page,await own(target),await own(handle),held,secrets(),silent);
-          if(selector===null)throw Error(silent?'a field in this row holds a name of the line, but it may be secret, so no selector can tell the row apart':'this row is told apart only by the value "'+held+'" of its field, and no selector can find that again in a run');
+          if(selector===null)refused??=Error(silent?'a field in this row holds a name of the line, but it may be secret, so no selector can tell the row apart':'this row is told apart only by the value "'+held+'" of its field, and no selector can find that again in a run');
           if(selector)return selector;
         }
+        // "Sign in as Tom" names the account of the form, no row.
+        if(refused&&!/(?<!\p{L})(?:(?:sign|log)(?:s|n?ing)?[- ]?(?:in|on)|anmelde\p{L}*|connecte\p{L}*|inici\p{L}* sesión|zalogu\p{L}*)(?!\p{L})/iu.test(sentence))throw refused;
       };
       /** A field that this run types into: what it holds then names no row. */
       const typedInto=async(css:string)=>{

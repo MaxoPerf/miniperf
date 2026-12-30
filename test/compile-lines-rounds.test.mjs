@@ -603,6 +603,15 @@ test('a row stays named by its field beside hidden inputs, input buttons and ord
   }
 });
 
+test('a sign-in form with a filled user name, and a form with a text area before the name, still compile',{timeout:90_000},async t=>{
+  for(const [body,text,name] of [['<form><input type="email" aria-label="Email"><button>Next</button></form><script>document.querySelector("input").value="tom@shop.test"</script>','Sign in as tom@shop.test','Next'],
+    ['<ul><li><textarea>Tom likes tea</textarea><input value="Tom"><button>Save</button></li></ul>','Save the profile of Tom','Save']]){
+    const w=await world(t,'<title>Shop</title>'+body);
+    const out=await compile(w,[line('a',text)],scripted([input=>[{click:{ref:refOf(input.view.elements,new RegExp('button "'+name+'"'))}},end]]));
+    assert.equal(out.lines[0].status,'compiled',text+' '+out.lines[0].error);
+  }
+});
+
 // Bug: what the run typed itself was taken for the name of a row, and the line did not compile.
 test('a value that the line typed itself names no row',{timeout:90_000},async t=>{
   const w=await world(t,'<title>Profile</title><form onsubmit="return false"><input aria-label="First name"><button>Save</button></form>');
