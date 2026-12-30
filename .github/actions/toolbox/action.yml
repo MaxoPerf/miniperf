@@ -31,8 +31,6 @@ runs:
     - uses: actions/setup-java@v4
       if: inputs.check != 'true'
       id: java8
-      env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       with:
         distribution: zulu
         overwrite-settings: false
@@ -40,16 +38,12 @@ runs:
     - uses: actions/setup-java@v4
       if: inputs.check != 'true'
       id: java25
-      env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       with:
         distribution: zulu
         overwrite-settings: false
         java-version: '25.0.1+8'
     - uses: actions/setup-java@v4
       if: inputs.check != 'true'
-      env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       with:
         distribution: zulu
         overwrite-settings: false
@@ -57,15 +51,11 @@ runs:
     - uses: actions/setup-python@v5
       if: inputs.check != 'true'
       id: python311
-      env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       with:
         python-version: '3.11.15'
     - uses: actions/setup-python@v5
       if: inputs.check != 'true'
       id: python312
-      env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
       with:
         python-version: '3.12.8'
     # Local runs keep Chrome's sandbox. Ubuntu 24.04 blocks its user namespaces by default.
@@ -77,7 +67,6 @@ runs:
       if: inputs.check != 'true'
       shell: bash
       env:
-        NODE_OPTIONS: ${{ env.CI_CACHE_NODE_OPTIONS }}
         NPM_CONFIG_FETCH_RETRIES: 5
         NPM_CONFIG_FETCH_RETRY_MINTIMEOUT: 5000
         NPM_CONFIG_FETCH_RETRY_MAXTIMEOUT: 60000

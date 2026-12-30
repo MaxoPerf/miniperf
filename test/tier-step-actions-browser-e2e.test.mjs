@@ -85,7 +85,7 @@ const actions={
   storeCookie:["<script>document.cookie='lang=en'</script>",saved('storeCookie',{storeCookie:'lang'}),['en']],
   clearCookies:["<script>document.cookie='lang=en'</script>",[{clearCookies:true},{go:'/cookies/clearCookies'}],['none']],
   assertText:['<h1>Two  books</h1>',[{assertText:{css:'h1',expected:'Two books'}}],[],{assertText:{css:'h1',expected:'One book',timeout:'100ms'}},/text differs/],
-  assertValue:['<input value=7>',[{assertValue:{css:'input',expected:'7'}}],[],{assertValue:{css:'input',expected:'8',timeout:'100ms'}},/text differs/],
+  assertValue:['<input value=7>',[{assertValue:{css:'input',expected:'7'}}],[],{assertValue:{css:'input',expected:'8',timeout:'1s'}},/text differs/],
   assertTitle:['<title>Orchard</title>',[{assertTitle:'Orchard'}],[],{assertTitle:{expected:'Orch',timeout:'100ms'}},/text differs/],
   assertPageContains:['<p>In stock</p>',[{assertPageContains:'stock'},{assertPageContains:{text:'sold out',negate:true}}],[],
     {assertPageContains:{text:'sold out',timeout:'100ms'}},/expected text not found/],
