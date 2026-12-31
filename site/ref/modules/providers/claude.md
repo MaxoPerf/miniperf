@@ -54,7 +54,7 @@ Expect `"status": "preview"`. A preview checks the flags only, not the sign-in, 
 - The CLI receives `PATH`, `HOME` and a few system variables plus the key. Other variables, such as a base URL override, are not passed on.
 - At most four agent processes run at once. A further request returns `rate_limited`.
 - A missing `claude` reports `unavailable`. A missing sign-in reports `unauthorized` when the CLI says so.
-- Each request carries at most 64 KiB of text, times out after 60 seconds and accepts a reply of at most 128 KiB.
+- Each request carries at most 64 KiB of text, or about 170 KiB when it compiles a question with what the visit saw. It times out after 60 seconds and accepts a reply of at most 128 KiB.
 - A failure never switches to another provider. See [provider failure codes](../../../../docs/errors.md#inference-provider-failures).
 
 ## Related

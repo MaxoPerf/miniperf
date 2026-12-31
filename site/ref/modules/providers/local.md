@@ -54,7 +54,7 @@ Expect `"status": "preview"`. A preview checks the flags only, not the sign-in, 
 - It is never detected automatically, because it needs an endpoint and a model.
 - HTTP 429 returns `rate_limited`, 401 and 403 return `unauthorized`. A 400, 415 or 422 on a screenshot request returns `unsupported_operation`. Other errors and redirects return `unavailable`.
 - The endpoint cannot contain a user name, password, query or fragment.
-- Each request carries at most 64 KiB of text, times out after 60 seconds and accepts a reply of at most 128 KiB.
+- Each request carries at most 64 KiB of text, or about 170 KiB when it compiles a question with what the visit saw. It times out after 60 seconds and accepts a reply of at most 128 KiB.
 - A failure never switches to another provider. See [provider failure codes](../../../../docs/errors.md#inference-provider-failures).
 
 ## Related

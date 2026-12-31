@@ -52,7 +52,7 @@ Expect `"status": "preview"`. A preview checks the flags only, not the sign-in, 
 - No streaming.
 - MiniPerf asks for at most 8,192 output tokens. A reply that does not end with `end_turn` returns `invalid_response`.
 - HTTP 429 and 529 return `rate_limited`, 401 and 403 return `unauthorized`. A 400, 415 or 422 on a screenshot request returns `unsupported_operation`. Redirects are refused.
-- Each request carries at most 64 KiB of text, times out after 60 seconds and accepts a reply of at most 128 KiB.
+- Each request carries at most 64 KiB of text, or about 170 KiB when it compiles a question with what the visit saw. It times out after 60 seconds and accepts a reply of at most 128 KiB.
 - A failure never switches to another provider. See [provider failure codes](../../../../docs/errors.md#inference-provider-failures).
 
 ## Related
