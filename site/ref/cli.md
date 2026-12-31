@@ -255,6 +255,8 @@ Over [MCP](../guides/mcp.md), `project_write_preview` shows the same change with
 
 A program that calls `fromWords` from `@maxoperf/miniperf` can pass `names: {secrets: ['SHOP_TOKEN'], config: ['apiHost']}`, the secrets and config values that it has. The provider learns that they are written `${secret.SHOP_TOKEN}` and `${config.apiHost}`. It receives the names and never a value. A name holds letters, digits and `_`.
 
+The result also says what the words ask beyond the piece of the file, in any language: `noRampUp: true` for a load without a ramp up, and `onlyAtEnd: true` for criteria that are judged only at the end of the run. It does not change the file for them, so a ramp up that the file already has stays.
+
 ## Additional command options
 
 | Operation | Options | Usage and limits |

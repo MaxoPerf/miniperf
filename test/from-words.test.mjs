@@ -218,3 +218,21 @@ test('the names of secrets and config values of the caller are told to the model
   assert.deepEqual(asked[0].data,asked[1].data);
   await assert.rejects(fromWords({...input,names:{secrets:['SHOP TOKEN=abc']}}),/name of a secret or a config value/);
 });
+
+test('the caller learns that the words ask for no ramp up or for a verdict at the end only',async()=>{
+  const load=recorded({execution:{concurrency:5},noRampUp:true});
+  assert.deepEqual(await fromWords({kind:'load',words:'5 Nutzer ohne Anlaufzeit',current,ask:load.ask}),{execution:{concurrency:5},noRampUp:true});
+  assert.match(load.asked[0].prompt,/"noRampUp":true/);
+  assert.doesNotMatch(load.asked[0].prompt,/onlyAtEnd/);
+  const only=recorded({noRampUp:true});
+  assert.deepEqual(await fromWords({kind:'load',words:'sin rampa',current,ask:only.ask}),{noRampUp:true});
+  const rule={subject:'p95',condition:'>',threshold:'800ms'};
+  const judged=recorded({criteria:[rule],onlyAtEnd:true});
+  assert.deepEqual(await fromWords({kind:'criteria',words:'p95 over 800 ms, judged only at the end',current,ask:judged.ask}),
+    {criteria:[{...rule,stop:false,fail:true}],onlyAtEnd:true});
+  assert.match(judged.asked[0].prompt,/"onlyAtEnd":true/);
+  // Anything but true says nothing, and requests have neither field.
+  assert.deepEqual(await fromWords({kind:'load',words:'5 users',current,ask:recorded({execution:{concurrency:5},noRampUp:'no',onlyAtEnd:true}).ask}),{execution:{concurrency:5}});
+  const step=add({method:'GET',url:'/a'});
+  assert.deepEqual(await fromWords({kind:'requests',words:'GET /a',current,ask:recorded({steps:[step],noRampUp:true,onlyAtEnd:true}).ask}),{steps:[step]});
+});
