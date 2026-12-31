@@ -1,5 +1,21 @@
+// After `basic` or `bearer` only words that cannot be a credential pass. `user:password` in base64 is no word of one letter case,
+// a price or a small number. A bearer token can be any text, so only the words that are written about the scheme pass after it.
+const plainWord=/^(?:\p{Lu}?[\p{Ll}\p{Lo}\p{M}]+|\p{Lu}+)(?:[-'’](?:\p{Lu}?[\p{Ll}\p{Lo}\p{M}]+|\p{Lu}+))*$/u;
+const amount=/^[$€£]?\d{1,4}(?:[.,]\d{1,2})?[€£%]?$/;
+const bearerWord=/^(?:tokens?|auth|authentication|authorization|scheme|of|bonds?|shares?)$/i;
+export function loginScheme(text:string){
+  for(const [,scheme,next] of text.matchAll(/\b(bearer|basic)\s+(?=(\S+))/gi)){
+    const word=next.replace(/^\p{P}+|\p{P}+$/gu,'');
+    if(word&&!(scheme.toLowerCase()==='bearer'?bearerWord.test(word):amount.test(word)||word.length<=20&&plainWord.test(word)))return true;
+  }
+  return false;
+}
+
+const credentialForm=/\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
 /** Credential forms that must never appear in a public executable plan. */
-export const credentialLiteral = /\b(?:AKIA[A-Z0-9]{16}|gh[pousr]_\w{30,}|sk-[\w-]{25,})|-----BEGIN [\w ]*PRIVATE KEY-----|\b(?:bearer|basic)\s+\S+|\beyJ[\w-]*\.[\w-]*\.[\w-]*|https?:\/\/[^\s/]*@|\b(?:password|passwd|passcode|token|authorization|secret|api[-_ ]?key|cookie)\s*[:=]/i;
+export const credentialLiteral={test:(text:string)=>credentialForm.test(text)||/\b(?:bearer|basic)\s+\S+/i.test(text)};
+/** The same for text that a person wrote about a page, where "Basic plan" is a name. */
+export const textCredential=(text:string)=>credentialForm.test(text)||loginScheme(text);
 
 export const secretMarker='\u0001';
 

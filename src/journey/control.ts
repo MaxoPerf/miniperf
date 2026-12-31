@@ -1,7 +1,7 @@
 import type {z} from 'zod';
 import type {decisionReplySchema} from '../schemas/decision-reply.js';
 import {aiJson} from './ai-json.js';
-import {credentialLiteral,literalCredential} from './public-literal.js';
+import {credentialLiteral,literalCredential,textCredential} from './public-literal.js';
 
 /** Ordered step-list slots in the authored control tree. User payloads are not traversed. */
 export function childSlots(row:Record<string,unknown>):{key:string;steps:unknown[]}[] {
@@ -45,7 +45,7 @@ const mapping=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&
 export const controlLabel=/^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
 export function validControlLabels(value:unknown):value is string[] {
   return Array.isArray(value)&&value.length>=2&&value.length<=100&&
-    value.every(label=>typeof label==='string'&&controlLabel.test(label)&&!credentialLiteral.test(label))&&
+    value.every(label=>typeof label==='string'&&controlLabel.test(label)&&!textCredential(label))&&
     new Set(value).size===value.length;
 }
 const destinationPart=String.raw`(?!(?:__proto__|prototype|constructor)(?:\.|$))[A-Za-z_][A-Za-z0-9_-]{0,62}`;
@@ -116,8 +116,8 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   // Check the same serialized question and choices that a native provider receives.
   try {aiJson({instruction:raw.ai,labels:labels??[]},new Set(),65536);}
   catch {throw Error(path+': expected public control text and choices within the wire limit');}
-  if(credentialLiteral.test(raw.ai)||literalCredential(raw.ai)||
-      guidance?.some(entry=>credentialLiteral.test(entry)||literalCredential(entry)))
+  if(textCredential(raw.ai)||literalCredential(raw.ai)||
+      guidance?.some(entry=>textCredential(entry)||literalCredential(entry)))
     throw Error(path+': expected public control text and guidance');
   if(kind==='switch'&&(!mapping(row.cases)||Object.values(row.cases).some(v=>!Array.isArray(v))))throw Error(path+': cases must be step lists');
   if(kind==='if'&&!Array.isArray(row.then))throw Error(path+': then must be a step list');
@@ -160,7 +160,7 @@ export type PlannedControl = ControlNode & {
 /** The reviewed public instruction sent to a live provider and grant broker. */
 export function controlInstruction(node:Pick<ControlNode,'question'|'guidance'|'path'>){
   const instruction=[...(node.guidance??[]),node.question].join('\n');
-  if(instruction.length>2000||instruction.includes('${')||credentialLiteral.test(instruction)||literalCredential(instruction))
+  if(instruction.length>2000||instruction.includes('${')||textCredential(instruction)||literalCredential(instruction))
     throw Error(node.path+': expected static public control text within 2000 characters including guidance');
   return instruction;
 }

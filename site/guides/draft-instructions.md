@@ -9,6 +9,8 @@ MiniPerf checks each AI instruction together with its directives, exactly as a c
 
 `Bearer` and `Basic` trigger the same rule only when they read as an authorization scheme. That means they sit within two words of `auth`, `authentication`, `authorization` or `header`, or come before a credential-shaped token. Such a token is a secret reference, a JWT, at least 24 characters long, at least six characters with a digit, `_`, `+`, `/` or `=`, or has two or more lowercase-to-uppercase changes. Steps such as `Click the Basic plan` or `Select Basic shipping` keep free wording.
 
+Page text that goes to a provider, and the question of an `If`, `While` or `Switch` with its case names, follow a stricter rule for the same two words. `Basic` may stand before a plain word of up to 20 letters in one letter case, such as `Is the Basic plan selected?`, or before a small number or price. `Bearer` may stand only before `token`, `authentication`, `authorization`, `auth`, `scheme`, `of`, `bond` or `share`. Anything else counts as a login header and is refused.
+
 The sentence forms apply to instructions and directives. Literal values in `ai.formInputs`, synthetic form data and [flow arguments](#write-the-input) are data, so ordinary text such as `Cookie jar`, `Company secretary`, `Secretary: Jane` or `plan=Basic plan` is fine. MiniPerf rejects these literal credentials in all of them:
 
 - A key that contains a sensitive term, followed by `=`, `:` or `is` and a value. Examples are `access_token=`, `DB_PASSWORD=`, `"password":`, `X-Api-Key:`, `sid=` and `my password is`.
