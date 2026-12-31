@@ -13,7 +13,9 @@ export interface StepChange{op:'add'|'replace'|'remove';id?:string;step?:Row}
 export interface WordsResult{steps?:StepChange[];execution?:Row;criteria?:Row[];left?:string[];question?:string}
 export interface WordsInput{kind:WordsKind;words:string;current?:string;ask:(prompt:string,data:string)=>Promise<unknown>;
   /** The path of the current file, when it is on disk: files that it names are read beside it. */
-  file?:string}
+  file?:string;
+  /** The names of the secrets and config values that the caller has. The model learns how each one is written, never a value. */
+  names?:{secrets?:readonly string[];config?:readonly string[]}}
 
 const record=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const rows=(value:unknown):Row[]=>Array.isArray(value)?value.filter(record):[];
@@ -283,6 +285,15 @@ stop: true only when the words say to stop or abort the test. fail: false only w
 One rule for each limit. "any" error or status code is > 0. "exactly N" is a rule that is true for != N.`;
 };
 
+function namedValues({secrets=[],config=[]}:NonNullable<WordsInput['names']>){
+  const written=(kind:string,names:readonly string[])=>names.map(name=>{
+    if(!/^[A-Za-z_]\w{0,127}$/.test(name))throw Error('The name of a secret or a config value holds letters, digits and _ only');
+    return '${'+kind+'.'+name+'}';
+  });
+  const all=[...written('secret',secrets),...written('config',config)];
+  return all.length?'\nThe caller has these secrets and config values. Where the words speak of one, write it exactly so: '+all.join(' '):'';
+}
+
 // ---- ask, check, ask once more ---------------------------------------------------------------------------------
 
 /** The answer as a result, or what is wrong with its form. */
@@ -330,7 +341,7 @@ function read(kind:WordsKind,reply:unknown,found:Found[],kept:Map<string,Kept>):
   return {result,problems};
 }
 
-export async function fromWords({kind,words,current,ask,file}:WordsInput):Promise<WordsResult>{
+export async function fromWords({kind,words,current,ask,file,names}:WordsInput):Promise<WordsResult>{
   if(!words.trim())return {question:'What should the test do?'};
   if(secretValues.some(pattern=>pattern.test(words)))
     throw Error('The words hold a secret value. Store it with "'+miniperf+' secret set NAME" and write ${secret.NAME} instead.');
@@ -353,7 +364,7 @@ export async function fromWords({kind,words,current,ask,file}:WordsInput):Promis
     kind==='load'?{execution:rest.mask(rows(data.execution)[0]??{})}:
     {criteria:rest.mask(rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[]),
       labels:found.flatMap(({step})=>record(step)&&record(step.request)&&typeof step.request.label==='string'?[rest.mask(step.request.label)]:[])}))};
-  const prompt=kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema);
+  const prompt=(kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema))+namedValues(names??{});
   // A problem of the project check can quote a value that was put back.
   const told=(text:string)=>rest.text(values.reduce<string>((all,value,at)=>String(value).length>3?all.replaceAll(String(value),'[unchanged-'+(at+1)+']'):all,text));
   let problems:string[]=[],previous:unknown;

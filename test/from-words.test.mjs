@@ -203,3 +203,18 @@ test('the MCP tool refuses a secret value and a file outside the workspace witho
     assert.match((await call({path:'../a.yaml',words:'GET /a'})).content[0].text,/outside workspace/);
   });
 });
+
+test('the names of secrets and config values of the caller are told to the model, never their values',async()=>{
+  const step=add({method:'POST',url:'${config.apiHost}/orders',headers:{Authorization:'${secret.SHOP_TOKEN}'}});
+  const {ask,asked}=recorded({steps:[step]},{steps:[step]},{steps:[step]});
+  const input={kind:'requests',words:'POST an order to the api host with the shop token',current,ask};
+  assert.deepEqual((await fromWords({...input,names:{secrets:['SHOP_TOKEN'],config:['apiHost']}})).steps,[step]);
+  assert.match(asked[0].prompt,/\$\{secret\.SHOP_TOKEN\}/);
+  assert.match(asked[0].prompt,/\$\{config\.apiHost\}/);
+  await fromWords(input);
+  await fromWords({...input,names:{secrets:[],config:[]}});
+  assert.equal(asked[2].prompt,asked[1].prompt);
+  assert.doesNotMatch(asked[1].prompt,/SHOP_TOKEN|config\./);
+  assert.deepEqual(asked[0].data,asked[1].data);
+  await assert.rejects(fromWords({...input,names:{secrets:['SHOP TOKEN=abc']}}),/name of a secret or a config value/);
+});
