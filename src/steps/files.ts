@@ -42,6 +42,8 @@ export function filesOfStep(row:Record<string,unknown>):string[] {
   const read=(files:()=>string[]|undefined)=>{try{return files()??[];}catch{return [];}};
   const each=row['for-each']??row.forEach;
   const data=mapping(each)&&typeof each.file==='string'?[each.file]:[];
-  return [...new Set([...read(()=>uploadFiles(row)),...read(()=>mapping(row.request)?uploadFiles(row.request):[]),...read(()=>protoFiles(row)),...data,...sentenceUploads(mapping(row.ai)?row.ai.instruction:row.ai)])]
+  // Actions that the author saved in the sentence may name files that its words do not.
+  const saved=mapping(row.ai)?[row.ai.compiled].flat().filter(mapping).flatMap(action=>read(()=>uploadFiles(action))):[];
+  return [...new Set([...read(()=>uploadFiles(row)),...saved,...read(()=>mapping(row.request)?uploadFiles(row.request):[]),...read(()=>protoFiles(row)),...data,...sentenceUploads(mapping(row.ai)?row.ai.instruction:row.ai)])]
     .filter(file=>file&&!file.includes('${'));
 }
