@@ -83,6 +83,9 @@
       "steps": [
         "dist/steps/index.d.ts"
       ],
+      "steps/check": [
+        "dist/steps/check.d.ts"
+      ],
       "schemas": [
         "dist/schemas/index.d.ts"
       ],
