@@ -468,3 +468,22 @@ test('a page script that throws says what it threw, masked and cut, and other br
     base:[{lineId:'a',steps:[{go:w.base+'/'}]},{lineId:'b',steps:[{scriptEval:{vars:{},code:'return ('}}]}]});
   assert.match(errors(out)[0],/failed, check the page and selector/);
 });
+
+// Bug: a kept step that the project cannot load was blamed on the next sentence.
+test('a kept step that is refused while the project loads fails its own line',{timeout:90_000},async t=>{
+  const w=await shop(t);await w.page.goto(w.base+'/');
+  const click={click:{role:'button',name:'Sign in'}};
+  const lines=[line('a','Click Sign in'),line('b','Verify the Welcome heading is shown'),line('c','Click Sign in')];
+  for(const [bad,reason] of [
+    [{click:{}},/click requires arguments/],
+    [{assertEval:'document.title === "Shop"'},/does not support hooks, browser scripts/],
+    [{...click,extra:1},/^Unknown key extra\./],
+    [{transaction:'pay',steps:[click,{assertEval:'1'}]},/does not support hooks, browser scripts/],
+  ]){
+    const out=await compileLines({lines,base:[{lineId:'a',steps:[click],keep:true},{lineId:'b',steps:[bad],keep:true},{lineId:'c',steps:[click],keep:true}],
+      page:w.page,runtime:{allowed:false},secrets:[],references:[],flows:[],pages:{},provider:provider(w.base),onEvent(){},signal:w.signal});
+    const failed=out.lines.filter(item=>item.status==='failed');
+    assert.deepEqual(failed.map(item=>item.lineId),['b'],JSON.stringify([bad,out.lines]));
+    assert.match(failed[0].error,reason);
+  }
+});

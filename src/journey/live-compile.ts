@@ -129,86 +129,92 @@ export function liveDriver(bundle:Project,options:Settings){
   const layersFor=(plain:unknown[])=>headerLayers(plain.map(value=>resolve(value)),rules.map(value=>resolve(value)));
   function preflight(steps:unknown[],path:string,inherited:unknown[],bounded=false){
     for(const [index,value] of steps.entries()){
-      const step=fields(value,'live step');
       const key=path+'['+index+']';
-      if(step.hooks!==undefined)throw unsupported();
-      const layers=[...inherited,step.headers];
-      const kind=checkStepAction(step,plan.name);
-      const control=controlNode(step,key,plan.executor);
-      if(control){
-        if(plan.executor!=='http'&&replyStep(steps,index)===undefined&&!['chrome','chromium','edge','msedge'].includes(plan.browsers[0].toLowerCase()))
-          throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
-        headers.set(key,layers);
-        for(const slot of childSlots(step))preflight(slot.steps,key+'.'+slot.key,inherited,bounded||!!control.maxAttempts);
-        continue;
-      }
-      if(kind==='shared'||(bounded&&kind==='call')) throw unsupported();
-      if(kind==='loop'){
-        checkLoop(step,plan);
-        const body=step.steps!==undefined?'steps':'do';
-        preflight(list(step[body],'loop'),key+'.'+body,inherited,bounded);
-        continue;
-      }
-      if(kind==='branch'){
-        only(step,['id','label','if','then','else'],'if');
-        predicates.set(key,condition(step.if));
-        preflight(list(step.then,'then'),key+'.then',inherited,bounded);
-        preflight(list(step.else??[],'else'),key+'.else',inherited,bounded);
-        continue;
-      }
-      if(kind==='assert'){
-        only(step,['id','label','assert'],'assert');
-        if(typeof step.assert==='object'&&step.assert&&Object.hasOwn(step.assert,'css')){
-          const assertion=fields(step.assert,'assert');
-          only(assertion,['css','text'],'assert');
-          if(typeof assertion.css!=='string'||!Object.hasOwn(assertion,'text'))throw Error('Expected CSS selector and text');
-        }else predicates.set(key,condition(step.assert));
-      }
-      if(kind==='resetVariables'){
-        only(step,['id','label','resetVariables'],'resetVariables');
-        resetNames(step.resetVariables);
-      }
-      if(kind==='call'&&!options.trustTools)
-        throw Error('Review live tool calls before enabling --trust-tools');
-      if(kind==='transaction'){
-        preflight(list(step.steps,'transaction'),key+'.steps',layers,bounded);
-        continue;
-      }
-      if(kind==='ai'){
-        const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
-        if(bounded&&Array.isArray(ai.tools)&&ai.tools.length)throw unsupported();
-        if((ai.mode??step.mode)==='runtime'){
-          // A runtime assertion is pinned without being checked. Every other runtime action needs the flag.
-          if(!options.evaluateRuntime){
-            if(ai.action!=='assert')throw new LiveUnsupported('Live compilation requires --evaluate-runtime to share masked runtime evidence and execute runtime steps.');
-          }else{
-            checkRuntimeStep(ai,options.trustTools);
-            if(options.freeRuntime){
-              if(Array.isArray(ai.tools)&&ai.tools.length)throw Error('Free runtime does not accept tool calls. Select a tool-capable runtime provider.');
+      // A refusal names its step, the deepest one first, so that a caller can say which of its lines it is.
+      try{
+        const step=fields(value,'live step');
+        if(step.hooks!==undefined)throw unsupported();
+        const layers=[...inherited,step.headers];
+        const kind=checkStepAction(step,plan.name);
+        const control=controlNode(step,key,plan.executor);
+        if(control){
+          if(plan.executor!=='http'&&replyStep(steps,index)===undefined&&!['chrome','chromium','edge','msedge'].includes(plan.browsers[0].toLowerCase()))
+            throw Error('AI controls require isolated browser evidence, unavailable for the selected browser');
+          headers.set(key,layers);
+          for(const slot of childSlots(step))preflight(slot.steps,key+'.'+slot.key,inherited,bounded||!!control.maxAttempts);
+          continue;
+        }
+        if(kind==='shared'||(bounded&&kind==='call')) throw unsupported();
+        if(kind==='loop'){
+          checkLoop(step,plan);
+          const body=step.steps!==undefined?'steps':'do';
+          preflight(list(step[body],'loop'),key+'.'+body,inherited,bounded);
+          continue;
+        }
+        if(kind==='branch'){
+          only(step,['id','label','if','then','else'],'if');
+          predicates.set(key,condition(step.if));
+          preflight(list(step.then,'then'),key+'.then',inherited,bounded);
+          preflight(list(step.else??[],'else'),key+'.else',inherited,bounded);
+          continue;
+        }
+        if(kind==='assert'){
+          only(step,['id','label','assert'],'assert');
+          if(typeof step.assert==='object'&&step.assert&&Object.hasOwn(step.assert,'css')){
+            const assertion=fields(step.assert,'assert');
+            only(assertion,['css','text'],'assert');
+            if(typeof assertion.css!=='string'||!Object.hasOwn(assertion,'text'))throw Error('Expected CSS selector and text');
+          }else predicates.set(key,condition(step.assert));
+        }
+        if(kind==='resetVariables'){
+          only(step,['id','label','resetVariables'],'resetVariables');
+          resetNames(step.resetVariables);
+        }
+        if(kind==='call'&&!options.trustTools)
+          throw Error('Review live tool calls before enabling --trust-tools');
+        if(kind==='transaction'){
+          preflight(list(step.steps,'transaction'),key+'.steps',layers,bounded);
+          continue;
+        }
+        if(kind==='ai'){
+          const ai=typeof step.ai==='string'?{}:fields(step.ai,'ai');
+          if(bounded&&Array.isArray(ai.tools)&&ai.tools.length)throw unsupported();
+          if((ai.mode??step.mode)==='runtime'){
+            // A runtime assertion is pinned without being checked. Every other runtime action needs the flag.
+            if(!options.evaluateRuntime){
+              if(ai.action!=='assert')throw new LiveUnsupported('Live compilation requires --evaluate-runtime to share masked runtime evidence and execute runtime steps.');
             }else{
-              if(typeof options.evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider.'+providerHint);
-              if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+              checkRuntimeStep(ai,options.trustTools);
+              if(options.freeRuntime){
+                if(Array.isArray(ai.tools)&&ai.tools.length)throw Error('Free runtime does not accept tool calls. Select a tool-capable runtime provider.');
+              }else{
+                if(typeof options.evaluator?.decide!=='function')throw Error('Runtime AI requires an explicit --provider or --runtime-provider.'+providerHint);
+                if(options.evaluator.supportsVision===false)throw Error('Runtime AI requires a visual provider');
+              }
+              runtimeSteps.push(step);
             }
-            runtimeSteps.push(step);
-          }
-        }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
-          // HTTP requests. Compilation validates them and no page is observed.
-        }else if(Array.isArray(ai.action)||ai.action==='click'){
-          if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval'&&options.holdScripts===undefined)
-            throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
-        }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert'&&
-          !(options.looking&&ai.action==='type'))throw unsupported();
-        // Instructions and directives name the origins a browser pass may visit.
-        for(const text of [typeof step.ai==='string'?step.ai:ai.instruction,...(Array.isArray(ai.directives)?ai.directives:[])])
-          for(const url of addressesIn(String(text??'')))allowOrigin(url);
+          }else if(ai.allow!==undefined||plan.executor==='http'&&ai.action==='request'){
+            // HTTP requests. Compilation validates them and no page is observed.
+          }else if(Array.isArray(ai.action)||ai.action==='click'){
+            if(actionSequence(ai,ai.mode??step.mode,key)![0]==='scriptEval'&&options.holdScripts===undefined)
+              throw new LiveUnsupported('Compile a JavaScript block without --live. Live compilation never runs generated code that has not been reviewed.');
+          }else if(ai.compiled===undefined&&ai.action!==undefined&&ai.action!=='act'&&ai.action!=='assert'&&
+            !(options.looking&&ai.action==='type'))throw unsupported();
+          // Instructions and directives name the origins a browser pass may visit.
+          for(const text of [typeof step.ai==='string'?step.ai:ai.instruction,...(Array.isArray(ai.directives)?ai.directives:[])])
+            for(const url of addressesIn(String(text??'')))allowOrigin(url);
+        }
+        if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
+          if(!scriptAccess(step)) throw unsupported();
+          if(!options.trustTools) throw Error('Review live browser scripts before enabling --trust-tools');
+        }
+        if(uploadFiles(step)&&!options.trustTools)throw Error('Review browser files before enabling --trust-tools');
+        if(['repeat','if','for-each','steps','do','then','else',...options.owned?[]:['download','screenshot','switchFrame']].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
+        headers.set(key,layers);
+      }catch(error){
+        if(error&&typeof error==='object'&&!('stepPath' in error))Object.defineProperty(error,'stepPath',{value:key,configurable:true});
+        throw error;
       }
-      if(['scriptEval','storeEval','assertEval'].some(k=>step.action===k||Object.hasOwn(step,k))) {
-        if(!scriptAccess(step)) throw unsupported();
-        if(!options.trustTools) throw Error('Review live browser scripts before enabling --trust-tools');
-      }
-      if(uploadFiles(step)&&!options.trustTools)throw Error('Review browser files before enabling --trust-tools');
-      if(['repeat','if','for-each','steps','do','then','else',...options.owned?[]:['download','screenshot','switchFrame']].some(k=>step.action===k||Object.hasOwn(step,k))) throw unsupported();
-      headers.set(key,layers);
     }
   }
   preflight(plan.steps,'steps',[project.headers,plan.scenario.headers]);
