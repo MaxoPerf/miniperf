@@ -16,6 +16,7 @@ import {isDeepStrictEqual} from 'node:util';
 import {entryLimit,nodeLimit,parseJsonPath,selectJsonPath} from './jsonpath.js';
 import {errors, parseCookie, Headers} from 'undici';
 import {z} from 'zod';
+import {requestFields,requestKeys} from './declarations.js';
 import type {BrowserContext} from 'playwright-core';
 import {resolvedDuration} from './variables.js';
 import type {TraceSession} from './trace.js';
@@ -144,6 +145,7 @@ function retryDelay(header:string|null,minimum:number) {
   return Number.isFinite(wait)&&wait<=60000?Math.max(minimum,wait):undefined;
 }
 const schema = z.strictObject({
+  // The names are `requestFields`: the check that runs in a browser reads them there.
   retry:z.union([retryPolicy,pollPolicy]).optional(),
   // The journey engine waits after the response. Loading checks the duration.
   thinkTime:value.optional(),
@@ -163,9 +165,9 @@ const schema = z.strictObject({
   extract:pluginExtracts.optional(), 'extract-jsonpath':extracts.optional(), ...selectorMarkup,
   status:z.number().int().min(100).max(599).optional(),
   ...responseChecks,
-});
+} satisfies Record<typeof requestFields[number],z.ZodType>);
 type Spec = z.infer<typeof schema>;
-export const requestKeys=[...Object.keys(schema.shape),'judge'];
+export {requestKeys};
 const issueMessage=(issue:z.core.$ZodIssue)=>
   (issue.path[0] === 'extract' || issue.path[0] === 'extract-jsonpath') ? 'Expected JSONPath (up to 32 segments when it can match several values) or header extraction, a public Location parameter, form or text field, or a supported regex, xpath, css or cookie selector'
     : extractionKeys.some(key=>key===issue.path[0]) ? 'Unsupported or invalid selector: '+issue.message : issue.message;

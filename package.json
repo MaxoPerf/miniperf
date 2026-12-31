@@ -48,6 +48,11 @@
       "import": "./dist/steps/index.js",
       "default": "./dist/steps/index.js"
     },
+    "./steps/check": {
+      "types": "./dist/steps/check.d.ts",
+      "import": "./dist/steps/check.js",
+      "default": "./dist/steps/check.js"
+    },
     "./schemas": {
       "types": "./dist/schemas/index.d.ts",
       "import": "./dist/schemas/index.js",
@@ -77,6 +82,9 @@
       ],
       "steps": [
         "dist/steps/index.d.ts"
+      ],
+      "steps/check": [
+        "dist/steps/check.d.ts"
       ],
       "schemas": [
         "dist/schemas/index.d.ts"

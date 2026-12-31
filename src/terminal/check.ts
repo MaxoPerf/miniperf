@@ -1,5 +1,7 @@
 // `check` problems with the source line, a caret and, where one is certain, a fix.
 import {Canvas, safe, type Look} from './chart.js';
+import {near} from '../steps/check.js';
+export {near} from '../steps/check.js';
 
 export interface Problem {line: number; column: number; message: string; file?: string}
 
@@ -22,15 +24,6 @@ export function collapse(found: readonly Problem[]): Problem[] {
     return [{...items[0]!, message:`${prefix}${path} needs one of: ${choices.map(match => match[2]).join(', ')}`},
       ...items.filter(item => item !== extra && !required.test(item.message) && !item.message.startsWith(path + ' must be '))];
   }).sort((a, b) => a.line - b.line || a.column - b.column);
-}
-
-// One edit or swapped pair away, such as "lable" for "label", "goo" for "go" or "reqest" for "request".
-export function near(a: string, b: string): boolean {
-  if (a === b || Math.abs(a.length - b.length) > 1) return false;
-  let i = 0;
-  while (i < a.length && a[i] === b[i]) i++;
-  return a.slice(i + 1) === b.slice(i + 1) || a.slice(i) === b.slice(i + 1) || a.slice(i + 1) === b.slice(i) ||
-    a.length === b.length && a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2);
 }
 
 const WIDTH = 120;

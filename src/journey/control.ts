@@ -1,21 +1,9 @@
 import type {z} from 'zod';
 import type {decisionReplySchema} from '../schemas/decision-reply.js';
 import {aiJson} from './ai-json.js';
-import {credentialLiteral,literalCredential} from './public-literal.js';
-
-/** Ordered step-list slots in the authored control tree. User payloads are not traversed. */
-export function childSlots(row:Record<string,unknown>):{key:string;steps:unknown[]}[] {
-  const result:{key:string;steps:unknown[]}[]=[];
-  const add=(key:string,value:unknown)=>{if(Array.isArray(value))result.push({key,steps:value});};
-  if(row.if!==undefined){add('then',row.then);add('else',row.else);}
-  add('otherwise',row.otherwise);
-  if(row.switch!==undefined&&row.cases&&typeof row.cases==='object'&&!Array.isArray(row.cases))
-    for(const [key,value] of Object.entries(row.cases))add('cases.'+key,value);
-  if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined||row.while!==undefined){
-    add('steps',row.steps);add('do',row.do);
-  }
-  return result;
-}
+import {credentialLiteral,literalCredential,textCredential} from './public-literal.js';
+import {childSlots,controlFields} from './declarations.js';
+export {childSlots,controlFields} from './declarations.js';
 
 export type DecisionReply = z.infer<typeof decisionReplySchema>;
 export type DecisionValue = DecisionReply['value'];
@@ -25,27 +13,11 @@ export type ControlMode = 'auto'|'compiled'|'compile-on-run'|'runtime';
 export type ControlModeSource = 'workspace'|'project'|'scenario'|'flow'|'call'|'step'|'ai'|'temporary'|'default'|'lock';
 export type ControlNode = {mode?:ControlMode;modeSource?:ControlModeSource;guidance?:string[];kind:ControlKind;path:string;id:string;question:string;labels?:string[];maxAttempts?:number;timeoutMs?:number;intervalMs?:number;destination?:string};
 
-/** Canonical fields after YAML key normalization, used by parsing and the parity audit. */
-type ControlFieldScope = ControlKind | 'common' | 'question' | 'classifyQuestion' | 'waitQuestion' | 'refresh';
-export const controlFields: Readonly<Record<ControlFieldScope, readonly string[]>> = {
-  common: ['id','label','hooks','mode','modeSource','directives','instructions'],
-  if: ['if','then','else'],
-  switch: ['switch','cases'],
-  decide: ['decide','save'],
-  waitFor: ['waitFor'],
-  while: ['while','maxAttempts','timeout','interval','refresh','steps','do'],
-  until: ['repeat','until','timeout','interval','refresh','steps','do'],
-  question: ['ai','mode','modeSource','directives','instructions'],
-  classifyQuestion: ['ai','choices','mode','modeSource','directives','instructions'],
-  waitQuestion: ['ai','refresh','maxAttempts','timeout','interval','mode','modeSource','directives','instructions'],
-  refresh: ['url','method']
-};
-
 const mapping=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 export const controlLabel=/^(?!(?:__proto__|prototype|constructor)$)[A-Za-z_][A-Za-z0-9_-]{0,62}$/;
 export function validControlLabels(value:unknown):value is string[] {
   return Array.isArray(value)&&value.length>=2&&value.length<=100&&
-    value.every(label=>typeof label==='string'&&controlLabel.test(label)&&!credentialLiteral.test(label))&&
+    value.every(label=>typeof label==='string'&&controlLabel.test(label)&&!textCredential(label))&&
     new Set(value).size===value.length;
 }
 const destinationPart=String.raw`(?!(?:__proto__|prototype|constructor)(?:\.|$))[A-Za-z_][A-Za-z0-9_-]{0,62}`;
@@ -116,8 +88,8 @@ export function controlNode(row:Record<string,unknown>,path:string,executor?:str
   // Check the same serialized question and choices that a native provider receives.
   try {aiJson({instruction:raw.ai,labels:labels??[]},new Set(),65536);}
   catch {throw Error(path+': expected public control text and choices within the wire limit');}
-  if(credentialLiteral.test(raw.ai)||literalCredential(raw.ai)||
-      guidance?.some(entry=>credentialLiteral.test(entry)||literalCredential(entry)))
+  if(textCredential(raw.ai)||literalCredential(raw.ai)||
+      guidance?.some(entry=>textCredential(entry)||literalCredential(entry)))
     throw Error(path+': expected public control text and guidance');
   if(kind==='switch'&&(!mapping(row.cases)||Object.values(row.cases).some(v=>!Array.isArray(v))))throw Error(path+': cases must be step lists');
   if(kind==='if'&&!Array.isArray(row.then))throw Error(path+': then must be a step list');
@@ -160,7 +132,7 @@ export type PlannedControl = ControlNode & {
 /** The reviewed public instruction sent to a live provider and grant broker. */
 export function controlInstruction(node:Pick<ControlNode,'question'|'guidance'|'path'>){
   const instruction=[...(node.guidance??[]),node.question].join('\n');
-  if(instruction.length>2000||instruction.includes('${')||credentialLiteral.test(instruction)||literalCredential(instruction))
+  if(instruction.length>2000||instruction.includes('${')||textCredential(instruction)||literalCredential(instruction))
     throw Error(node.path+': expected static public control text within 2000 characters including guidance');
   return instruction;
 }

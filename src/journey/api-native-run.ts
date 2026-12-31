@@ -66,7 +66,11 @@ function processRunner(cwd:string,signal:AbortSignal,stopping:AbortSignal,
     if(stopping.aborted)return resolve(-1);
     const env={PATH:process.env.PATH,HOME:cwd,TMPDIR:cwd,JAVA_HOME:process.env.JAVA_HOME,
       ...options?.env,...(options?.grant?grant:undefined)};
-    const child=spawn(binary,args,{cwd:options?.cwd??cwd,env,stdio:'ignore',detached:true,shell:false});
+    const tail=options?.tail;
+    const child=spawn(binary,args,{cwd:options?.cwd??cwd,env,stdio:tail?['ignore','pipe','pipe']:'ignore',detached:true,shell:false});
+    let output=Buffer.alloc(0);
+    for(const stream of tail?[child.stdout!,child.stderr!]:[])
+      stream.on('data',(chunk:Buffer)=>{output=Buffer.concat([output,chunk]).subarray(-16384);});
     const closed=new Promise<number|null>(done=>child.once('close',done));
     let draining:Promise<void>|undefined,lost=false;
     function kill(){
@@ -108,6 +112,7 @@ function processRunner(cwd:string,signal:AbortSignal,stopping:AbortSignal,
       signal.removeEventListener('abort',kill);
       stopping.removeEventListener('abort',drain);
       await draining;
+      tail?.(output.toString());
       if(signal.aborted||code===null&&!draining)reject(Error('Native program interrupted'));
       else if(lost)reject(new NativeResultsLost());
       else resolve(code??-1);

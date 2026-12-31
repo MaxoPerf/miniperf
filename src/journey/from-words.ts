@@ -10,10 +10,14 @@ import {miniperf} from '../command.js';
 type Row=Record<string,unknown>;
 export type WordsKind='requests'|'load'|'criteria';
 export interface StepChange{op:'add'|'replace'|'remove';id?:string;step?:Row}
-export interface WordsResult{steps?:StepChange[];execution?:Row;criteria?:Row[];left?:string[];question?:string}
+export interface WordsResult{steps?:StepChange[];execution?:Row;criteria?:Row[];left?:string[];question?:string;
+  /** The words of a load say that there is no ramp up, or the words of criteria that they are judged only at the end of the run. In any language. */
+  noRampUp?:true;onlyAtEnd?:true}
 export interface WordsInput{kind:WordsKind;words:string;current?:string;ask:(prompt:string,data:string)=>Promise<unknown>;
   /** The path of the current file, when it is on disk: files that it names are read beside it. */
-  file?:string}
+  file?:string;
+  /** The names of the secrets and config values that the caller has. The model learns how each one is written, never a value. */
+  names?:{secrets?:readonly string[];config?:readonly string[]}}
 
 const record=(value:unknown):value is Row=>!!value&&typeof value==='object'&&!Array.isArray(value);
 const rows=(value:unknown):Row[]=>Array.isArray(value)?value.filter(record):[];
@@ -254,6 +258,7 @@ You write the load of a test. Reply {"execution":{...},"left":[]} with only the 
 Keys:
 ${loadKeys(schema).map(key=>'- '+key+': '+loadMeaning[key]).join('\n')}
 A duration is one whole number and one unit ms, s, m or h, in the largest unit that keeps it whole: 90s, 15m, 75m, 2h. No ramp, or a ramp of zero, has no rampUp.
+When the words say that there is no ramp up, also reply "noRampUp":true beside "execution".
 An upper limit of requests per second, a split between places and the number of machines are not keys: they go into "left".`;
 
 const subjects:Record<string,string>={
@@ -280,8 +285,18 @@ condition: ${one('condition')}. threshold: a time with its unit ("800ms", "2s"),
 label: the name of one request or transaction, only when the words speak of one. "labels" lists those of the file.
 timeframe: such as "30s", only when the words give a time span, with logic (${one('logic')}): "for" means the condition holds that long. Without a span write neither.
 stop: true only when the words say to stop or abort the test. fail: false only when the words ask for a warning.
+When the words say that the rules are judged only at the end of the run, also reply "onlyAtEnd":true beside "criteria".
 One rule for each limit. "any" error or status code is > 0. "exactly N" is a rule that is true for != N.`;
 };
+
+function namedValues({secrets=[],config=[]}:NonNullable<WordsInput['names']>){
+  const written=(kind:string,names:readonly string[])=>names.map(name=>{
+    if(!/^[A-Za-z_]\w{0,127}$/.test(name))throw Error('The name of a secret or a config value holds letters, digits and _ only');
+    return '${'+kind+'.'+name+'}';
+  });
+  const all=[...written('secret',secrets),...written('config',config)];
+  return all.length?'\nThe caller has these secrets and config values. Where the words speak of one, write it exactly so: '+all.join(' '):'';
+}
 
 // ---- ask, check, ask once more ---------------------------------------------------------------------------------
 
@@ -289,11 +304,12 @@ One rule for each limit. "any" error or status code is > 0. "exactly N" is a rul
 function read(kind:WordsKind,reply:unknown,found:Found[],kept:Map<string,Kept>):{result:WordsResult;problems:string[]}{
   const problems:string[]=[],answer=record(reply)?reply:{};
   const left=Array.isArray(answer.left)?answer.left.filter((item):item is string=>typeof item==='string'&&!!item):[];
-  const result:WordsResult={...(left.length&&{left})};
+  const said=kind==='load'?'noRampUp':kind==='criteria'?'onlyAtEnd':undefined;
+  const result:WordsResult={...(left.length&&{left}),...(said&&answer[said]===true&&{[said]:true})};
   if(typeof answer.question==='string'&&answer.question)return {result:{...result,question:answer.question},problems};
   const value=answer[kind==='requests'?'steps':kind==='load'?'execution':'criteria'];
   if(value===undefined||Array.isArray(value)&&!value.length){
-    if(!left.length)problems.push('The answer has no '+(kind==='requests'?'steps':kind==='load'?'execution':'criteria'));
+    if(!left.length&&!(said&&result[said]))problems.push('The answer has no '+(kind==='requests'?'steps':kind==='load'?'execution':'criteria'));
     return {result,problems};
   }
   if(kind==='requests'){
@@ -330,7 +346,7 @@ function read(kind:WordsKind,reply:unknown,found:Found[],kept:Map<string,Kept>):
   return {result,problems};
 }
 
-export async function fromWords({kind,words,current,ask,file}:WordsInput):Promise<WordsResult>{
+export async function fromWords({kind,words,current,ask,file,names}:WordsInput):Promise<WordsResult>{
   if(!words.trim())return {question:'What should the test do?'};
   if(secretValues.some(pattern=>pattern.test(words)))
     throw Error('The words hold a secret value. Store it with "'+miniperf+' secret set NAME" and write ${secret.NAME} instead.');
@@ -353,7 +369,7 @@ export async function fromWords({kind,words,current,ask,file}:WordsInput):Promis
     kind==='load'?{execution:rest.mask(rows(data.execution)[0]??{})}:
     {criteria:rest.mask(rows(data.reporting).find(entry=>entry.module==='passfail')?.criteria??[]),
       labels:found.flatMap(({step})=>record(step)&&record(step.request)&&typeof step.request.label==='string'?[rest.mask(step.request.label)]:[])}))};
-  const prompt=kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema);
+  const prompt=(kind==='requests'?requestsPrompt():kind==='load'?loadPrompt(schema):criteriaPrompt(schema))+namedValues(names??{});
   // A problem of the project check can quote a value that was put back.
   const told=(text:string)=>rest.text(values.reduce<string>((all,value,at)=>String(value).length>3?all.replaceAll(String(value),'[unchanged-'+(at+1)+']'):all,text));
   let problems:string[]=[],previous:unknown;

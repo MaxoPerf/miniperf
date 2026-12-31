@@ -1,6 +1,6 @@
 import {hasExpressionSyntax, looksLikeQuestion} from './prompt-syntax.js';
 import {condition} from './conditions.js';
-import {credentialLiteral, literalCredential} from './public-literal.js';
+import {literalCredential, textCredential} from './public-literal.js';
 
 const mapping=(value:unknown):value is Record<string,unknown> => !!value && typeof value==='object' && !Array.isArray(value);
 const controls=['if','switch','decide','waitFor','while','until'] as const;
@@ -41,7 +41,7 @@ export function formerSentence(text:string) {
 
 function validate(text:string,path:string) {
   if(!text.trim() || text.length>2000) throw Error(path+': expected prompt text of at most 2000 characters');
-  if(credentialLiteral.test(text)||literalCredential(text)) throw Error(path+': expected public prompt text');
+  if(textCredential(text)||literalCredential(text)) throw Error(path+': expected public prompt text');
   const withoutBindings=text.replace(/\$\$\{|\$\{[a-zA-Z_][\w-]*(?:\.[\w-]+)*\}/g,'');
   if(/\$\{|\$\}/.test(withoutBindings)) throw Error(path+': invalid interpolation');
 }

@@ -1823,7 +1823,7 @@
 "library/ref-step-shared.md": [],
 "library/ref-step-websocket.html": ["limits-and-errors", "related", "settings"],
 "library/ref-step-websocket.md": [],
-"library/ref-steps.html": ["ai", "ai_1", "all-steps", "assert", "assertions", "browser", "call", "control-flow", "decide", "grpc", "interaction", "navigation", "output", "request", "requests", "reset-variables", "shared", "store", "wait", "websocket"],
+"library/ref-steps.html": ["ai", "ai_1", "all-steps", "assert", "assertions", "browser", "call", "check-names-in-a-form-or-a-browser", "control-flow", "decide", "grpc", "interaction", "navigation", "output", "request", "requests", "reset-variables", "shared", "store", "wait", "websocket"],
 "library/ref-steps.md": [],
 "library/ref-transport-http.html": ["related", "settings"],
 "library/ref-transport-http.md": [],

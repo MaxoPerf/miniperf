@@ -78,6 +78,7 @@ export async function writeCommand(args:string[]){
     const show=(value:string)=>console.log(value.split('\n').map(line=>safe(line)).join('\n'));
     if(result.question)show(result.question);
     else if(changes)show(text===undefined?stringify({...result,left:undefined}).trimEnd():lineDiff((current??'').replaceAll('\r\n','\n'),text));
+    else if(result.noRampUp||result.onlyAtEnd)show('Nothing to write: the words only say '+(result.noRampUp?'that there is no ramp up.':'when to judge.'));
     if(result.left)show('Not written: '+result.left.join('; '));
     if(text!==undefined)show('Wrote '+into);
     return changes?0:1;

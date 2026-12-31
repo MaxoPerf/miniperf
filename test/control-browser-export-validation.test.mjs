@@ -42,7 +42,7 @@ for(const emit of [playwrightControlExport,seleniumControlExport]){
     for(const value of [{actual:'${choice}',equals:credential},
       {actual:[{value:credential}],contains:'${choice}'},
       'choice == "'+credential+'"','choice == "'+credential.replace('_','\\u005f')+'"']){
-      assert.throws(()=>emit([choice,dormant({assert:value})],options),/public|credentials/);
+      assert.throws(()=>emit([choice,dormant({assert:value})],options),/public|credentials|Unsafe AI tool data/);
     }
     assert.doesNotThrow(()=>emit([choice,{assert:{actual:'state=${choice}',equals:'state=ship'}}],options));
     assert.doesNotThrow(()=>emit([choice,{assert:'choice != "${choice}"'}],options));

@@ -166,3 +166,23 @@ test('native launcher counts HTTP samples independently of bridge traffic and fa
   status=503;
   await launch(false);
 });
+
+test('a failed offline dependency resolution keeps the exit code and the end of the Maven output, without secrets',{skip:process.platform==='win32'},async t=>{
+  const {runNativeApi}=await import('../dist/journey/api-native-run.js');
+  const root=await mkdtemp(join(tmpdir(),'gatling-maven-'));
+  const maven=join(root,'mvn');
+  // 40 000 bytes first: only the end is kept.
+  await writeFile(maven,'#!/bin/sh\nhead -c 40000 /dev/zero | tr "\\0" x\necho\necho "[ERROR] password=hunter2 for https://ann:pw1@demo.maxoperf.com/repo"\necho "[ERROR] token value-to-hide" >&2\necho "[ERROR] Could not resolve gatling" >&2\nexit 7\n',{mode:0o700});
+  const saved={...process.env};
+  Object.assign(process.env,{MINIPERF_GATLING_PATH:maven,MINIPERF_GATLING_MAVEN_REPOSITORY:root,MINIPERF_REDACT_ENV:'HIDE_ME',HIDE_ME:'value-to-hide'});
+  t.after(async()=>{process.env=saved;await rm(root,{recursive:true,force:true});});
+  const yaml=stringify({version:1,execution:[{executor:'http',scenario:'book',iterations:1}],
+    scenarios:{book:{steps:[{id:'read',request:{url:'http://127.0.0.1:9/book',status:200}}]}}});
+  const error=await runNativeApi(yaml,'gatling',{signal:t.signal,allowGenerated:true}).then(()=>assert.fail('passed'),error=>error);
+  assert.equal(error.message,'Gatling offline Maven dependency resolution failed');
+  const cause=error.cause.message;
+  assert.match(cause,/^Maven exit code 7\n/);
+  assert.match(cause,/Could not resolve gatling/);
+  assert.doesNotMatch(cause,/hunter2|pw1|value-to-hide/);
+  assert.ok(cause.length<4200,String(cause.length));
+});

@@ -5,11 +5,11 @@ import {certainFlowCall} from '../journey/prompt-source.js';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {flowQuestion,matchFlows,useLine,type FlowUse} from '../journey/flow-match.js';
-import {copyFile,mkdir,mkdtemp,rm,stat,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,rm,stat,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {readFileSync} from 'node:fs';
-import {parse,stringify} from 'yaml';
+import {LineCounter,parse,parseDocument,stringify} from 'yaml';
 import type {Page} from 'playwright-core';
 import {compileJourney} from '../journey/api.js';
 import {childSlots} from '../journey/control.js';
@@ -868,7 +868,7 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     const wording=(text:string)=>{
       const out=clean(text).replace(/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/g,(whole,path)=>{const id=lineAt(path);return id===undefined?whole:'line '+ownerOf(id);});
       // The file of the compile is internal: a line is named by its text or its id.
-      return out.replace(/\blines\.yaml:\d+(?::\s*|(?=\s))/g,'').replace(/\bjourneys?\b/gi,'test').replace(/in the project folder/g,'among the files of this compile');
+      return out.replace(/(?:[^\s'"]*[\\/])?\blines\.yaml(?::\d+)+:?\s*/g,'').replace(/\bjourneys?\b/gi,'test').replace(/in the project folder/g,'among the files of this compile');
     };
     const ended=(lineId:string,result:LineResult)=>{flush(lineId);begin(lineId);emit(mark(result));advance();};
     try{
@@ -994,7 +994,10 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
       if(signal.aborted)throw signal.reason??error;
       if(error instanceof Held)return {lines:scope.flatMap(line=>results.get(line.lineId)??[]),usage:{calls},engineVersion:version};
       const raw=String((error as Error)?.message??error);
-      const path=(error as {stepPath?:string}|undefined)?.stepPath??/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(raw)?.[1];
+      // A refusal of the project file says a line and column of the file that the compile wrote: the step that holds it.
+      const written=/\blines\.yaml:(\d+)/.exec(raw);
+      const path=(error as {stepPath?:string}|undefined)?.stepPath??/\bmain\.(steps\[\d+\](?:\.[\w-]+(?:\[\d+\])?)*)/.exec(raw)?.[1]??
+        (written?stepAtLine(await readFile(file,'utf8'),ids.keys(),Number(written[1])):undefined);
       const at=error instanceof Asked?error.lineId:path===undefined?undefined:ownerOf(lineAt(path));
       // A check that MiniPerf read on its own ran on the page and was not true there.
       const checked=raw==='browser assertion did not match'&&at!==undefined?parts.get(at)?.steps.at(-1):undefined;
@@ -1024,6 +1027,15 @@ async function compileOnce(input:CompileLinesInput,stored?:Record<string,{value:
     }
     await rm(dir,{recursive:true,force:true});
   }
+}
+
+/** The innermost step of the written file that holds a line of it. */
+function stepAtLine(text:string,paths:Iterable<string>,line:number){
+  const lines=new LineCounter(),doc=parseDocument(text,{lineCounter:lines});
+  return [...paths].filter(path=>{
+    const node=doc.getIn(['scenarios',SCENARIO,...path.match(/[^.[\]]+/g)!.map(key=>/^\d+$/.test(key)?Number(key):key)],true) as {range?:number[]}|undefined;
+    return node?.range&&lines.linePos(node.range[0]).line<=line&&line<=lines.linePos(node.range[1]-1).line;
+  }).sort((a,b)=>b.length-a.length)[0];
 }
 
 async function sessionOrigin(session:PageSession){

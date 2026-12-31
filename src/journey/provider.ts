@@ -717,8 +717,8 @@ export function createProvider(settings:JourneyProviderOptions) {
     return new Set([options.apiKey,process.env.CODEX_API_KEY,process.env.ANTHROPIC_API_KEY,
       process.env.CURSOR_API_KEY].filter((s):s is string=>!!s));
   }
-  async function infer(prompt:string,data:string,image?:string,stepSignal?:AbortSignal,access?:JourneyToolAccess,shape?:ReplyShape,usage?:Partial<Usage>) {
-    if(Buffer.byteLength(data)>65536) throw new InferenceFailure('limit_exceeded');
+  async function infer(prompt:string,data:string,image?:string,stepSignal?:AbortSignal,access?:JourneyToolAccess,shape?:ReplyShape,usage?:Partial<Usage>,limit=65536) {
+    if(Buffer.byteLength(data)>limit) throw new InferenceFailure('limit_exceeded');
     const signal=AbortSignal.any([options.signal,...(stepSignal?[stepSignal]:[]),AbortSignal.timeout(options.timeoutMs??60000)]);
     try {
       const tools=access?.names.slice()??[];
@@ -746,7 +746,7 @@ export function createProvider(settings:JourneyProviderOptions) {
           responseOptions:toolResults.length?[answer,'tool']:['tool',answer],
           ...(!toolResults.length&&tools.length===1&&!takesArguments?{toolRequest:{tool:{name:tools[0],args:{}}}}:{}),
         }):data;
-        if (Buffer.byteLength(body)>65536) throw new InferenceFailure('limit_exceeded');
+        if (Buffer.byteLength(body)>limit) throw new InferenceFailure('limit_exceeded');
         const followUp=answer==='decision'?'Use the returned data to decide. Return the decision with the original observationId.':
           'A lookup adds no browser actions. Never type a selector into a field. Include only the requested browser actions.';
         const turn=toolResults.length?prompt+'\nCompleted calls are in toolResults. Omit them from the final answer. Use result values exactly. '+followUp:prompt;
@@ -986,7 +986,7 @@ export function createProvider(settings:JourneyProviderOptions) {
         const image=attached;
         const rules=!request.evidence?'':request.protocol?protocolRules(request.protocol):request.domain==='browser'?pageRules:'';
         // One reply decides for every later visit, so it may take longer.
-        const raw=await infer(request.evidence?choicePrompt+evidenceNote+rules+(looking?lookNote(request.looksLeft!):''):choicePrompt,data,image,request.signal,undefined,{key:image?'decision':'predicate',schema,careful:true}) as Record<string,unknown>|null;
+        const raw=await infer(request.evidence?choicePrompt+evidenceNote+rules+(looking?lookNote(request.looksLeft!):''):choicePrompt,data,image,request.signal,undefined,{key:image?'decision':'predicate',schema,careful:true},undefined,room) as Record<string,unknown>|null;
         if(looking&&raw&&typeof raw==='object'&&Object.hasOwn(raw,'look')){
           const asked=questionLookReply.safeParse(raw);
           if(!asked.success)throw invalid();
@@ -1009,7 +1009,7 @@ export function createProvider(settings:JourneyProviderOptions) {
         const {domain:_,...asked}=task;
         let check:string;
         try {check=aiJson({...asked,...shown(),rule:predicate.cases,now:now.data},providerSecrets(),room+9536);} catch {return live(undefined);}
-        const second=trusted.safeParse(await infer(request.evidence?trustPrompt+evidenceNote+rules:trustPrompt,check,undefined,request.signal,undefined,{key:'trusted',schema:trusted,careful:true}));
+        const second=trusted.safeParse(await infer(request.evidence?trustPrompt+evidenceNote+rules:trustPrompt,check,undefined,request.signal,undefined,{key:'trusted',schema:trusted,careful:true},undefined,room+9536));
         return second.success&&second.data.trusted?{kind:'compiled',predicate,now:now.data}:live(undefined);
       }
       const schema=z.strictObject({predicate:z.union([predicateSchema,pagePredicateSchema,z.null()])});
