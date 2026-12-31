@@ -2,7 +2,8 @@ import {condition} from './conditions.js';
 import {journeyCriteria,resolveCriteria,type RefusedRule} from './criteria.js';
 import {nativeApiExecutors,type NativeApiExecutor} from '../portable-executors.js';
 import {profileValues,reservedVariable,resolvedDuration} from './variables.js';
-import {browserActions,browserSpecKeys,browserStepKeys,controlHandlers,sharedFields,type SharedAction} from './declarations.js';
+import {browserActions,browserSpecKeys,browserStepKeys,projectKeys,sharedAction,stepHandlers as handlers,type ActionKind} from './declarations.js';
+export {sharedAction,type ActionKind} from './declarations.js';
 import {commentProblems,describeProblem,explainCut,flowComments,locate,profileProblems,sorted,stepProblems,unknownKeys,type Problem} from './validate.js';
 import {validateRetry} from './http.js';
 import {expandShortForms,normalizeProjectKeys,projectBaseURL,withBaseURL} from './yaml-keys.js';
@@ -80,12 +81,6 @@ export class InvalidStepAction extends Error {
   }
 }
 
-type ControlHandler=typeof controlHandlers[keyof typeof controlHandlers];
-export type ActionKind=Exclude<ControlHandler,'flow'>|'browser'|'shared';
-const handlers=new Map<string,ActionKind|'flow'>(Object.entries(controlHandlers));
-for(const key of browserActions) handlers.set(key,'browser');
-for(const key of Object.keys(sharedFields)) handlers.set(key,'shared');
-
 const argumentless=new Set(['reload','back','forward','closeWindow','switchWindow','maximizeWindow','screenshot',
   'clearCookies','storeUrl','storeTitle']);
 
@@ -127,10 +122,6 @@ export function checkBrowserKeys(step:Fields,scenario='journey') {
     for(const key of Object.keys(inner))
       if(!browserSpecKeys.includes(key)) throw new InvalidStepAction('Unsupported option '+key+' on '+action+' in '+scenario,
         'Remove '+key+' or fix its spelling. Supported here: '+browserSpecKeys.join(', ')+'.');
-}
-
-export function sharedAction(step:Fields) {
-  return Object.keys(step).find((key):key is SharedAction=>Object.hasOwn(sharedFields,key));
 }
 
 export function requiresBrowser(step:Fields,kind:ActionKind):boolean {
@@ -204,7 +195,7 @@ export function parseProject(text:string,file:string,selected?:string,browserOve
     if(Object.keys(value).some(key=>!allowed.includes(key)))throw unknownKeys(value,allowed,where,basename(file),key=>locate(doc,lines,[...at,key]));
   };
   // `x-` keys are the author's own notes, as in an OpenAPI or a Compose file.
-  closed(Object.fromEntries(Object.entries(project).filter(([key])=>!key.startsWith('x-'))),['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs','baseURL'],'project',[]);
+  closed(Object.fromEntries(Object.entries(project).filter(([key])=>!key.startsWith('x-'))),projectKeys,'project',[]);
   let criteria:ReturnType<typeof journeyCriteria>;
   try{criteria=journeyCriteria(project.reporting);}
   catch(error){

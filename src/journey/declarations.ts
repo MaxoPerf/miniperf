@@ -239,3 +239,50 @@ export const browserStepKeys=['action','id','label','headers','hooks','save','se
 export const browserSpecKeys=['area','attribute','by','code','condition','cookie','duration','expected','expression','file','files','fullPage',
   'ignoreCase','key','keystrokes','locators','match','message','mode','name','negate','option','path','prompt','queryParam','required','selector','source','target','sourcePosition','targetPosition','points','chooser',
   'text','timeout','url','value','vars','width','height','element','testId','elementId','css','xpath','role','label','placeholder','linktext','id'];
+
+/** Ordered step-list slots in the authored control tree. User payloads are not traversed. */
+export function childSlots(row:Record<string,unknown>):{key:string;steps:unknown[]}[] {
+  const result:{key:string;steps:unknown[]}[]=[];
+  const add=(key:string,value:unknown)=>{if(Array.isArray(value))result.push({key,steps:value});};
+  if(row.if!==undefined){add('then',row.then);add('else',row.else);}
+  add('otherwise',row.otherwise);
+  if(row.switch!==undefined&&row.cases&&typeof row.cases==='object'&&!Array.isArray(row.cases))
+    for(const [key,value] of Object.entries(row.cases))add('cases.'+key,value);
+  if(row.transaction!==undefined||row.repeat!==undefined||row['for-each']!==undefined||row.while!==undefined){
+    add('steps',row.steps);add('do',row.do);
+  }
+  return result;
+}
+
+/** Canonical fields after YAML key normalization, used by parsing and the parity audit. */
+type ControlFieldScope = 'if' | 'switch' | 'decide' | 'waitFor' | 'while' | 'until' | 'common' | 'question' | 'classifyQuestion' | 'waitQuestion' | 'refresh';
+export const controlFields: Readonly<Record<ControlFieldScope, readonly string[]>> = {
+  common: ['id','label','hooks','mode','modeSource','directives','instructions'],
+  if: ['if','then','else'],
+  switch: ['switch','cases'],
+  decide: ['decide','save'],
+  waitFor: ['waitFor'],
+  while: ['while','maxAttempts','timeout','interval','refresh','steps','do'],
+  until: ['repeat','until','timeout','interval','refresh','steps','do'],
+  question: ['ai','mode','modeSource','directives','instructions'],
+  classifyQuestion: ['ai','choices','mode','modeSource','directives','instructions'],
+  waitQuestion: ['ai','refresh','maxAttempts','timeout','interval','mode','modeSource','directives','instructions'],
+  refresh: ['url','method']
+};
+
+/** The keys of the project itself. A key that starts with `x-` is the author's own note. */
+export const projectKeys=['variablesLifetime','workspace','version','name','execution','scenarios','ai','headers','headerRules','profiles','config','variables','datasets','tools','mcp','hooks','browser','directives','instructions','pages','monitors','reporting','plugins','outputs','baseURL'];
+export const useKeys=['use','with','mode','directives','instructions','id','sha256','save'];
+/** The fields of a request. `http.ts` holds the form of each one and the compiler keeps the two alike. */
+export const requestFields=['retry','thinkTime','url','label','method','headers','params','query','json','body','form','multipart','auth','sign','timeout','follow-redirects','followRedirects','cookies','cookieTransfer','extract','extract-jsonpath','extract-regexp','extract-xpath','extract-css-jquery','status','assert','assert-jsonpath'] as const;
+export const requestKeys:string[]=[...requestFields,'judge'];
+
+type ControlHandler=typeof controlHandlers[keyof typeof controlHandlers];
+export type ActionKind=Exclude<ControlHandler,'flow'>|'browser'|'shared';
+/** The action keys of a step and what each one does. */
+export const stepHandlers=new Map<string,ActionKind|'flow'>(Object.entries(controlHandlers));
+for(const key of browserActions) stepHandlers.set(key,'browser');
+for(const key of Object.keys(sharedFields)) stepHandlers.set(key,'shared');
+export function sharedAction(step:Record<string,unknown>) {
+  return Object.keys(step).find((key):key is SharedAction=>Object.hasOwn(sharedFields,key));
+}

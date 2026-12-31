@@ -8,6 +8,17 @@ Write a step with its own key, such as `request:`, `assert:` or `shared` actions
 
 Grouping keys such as `transaction`, `if`, `repeat` and `for-each` belong to the engine and are not parts. See [control flow](ref-journey.html#control-flow-and-conditions).
 
+## Check names in a form or a browser
+
+`checkNames` from `@maxoperf/miniperf/steps/check` reads the text of a project and returns its unknown top keys and the unknown fields of its steps, each with `line`, `column`, `severity`, `code` and `message`, with the same hint as `miniperf check`. It needs no Node module, so it runs in a browser. It checks names only: a text with no problem here can still be refused by `miniperf check`. Flow files that the text calls are not read.
+
+```js
+import {checkNames} from '@maxoperf/miniperf/steps/check';
+
+checkNames('scenarios:\n  main:\n    steps:\n      - reqest: https://demo.maxoperf.com\n');
+// [{line: 4, column: 9, severity: 'error', code: 'unknown_key', message: 'Unknown key reqest. Did you mean request? …'}]
+```
+
 ## All steps
 
 Generated from `@maxoperf/miniperf/steps` by `node scripts/schema-fields.mjs --write`. Do not edit. Editors draw their menus and forms from the same list.

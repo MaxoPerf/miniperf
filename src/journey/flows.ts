@@ -1,4 +1,5 @@
 import {runtimeSequence} from './runtime-sequence.js';
+import {useKeys} from './declarations.js';
 import {certainFlowCall,normalizePromptStep,runtimeVerb} from './prompt-source.js';
 import {runtimeTools} from './runtime-tools.js';
 import {apiAllow,apiDestinations} from './api-destinations.js';
@@ -637,7 +638,7 @@ export function resolveFlows(steps:unknown[], root:string, options:FlowOptions =
         }
         if ('use' in step) {
           for (const key of Object.keys(step)) {
-            if (!['use','with','mode','directives','instructions','id','sha256','save'].includes(key)) throw Error(`Unsupported use option ${key}`);
+            if (!useKeys.includes(key)) throw Error(`Unsupported use option ${key}`);
           }
           if (typeof step.use!=='string') throw Error('use expects a flow name');
           const key=load(step.use,file,'flow');
