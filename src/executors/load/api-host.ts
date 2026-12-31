@@ -29,7 +29,9 @@ export interface NativeApiHost {
   run(binary:string,args:string[],options?:{grant?:boolean,env?:Record<string,string>,cwd?:string,
     stop?:()=>Promise<unknown>,
     /** Results are on disk as they finish, so a kill after `stop` loses none. */
-    flushed?:boolean}):Promise<number>;
+    flushed?:boolean,
+    /** Takes the end of what the program printed, when it ends. Without it the output is dropped. */
+    tail?:(output:string)=>void}):Promise<number>;
 }
 
 export class NativeResultsLost extends Error {

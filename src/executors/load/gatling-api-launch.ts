@@ -6,6 +6,7 @@ import {gatlingBinaryReader,parseGatlingBinary} from '../classic/gatling-log.js'
 import {NativeResultsLost,type NativeApiHost,type NativeApiCounts} from './api-host.js';
 import {completeRequests,labelLimit,mostRequests} from './api-host.js';
 import {whileRunning} from './native-tail.js';
+import {redactResultText} from '../../ldjson.js';
 
 async function readOutput(path:string,limit:number,signal:AbortSignal){
   const info=await lstat(path);
@@ -116,12 +117,14 @@ export async function gatlingApiLaunch(host:NativeApiHost):Promise<NativeApiCoun
     const pom=join(cwd,'pom.xml'),file=join(cwd,'classpath.txt');
     await writeFile(pom,gatlingApiPom(host.gatlingVersion),{signal,flag:'wx',mode:0o600});
     phase='offline Maven dependency resolution';
+    let printed='';
     const prepared=await host.run(maven,['-o','-B','-q','-f',pom,'-Dmaven.repo.local='+repo,
       'dependency:build-classpath','-Dmdep.outputFile='+file],{
-      cwd:basename(maven)==='mvnw'?dirname(maven):cwd,env:{...env,MAVEN_SKIP_RC:'true'},
+      cwd:basename(maven)==='mvnw'?dirname(maven):cwd,env:{...env,MAVEN_SKIP_RC:'true'},tail:output=>{printed=output;},
     });
     if(stopped())return {requests:0,failed:0};
-    if(prepared!==0)throw Error();
+    // Secrets are masked before the text is cut, so that no half of one stays.
+    if(prepared!==0)throw Error('Maven exit code '+prepared+'\n'+redactResultText(printed).slice(-4096));
     const dependencies=(await readOutput(file,1024*1024,signal)).toString('utf8').trim();
     if(!dependencies.split(delimiter).every(path=>isAbsolute(path)&&path.endsWith('.jar')))throw Error();
     phase='Java compilation';
