@@ -1,8 +1,8 @@
 import {types} from 'node:util';
-import {loginScheme} from './public-literal.js';
+import {keyFormat,loginScheme,webToken} from './public-literal.js';
 
 const privateKey=/password|passwd|passcode|secret|token|authorization|cookie|credential|api[-_ ]?key|private[-_ ]?key|session[-_ ]?id|^pwd$/i;
-const privateText=/(?:password|passwd|passcode|token|secret|authorization|cookie|api[-_ ]?key)["']?\s*[:=]|\$\{(?:env|secret)\.|https?:\/\/(?:[^\s/]*@|\S*[?#])|-----BEGIN [\w ]*PRIVATE KEY-----/i;
+const privateText=/(?:password|passwd|passcode|token|secret|authorization|cookie|api[-_ ]?key)["']?\s*[:=]|\$\{(?:env|secret)\.|https?:\/\/(?:[^\s/]*@|\S*[?#])/i;
 
 // Produce a canonical JSON snapshot, without invoking getters or serialization hooks.
 export function aiJson(value:unknown, sensitive:Set<string>,limit:number):string {
@@ -12,7 +12,7 @@ export function aiJson(value:unknown, sensitive:Set<string>,limit:number):string
   function check(text:string) {
     budget-=Buffer.byteLength(text);
     if(budget<0) throw oversized();
-    if(privateText.test(text)||loginScheme(text)) throw invalid();
+    if(privateText.test(text)||keyFormat.test(text)||webToken.test(text)||loginScheme(text)) throw invalid();
     for(const secret of sensitive) if(secret&&text.includes(secret)) throw invalid();
   }
   function visit(v:unknown,depth:number):unknown {
