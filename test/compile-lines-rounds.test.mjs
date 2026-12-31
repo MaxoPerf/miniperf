@@ -121,6 +121,10 @@ test('one of several equal controls is asked back once before it is used',{timeo
   // The provider is sure, and says so by giving the same answer again.
   const sure=await compile(w,[line('a','Add the mug to the cart')],scripted([input=>[add('Enamel')(input),end],input=>[add('Enamel')(input),end]]));
   assert.equal(sure.lines[0].status,'compiled',sure.lines[0].error);assert.deepEqual(added(),['/add?Enamel']);
+  // Bug: "Click #enamel" was asked back, although the selector in the line names one element.
+  const ids=await world(t,'<title>Shop</title>'+['stone','enamel'].map(id=>'<article><h2>'+id+' mug</h2><button id="'+id+'" onclick="fetch(\'/add?'+id+'\')">Add to cart</button></article>').join(''));
+  const own=await compile(ids,[line('a','Click #enamel')],scripted([input=>[click(/button "Add to cart" in "enamel/)(input),end]]));
+  assert.equal(own.lines[0].status,'compiled',own.lines[0].error);assert.deepEqual(ids.hits.filter(url=>url.startsWith('/add')),['/add?enamel']);
   // A line that says which one costs no second answer.
   for(const text of ['Add the enamel mug to the cart','Click the second Add to cart']){
     const clear=await compile(w,[line('a',text)],scripted([input=>[add('Enamel')(input),end]]));

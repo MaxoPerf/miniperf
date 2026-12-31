@@ -9,7 +9,8 @@ import {normalizeProjectKeys} from '../journey/yaml-keys.js';
 import {aliasFor} from '../yaml-spelling.js';
 
 type Row=Record<string,unknown>;
-export interface NameProblem {line:number;column:number;severity:'error';code:'unknown_key'|'invalid_yaml';message:string}
+/** `code` is absent when the text cannot be read at all. */
+export interface NameProblem {line:number;column:number;severity:'error';code?:'unknown_key';message:string}
 
 // One edit or swapped pair away, such as "lable" for "label", "goo" for "go" or "reqest" for "request".
 export function near(a: string, b: string): boolean {
@@ -138,7 +139,7 @@ export function checkNames(text:string):NameProblem[]{
   const lines=new LineCounter(),doc=parseDocument(text,{lineCounter:lines,prettyErrors:false});
   const broken=(message:string,offset=0):NameProblem[]=>{
     const {line,col}=lines.linePos(offset);
-    return [{line,column:col,severity:'error',code:'invalid_yaml',message}];
+    return [{line,column:col,severity:'error',message}];
   };
   if(doc.errors[0])return broken(doc.errors[0].message,doc.errors[0].pos[0]);
   let project:unknown;

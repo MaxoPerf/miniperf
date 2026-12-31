@@ -803,6 +803,9 @@ const sorts=/(?<!\p{L})(?:sort\p{L}*|(?:re)?order(?:ed)? (?:\p{L}+ )*by|(?:de|a)
  *  at what the first click did. The page says whether the control is such a header: any other one may buy, send or like a second time. */
 const turnsOrder=(done:readonly object[],action:object,line:string)=>
   'click' in action&&sorts.test(line)&&isDeepStrictEqual(done.at(-1),action)&&!isDeepStrictEqual(done.at(-2),action);
+/** The line names the element of the action by a selector of its own, such as "Click #add-1", so no other one can be meant. */
+const namesSelector=(line:string,action:object)=>[...JSON.stringify(action).matchAll(/"css":("(?:[^"\\]|\\.)*")/g)].map(([,css])=>JSON.parse(css) as string)
+  .some(css=>/[#.[]/.test(css)&&(' '+line+' ').split(css).slice(1).some(after=>!/^[\w-]/.test(after)));
 /** The places of the controls that are called the same as the chosen one and fit the line as well: "add the mug" with two mugs on the page. */
 function equals(elements:readonly string[],ref:unknown,line:string){
   const rows=elements.flatMap(item=>{const m=/^\[(\d+)\] (.*?) in "([^"]*)"/.exec(item);return m?[{ref:m[1],what:m[2],place:m[3]}]:[];});
@@ -2727,7 +2730,7 @@ async function resolveCompilation(steps:unknown[], options:CompileOptions, batch
                     // A wait only paces a line that claims nothing, so nothing has to take its place.
                     failed(error,missed&&('wait' in raw===false||checking||claimsSomething(instruction))?{raw}:undefined);broken=true;break;}
                   // One of several equal controls: asked back once, before anything is sent. The same answer again is taken.
-                  const others=!compared&&pinRef===undefined&&acting.some(kind=>kind in action)?equals((view as {elements:string[]}).elements,ref,guidance):[];
+                  const others=!compared&&pinRef===undefined&&!namesSelector(guidance,action)&&acting.some(kind=>kind in action)?equals((view as {elements:string[]}).elements,ref,guidance):[];
                   if(others.length){
                     compared=true;
                     // A question back is no failure of the answer.
