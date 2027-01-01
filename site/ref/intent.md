@@ -124,6 +124,8 @@ A compiled ordered intent has 1–40 entries and excludes `input` and `compiled`
 
 Omit the scalar intent to infer the reviewed actions. Child IDs are optional, unique within the list, start with a letter, and contain up to 64 letters, digits, underscores, or hyphens. Reviewed waits and key presses also accept ordered locators. Named page elements supply locators for clicks, reads, typing, text/value checks, waits, and presses. The test owns the action and its values.
 
+An `upload` action takes one `file` or a list of `files`, and a `dialog` action may answer a prompt: `dialog: {mode: accept, prompt: Ada}`. Only an author writes these two; the AI never generates them. A sentence that acts under `mode: runtime` also needs `action: act`.
+
 ## Form generation
 
 Use one form option for non-live generation. Both exclude runtime mode, inline pins, `input`, and tools. Omit `action`, choose `act`, or supply a sequence containing `type`. Values enter compiler context and the saved lock. Use only public fixtures.

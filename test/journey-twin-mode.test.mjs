@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {resolveFlows} from '../dist/journey/flows.js';
 import {checkFiles} from '../dist/journey/lock-for.js';
+import {filesOfStep} from '../dist/steps/files.js';
 import {compiledTwin,runtimeAction} from '../dist/journey/twin.js';
 
 test('runtime prompts in scalar and explicit syntax keep the same default permission',()=>{
@@ -63,4 +64,19 @@ test('a project keeps the notes of its author in x- keys',()=>{
   const problems=extra=>checkFiles({files:{'miniperf.yaml':text(extra)},entry:'miniperf.yaml'}).problems.map(problem=>problem.code);
   assert.deepEqual(problems({'x-owner':{team:'shop'}}),[]);
   assert.deepEqual(problems({owner:'shop'}),['unknown_key']);
+});
+
+test('saved actions do not let the AI act under mode: runtime, and the error names what does',()=>{
+  const ai={instruction:'Check the agree box',compiled:[{click:{css:'#agree'}}]};
+  const called=extra=>resolveFlows([{ai:{...ai,...extra}}],process.cwd(),{mode:'runtime'}).steps[0].ai.action;
+  assert.throws(()=>called(),/does not match the runtime action.*action: act/);
+  assert.equal(called({action:'act'}),'act');
+});
+
+test('saved actions give several files and answer a prompt',()=>{
+  const twin=action=>compiledTwin({instruction:'x',compiled:[action]},undefined,'compiled','step').map(item=>item.action);
+  for(const action of [{upload:{css:'#f',files:['a.png','b.png']}},{dialog:{mode:'accept',prompt:'abc'}}])assert.deepEqual(twin(action),[action]);
+  for(const action of [{upload:{css:'#f',files:[]}},{upload:{css:'#f',file:'a.png',files:['b.png']}},{dialog:{mode:'dismiss',prompt:'abc'}}])
+    assert.throws(()=>twin(action),/expected one supported browser action/);
+  assert.deepEqual(filesOfStep({ai:{instruction:'Send the photos',compiled:[{upload:{css:'#f',files:['a.png','b.png']}},{click:{css:'#a'}}]}}),['a.png','b.png']);
 });

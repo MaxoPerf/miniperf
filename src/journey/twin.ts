@@ -17,6 +17,9 @@ const twin=z.union([
   z.strictObject({click:twinTarget}),
   z.strictObject({select:z.strictObject({css:text,option:chosen})}),
   z.strictObject({hover:z.strictObject({css:text})}),dragAction,uploadAction,frameSwitch,dialogAnswer,
+  // An author may also give several files and the text for a prompt. A provider cannot, so a lock row never holds them.
+  z.strictObject({upload:z.strictObject({css:text,files:z.array(text).min(1).max(40)})}),
+  z.strictObject({dialog:z.strictObject({mode:z.literal('accept'),prompt:text})}),
   z.strictObject({type:z.union([
     z.strictObject({target:single,value:text}),z.strictObject({css:text,value:text.or(z.literal(''))}),z.strictObject({locators,text}),z.strictObject({locators,value:text})
   ])}),
@@ -118,7 +121,7 @@ export function compiledTwin(ai:Record<string,unknown>,save:unknown,mode:unknown
     const kind='pauseFor' in action||'scriptEval' in action||'click' in action||'go' in action||'press' in action||'wait' in action||'select' in action||'hover' in action||'drag' in action||'upload' in action||'switchFrame' in action||'dialog' in action?'act':'type' in action?'type':
       'storeValue' in action||'storeText' in action?'read':'assert';
     const mixed=ai.action==='act'&&list.length>1&&kind!=='read';
-    if(ai.action!==undefined&&kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action');
+    if(ai.action!==undefined&&kind!==ai.action&&!mixed)throw Error(at+': does not match the runtime action'+(mode==='runtime'?'. A sentence that acts under mode: runtime needs action: act':''));
     // A pinned type already contains its value. An explicit type intent
     // still requires a matching input for switching back to runtime.
     const inferredType=ai.action===undefined&&list.length===1&&ai.input!==undefined;
