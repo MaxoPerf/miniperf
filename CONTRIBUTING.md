@@ -108,6 +108,17 @@ A comment directly above a test says which features the test proves on the tier 
 
 `node scripts/tier-gaps.mjs` counts the gaps, and `--area cliFlags` lists those of one area. After you close one, run it with `--write`. CI runs `node scripts/tier-gaps.mjs --check --base COMMIT` with the commit that your change started from.
 
+### Proof for a lifted limit
+
+A change that lets an engine do what it refused or could not do before needs all of these, on the [tiers](#test-tiers) of the feature:
+
+1. **Reproduction.** A test that fails on the old limit and passes after the change.
+2. **Real effect.** The test checks what the page or API received, not only that a step was accepted or reported success.
+3. **Negative control.** A wrong target, value or page still fails. What has to stay refused is still refused, with the right reason.
+4. **Edges.** The new limit itself, one below it and one above it.
+5. **Prompts.** When a sentence or a model is involved, add several wordings to the [prompt sets](prompts/README.md), prove them on a demo site and run them with a real model. Record the pass rate before and after. Scripted answers alone do not prove an AI behavior.
+6. **No damage.** Saved locks replay as before, and prompts that passed still pass.
+
 ### Evidence and rollout
 
 1. List the changed capabilities and every consuming surface. For each, record the owning repo, test tier, case ID, revision, version, environment, command, expected and actual effects, and sanitized evidence. State why an absent platform surface is inapplicable. It stays a gap if the feature is promised.

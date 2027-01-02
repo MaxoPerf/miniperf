@@ -16,6 +16,10 @@ Read [Choose between MiniPerf and the MaxoPerf CLI](docs/cli-boundaries.md) befo
 
 Apply [test ownership](CONTRIBUTING.md#miniperf-and-maxoperf-test-ownership). Prove every supported capability here. MaxoPerf separately verifies every integration and use point it supports. Record both sets of evidence for shared behavior. Label every test file and prove every feature on its [test tiers](CONTRIBUTING.md#test-tiers).
 
+## Prove every lifted limit
+
+When you remove or widen a limit of the AI compiler, Runtime AI, a prompt, a look at the page, a step, a condition or an executor, tests in the same change must prove that the new behavior is correct. Follow [the proof for a lifted limit](CONTRIBUTING.md#proof-for-a-lifted-limit). Missing proof blocks completion.
+
 ## THE BIG 6
 
 Apply [the executor and documentation rule](CONTRIBUTING.md#the-big-6) to every change, including documentation alone. Account for JMeter, k6 HTTP, k6 browser, Gatling, Locust, Selenium and Playwright separately in the pull request. Never count an HTTP result as browser evidence.
