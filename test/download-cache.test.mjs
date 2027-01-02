@@ -108,6 +108,29 @@ test('a host of direct never reaches the proxy', async t => {
   assert.deepEqual((await forward.lines(2)).map(({via, why}) => [via, why]), [['source', 'listed'], ['source', 'listed']]);
 });
 
+test('a program that asks for a tunnel gets its source, without our certificate', async t => {
+  const {port, seen, lines} = await start(t);
+  const source = createTcpServer(socket => socket.on('error', () => {}).end('source'));
+  source.listen(0, '0.0.0.0');
+  await once(source, 'listening');
+  t.after(() => source.close());
+  const ask = async to => {
+    const socket = connect(port, '127.0.0.1').setEncoding('utf8').on('error', () => {});
+    let text = '';
+    socket.on('data', chunk => { text += chunk; });
+    socket.write(`CONNECT ${to} HTTP/1.1\r\n`);
+    await new Promise(done => setTimeout(done, 50));
+    // The name of the proxy, as some programs send it: it must not be taken for the host.
+    socket.write(`Host: 127.0.0.1:${port}\r\n\r\n`);
+    await once(socket, 'close');
+    return text;
+  };
+  assert.equal(await ask(`127.0.0.2:${source.address().port}`), 'HTTP/1.1 200 Connection established\r\n\r\nsource');
+  assert.equal(await ask('127.0.0.2:1'), '');
+  assert.equal(seen.length, 0);
+  assert.deepEqual((await lines(2)).map(({host, via, why, error}) => [host, via, why, error]), [['127.0.0.2', 'source', 'tunnel', undefined], ['127.0.0.2', 'source', 'tunnel', 'ECONNREFUSED']]);
+});
+
 for (const [name, options, why] of [
   ['the proxy refuses the login', {env: {CI_CACHE_PASSWORD: 'wrong'}}, 'proxy: 401'],
   ['the proxy has no certificate', {status: 502}, 'proxy: 502'],

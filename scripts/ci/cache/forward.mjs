@@ -7,6 +7,9 @@
  * Two programs come without encryption and leave with it: Maven, because Java does not read the certificates of the
  * machine, and Docker, which can keep images only as a mirror (http://127.0.0.1:<port>/v2/).
  *
+ * A program that knows this process as its HTTP proxy, as a step of an image build does, may ask for a tunnel (CONNECT). It goes to
+ * the source, because such a program does not trust our authority.
+ *
  * Usage: node forward.mjs <log file> <address> <port>...   Each line of the log is one connection.
  */
 import {createHash} from 'node:crypto';
@@ -65,6 +68,7 @@ function pass() {
 
 /** Why this host goes to its source, or undefined when the proxy gets it. */
 const reason = host => untouched.some(rule => rule.test(host)) ? 'listed' : !password ? 'no password' : Date.now() < pausedUntil ? 'proxy unreachable' : !/^[a-z0-9.-]+$/.test(host) ? 'no host name' : undefined;
+const source = (host, port, why) => dial(host, port, 20_000).then(socket => ({socket, via: 'source', why}), error => ({via: 'source', why, error: error.code ?? error.message}));
 async function open(host, port) {
   let why = reason(host);
   if (!why) try {
@@ -78,7 +82,7 @@ async function open(host, port) {
     if (++failures % 3 === 0) pausedUntil = Math.max(pausedUntil, Date.now() + 60_000);
   }
   // There is no docker.mirror: Docker asks Docker Hub by itself when it gets no answer here.
-  return dial(host, port, 20_000).then(socket => ({socket, via: 'source', why}), error => ({via: 'source', why, error: error.code ?? error.message}));
+  return source(host, port, why);
 }
 
 /** The name in the first message of a TLS connection; undefined while it is not all here, '' when there is none. */
@@ -97,18 +101,21 @@ function serverName(data) {
 }
 /** The same for a connection without encryption. */
 function hostHeader(data) {
-  const text = data.toString('latin1'), found = /\r\nhost: *([^\r\n:]*)(?::(\d+))?\r\n/i.exec(text);
+  const text = data.toString('latin1'), tunnel = /^CONNECT ([^\s:]+):(\d+) /.exec(text);
+  if (tunnel) return text.includes('\r\n\r\n') || text.length > 65536 ? {host: tunnel[1].toLowerCase(), port: Number(tunnel[2]), tunnel: true} : undefined;
+  const found = /\r\nhost: *([^\r\n:]*)(?::(\d+))?\r\n/i.exec(text);
   return found ? {host: found[1] === '127.0.0.1' ? 'docker.mirror' : found[1].toLowerCase(), port: Number(found[2] ?? 80)} : text.includes('\r\n\r\n') || text.length > 65536 ? {host: ''} : undefined;
 }
 
-async function forward(client, first, {host, port}) {
-  const started = Date.now(), plain = port !== 443, wrap = plain && encrypt.has(host);
-  let {socket: upstream, via, why, error} = await open(host, wrap ? 443 : port);
+async function forward(client, first, {host, port, tunnel}) {
+  const started = Date.now(), plain = port !== 443, wrap = !tunnel && plain && encrypt.has(host);
+  let {socket: upstream, via, why, error} = tunnel ? await source(host, port, 'tunnel') : await open(host, wrap ? 443 : port);
   if (!upstream) { note({host, via, why, error}); return client.destroy(); }
   if (wrap) upstream = tls.connect({socket: upstream, servername: host, ca});
   let bytes = 0;
   upstream.on('data', chunk => { bytes += chunk.length; }).on('error', failed => { error = failed.code ?? failed.message; });
-  upstream.write(first);
+  if (tunnel) client.write('HTTP/1.1 200 Connection established\r\n\r\n');
+  else upstream.write(first);
   client.pipe(upstream);
   upstream.pipe(client);
   client.on('error', () => {}).on('close', () => upstream.destroy());
